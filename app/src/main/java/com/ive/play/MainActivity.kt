@@ -36,13 +36,13 @@ class MainActivity : Activity() {
     private var streamBase = ""
     private var streamCredentials = ""
 
-    data class MediaEntry(val name: String, val url: String, val group: String, val kind: String = "TV ao Vivo", val seriesId: String = "")
+    data class MediaEntry(val name: String, val url: String, val group: String, val kind: String = "TV ao Vivo", val seriesId: String = "", val streamId: String = "")
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         favorites.addAll(getPreferences(MODE_PRIVATE).getStringSet("favorites", emptySet()) ?: emptySet())
         history.addAll(getPreferences(MODE_PRIVATE).getString("history", "")!!.split("\n").filter { it.isNotBlank() })
-        xtreamLogin()
+        xtreamLogin(true)
     }
 
     private fun dp(value: Int) = (value * resources.displayMetrics.density).toInt()
@@ -156,12 +156,42 @@ class MainActivity : Activity() {
         hero.addView(text("IVEPLAY", 29f, true))
         hero.addView(text("Seu entretenimento em um só lugar", 16f, false, muted))
         hero.addView(text("TV ao vivo • Filmes • Séries", 14f, false, Color.WHITE).apply { setPadding(0, dp(12), 0, dp(12)) })
-        val watch = text(if (items.isEmpty()) "ADICIONAR CONTEÚDO" else "ASSISTIR AGORA", 15f, true).apply {
-            gravity = Gravity.CENTER
-            background = shape(orange)
-            setOnClickListener { if (items.isEmpty()) settings() else play(items.first()) }
+        hero.addView(text("PROGRAMAÇÃO ESPORTIVA EM DESTAQUE", 19f, true, orange).apply { setPadding(0, dp(14), 0, dp(10)) })
+        val sports = filtered("Esportes").filter { it.kind == "TV ao Vivo" }.take(6)
+        val api = apiBase
+        if (sports.isEmpty()) hero.addView(text("Nenhum canal esportivo disponível.", 14f, false, muted))
+        sports.forEach { entry ->
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(dp(12), dp(8), dp(12), dp(8))
+                background = shape(panel, 10, orange)
+                isFocusable = true
+                setOnClickListener { play(entry) }
+            }
+            val program = text("Programação indisponível", 16f, true)
+            row.addView(program)
+            row.addView(text("▶  " + entry.name, 13f, false, muted))
+            hero.addView(row, LinearLayout.LayoutParams(-1,-2).apply { bottomMargin = dp(8) })
+            if (api.isNotBlank() && entry.streamId.isNotBlank()) thread {
+                try {
+                    val id = URLEncoder.encode(entry.streamId, "UTF-8")
+                    val json = org.json.JSONObject(download("$api&action=get_short_epg&stream_id=$id&limit=4"))
+                    val list = json.optJSONArray("epg_listings") ?: JSONArray()
+                    val now = System.currentTimeMillis() / 1000
+                    val candidates = (0 until list.length()).mapNotNull { list.optJSONObject(it) }
+                    val current = candidates.firstOrNull { it.optString("start_timestamp").toLongOrNull()?.let { t -> t <= now } == true && it.optString("stop_timestamp").toLongOrNull()?.let { t -> t > now } == true }
+                    val event = current ?: candidates.filter { (it.optString("start_timestamp").toLongOrNull() ?: 0L) > now }.minByOrNull { it.optString("start_timestamp").toLongOrNull() ?: Long.MAX_VALUE }
+                    if (event != null) {
+                        val raw = event.optString("title")
+                        val title = try { String(android.util.Base64.decode(raw, android.util.Base64.DEFAULT), Charsets.UTF_8).takeIf { it.isNotBlank() && !it.contains('�') && it.none { c -> c.isISOControl() } } ?: raw } catch (_: Exception) { raw }
+                        val ts = event.optString("start_timestamp").toLongOrNull()
+                        val hour = ts?.let { java.text.SimpleDateFormat("HH:mm", java.util.Locale.getDefault()).format(java.util.Date(it * 1000)) } ?: ""
+                        val label = if (current != null) "AO VIVO" else hour
+                        runOnUiThread { if (program.isAttachedToWindow && title.isNotBlank()) program.text = "$label  •  $title" }
+                    }
+                } catch (_: Exception) {}
+            }
         }
-        hero.addView(watch, LinearLayout.LayoutParams(-1, dp(46)))
         root.addView(hero)
         gap(22)
         root.addView(text("Categorias", 21f, true))
@@ -206,7 +236,7 @@ class MainActivity : Activity() {
                             gravity = Gravity.CENTER
                             setPadding(dp(8), dp(8), dp(8), dp(8))
                             background = shape(panel, 12, Color.rgb(69, 43, 34))
-                            setOnClickListener { play(entry) }
+                            setOnClickListener { if (entry.kind == "Séries") catalog("Séries") else play(entry) }
                         }
                         card.addView(text(if (kind == "TV ao Vivo") "▶" else "🎬", 29f, true, orange).apply { gravity = Gravity.CENTER })
                         card.addView(text(entry.name, 12f, true).apply { gravity = Gravity.CENTER; maxLines = 2 })
@@ -232,7 +262,43 @@ class MainActivity : Activity() {
         button("VOLTAR AO INÍCIO", panel) { home() }
     }
 
-    private fun xtreamLogin() {
+    private fun loginKey(): javax.crypto.SecretKey {
+        val store = java.security.KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
+        val alias = "iveplay_login_v1"
+        (store.getKey(alias, null) as? javax.crypto.SecretKey)?.let { return it }
+        val gen = javax.crypto.KeyGenerator.getInstance("AES", "AndroidKeyStore")
+        gen.init(android.security.keystore.KeyGenParameterSpec.Builder(alias,
+            android.security.keystore.KeyProperties.PURPOSE_ENCRYPT or android.security.keystore.KeyProperties.PURPOSE_DECRYPT)
+            .setBlockModes(android.security.keystore.KeyProperties.BLOCK_MODE_GCM)
+            .setEncryptionPaddings(android.security.keystore.KeyProperties.ENCRYPTION_PADDING_NONE).build())
+        return gen.generateKey()
+    }
+
+    private fun saveLogin(host: String, user: String, pass: String) {
+        val cipher = javax.crypto.Cipher.getInstance("AES/GCM/NoPadding")
+        cipher.init(javax.crypto.Cipher.ENCRYPT_MODE, loginKey())
+        val data = JSONArray().put(host).put(user).put(pass).toString()
+        val flags = android.util.Base64.NO_WRAP
+        getPreferences(MODE_PRIVATE).edit().putString("login_iv", android.util.Base64.encodeToString(cipher.iv, flags))
+            .putString("login_data", android.util.Base64.encodeToString(cipher.doFinal(data.toByteArray(Charsets.UTF_8)), flags)).apply()
+    }
+
+    private fun forgetLogin() {
+        getPreferences(MODE_PRIVATE).edit().remove("login_iv").remove("login_data").apply()
+    }
+
+    private fun savedLogin(): JSONArray? = try {
+        val prefs = getPreferences(MODE_PRIVATE)
+        val iv = prefs.getString("login_iv", null)
+        val data = prefs.getString("login_data", null)
+        if (iv == null || data == null) null else {
+            val cipher = javax.crypto.Cipher.getInstance("AES/GCM/NoPadding")
+            cipher.init(javax.crypto.Cipher.DECRYPT_MODE, loginKey(), javax.crypto.spec.GCMParameterSpec(128, android.util.Base64.decode(iv, android.util.Base64.NO_WRAP)))
+            JSONArray(String(cipher.doFinal(android.util.Base64.decode(data, android.util.Base64.NO_WRAP)), Charsets.UTF_8))
+        }
+    } catch (_: Exception) { forgetLogin(); null }
+
+    private fun xtreamLogin(auto: Boolean = false) {
         begin("Xtream Codes", false)
         root.addView(ImageView(this).apply { setImageResource(R.drawable.ive_logo); scaleType = ImageView.ScaleType.FIT_CENTER }, LinearLayout.LayoutParams(-1, dp(100)))
         root.addView(text("♛ IVEPLAY", 30f, true, orange).apply { gravity = Gravity.CENTER })
@@ -243,6 +309,10 @@ class MainActivity : Activity() {
         val pass = field("Senha", true)
         val showPassword = CheckBox(this).apply { text = "Mostrar senha"; setTextColor(Color.WHITE); buttonTintList = ColorStateList.valueOf(orange); setOnCheckedChangeListener { _, checked -> pass.transformationMethod = if (checked) null else android.text.method.PasswordTransformationMethod.getInstance(); pass.setSelection(pass.text.length) } }
         root.addView(showPassword)
+        val saved = savedLogin()
+        val remember = CheckBox(this).apply { text = "Manter conectado"; setTextColor(Color.WHITE); buttonTintList = ColorStateList.valueOf(orange); isChecked = saved != null; setOnCheckedChangeListener { _, checked -> if (!checked) forgetLogin() } }
+        root.addView(remember)
+        saved?.let { server.setText(it.optString(0)); user.setText(it.optString(1)); pass.setText(it.optString(2)) }
         val status = text("Acesso por Xtream Codes", 14f, false, orange)
         root.addView(status)
         gap(10)
@@ -259,6 +329,7 @@ class MainActivity : Activity() {
             val p = URLEncoder.encode(password, "UTF-8")
             val found = mutableListOf<MediaEntry>()
             val actions = listOf("get_live_streams", "get_vod_streams", "get_series")
+            val keep = remember.isChecked
             loading = true
             status.text = "Conectando ao servidor..."
             thread {
@@ -283,7 +354,7 @@ class MainActivity : Activity() {
                                 val id = if (action == "get_series") obj.optString("series_id") else obj.optString("stream_id")
                                 if (id.isBlank()) continue
                                 when (action) {
-                                    "get_live_streams" -> found.add(MediaEntry(name, "$host/live/$u/$p/$id.ts", group, "TV ao Vivo"))
+                                    "get_live_streams" -> found.add(MediaEntry(name, "$host/live/$u/$p/$id.ts", group, "TV ao Vivo", streamId = id))
                                     "get_vod_streams" -> {
                                         val ext = obj.optString("container_extension", "mp4").ifBlank { "mp4" }
                                         found.add(MediaEntry(name, "$host/movie/$u/$p/$id.$ext", group, "Filmes"))
@@ -298,12 +369,14 @@ class MainActivity : Activity() {
                         loading = false
                         status.text = if (found.isEmpty()) "Não foi possível carregar. Confira seu acesso." else "Catálogo carregado"
                         if (found.isEmpty()) toast("Não foi possível carregar o catálogo. Confira o acesso.")
-                        else { apiBase = "$host/player_api.php?username=$u&password=$p"; streamBase = host; streamCredentials = "$u/$p"; items.clear(); items.addAll(found.sortedWith(compareBy<MediaEntry> { channelSortKey(it.name) }.thenBy { it.name.lowercase(java.util.Locale.ROOT) })); toast("${items.size} itens carregados"); home() }
+                        else { if (keep && remember.isChecked) { try { saveLogin(host, username, password) } catch (_: Exception) { forgetLogin(); toast("Não foi possível salvar o acesso") } } else forgetLogin(); apiBase = "$host/player_api.php?username=$u&password=$p"; streamBase = host; streamCredentials = "$u/$p"; items.clear(); items.addAll(found.sortedWith(compareBy<MediaEntry> { channelSortKey(it.name) }.thenBy { it.name.lowercase(java.util.Locale.ROOT) })); toast("${items.size} itens carregados"); home() }
                     }
                 } catch (e: Exception) { runOnUiThread { loading = false; status.text = "Falha na conexão. Tente novamente."; toast("Erro ao carregar catálogo") } }
             }
         }
+        val enter = root.getChildAt(root.childCount - 1)
         if (items.isNotEmpty()) button("VOLTAR", panel) { settings() }
+        if (auto && saved != null) enter.post { if (enter.isAttachedToWindow) enter.performClick() }
     }
 
     private fun validUrl(value: String) = value.startsWith("https://", true) || value.startsWith("http://", true)
@@ -329,7 +402,7 @@ class MainActivity : Activity() {
         "Início", "Buscar" -> items
         "Favoritos" -> items.filter { it.url.isNotBlank() && it.url in favorites }
         "Histórico" -> history.mapNotNull { key -> items.find { it.url == key && key.isNotBlank() } }
-        "Esportes" -> items.filter { listOf("sport", "esport", "futebol", "football", "espn").any { word -> word in it.group.lowercase() || word in it.name.lowercase() } }
+        "Esportes" -> items.filter { listOf("sport", "esport", "futebol", "football", "espn", "premiere", "combate", "ufc", "dazn").any { word -> word in it.group.lowercase() || word in it.name.lowercase() } }
         "Infantil" -> items.filter { listOf("infantil", "kids", "desenho", "cartoon").any { word -> word in it.group.lowercase() || word in it.name.lowercase() } }
         else -> items.filter { it.kind == page }
     }
