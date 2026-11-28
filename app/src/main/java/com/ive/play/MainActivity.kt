@@ -1003,6 +1003,7 @@ class MainActivity : Activity() {
             val message = error.message.orEmpty()
             val status = Regex("""HTTP (\\d{3})""").find(message)?.groupValues?.get(1)
             if (status != null) "O servidor respondeu HTTP $status. Confira a lista e a autorização."
+            else if (message.contains("retornou HTML", true)) "O servidor retornou uma página, não uma lista M3U."
             else "Falha ao baixar a lista. Verifique a conexão e tente novamente."
         }
         else -> "Não foi possível processar a lista M3U. Tente novamente."
@@ -1034,6 +1035,10 @@ class MainActivity : Activity() {
         return try {
             val status = connection.responseCode
             if (status !in 200..299) throw java.io.IOException("Servidor respondeu HTTP $status")
+            val contentType = connection.contentType.orEmpty()
+            if (contentType.contains("text/html", true)) {
+                throw java.io.IOException("Servidor retornou HTML em vez de uma lista M3U")
+            }
             val stream = connection.inputStream
             val decoded = if (connection.contentEncoding?.contains("gzip", true) == true) {
                 java.util.zip.GZIPInputStream(stream)
