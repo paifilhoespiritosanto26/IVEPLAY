@@ -318,6 +318,8 @@ class MainActivity : Activity() {
         saved?.let { server.setText(it.optString(0)); user.setText(it.optString(1)); pass.setText(it.optString(2)) }
         val status = text("Acesso por Xtream Codes", 14f, false, orange)
         root.addView(status)
+        val progress = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply { max = 3; progress = 0; visibility = View.GONE; progressTintList = ColorStateList.valueOf(orange) }
+        root.addView(progress, LinearLayout.LayoutParams(-1, dp(6)))
         gap(10)
         var loading = false
         button("ENTRAR") {
@@ -334,25 +336,28 @@ class MainActivity : Activity() {
             val actions = listOf("get_live_streams", "get_vod_streams", "get_series")
             val keep = remember.isChecked
             loading = true
+            progress.progress = 0; progress.visibility = View.VISIBLE
             status.text = "Conectando ao servidor..."
             thread {
                 try {
                     val failures = mutableListOf<String>()
-                    actions.forEach { action ->
+                    actions.forEachIndexed { index, action ->
                         val label = when(action) { "get_live_streams" -> "Canais"; "get_vod_streams" -> "Filmes"; else -> "Séries" }
-                        runOnUiThread { status.text = "Carregando $label..." }
+                        runOnUiThread { progress.progress = index; status.text = "Carregando $label... (${index+1}/3)" }
                         try {
                             found.addAll(boundedCatalog(action, host, u, p, if (action == "get_series") 25L else 45L))
-                        } catch (e: Exception) { failures.add("$label: " + when(e) { is java.net.SocketTimeoutException, is java.util.concurrent.TimeoutException -> "tempo limite"; is java.net.UnknownHostException -> "servidor não encontrado"; else -> "resposta indisponível" }) }
+                        } catch (e: Exception) { failures.add("$label: " + when(if (e is java.util.concurrent.ExecutionException) e.cause else e) { is java.net.SocketTimeoutException, is java.util.concurrent.TimeoutException -> "tempo limite"; is java.net.UnknownHostException -> "servidor não encontrado"; else -> "resposta indisponível" }) }
                     }
                     val sorted = found.sortedWith(compareBy<MediaEntry> { channelSortKey(it.name) }.thenBy { it.name.lowercase(java.util.Locale.ROOT) })
                     runOnUiThread {
                         loading = false
+                        progress.progress = 3
+                        if (!status.isAttachedToWindow || isFinishing || isDestroyed) return@runOnUiThread
                         status.text = if (found.isEmpty()) failures.joinToString(" • ").ifBlank { "Catálogo vazio. Confira seu acesso." } else "Catálogo carregado"
                         if (found.isEmpty()) toast("Não foi possível carregar o catálogo. Confira o acesso.")
-                        else { if (keep && remember.isChecked) { try { saveLogin(host, username, password) } catch (_: Exception) { forgetLogin(); toast("Não foi possível salvar o acesso") } } else forgetLogin(); apiBase = "$host/player_api.php?username=$u&password=$p"; streamBase = host; streamCredentials = "$u/$p"; seriesPending = failures.any { it.startsWith("Séries:") }; seriesLoading = false; items.clear(); items.addAll(sorted); toast("${items.size} itens carregados" + if (failures.isNotEmpty()) ". Algumas categorias falharam." else ""); home() }
+                        else { if (keep && remember.isChecked) { try { saveLogin(host, username, password) } catch (_: Exception) { forgetLogin(); toast("Não foi possível salvar o acesso") } } else forgetLogin(); apiBase = "$host/player_api.php?username=$u&password=$p"; streamBase = host; streamCredentials = "$u/$p"; catalogSession++; pendingKinds.clear(); retryingKinds.clear(); if (failures.any { it.startsWith("Séries:") }) pendingKinds.add("Séries"); if (failures.any { it.startsWith("Filmes:") }) pendingKinds.add("Filmes"); if (failures.any { it.startsWith("Canais:") }) pendingKinds.add("TV ao Vivo"); items.clear(); items.addAll(sorted); toast("${items.size} itens carregados" + if (failures.isNotEmpty()) ". Algumas categorias falharam." else ""); home() }
                     }
-                } catch (e: Exception) { runOnUiThread { loading = false; status.text = "Falha na conexão. Tente novamente."; toast("Erro ao carregar catálogo") } }
+                } catch (e: Exception) { runOnUiThread { loading = false; progress.visibility = View.GONE; status.text = "Falha na conexão. Tente novamente."; toast("Erro ao carregar catálogo") } }
             }
         }
         val enter = root.getChildAt(root.childCount - 1)
@@ -399,31 +404,36 @@ class MainActivity : Activity() {
         finally { future.cancel(true); executor.shutdownNow() }
     }
 
-    private var seriesPending = false
-    private var seriesLoading = false
+    private val pendingKinds = mutableSetOf<String>()
+    private val retryingKinds = mutableSetOf<String>()
+    private var catalogSession = 0
 
-    private fun retrySeries() {
-        if (seriesLoading || streamBase.isBlank()) return
-        seriesLoading = true
+    private fun retryCatalog(kind: String) {
+        if (streamBase.isBlank() || !retryingKinds.add(kind)) return
         val host = streamBase
         val credentials = streamCredentials
+        val session = catalogSession
+        val action = when(kind) { "TV ao Vivo" -> "get_live_streams"; "Filmes" -> "get_vod_streams"; else -> "get_series" }
         thread {
             try {
-                val result = boundedCatalog("get_series", host, credentials.substringBefore('/'), credentials.substringAfter('/'), 25)
+                val result = boundedCatalog(action, host, credentials.substringBefore('/'), credentials.substringAfter('/'), if (kind == "Séries") 25L else 45L)
+                val sorted = result.sortedBy { channelSortKey(it.name) }
                 runOnUiThread {
-                    if (streamBase != host || streamCredentials != credentials) return@runOnUiThread
-                    seriesLoading = false
-                    seriesPending = false
-                    items.removeAll { it.kind == "Séries" }
-                    items.addAll(result.sortedBy { channelSortKey(it.name) })
-                    if (currentPage == "Séries") splitCatalog("Séries")
+                    if (catalogSession != session || isFinishing || isDestroyed) return@runOnUiThread
+                    retryingKinds.remove(kind)
+                    pendingKinds.remove(kind)
+                    items.removeAll { it.kind == kind }
+                    items.addAll(sorted)
+                    if (currentPage == kind || (kind == "TV ao Vivo" && currentPage == "Esportes")) splitCatalog(currentPage)
+                    else if (currentPage == "Início") home()
+                    toast("${sorted.size} itens de $kind carregados")
                 }
             } catch (_: Exception) {
                 runOnUiThread {
-                    if (streamBase != host || streamCredentials != credentials) return@runOnUiThread
-                    seriesLoading = false
-                    toast("Séries indisponíveis. Tente novamente.")
-                    if (currentPage == "Séries") splitCatalog("Séries")
+                    if (catalogSession != session || isFinishing || isDestroyed) return@runOnUiThread
+                    retryingKinds.remove(kind)
+                    toast("$kind indisponível. Tente novamente.")
+                    if (currentPage == kind || (kind == "TV ao Vivo" && currentPage == "Esportes")) splitCatalog(currentPage)
                 }
             }
         }
@@ -459,9 +469,10 @@ class MainActivity : Activity() {
 
     private fun splitCatalog(page: String) {
         begin(page)
-        if (page == "Séries" && seriesPending) {
-            root.addView(text(if (seriesLoading) "Carregando séries..." else "Séries não carregadas. Tente novamente.", 16f, true, orange))
-            button("CARREGAR SÉRIES") { retrySeries(); splitCatalog(page) }
+        val kind = if (page == "Esportes") "TV ao Vivo" else page
+        if (kind in pendingKinds) {
+            root.addView(text(if (kind in retryingKinds) "Carregando $kind..." else "$kind não carregado. Tente novamente.", 16f, true, orange))
+            button("CARREGAR " + kind.uppercase(java.util.Locale.ROOT)) { retryCatalog(kind); splitCatalog(page) }
             return
         }
         val search = field("Buscar por nome ou categoria")
