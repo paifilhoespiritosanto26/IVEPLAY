@@ -165,6 +165,7 @@ class MainActivity : Activity() {
         val sports = filtered("Esportes").filter { it.kind == "TV ao Vivo" }.take(6)
         val api = apiBase
         if (sports.isEmpty()) hero.addView(text("Nenhum canal esportivo disponível.", 14f, false, muted))
+        val sportStrip = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         sports.forEach { entry ->
             val row = LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL
@@ -173,10 +174,11 @@ class MainActivity : Activity() {
                 isFocusable = true
                 setOnClickListener { play(entry) }
             }
-            val program = text("Programação indisponível", 16f, true)
+            row.addView(text("⚽", 27f, true, orange).apply { gravity = Gravity.CENTER })
+            val program = text("Programação indisponível", 13f, true).apply { maxLines = 3 }
             row.addView(program)
             row.addView(text("▶  " + entry.name, 13f, false, muted))
-            hero.addView(row, LinearLayout.LayoutParams(-1,-2).apply { bottomMargin = dp(8) })
+            sportStrip.addView(row, LinearLayout.LayoutParams(dp(148),dp(126)).apply { rightMargin = dp(9) })
             if (api.isNotBlank() && entry.streamId.isNotBlank()) thread {
                 try {
                     val id = URLEncoder.encode(entry.streamId, "UTF-8")
@@ -197,6 +199,7 @@ class MainActivity : Activity() {
                 } catch (_: Exception) {}
             }
         }
+        hero.addView(HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false; addView(sportStrip) })
         root.addView(hero)
         gap(22)
         root.addView(text("Categorias", 21f, true))
@@ -208,19 +211,27 @@ class MainActivity : Activity() {
             Triple("⚽ Esportes", "Esportes", Color.rgb(27, 112, 64)),
             Triple("🧸 Infantil", "Infantil", Color.rgb(158, 83, 27))
         )
-        categories.chunked(2).forEach { pair ->
-            val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-            pair.forEach { (label, page, color) ->
-                val tile = text(label, 15f, true).apply {
-                    gravity = Gravity.CENTER
-                    background = shape(color)
-                    setOnClickListener { catalog(page) }
-                }
-                row.addView(tile, LinearLayout.LayoutParams(0, dp(88), 1f).apply { setMargins(dp(3), dp(3), dp(3), dp(3)) })
+        val categoryRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER }
+        categories.forEach { (label, page, color) ->
+            val tile = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                gravity = Gravity.CENTER
+                isFocusable = true
+                setOnClickListener { catalog(page) }
             }
-            if (pair.size == 1) row.addView(View(this), LinearLayout.LayoutParams(0, dp(88), 1f))
-            root.addView(row)
+            val icon = text(label.substringBefore(" "), 29f, true).apply {
+                gravity = Gravity.CENTER
+                background = GradientDrawable().apply {
+                    shape = GradientDrawable.OVAL
+                    setColor(Color.argb(55,Color.red(color),Color.green(color),Color.blue(color)))
+                    setStroke(dp(1), color)
+                }
+            }
+            tile.addView(icon, LinearLayout.LayoutParams(dp(62),dp(62)))
+            tile.addView(text(page,12f,true).apply { gravity = Gravity.CENTER; setPadding(0,dp(5),0,0) })
+            categoryRow.addView(tile,LinearLayout.LayoutParams(0,dp(96),1f))
         }
+        root.addView(categoryRow)
         gap(18)
         if (items.isEmpty()) {
             root.addView(text("Conecte seu servidor autorizado para mostrar canais, filmes e séries.", 15f, false, muted))
@@ -347,7 +358,7 @@ class MainActivity : Activity() {
                     for (i in 0 until found.length()) {
                         val x = found.optJSONObject(i) ?: continue
                         val id = x.optString("stream_id")
-                        if (id.isNotBlank()) channels.add(MediaEntry(x.optString("name","Canal"),"$host/live/$u/$p/$id.ts",x.optString("category_id","TV ao Vivo"),"TV ao Vivo",streamId = id))
+                        if (id.isNotBlank()) channels.add(MediaEntry(x.optString("name","Canal"),"$host/live/$u/$p/$id.ts",x.optString("category_id","TV ao Vivo"),"TV ao Vivo",streamId = id, artwork = x.optString("stream_icon")))
                     }
                     val sorted = channels.sortedBy { channelSortKey(it.name) }
                     runOnUiThread {
@@ -407,7 +418,7 @@ class MainActivity : Activity() {
                                 val id = if (action == "get_series") obj.optString("series_id") else obj.optString("stream_id")
                                 if (id.isBlank()) continue
                                 when (action) {
-                                    "get_live_streams" -> result.add(MediaEntry(name, "$host/live/$u/$p/$id.ts", group, "TV ao Vivo", streamId = id))
+                                    "get_live_streams" -> result.add(MediaEntry(name, "$host/live/$u/$p/$id.ts", group, "TV ao Vivo", streamId = id, artwork = obj.optString("stream_icon")))
                                     "get_vod_streams" -> {
                                         val ext = obj.optString("container_extension", "mp4").ifBlank { "mp4" }
                                         result.add(MediaEntry(name, "$host/movie/$u/$p/$id.$ext", group, "Filmes", artwork = obj.optString("stream_icon"), description = obj.optString("plot")))
@@ -559,8 +570,8 @@ class MainActivity : Activity() {
             return content
         }
         val groups = pane(1f)
-        val titles = pane(1.5f)
-        val preview = pane(2f)
+        val titles = pane(1.7f)
+        val preview = pane(2.4f)
         val source = filtered(page)
         var selected: String? = null
         var request = 0
@@ -649,7 +660,21 @@ class MainActivity : Activity() {
             val q = search.text.toString().trim()
             val results = source.filter { (selected == null || it.group == selected) && (it.name.contains(q,true) || it.group.contains(q,true)) }
             titles.addView(text("Títulos (${results.size})",16f,true,orange))
-            results.take(limit).forEach { entry -> cell(titles,entry.name) { choose(entry) } }
+            results.take(limit).forEach { entry ->
+                val banner = LinearLayout(this).apply {
+                    orientation = LinearLayout.VERTICAL
+                    setPadding(dp(7),dp(6),dp(7),dp(6))
+                    background = android.graphics.drawable.StateListDrawable().apply {
+                        addState(intArrayOf(android.R.attr.state_focused),shape(Color.rgb(92,38,15),10,orange))
+                        addState(intArrayOf(),shape(panel,10,Color.rgb(80,48,32)))
+                    }
+                    isFocusable = true
+                    setOnClickListener { choose(entry) }
+                }
+                if (validUrl(entry.artwork)) artwork(entry,banner,52)
+                banner.addView(text(entry.name,13f,true).apply { maxLines = 2; setPadding(0,dp(4),0,dp(4)) })
+                titles.addView(banner,LinearLayout.LayoutParams(-1,-2).apply { bottomMargin = dp(6) })
+            }
             if(results.size > limit) cell(titles,"Mostrar mais") { limit += 150; renderTitles() }
         }
         fun renderGroups() {
