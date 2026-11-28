@@ -187,7 +187,7 @@ class MainActivity : Activity() {
         root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             // Preserve screen space for the four-pane live-TV media center.
-            if (page == "TV ao Vivo") {
+            if (page in listOf("TV ao Vivo", "Filmes", "Séries")) {
                 setPadding(dp(6), dp(4), dp(6), dp(4))
             } else {
                 setPadding(dp(16), dp(12), dp(16), dp(30))
@@ -1243,7 +1243,7 @@ class MainActivity : Activity() {
             val loadingRoot = root
             val snapshot = items.toList()
             thread {
-                val sorted = snapshot.filter { it.kind == section }.map { it to alphabetKey(it.name) }.sortedWith(compareBy<Pair<MediaEntry,String>> { if (it.second.firstOrNull()?.isLetter() == true) 0 else 1 }.thenBy { it.second }).map { it.first }
+                val sorted = orderedChannels(snapshot.filter { it.kind == section })
                 runOnUiThread { if (!isDestroyed && !isFinishing && root === loadingRoot) liveCatalog(section,sorted) }
             }
             return
@@ -1354,8 +1354,8 @@ class MainActivity : Activity() {
         var selectedGroup: String? = null
         var selected: MediaEntry? = null
         val playerView = PlayerView(this).apply { useController = true; setBackgroundColor(Color.BLACK) }
-        val playerTitle = text("Selecione um canal", 15f, true, orange)
-        val playbackStatus = text("Escolha um canal para começar", 11f, false, muted)
+        val playerTitle = text(if (section == "TV ao Vivo") "Selecione um canal" else "Selecione um título", 15f, true, orange)
+        val playbackStatus = text(if (section == "TV ao Vivo") "Escolha um canal para começar" else "Escolha um título para começar", 11f, false, muted)
         val channelCount = text("", 11f, false, muted)
         preview.addView(text("PRÉ-VISUALIZAÇÃO", 14f, true, orange))
         preview.addView(channelCount)
@@ -1431,12 +1431,11 @@ class MainActivity : Activity() {
             fun renderMatches(matches: List<MediaEntry>) {
                 if (root !== catalogRoot || generation != filterGeneration || isDestroyed) return
             channelCount.text = "${matches.size} títulos"
-            val labels = if (matches.isEmpty()) {
-                listOf(if (channels.isEmpty()) "Nenhum canal carregado" else "Nenhum canal encontrado")
-            } else {
-                matches.map { "▶  " + it.name }
-            }
-            channelsList.adapter = object : ArrayAdapter<String>(this, android.R.layout.simple_list_item_1, labels) {
+            val total = matches.size.coerceAtLeast(1)
+            channelsList.adapter = object : android.widget.BaseAdapter() {
+                override fun getCount(): Int = total
+                override fun getItem(position: Int): Any? = matches.getOrNull(position)
+                override fun getItemId(position: Int): Long = position.toLong()
                 override fun getView(position: Int, convertView: View?, parent: android.view.ViewGroup): View {
                     val row = (convertView as? LinearLayout) ?: LinearLayout(this@MainActivity).apply {
                         orientation = LinearLayout.HORIZONTAL
@@ -1451,7 +1450,7 @@ class MainActivity : Activity() {
                         row.addView(image, LinearLayout.LayoutParams(dp(58),dp(46)))
                         if (validUrl(entry.image)) loadPoster(image,entry.image)
                     }
-                    row.addView(text(getItem(position) ?: "",13f,true).apply { maxLines = 2; setPadding(dp(5),0,0,0) },LinearLayout.LayoutParams(0,dp(48),1f))
+                    row.addView(text(entry?.let { "▶  " + it.name } ?: "Nenhum conteúdo encontrado",13f,true).apply { maxLines = 2; setPadding(dp(5),0,0,0) },LinearLayout.LayoutParams(0,dp(48),1f))
                     return row
                 }
             }
@@ -1459,7 +1458,7 @@ class MainActivity : Activity() {
             // Do not leave a placeholder row selected when there are no matches.
             val selectedIndex = matches.indexOfFirst { it.url == selected?.url && it.name == selected?.name }
             if (selectedIndex >= 0) {
-                if (selectedIndex < labels.size) channelsList.setItemChecked(selectedIndex + if (compact) 0 else 1, true)
+                if (selectedIndex < total) channelsList.setItemChecked(selectedIndex + if (compact) 0 else 1, true)
             } else {
                 channelsList.clearChoices()
             }
@@ -1470,7 +1469,7 @@ class MainActivity : Activity() {
                     showPreview(entry)
                 }
             }
-            channelsList.setSelection(if (selectedIndex >= 0 && selectedIndex < labels.size) {
+            channelsList.setSelection(if (selectedIndex >= 0 && selectedIndex < total) {
                 selectedIndex + if (compact) 0 else 1
             } else if (compact) 0 else 1)
             }
@@ -1485,7 +1484,7 @@ class MainActivity : Activity() {
             }
         }
 
-        val choices = listOf("Todos os Canais" to null) + groups.map { it to it }
+        val choices = listOf((if (section == "TV ao Vivo") "Todos os Canais" else "Todos os Títulos") to null) + groups.map { it to it }
         groupsList.adapter = ArrayAdapter(this, android.R.layout.simple_list_item_1, choices.map { (name, group) ->
             if (group == null) "$name (${channels.size})" else "$name (${groupCounts[group.lowercase()] ?: 0})"
         })
