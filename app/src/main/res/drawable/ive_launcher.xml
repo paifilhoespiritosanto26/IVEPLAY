@@ -3,7 +3,7 @@
 <path android:fillColor="#FFB52E" android:pathData="M34,14 L44,22 L54,10 L64,22 L74,14 L69,30 H39 Z"/>
 <path android:fillColor="#FFFFFF" android:pathData="M38,34 Q35,32 35,37 V65 Q35,70 40,67 L72,51 Q76,49 72,47 Z"/>
 <path android:fillColor="#FF6816" android:pathData="M42,40 L64,50 L42,61 Z"/>
-<path android:strokeColor="#F4F4F4" android:strokeWidth="3.5" android:strokeLineJoin="round" android:pathData="M14,75 H20 M17,75 V89 M14,89 H20 M24,75 L29,89 L34,75 M46,75 H38 V89 H46 M38,82 H45"/>
-<path android:strokeColor="#FF791C" android:strokeWidth="3.5" android:strokeLineJoin="round" android:pathData="M50,89 V75 H56 Q61,75 61,79 Q61,83 56,83 H50 M65,75 V89 H73 M76,89 L81,75 L86,89 M78,84 H84 M89,75 L94,82 L99,75 M94,82 V89"/>
+<path android:fillColor="#FFB52E" android:pathData="M15,74 H21 V76 H19 V86 H21 V88 H15 V86 H17 V76 H15 Z M24,74 H27 L30,84 L33,74 H36 L31,88 H29 Z M39,74 H47 V77 H42 V79 H46 V82 H42 V85 H47 V88 H39 Z"/>
+<path android:fillColor="#F4F4F4" android:pathData="M50,74 H56 Q61,74 61,79 Q61,84 56,84 H53 V88 H50 Z M53,77 V81 H56 Q58,81 58,79 Q58,77 56,77 Z M64,74 H67 V85 H72 V88 H64 Z M78,74 H81 L86,88 H83 L82,85 H77 L76,88 H73 Z M79.5,78 L78,82 H81 Z M85,74 H89 L92,80 L95,74 H98 L94,83 V88 H91 V83 Z" android:fillType="evenOdd"/>
 <path android:strokeColor="#FF791C" android:strokeWidth="2" android:pathData="M23,94 Q54,103 85,94"/>
 </vector>
