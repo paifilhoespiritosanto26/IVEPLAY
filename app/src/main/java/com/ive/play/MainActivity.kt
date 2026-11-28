@@ -1043,7 +1043,15 @@ class MainActivity : Activity() {
             val decoded = if (connection.contentEncoding?.contains("gzip", true) == true) {
                 java.util.zip.GZIPInputStream(stream)
             } else stream
-            decoded.bufferedReader(Charsets.UTF_8).use { it.readText() }
+            val declaredCharset = Regex("""charset\\s*=\\s*["']?([A-Za-z0-9._-]+)""", RegexOption.IGNORE_CASE)
+                .find(contentType)?.groupValues?.getOrNull(1)
+            val charset = try {
+                if (declaredCharset.isNullOrBlank()) Charsets.UTF_8
+                else java.nio.charset.Charset.forName(declaredCharset)
+            } catch (_: Exception) {
+                Charsets.UTF_8
+            }
+            decoded.bufferedReader(charset).use { it.readText() }
         }
         finally { connection.disconnect() }
     }
