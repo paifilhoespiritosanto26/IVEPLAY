@@ -64,9 +64,51 @@ class MainActivity : Activity() {
         favorites.addAll(getPreferences(MODE_PRIVATE).getStringSet("favorites", emptySet()) ?: emptySet())
         history.addAll(getPreferences(MODE_PRIVATE).getString("history", "")!!.split("\n").filter { it.isNotBlank() })
         val prefs = getPreferences(MODE_PRIVATE)
-        if (prefs.getBoolean("keep_m3u", false) && !prefs.getString("saved_m3u_url", "").isNullOrBlank()) restoreM3uSession()
+        val saved = readXtreamSession()
+        if (saved != null) {
+            begin("Conectando", false)
+            root.addView(text("Restaurando conexão Xtream...",17f,true,gold))
+            loadXtream(saved.getString(0),saved.getString(1),saved.getString(2), onFailure = { loginScreen() }) { enterCatalog() }
+        } else if (prefs.getBoolean("keep_m3u", false) && !prefs.getString("saved_m3u_url", "").isNullOrBlank()) restoreM3uSession()
         else loginScreen()
     }
+
+    private fun xtreamKey(): javax.crypto.SecretKey {
+        val store = java.security.KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
+        (store.getKey("iveplay_xtream_session", null) as? javax.crypto.SecretKey)?.let { return it }
+        val generator = javax.crypto.KeyGenerator.getInstance("AES", "AndroidKeyStore")
+        generator.init(android.security.keystore.KeyGenParameterSpec.Builder(
+            "iveplay_xtream_session",
+            android.security.keystore.KeyProperties.PURPOSE_ENCRYPT or android.security.keystore.KeyProperties.PURPOSE_DECRYPT
+        ).setBlockModes(android.security.keystore.KeyProperties.BLOCK_MODE_GCM)
+            .setEncryptionPaddings(android.security.keystore.KeyProperties.ENCRYPTION_PADDING_NONE).build())
+        return generator.generateKey()
+    }
+
+    private fun saveXtreamSession(host: String, user: String, pass: String, keep: Boolean) {
+        val prefs = getPreferences(MODE_PRIVATE)
+        prefs.edit().remove("saved_xtream").remove("saved_xtream_iv").apply()
+        if (!keep) return
+        try {
+            val cipher = javax.crypto.Cipher.getInstance("AES/GCM/NoPadding")
+            cipher.init(javax.crypto.Cipher.ENCRYPT_MODE, xtreamKey())
+            val payload = JSONArray().put(host).put(user).put(pass).toString().toByteArray(Charsets.UTF_8)
+            prefs.edit().putString("saved_xtream", android.util.Base64.encodeToString(cipher.doFinal(payload), android.util.Base64.NO_WRAP))
+                .putString("saved_xtream_iv", android.util.Base64.encodeToString(cipher.iv, android.util.Base64.NO_WRAP))
+                .putBoolean("keep_m3u", false).remove("saved_m3u_url").remove("saved_m3u_name").apply()
+        } catch (_: Exception) { toast("Não foi possível salvar a conexão neste aparelho.") }
+    }
+
+    private fun readXtreamSession(): JSONArray? = try {
+        val prefs = getPreferences(MODE_PRIVATE)
+        val data = prefs.getString("saved_xtream", null)
+        val iv = prefs.getString("saved_xtream_iv", null)
+        if (data == null || iv == null) null else {
+            val cipher = javax.crypto.Cipher.getInstance("AES/GCM/NoPadding")
+            cipher.init(javax.crypto.Cipher.DECRYPT_MODE, xtreamKey(), javax.crypto.spec.GCMParameterSpec(128, android.util.Base64.decode(iv, android.util.Base64.DEFAULT)))
+            JSONArray(String(cipher.doFinal(android.util.Base64.decode(data, android.util.Base64.DEFAULT)), Charsets.UTF_8))
+        }
+    } catch (_: Exception) { null }
 
     private fun restoreM3uSession() {
         val url = getPreferences(MODE_PRIVATE).getString("saved_m3u_url", "") ?: ""
@@ -106,6 +148,7 @@ class MainActivity : Activity() {
     }
 
     private fun saveM3uSession(name: String, url: String, keep: Boolean) {
+        if (url.isNotBlank()) saveXtreamSession("", "", "", false)
         getPreferences(MODE_PRIVATE).edit()
             .putBoolean("keep_m3u", keep)
             .putString("saved_m3u_name", if (keep) name else "")
@@ -257,7 +300,8 @@ class MainActivity : Activity() {
         loginFields.addView(tabs)
         val form = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         loginFields.addView(form)
-        var xtream = false
+        val savedXtream = readXtreamSession()
+        var xtream = savedXtream != null
         var m3uLoading = false
         fun renderForm() {
             tabs.removeAllViews()
@@ -315,16 +359,16 @@ class MainActivity : Activity() {
             if (!xtream) server.setText(getPreferences(MODE_PRIVATE).getString("saved_m3u_url", ""))
             val user = if (xtream) input("Usuário") else null
             val pass = if (xtream) input("Senha", true) else null
+            if (xtream && savedXtream != null) { server.setText(savedXtream.optString(0)); user?.setText(savedXtream.optString(1)); pass?.setText(savedXtream.optString(2)) }
             val keep = CheckBox(this).apply {
                 text = "Manter conectado"
                 setTextColor(Color.WHITE)
                 buttonTintList = ColorStateList.valueOf(orange)
-                isEnabled = !xtream
-                isChecked = !xtream && getPreferences(MODE_PRIVATE).getBoolean("keep_m3u", false)
-                alpha = if (xtream) 0.55f else 1f
+                isEnabled = true
+                isChecked = if (xtream) savedXtream != null else getPreferences(MODE_PRIVATE).getBoolean("keep_m3u", false)
             }
             form.addView(keep)
-            form.addView(text(if (xtream) "A permanência conectada do Xtream ainda não está disponível." else "Salva o nome e a URL neste aparelho e reconecta ao abrir o app.", 12f, false, muted))
+            form.addView(text(if (xtream) "Reconecta automaticamente ao abrir o app." else "Salva o nome e a URL neste aparelho e reconecta ao abrir o app.", 12f, false, muted))
             val connectionStatus = text("", 13f, false, gold).apply {
                 visibility = View.GONE
                 setPadding(0, dp(8), 0, dp(8))
@@ -353,7 +397,14 @@ class MainActivity : Activity() {
                         if (!validUrl(host) || username.isBlank() || password.isBlank()) {
                             toast("Preencha URL, usuário e senha")
                         } else {
-                            loadXtream(host, username, password) { enterCatalog() }
+                            val remember = keep.isChecked
+                            m3uLoading = true
+                            showConnectionStatus("Conectando ao servidor...")
+                            loadXtream(host, username, password, onFailure = { m3uLoading = false; showConnectionStatus("Não foi possível conectar. Tente novamente.",true) }) {
+                                saveM3uSession("", "", false)
+                                saveXtreamSession(host,username,password,remember)
+                                enterCatalog()
+                            }
                         }
                     } else {
                         val name = listName!!.text.toString().trim()
@@ -868,7 +919,7 @@ class MainActivity : Activity() {
         gap(14)
         root.addView(text("Itens carregados: ${items.size}", 15f))
         gap(12)
-        button("TROCAR CONTA / SAIR", panel) { saveM3uSession("", "", false); items.clear(); xtreamSession = null; loginScreen() }
+        button("TROCAR CONTA / SAIR", panel) { saveM3uSession("", "", false); saveXtreamSession("", "", "", false); items.clear(); xtreamSession = null; loginScreen() }
         button("VOLTAR AO INÍCIO", panel) { home() }
     }
 
@@ -937,7 +988,7 @@ class MainActivity : Activity() {
         button("VOLTAR", panel) { settings() }
     }
 
-    private fun loadXtream(host: String, username: String, password: String, onSuccess: () -> Unit) {
+    private fun loadXtream(host: String, username: String, password: String, onFailure: () -> Unit = {}, onSuccess: () -> Unit) {
             val u = URLEncoder.encode(username, "UTF-8")
             val p = URLEncoder.encode(password, "UTF-8")
             val found = mutableListOf<MediaEntry>()
@@ -993,10 +1044,10 @@ class MainActivity : Activity() {
                         }
                     }
                     runOnUiThread {
-                        if (found.isEmpty()) toast("Catálogo vazio. ${failures.firstOrNull() ?: "Verifique usuário, senha e permissões da lista."}")
+                        if (found.isEmpty()) { toast("Catálogo vazio. Verifique usuário, senha e permissões da lista."); onFailure() }
                         else { xtreamSession = Triple(host, username, password); items.clear(); items.addAll(found); toast("${items.size} itens carregados" + if (failures.isNotEmpty()) " • Algumas categorias falharam" else ""); onSuccess() }
                     }
-                } catch (e: Exception) { runOnUiThread { toast("Erro ao carregar: ${e.localizedMessage}") } }
+                } catch (e: Exception) { runOnUiThread { toast("Erro ao carregar o catálogo."); onFailure() } }
             }
     }
 
@@ -1176,7 +1227,18 @@ class MainActivity : Activity() {
             .replace(Regex("\\p{M}+"), "").lowercase(java.util.Locale.ROOT)
     private fun alphabetBucket(name: String): Int = if (alphabetKey(name).firstOrNull()?.isLetter() == true) 0 else 1
 
-    private fun liveCatalog(section: String = "TV ao Vivo") {
+    private fun liveCatalog(section: String = "TV ao Vivo", prepared: List<MediaEntry>? = null) {
+        if (prepared == null && section != "TV ao Vivo") {
+            begin(section,false,false)
+            root.addView(text("Carregando $section...",17f,true,gold))
+            val loadingRoot = root
+            val snapshot = items.toList()
+            thread {
+                val sorted = snapshot.filter { it.kind == section }.sortedWith(compareBy<MediaEntry> { alphabetBucket(it.name) }.thenBy { alphabetKey(it.name) })
+                runOnUiThread { if (!isDestroyed && !isFinishing && root === loadingRoot) liveCatalog(section,sorted) }
+            }
+            return
+        }
         // Full-screen layout keeps the channel lists independently scrollable.
         begin(section, false, false)
         val channelSearch = field("Buscar pelo nome")
@@ -1276,7 +1338,7 @@ class MainActivity : Activity() {
                 setOnClickListener { navigate(page) }
             })
         }
-        val channels = items.filter { it.kind == section }.sortedWith(
+        val channels = prepared ?: items.filter { it.kind == section }.sortedWith(
             compareBy<MediaEntry> { alphabetBucket(it.name) }.thenBy { alphabetKey(it.name) }
         )
                 val groups = channels.map { it.group.trim().ifBlank { "Outros" } }
@@ -1360,11 +1422,11 @@ class MainActivity : Activity() {
                     .equals(selectedGroup, ignoreCase = true)) &&
                     (query.isBlank() || it.name.contains(query, ignoreCase = true))
             }
-            channelCount.text = "${matches.size} de ${channels.size} canais"
+            channelCount.text = "${minOf(matches.size,300)} de ${matches.size} • Use a busca para mais"
             val labels = if (matches.isEmpty()) {
                 listOf(if (channels.isEmpty()) "Nenhum canal carregado" else "Nenhum canal encontrado")
             } else {
-                matches.map { "▶  " + it.name }
+                matches.take(300).map { "▶  " + it.name }
             }
             channelsList.adapter = object : ArrayAdapter<String>(this, android.R.layout.simple_list_item_1, labels) {
                 override fun getView(position: Int, convertView: View?, parent: android.view.ViewGroup): View {
@@ -1388,7 +1450,7 @@ class MainActivity : Activity() {
             // Do not leave a placeholder row selected when there are no matches.
             val selectedIndex = matches.indexOfFirst { it.url == selected?.url && it.name == selected?.name }
             if (selectedIndex >= 0) {
-                channelsList.setItemChecked(selectedIndex + if (compact) 0 else 1, true)
+                if (selectedIndex < labels.size) channelsList.setItemChecked(selectedIndex + if (compact) 0 else 1, true)
             } else {
                 channelsList.clearChoices()
             }
@@ -1399,7 +1461,7 @@ class MainActivity : Activity() {
                     showPreview(entry)
                 }
             }
-            channelsList.setSelection(if (selectedIndex >= 0) {
+            channelsList.setSelection(if (selectedIndex >= 0 && selectedIndex < labels.size) {
                 selectedIndex + if (compact) 0 else 1
             } else if (compact) 0 else 1)
         }
