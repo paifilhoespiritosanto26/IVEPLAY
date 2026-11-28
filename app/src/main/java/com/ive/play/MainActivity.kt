@@ -248,6 +248,7 @@ class MainActivity : Activity() {
         val form = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         loginFields.addView(form)
         var xtream = false
+        var m3uLoading = false
         fun renderForm() {
             tabs.removeAllViews()
             form.removeAllViews()
@@ -334,6 +335,7 @@ class MainActivity : Activity() {
                     view.background = shape(if (focused) gold else orange)
                 }
                 setOnClickListener {
+                    if (m3uLoading) return@setOnClickListener
                     if (xtream) {
                         val host = server.text.toString().trim().trimEnd('/')
                         val username = user!!.text.toString().trim()
@@ -350,14 +352,18 @@ class MainActivity : Activity() {
                         else if (!validUrl(url)) toast("Informe uma URL M3U HTTP ou HTTPS válida")
                         else {
                             val keepConnected = keep.isChecked
-                            showConnectionStatus("Conectando ao servidor e lendo canais...")
+                            m3uLoading = true
+                            showConnectionStatus("Conectando ao servidor e baixando lista...")
                             thread {
                                 try {
                                     val body = download(url)
                                     runOnUiThread { showConnectionStatus("Lista recebida. Organizando canais...") }
                                     val found = parseM3u(body)
                                     runOnUiThread {
-                                        if (found.isEmpty()) showConnectionStatus(m3uFailureReason(body), true)
+                                        if (found.isEmpty()) {
+                                            m3uLoading = false
+                                            showConnectionStatus(m3uFailureReason(body), true)
+                                        }
                                         else {
                                             xtreamSession = null
                                             items.clear()
@@ -368,6 +374,7 @@ class MainActivity : Activity() {
                                     }
                                 } catch (e: Exception) {
                                     runOnUiThread {
+                                        m3uLoading = false
                                         showConnectionStatus(connectionMessage(e), true)
                                     }
                                 }
