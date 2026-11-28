@@ -591,7 +591,7 @@ class MainActivity : Activity() {
             preview.addView(text(entry.name,18f,true,orange))
             val view = PlayerView(this).apply { useController = true; controllerShowTimeoutMs = 4000 }
             preview.addView(view, LinearLayout.LayoutParams(-1,dp(180)))
-            view.post { if (view.isAttachedToWindow && view.width > 0) { view.layoutParams = view.layoutParams.apply { height = view.width * 9 / 16 } } }
+            view.post { if (view.isAttachedToWindow && view.width > 0) { view.layoutParams = view.layoutParams.apply { this.height = view.width * 9 / 16 } } }
             try {
                 player = ExoPlayer.Builder(this).build().also { view.player = it; it.setMediaItem(MediaItem.fromUri(entry.url)); it.prepare(); it.playWhenReady = true }
                 history.remove(entry.url); history.add(0,entry.url)
