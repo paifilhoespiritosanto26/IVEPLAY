@@ -1001,7 +1001,7 @@ class MainActivity : Activity() {
         is java.io.FileNotFoundException -> "A lista não foi encontrada no servidor (HTTP 404)."
         is java.io.IOException -> {
             val message = error.message.orEmpty()
-            val status = Regex("""HTTP (\\d{3})""").find(message)?.groupValues?.get(1)
+            val status = Regex("""HTTP (\d{3})""").find(message)?.groupValues?.get(1)
             if (status != null) "O servidor respondeu HTTP $status. Confira a lista e a autorização."
             else if (message.contains("retornou HTML", true)) "O servidor retornou uma página, não uma lista M3U."
             else "Falha ao baixar a lista. Verifique a conexão e tente novamente."
@@ -1026,7 +1026,7 @@ class MainActivity : Activity() {
     private fun download(link: String): String {
         val connection = (URL(link).openConnection() as HttpURLConnection).apply {
             connectTimeout = 12000
-            readTimeout = 20000
+            readTimeout = 45000
             instanceFollowRedirects = true
             setRequestProperty("Accept", "application/x-mpegURL, audio/x-mpegurl, text/plain, */*")
             setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android) IVEPLAY/2.0")
