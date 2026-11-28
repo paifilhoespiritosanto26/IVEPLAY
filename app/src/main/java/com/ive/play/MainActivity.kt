@@ -84,20 +84,22 @@ class MainActivity : Activity() {
     }
 
     private fun header(page: String) {
+        val compact = page in listOf("TV ao Vivo", "Filmes", "Séries", "Esportes", "Infantil")
+        val barHeight = if (compact) 36 else 48
         val bar = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
         val menuButton = text("☰", 28f, true, orange).apply {
             gravity = Gravity.CENTER
             setOnClickListener { drawerOpen = !drawerOpen; if (drawerOpen) showMenu() else navigate(currentPage) }
         }
-        bar.addView(menuButton, LinearLayout.LayoutParams(dp(48), dp(48)))
-        bar.addView(ImageView(this).apply { setImageResource(R.drawable.ive_logo); scaleType = ImageView.ScaleType.FIT_CENTER; contentDescription = "IVEPLAY" }, LinearLayout.LayoutParams(dp(90), dp(48)))
-        bar.addView(text("IVEPLAY", 23f, true, orange), LinearLayout.LayoutParams(0, dp(48), 1f))
+        bar.addView(menuButton, LinearLayout.LayoutParams(dp(barHeight), dp(barHeight)))
+        bar.addView(ImageView(this).apply { setImageResource(R.drawable.ive_logo); scaleType = ImageView.ScaleType.FIT_CENTER; contentDescription = "IVEPLAY" }, LinearLayout.LayoutParams(dp(90), dp(barHeight)))
+        bar.addView(text("IVEPLAY", 23f, true, orange), LinearLayout.LayoutParams(0, dp(barHeight), 1f))
         bar.addView(text("⌕", 30f, true).apply {
             gravity = Gravity.CENTER
             setOnClickListener { catalog("Buscar") }
-        }, LinearLayout.LayoutParams(dp(48), dp(48)))
+        }, LinearLayout.LayoutParams(dp(barHeight), dp(barHeight)))
         root.addView(bar)
-        if (page != "Início") {
+        if (page != "Início" && !compact) {
             root.addView(text(page, 24f, true).apply { setPadding(0, dp(10), 0, dp(12)) })
         }
     }
@@ -222,7 +224,7 @@ class MainActivity : Activity() {
                 isFocusable = true
                 setOnClickListener { catalog(page) }
             }
-            val icon = text(label.substringBefore(" "), 38f, true).apply {
+            val icon = text(label.substringBefore(" "), 48f, true).apply {
                 gravity = Gravity.CENTER
                 background = GradientDrawable().apply {
                     shape = GradientDrawable.OVAL
@@ -230,9 +232,9 @@ class MainActivity : Activity() {
                     setStroke(dp(1), color)
                 }
             }
-            tile.addView(icon, LinearLayout.LayoutParams(dp(82),dp(82)))
+            tile.addView(icon, LinearLayout.LayoutParams(dp(108),dp(108)))
             tile.addView(text(page,14f,true).apply { gravity = Gravity.CENTER; setPadding(0,dp(5),0,0) })
-            categoryRow.addView(tile,LinearLayout.LayoutParams(0,dp(118),1f))
+            categoryRow.addView(tile,LinearLayout.LayoutParams(0,dp(148),1f))
         }
         root.addView(categoryRow)
         gap(18)
@@ -431,9 +433,10 @@ class MainActivity : Activity() {
             setRequestProperty("User-Agent", "IVEPlay/0.1")
             setRequestProperty("Accept-Encoding", "gzip")
         }
-        val groups = try { categoryTask.get(3, java.util.concurrent.TimeUnit.SECONDS) } catch (_: Exception) { emptyMap<String, String>() }
-                            try {
+        val wantedFields = setOf("name","category_id","series_id","stream_id","container_extension","stream_icon","cover","plot")
+        try {
             val input = connection.inputStream
+            val groups = try { categoryTask.get(2, java.util.concurrent.TimeUnit.SECONDS) } catch (_: Exception) { emptyMap<String, String>() }
             val decoded = if (connection.contentEncoding.equals("gzip", true)) java.util.zip.GZIPInputStream(input) else input
             android.util.JsonReader(decoded.reader(Charsets.UTF_8)).use { reader ->
                 reader.beginArray()
@@ -443,7 +446,7 @@ class MainActivity : Activity() {
                     reader.beginObject()
                     while (reader.hasNext()) {
                         val key = reader.nextName()
-                        if (key in setOf("name","category_id","series_id","stream_id","container_extension","stream_icon","cover","plot") && reader.peek() in listOf(android.util.JsonToken.STRING,android.util.JsonToken.NUMBER)) obj.put(key,reader.nextString()) else reader.skipValue()
+                        if (key in wantedFields && (reader.peek() == android.util.JsonToken.STRING || reader.peek() == android.util.JsonToken.NUMBER)) obj.put(key,reader.nextString()) else reader.skipValue()
                     }
                     reader.endObject()
                                 val name = obj.optString("name", "Conteúdo")
@@ -486,7 +489,7 @@ class MainActivity : Activity() {
         thread {
             try {
                 val result = boundedCatalog(action, host, credentials.substringBefore('/'), credentials.substringAfter('/'), 60L)
-                val sorted = result.sortedBy { channelSortKey(it.name) }
+                val sorted = result.map { channelSortKey(it.name) to it }.sortedBy { it.first }.map { it.second }
                 runOnUiThread {
                     if (catalogSession != session || isFinishing || isDestroyed) return@runOnUiThread
                     retryingKinds.remove(kind)
@@ -600,7 +603,7 @@ class MainActivity : Activity() {
 
     private fun splitCatalog(page: String) {
         begin(page, fixedPanel = true)
-        root.setPadding(dp(16), dp(12), dp(16), dp(8))
+        root.setPadding(dp(16), dp(6), dp(16), dp(8))
         val kind = if (page in listOf("Esportes", "Infantil")) "TV ao Vivo" else page
         if (kind in pendingKinds) {
             root.addView(text(if (kind in retryingKinds) "Carregando $kind..." else "Selecione carregar para acessar $kind.", 16f, true, orange))
@@ -610,6 +613,14 @@ class MainActivity : Activity() {
             return
         }
         val search = field("Buscar por nome ou categoria")
+        val searchRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        root.removeView(search)
+        searchRow.addView(text(page, 18f, true), LinearLayout.LayoutParams(0, dp(34), 1f))
+        search.textSize = 12f
+        search.setPadding(dp(10), 0, dp(10), 0)
+        search.minHeight = 0
+        searchRow.addView(search, LinearLayout.LayoutParams(0, dp(32), 1.6f))
+        root.addView(searchRow, LinearLayout.LayoutParams(-1, dp(36)).apply { bottomMargin = dp(4) })
         val columns = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         root.addView(columns, LinearLayout.LayoutParams(-1, 0, 1f))
         fun pane(weight: Float): LinearLayout {
@@ -627,7 +638,7 @@ class MainActivity : Activity() {
         val groups = pane(1.2f)
         val titles = pane(1.7f)
         val preview = pane(2.4f)
-        val source = filtered(page).distinctBy { if (it.url.isNotBlank()) it.url else it.kind + ":" + it.seriesId }.sortedBy { channelSortKey(it.name) }
+        val source = filtered(page).distinctBy { if (it.url.isNotBlank()) it.url else it.kind + ":" + it.seriesId }.map { channelSortKey(it.name) to it }.sortedBy { it.first }.map { it.second }
         var selected: String? = null
         var request = 0
         var limit = 40
