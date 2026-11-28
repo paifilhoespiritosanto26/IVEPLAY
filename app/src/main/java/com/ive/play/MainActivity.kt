@@ -218,8 +218,8 @@ class MainActivity : Activity() {
         } else {
             LinearLayout.LayoutParams(-1, -2)
         })
-        branding.addView(logo, LinearLayout.LayoutParams(-1, dp(if (shortLandscape) 80 else 110)))
-        branding.addView(text("IVEPLAY", if (shortLandscape) 24f else 32f, true, gold).apply {
+        branding.addView(logo, LinearLayout.LayoutParams(-1, dp(if (shortLandscape) 54 else 90)))
+        branding.addView(text("IVEPLAY", if (shortLandscape) 20f else 28f, true, gold).apply {
             gravity = Gravity.CENTER
         })
         branding.addView(text("Seu entretenimento em um só lugar", 13f, false, muted).apply {
@@ -228,7 +228,7 @@ class MainActivity : Activity() {
         })
         val loginFields = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            if (shortLandscape) setPadding(dp(12), dp(4), dp(4), dp(4))
+            if (shortLandscape) setPadding(dp(8), dp(2), dp(2), dp(2))
             else setPadding(0, dp(20), 0, 0)
         }
         val formScroll = ScrollView(this).apply {
@@ -237,7 +237,7 @@ class MainActivity : Activity() {
         }
         // Use the actual landscape height instead of a fixed 320dp form.
         // This leaves the sign-in button reachable on smaller Android phones.
-        val availableFormHeight = (resources.configuration.screenHeightDp - 44).coerceAtLeast(180)
+        val availableFormHeight = (resources.configuration.screenHeightDp - 30).coerceAtLeast(180)
         loginColumns.addView(formScroll, if (shortLandscape) {
             LinearLayout.LayoutParams(0, dp(availableFormHeight), 1.5f)
         } else {
@@ -252,7 +252,7 @@ class MainActivity : Activity() {
             tabs.removeAllViews()
             form.removeAllViews()
             listOf("Xtream Codes" to true, "Lista M3U" to false).forEach { (label, mode) ->
-                tabs.addView(text(label, 15f, true, if (xtream == mode) Color.BLACK else Color.WHITE).apply {
+                tabs.addView(text(label, 13f, true, if (xtream == mode) Color.BLACK else Color.WHITE).apply {
                     gravity = Gravity.CENTER
                     background = shape(if (xtream == mode) orange else panel)
                     isFocusable = true
@@ -269,7 +269,7 @@ class MainActivity : Activity() {
                             formScroll.scrollTo(0, 0)
                         }
                     }
-                }, LinearLayout.LayoutParams(0, dp(48), 1f))
+                }, LinearLayout.LayoutParams(0, dp(38), 1f))
             }
             fun input(hint: String, secret: Boolean = false): EditText {
                 val v = EditText(this).apply {
@@ -294,7 +294,7 @@ class MainActivity : Activity() {
                     isFocusable = true
                     contentDescription = hint
                 }
-                form.addView(v, LinearLayout.LayoutParams(-1, dp(50)).apply { topMargin = dp(12) })
+                form.addView(v, LinearLayout.LayoutParams(-1, dp(40)).apply { topMargin = dp(7) })
                 return v
             }
             val listName = if (!xtream) input("Nome da lista").apply {
@@ -324,7 +324,7 @@ class MainActivity : Activity() {
                 connectionStatus.setTextColor(if (failure) Color.rgb(255, 112, 112) else gold)
                 connectionStatus.visibility = View.VISIBLE
             }
-            form.addView(text("ENTRAR", 17f, true, Color.BLACK).apply {
+            form.addView(text("ENTRAR", 15f, true, Color.BLACK).apply {
                 gravity = Gravity.CENTER
                 background = shape(orange)
                 isFocusable = true
@@ -374,7 +374,7 @@ class MainActivity : Activity() {
                         }
                     }
                 }
-            }, LinearLayout.LayoutParams(-1, dp(54)).apply { topMargin = dp(12) })
+            }, LinearLayout.LayoutParams(-1, dp(42)).apply { topMargin = dp(8) })
         }
         renderForm()
     }
