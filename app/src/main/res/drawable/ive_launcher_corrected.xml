@@ -1,0 +1,12 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="192dp" android:height="192dp" android:viewportWidth="192" android:viewportHeight="192">
+<path android:fillColor="#08090C" android:pathData="M0,0H192V192H0Z"/>
+<path android:fillColor="#FF8019" android:pathData="M27,8H165Q184,8 184,27V165Q184,184 165,184H27Q8,184 8,165V27Q8,8 27,8Z"/>
+<path android:fillColor="#101116" android:pathData="M27,13H165Q179,13 179,27V165Q179,179 165,179H27Q13,179 13,165V27Q13,13 27,13Z"/>
+<path android:fillColor="#F2F4F7" android:pathData="M60,36Q60,28 70,28L139,69Q148,75 139,81L70,122Q60,128 60,116Z"/>
+<path android:fillColor="#FF8618" android:pathData="M74,47L74,105L124,76Z"/>
+<!-- IVE: three distinct, readable glyphs -->
+<path android:fillColor="#FFAD32" android:pathData="M22,137H28V161H22Z M33,137H39L44,154L49,137H55L47,161H41Z M60,137H77V142H66V146H75V151H66V156H77V161H60Z"/>
+<!-- PLAY: four distinct, readable glyphs -->
+<path android:fillColor="#F1F2F4" android:fillType="evenOdd" android:pathData="M82,137H95Q101,137 101,145Q101,153 95,153H88V161H82Z M88,142V148H94Q95,148 95,145Q95,142 94,142Z M106,137H112V156H122V161H106Z M126,161L133,137H140L147,161H141L139,155H132L130,161Z M134,150H138L136,142Z M149,137H156L160,146L164,137H171L163,152V161H157V152Z"/>
+<path android:fillColor="#FF851A" android:pathData="M39,168Q96,176 153,168L153,171Q96,181 39,171Z"/>
+</vector>
