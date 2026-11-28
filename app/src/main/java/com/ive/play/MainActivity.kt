@@ -332,32 +332,52 @@ class MainActivity : Activity() {
             }
             val u = URLEncoder.encode(username, "UTF-8")
             val p = URLEncoder.encode(password, "UTF-8")
-            val found = mutableListOf<MediaEntry>()
-            val actions = listOf("get_live_streams", "get_vod_streams", "get_series")
             val keep = remember.isChecked
             loading = true
-            progress.progress = 0; progress.visibility = View.VISIBLE
-            status.text = "Conectando ao servidor..."
+            progress.isIndeterminate = true
+            progress.visibility = View.VISIBLE
+            status.text = "Conectando e carregando canais..."
             thread {
                 try {
-                    val failures = mutableListOf<String>()
-                    actions.forEachIndexed { index, action ->
-                        val label = when(action) { "get_live_streams" -> "Canais"; "get_vod_streams" -> "Filmes"; else -> "Séries" }
-                        runOnUiThread { progress.progress = index; status.text = "Carregando $label... (${index+1}/3)" }
-                        try {
-                            found.addAll(boundedCatalog(action, host, u, p, if (action == "get_series") 25L else 45L))
-                        } catch (e: Exception) { failures.add("$label: " + when(if (e is java.util.concurrent.ExecutionException) e.cause else e) { is java.net.SocketTimeoutException, is java.util.concurrent.TimeoutException -> "tempo limite"; is java.net.UnknownHostException -> "servidor não encontrado"; else -> "resposta indisponível" }) }
+                    val api = "$host/player_api.php?username=$u&password=$p&action=get_live_streams"
+                    val found = JSONArray(download(api, 12000, 20000, "IVEPlay/0.1"))
+                    val channels = mutableListOf<MediaEntry>()
+                    for (i in 0 until found.length()) {
+                        val x = found.optJSONObject(i) ?: continue
+                        val id = x.optString("stream_id")
+                        if (id.isNotBlank()) channels.add(MediaEntry(x.optString("name","Canal"),"$host/live/$u/$p/$id.ts",x.optString("category_id","TV ao Vivo"),"TV ao Vivo",streamId = id))
                     }
-                    val sorted = found.sortedWith(compareBy<MediaEntry> { channelSortKey(it.name) }.thenBy { it.name.lowercase(java.util.Locale.ROOT) })
+                    val sorted = channels.sortedBy { channelSortKey(it.name) }
                     runOnUiThread {
                         loading = false
-                        progress.progress = 3
+                        progress.visibility = View.GONE
                         if (!status.isAttachedToWindow || isFinishing || isDestroyed) return@runOnUiThread
-                        status.text = if (found.isEmpty()) failures.joinToString(" • ").ifBlank { "Catálogo vazio. Confira seu acesso." } else "Catálogo carregado"
-                        if (found.isEmpty()) toast("Não foi possível carregar o catálogo. Confira o acesso.")
-                        else { if (keep && remember.isChecked) { try { saveLogin(host, username, password) } catch (_: Exception) { forgetLogin(); toast("Não foi possível salvar o acesso") } } else forgetLogin(); apiBase = "$host/player_api.php?username=$u&password=$p"; streamBase = host; streamCredentials = "$u/$p"; catalogSession++; pendingKinds.clear(); retryingKinds.clear(); if (failures.any { it.startsWith("Séries:") }) pendingKinds.add("Séries"); if (failures.any { it.startsWith("Filmes:") }) pendingKinds.add("Filmes"); if (failures.any { it.startsWith("Canais:") }) pendingKinds.add("TV ao Vivo"); items.clear(); items.addAll(sorted); toast("${items.size} itens carregados" + if (failures.isNotEmpty()) ". Algumas categorias falharam." else ""); home() }
+                        if (sorted.isEmpty()) { status.text = "Nenhum canal disponível. Confira o acesso."; return@runOnUiThread }
+                        if (keep && remember.isChecked) { try { saveLogin(host, username, password) } catch (_: Exception) { forgetLogin() } } else forgetLogin()
+                        apiBase = "$host/player_api.php?username=$u&password=$p"
+                        streamBase = host; streamCredentials = "$u/$p"
+                        catalogSession++; pendingKinds.clear(); retryingKinds.clear()
+                        pendingKinds.addAll(listOf("Filmes","Séries"))
+                        items.clear(); items.addAll(sorted)
+                        home()
+                        val session = catalogSession
+                        thread {
+                            try {
+                                val categories = JSONArray(download("$host/player_api.php?username=$u&password=$p&action=get_live_categories",5000,7000))
+                                val names = mutableMapOf<String,String>()
+                                for (i in 0 until categories.length()) {
+                                    val c = categories.optJSONObject(i) ?: continue
+                                    names[c.optString("category_id")] = c.optString("category_name")
+                                }
+                                runOnUiThread {
+                                    if (session != catalogSession || isDestroyed) return@runOnUiThread
+                                    for (i in items.indices) if (items[i].kind == "TV ao Vivo") items[i] = items[i].copy(group = names[items[i].group]?.ifBlank { items[i].group } ?: items[i].group)
+                                    if (currentPage == "Início" && player == null) home()
+                                }
+                            } catch (_: Exception) {}
+                        }
                     }
-                } catch (e: Exception) { runOnUiThread { loading = false; progress.visibility = View.GONE; status.text = "Falha na conexão. Tente novamente."; toast("Erro ao carregar catálogo") } }
+                } catch (_: Exception) { runOnUiThread { loading = false; progress.visibility = View.GONE; status.text = "Falha na conexão ou resposta inválida. Tente novamente." } }
             }
         }
         val enter = root.getChildAt(root.childCount - 1)
@@ -441,12 +461,12 @@ class MainActivity : Activity() {
 
     private fun validUrl(value: String) = value.startsWith("https://", true) || value.startsWith("http://", true)
 
-    private fun download(link: String, connectMs: Int = 12000, readMs: Int = 20000): String {
+    private fun download(link: String, connectMs: Int = 12000, readMs: Int = 20000, agent: String = "IVEPLAY/2.0"): String {
         val connection = (URL(link).openConnection() as HttpURLConnection).apply {
             connectTimeout = connectMs
             readTimeout = readMs
             instanceFollowRedirects = true
-            setRequestProperty("User-Agent", "IVEPLAY/2.0")
+            setRequestProperty("User-Agent", agent)
         }
         return try { connection.inputStream.bufferedReader().use { it.readText() } }
         finally { connection.disconnect() }
@@ -471,7 +491,7 @@ class MainActivity : Activity() {
         begin(page)
         val kind = if (page == "Esportes") "TV ao Vivo" else page
         if (kind in pendingKinds) {
-            root.addView(text(if (kind in retryingKinds) "Carregando $kind..." else "$kind não carregado. Tente novamente.", 16f, true, orange))
+            root.addView(text(if (kind in retryingKinds) "Carregando $kind..." else "Selecione carregar para acessar $kind.", 16f, true, orange))
             button("CARREGAR " + kind.uppercase(java.util.Locale.ROOT)) { retryCatalog(kind); splitCatalog(page) }
             return
         }
