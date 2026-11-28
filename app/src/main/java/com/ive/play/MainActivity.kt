@@ -366,7 +366,12 @@ class MainActivity : Activity() {
                             showConnectionStatus("Conectando ao servidor e baixando lista...")
                             thread {
                                 try {
-                                    val body = download(url)
+                                    val body = download(url) { bytes ->
+                                        runOnUiThread {
+                                            val size = if (bytes > 0) " (${bytes / 1024} KB previstos)" else ""
+                                            showConnectionStatus("Servidor respondeu. Baixando lista$size...")
+                                        }
+                                    }
                                     runOnUiThread {
                                         showConnectionStatus("Lista recebida (${body.length} caracteres). Organizando canais...")
                                     }
@@ -1035,7 +1040,7 @@ class MainActivity : Activity() {
         }
     }
 
-    private fun download(link: String): String {
+    private fun download(link: String, onHeaders: ((Int) -> Unit)? = null): String {
         val connection = (URL(link).openConnection() as HttpURLConnection).apply {
             connectTimeout = 12000
             readTimeout = 45000
@@ -1047,6 +1052,7 @@ class MainActivity : Activity() {
         return try {
             val status = connection.responseCode
             if (status !in 200..299) throw java.io.IOException("Servidor respondeu HTTP $status")
+            onHeaders?.invoke(connection.contentLength)
             val contentType = connection.contentType.orEmpty()
             val stream = connection.inputStream
             val encoding = connection.contentEncoding.orEmpty()
