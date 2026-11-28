@@ -354,6 +354,7 @@ class MainActivity : Activity() {
                             thread {
                                 try {
                                     val body = download(url)
+                                    runOnUiThread { showConnectionStatus("Lista recebida. Organizando canais...") }
                                     val found = parseM3u(body)
                                     runOnUiThread {
                                         if (found.isEmpty()) showConnectionStatus(m3uFailureReason(body), true)
@@ -1012,12 +1013,17 @@ class MainActivity : Activity() {
             readTimeout = 20000
             instanceFollowRedirects = true
             setRequestProperty("Accept", "application/x-mpegURL, audio/x-mpegurl, text/plain, */*")
-            setRequestProperty("User-Agent", "IVEPLAY/2.0")
+            setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android) IVEPLAY/2.0")
+            setRequestProperty("Accept-Encoding", "gzip")
         }
         return try {
             val status = connection.responseCode
             if (status !in 200..299) throw java.io.IOException("Servidor respondeu HTTP $status")
-            connection.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
+            val stream = connection.inputStream
+            val decoded = if (connection.contentEncoding?.contains("gzip", true) == true) {
+                java.util.zip.GZIPInputStream(stream)
+            } else stream
+            decoded.bufferedReader(Charsets.UTF_8).use { it.readText() }
         }
         finally { connection.disconnect() }
     }
