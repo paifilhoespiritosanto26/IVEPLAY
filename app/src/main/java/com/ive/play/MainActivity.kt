@@ -357,7 +357,9 @@ class MainActivity : Activity() {
                             thread {
                                 try {
                                     val body = download(url)
-                                    runOnUiThread { showConnectionStatus("Lista recebida. Organizando canais...") }
+                                    runOnUiThread {
+                                        showConnectionStatus("Lista recebida (${body.length} caracteres). Organizando canais...")
+                                    }
                                     val found = parseM3u(body)
                                     runOnUiThread {
                                         if (found.isEmpty()) {
