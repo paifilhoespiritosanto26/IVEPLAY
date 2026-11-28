@@ -36,7 +36,7 @@ class MainActivity : Activity() {
     private var streamBase = ""
     private var streamCredentials = ""
 
-    data class MediaEntry(val name: String, val url: String, val group: String, val kind: String = "TV ao Vivo", val seriesId: String = "", val streamId: String = "")
+    data class MediaEntry(val name: String, val url: String, val group: String, val kind: String = "TV ao Vivo", val seriesId: String = "", val streamId: String = "", val artwork: String = "", val description: String = "")
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -410,10 +410,10 @@ class MainActivity : Activity() {
                                     "get_live_streams" -> result.add(MediaEntry(name, "$host/live/$u/$p/$id.ts", group, "TV ao Vivo", streamId = id))
                                     "get_vod_streams" -> {
                                         val ext = obj.optString("container_extension", "mp4").ifBlank { "mp4" }
-                                        result.add(MediaEntry(name, "$host/movie/$u/$p/$id.$ext", group, "Filmes"))
+                                        result.add(MediaEntry(name, "$host/movie/$u/$p/$id.$ext", group, "Filmes", artwork = obj.optString("stream_icon"), description = obj.optString("plot")))
                                     }
                                     // Series require selecting a season/episode; don't invent a playback URL.
-                                    "get_series" -> result.add(MediaEntry(name, "", group, "Séries", id))
+                                    "get_series" -> result.add(MediaEntry(name, "", group, "Séries", id, artwork = obj.optString("cover"), description = obj.optString("plot")))
                                 }
                             }
         return result
@@ -489,6 +489,54 @@ class MainActivity : Activity() {
         else -> items.filter { it.kind == page }
     }
 
+    private val artCache = object : android.util.LruCache<String, android.graphics.Bitmap>(24 * 1024 * 1024) { override fun sizeOf(key: String, value: android.graphics.Bitmap): Int = value.byteCount }
+    private val artExecutor = java.util.concurrent.Executors.newFixedThreadPool(2)
+
+    private fun artwork(entry: MediaEntry, parent: LinearLayout, height: Int = 120) {
+        if (!validUrl(entry.artwork)) return
+        val url = entry.artwork
+        val view = ImageView(this).apply {
+            scaleType = ImageView.ScaleType.FIT_CENTER
+            contentDescription = "Capa: " + entry.name
+            setBackgroundColor(panel)
+        }
+        parent.addView(view, LinearLayout.LayoutParams(-1,dp(height)))
+        artCache.get(url)?.let { view.setImageBitmap(it); return }
+        artExecutor.execute {
+            try {
+                val connection = URL(url).openConnection() as HttpURLConnection
+                connection.connectTimeout = 5000
+                connection.readTimeout = 7000
+                val bitmap = try {
+                    connection.inputStream.use { input ->
+                        val data = java.io.ByteArrayOutputStream()
+                        val buffer = ByteArray(8192)
+                        var total = 0
+                        while (true) {
+                            val n = input.read(buffer)
+                            if (n < 0) break
+                            total += n
+                            if (total > 4 * 1024 * 1024) throw java.io.IOException("Imagem muito grande")
+                            data.write(buffer,0,n)
+                        }
+                        val bytes = data.toByteArray()
+                        val opts = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                        android.graphics.BitmapFactory.decodeByteArray(bytes,0,bytes.size,opts)
+                        var sample = 1
+                        while (opts.outWidth / sample > 600 || opts.outHeight / sample > 800) sample *= 2
+                        opts.inJustDecodeBounds = false
+                        opts.inSampleSize = sample
+                        android.graphics.BitmapFactory.decodeByteArray(bytes,0,bytes.size,opts)
+                    }
+                } finally { connection.disconnect() }
+                if (bitmap != null) {
+                    artCache.put(url,bitmap)
+                    runOnUiThread { if (view.isAttachedToWindow && !isDestroyed) view.setImageBitmap(bitmap) }
+                }
+            } catch (_: Exception) {}
+        }
+    }
+
     private fun splitCatalog(page: String) {
         begin(page)
         val kind = if (page == "Esportes") "TV ao Vivo" else page
@@ -537,6 +585,7 @@ class MainActivity : Activity() {
                 while(history.size > 100) history.removeAt(history.lastIndex)
                 getPreferences(MODE_PRIVATE).edit().putString("history",history.joinToString("\n")).apply()
             } catch (_: Exception) { toast("Não foi possível reproduzir") }
+            if (entry.description.isNotBlank()) preview.addView(text(entry.description,13f,false,muted))
             cell(preview,"AMPLIAR PLAYER") { play(entry) }
             cell(preview,if(entry.url in favorites) "★ Remover favorito" else "☆ Favoritar") {
                 if (!favorites.add(entry.url)) favorites.remove(entry.url)
@@ -546,7 +595,17 @@ class MainActivity : Activity() {
         }
         fun choose(entry: MediaEntry) {
             val token = ++request
-            if (entry.url.isNotBlank()) { start(entry); return }
+            if (entry.url.isNotBlank()) {
+                if (entry.kind == "Filmes") {
+                    player?.release(); player = null
+                    preview.removeAllViews()
+                    preview.addView(text(entry.name,18f,true,orange))
+                    artwork(entry,preview,150)
+                    if (entry.description.isNotBlank()) preview.addView(text(entry.description,13f,false,muted))
+                    cell(preview,"▶ ASSISTIR") { start(entry) }
+                } else start(entry)
+                return
+            }
             player?.release(); player = null
             preview.removeAllViews()
             preview.addView(text("Carregando temporadas...",16f,true,orange))
@@ -563,6 +622,8 @@ class MainActivity : Activity() {
                         if (token != request || !preview.isAttachedToWindow) return@runOnUiThread
                         preview.removeAllViews()
                         preview.addView(text(entry.name,18f,true,orange))
+                        artwork(entry,preview,110)
+                        if (entry.description.isNotBlank()) preview.addView(text(entry.description,13f,false,muted))
                         if (seasons.isEmpty()) preview.addView(text("Nenhum episódio disponível."))
                         seasons.forEach { season ->
                             cell(preview,"Temporada $season") {
@@ -680,7 +741,7 @@ class MainActivity : Activity() {
         button("INÍCIO", panel) { home() }
     }
 
-    override fun onDestroy() { player?.release(); player = null; super.onDestroy() }
+    override fun onDestroy() { artExecutor.shutdownNow(); artCache.evictAll(); player?.release(); player = null; super.onDestroy() }
     @Deprecated("Deprecated in Java")
     override fun onBackPressed() { if (player != null) home() else if (currentPage != "Início") home() else super.onBackPressed() }
 }
