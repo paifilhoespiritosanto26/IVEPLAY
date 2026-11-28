@@ -1063,7 +1063,17 @@ class MainActivity : Activity() {
             } catch (_: Exception) {
                 Charsets.UTF_8
             }
-            decoded.bufferedReader(charset).use { it.readText() }
+            java.io.BufferedInputStream(decoded).use { input ->
+                input.mark(4)
+                val prefix = ByteArray(3)
+                val read = input.read(prefix)
+                val utf8Bom = read == 3 &&
+                    prefix[0] == 0xEF.toByte() &&
+                    prefix[1] == 0xBB.toByte() &&
+                    prefix[2] == 0xBF.toByte()
+                if (!utf8Bom) input.reset()
+                input.bufferedReader(if (utf8Bom) Charsets.UTF_8 else charset).use { it.readText() }
+            }
         }
         finally { connection.disconnect() }
     }
