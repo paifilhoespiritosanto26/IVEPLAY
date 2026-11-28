@@ -589,8 +589,9 @@ class MainActivity : Activity() {
             player?.release(); player = null
             preview.removeAllViews()
             preview.addView(text(entry.name,18f,true,orange))
-            val view = PlayerView(this).apply { useController = true }
+            val view = PlayerView(this).apply { useController = true; controllerShowTimeoutMs = 4000 }
             preview.addView(view, LinearLayout.LayoutParams(-1,dp(180)))
+            view.post { if (view.isAttachedToWindow && view.width > 0) { view.layoutParams = view.layoutParams.apply { height = view.width * 9 / 16 } } }
             try {
                 player = ExoPlayer.Builder(this).build().also { view.player = it; it.setMediaItem(MediaItem.fromUri(entry.url)); it.prepare(); it.playWhenReady = true }
                 history.remove(entry.url); history.add(0,entry.url)
@@ -598,7 +599,7 @@ class MainActivity : Activity() {
                 getPreferences(MODE_PRIVATE).edit().putString("history",history.joinToString("\n")).apply()
             } catch (_: Exception) { toast("Não foi possível reproduzir") }
             if (entry.description.isNotBlank()) preview.addView(text(entry.description,13f,false,muted))
-            cell(preview,"AMPLIAR PLAYER") { play(entry) }
+            cell(preview,"⛶ TELA CHEIA") { play(entry) }
             cell(preview,if(entry.url in favorites) "★ Remover favorito" else "☆ Favoritar") {
                 if (!favorites.add(entry.url)) favorites.remove(entry.url)
                 getPreferences(MODE_PRIVATE).edit().putStringSet("favorites",favorites.toSet()).apply()
@@ -607,17 +608,7 @@ class MainActivity : Activity() {
         }
         fun choose(entry: MediaEntry) {
             val token = ++request
-            if (entry.url.isNotBlank()) {
-                if (entry.kind == "Filmes") {
-                    player?.release(); player = null
-                    preview.removeAllViews()
-                    preview.addView(text(entry.name,18f,true,orange))
-                    artwork(entry,preview,150)
-                    if (entry.description.isNotBlank()) preview.addView(text(entry.description,13f,false,muted))
-                    cell(preview,"▶ ASSISTIR") { start(entry) }
-                } else start(entry)
-                return
-            }
+            if (entry.url.isNotBlank()) { start(entry); return }
             player?.release(); player = null
             preview.removeAllViews()
             preview.addView(text("Carregando temporadas...",16f,true,orange))
