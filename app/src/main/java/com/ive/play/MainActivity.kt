@@ -143,6 +143,8 @@ class MainActivity : Activity() {
         }
     }
 
+    private val epgExecutor = java.util.concurrent.Executors.newFixedThreadPool(2)
+
     private fun home() {
         begin("Início")
         val logo = ImageView(this).apply {
@@ -174,12 +176,12 @@ class MainActivity : Activity() {
                 isFocusable = true
                 setOnClickListener { play(entry) }
             }
-            row.addView(text("⚽", 27f, true, orange).apply { gravity = Gravity.CENTER })
+            if (validUrl(entry.artwork)) artwork(entry,row,48) else row.addView(text("⚽", 27f, true, orange).apply { gravity = Gravity.CENTER })
             val program = text("Programação indisponível", 13f, true).apply { maxLines = 3 }
             row.addView(program)
             row.addView(text("▶  " + entry.name, 13f, false, muted))
-            sportStrip.addView(row, LinearLayout.LayoutParams(dp(148),dp(126)).apply { rightMargin = dp(9) })
-            if (api.isNotBlank() && entry.streamId.isNotBlank()) thread {
+            sportStrip.addView(row, LinearLayout.LayoutParams(dp(148),dp(154)).apply { rightMargin = dp(9) })
+            if (api.isNotBlank() && entry.streamId.isNotBlank()) epgExecutor.execute {
                 try {
                     val id = URLEncoder.encode(entry.streamId, "UTF-8")
                     val json = org.json.JSONObject(download("$api&action=get_short_epg&stream_id=$id&limit=4"))
@@ -219,7 +221,7 @@ class MainActivity : Activity() {
                 isFocusable = true
                 setOnClickListener { catalog(page) }
             }
-            val icon = text(label.substringBefore(" "), 29f, true).apply {
+            val icon = text(label.substringBefore(" "), 38f, true).apply {
                 gravity = Gravity.CENTER
                 background = GradientDrawable().apply {
                     shape = GradientDrawable.OVAL
@@ -227,24 +229,34 @@ class MainActivity : Activity() {
                     setStroke(dp(1), color)
                 }
             }
-            tile.addView(icon, LinearLayout.LayoutParams(dp(62),dp(62)))
-            tile.addView(text(page,12f,true).apply { gravity = Gravity.CENTER; setPadding(0,dp(5),0,0) })
-            categoryRow.addView(tile,LinearLayout.LayoutParams(0,dp(96),1f))
+            tile.addView(icon, LinearLayout.LayoutParams(dp(82),dp(82)))
+            tile.addView(text(page,14f,true).apply { gravity = Gravity.CENTER; setPadding(0,dp(5),0,0) })
+            categoryRow.addView(tile,LinearLayout.LayoutParams(0,dp(118),1f))
         }
         root.addView(categoryRow)
         gap(18)
+        homeHighlights = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        root.addView(homeHighlights)
         if (items.isEmpty()) {
             root.addView(text("Conecte seu servidor autorizado para mostrar canais, filmes e séries.", 15f, false, muted))
             gap(12)
-
             button("ENTRAR COM XTREAM CODES") { xtreamLogin() }
-        } else {
-            listOf("TV ao Vivo", "Filmes", "Séries").forEach { kind ->
-                val matching = items.filter { it.kind == kind }.take(8)
+        } else refreshHomeHighlights()
+        gap(20)
+        root.addView(text("Assista no celular, Android TV ou TV Box", 13f, false, muted).apply { gravity = Gravity.CENTER })
+    }
+
+    private var homeHighlights: LinearLayout? = null
+
+    private fun refreshHomeHighlights() {
+        val highlights = homeHighlights ?: return
+        highlights.removeAllViews()
+            listOf("TV ao Vivo", "Filmes", "Séries", "Esportes", "Infantil").forEach { kind ->
+                val matching = filtered(kind).take(8)
                 if (matching.isNotEmpty()) {
-                    gap(14)
-                    root.addView(text(if (kind == "TV ao Vivo") "Canais ao Vivo" else "$kind em Destaque", 20f, true))
-                    gap(8)
+                    highlights.addView(View(this), LinearLayout.LayoutParams(1,dp(14)))
+                    highlights.addView(text(if (kind == "TV ao Vivo") "Canais ao Vivo" else "$kind em Destaque", 20f, true))
+                    highlights.addView(View(this), LinearLayout.LayoutParams(1,dp(8)))
                     val strip = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
                     matching.forEach { entry ->
                         val card = LinearLayout(this).apply {
@@ -254,16 +266,13 @@ class MainActivity : Activity() {
                             background = shape(panel, 12, Color.rgb(69, 43, 34))
                             setOnClickListener { if (entry.kind == "Séries") catalog("Séries") else play(entry) }
                         }
-                        card.addView(text(if (kind == "TV ao Vivo") "▶" else "🎬", 29f, true, orange).apply { gravity = Gravity.CENTER })
+                        if (validUrl(entry.artwork)) artwork(entry,card,90) else card.addView(text(if (entry.kind == "TV ao Vivo") "▶" else "🎬", 29f, true, orange).apply { gravity = Gravity.CENTER })
                         card.addView(text(entry.name, 12f, true).apply { gravity = Gravity.CENTER; maxLines = 2 })
                         strip.addView(card, LinearLayout.LayoutParams(dp(130), dp(135)).apply { rightMargin = dp(9) })
                     }
-                    root.addView(HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false; addView(strip) })
+                    highlights.addView(HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false; addView(strip) })
                 }
             }
-        }
-        gap(20)
-        root.addView(text("Assista no celular, Android TV ou TV Box", 13f, false, muted).apply { gravity = Gravity.CENTER })
     }
 
     private fun settings() {
@@ -416,11 +425,26 @@ class MainActivity : Activity() {
             groups
         }
         thread { categoryTask.run() }
-        val body = download("$host/player_api.php?username=$u&password=$p&action=$action", 12000, 35000, "IVEPlay/0.1")
+        val connection = (URL("$host/player_api.php?username=$u&password=$p&action=$action").openConnection() as HttpURLConnection).apply {
+            connectTimeout = 12000; readTimeout = 35000
+            setRequestProperty("User-Agent", "IVEPlay/0.1")
+            setRequestProperty("Accept-Encoding", "gzip")
+        }
         val groups = try { categoryTask.get(3, java.util.concurrent.TimeUnit.SECONDS) } catch (_: Exception) { emptyMap<String, String>() }
-                            val array = JSONArray(body)
-                            for (i in 0 until array.length()) {
-                                val obj = array.optJSONObject(i) ?: continue
+                            try {
+            val input = connection.inputStream
+            val decoded = if (connection.contentEncoding.equals("gzip", true)) java.util.zip.GZIPInputStream(input) else input
+            android.util.JsonReader(decoded.reader(Charsets.UTF_8)).use { reader ->
+                reader.beginArray()
+                while (reader.hasNext()) {
+                    if (reader.peek() != android.util.JsonToken.BEGIN_OBJECT) { reader.skipValue(); continue }
+                    val obj = org.json.JSONObject()
+                    reader.beginObject()
+                    while (reader.hasNext()) {
+                        val key = reader.nextName()
+                        if (key in setOf("name","category_id","series_id","stream_id","container_extension","stream_icon","cover","plot") && reader.peek() in listOf(android.util.JsonToken.STRING,android.util.JsonToken.NUMBER)) obj.put(key,reader.nextString()) else reader.skipValue()
+                    }
+                    reader.endObject()
                                 val name = obj.optString("name", "Conteúdo")
                                 val group = groups[obj.optString("category_id")] ?: obj.optString("category_id", "Outros")
                                 val id = if (action == "get_series") obj.optString("series_id") else obj.optString("stream_id")
@@ -434,7 +458,10 @@ class MainActivity : Activity() {
                                     // Series require selecting a season/episode; don't invent a playback URL.
                                     "get_series" -> result.add(MediaEntry(name, "", group, "Séries", id, artwork = obj.optString("cover"), description = obj.optString("plot")))
                                 }
-                            }
+                }
+                reader.endArray()
+            }
+        } finally { connection.disconnect() }
         return result
     }
 
@@ -466,7 +493,7 @@ class MainActivity : Activity() {
                     items.removeAll { it.kind == kind }
                     items.addAll(sorted)
                     if (currentPage == kind || (kind == "TV ao Vivo" && currentPage in listOf("Esportes", "Infantil"))) splitCatalog(currentPage)
-                    else if (currentPage == "Início" && player == null) { /* Keep home stable while catalogs load. */ }
+                    else if (currentPage == "Início" && player == null) refreshHomeHighlights()
                     toast("${sorted.size} itens de $kind carregados")
                 }
             } catch (_: Exception) {
@@ -781,7 +808,7 @@ class MainActivity : Activity() {
         button("INÍCIO", panel) { home() }
     }
 
-    override fun onDestroy() { artExecutor.shutdownNow(); artCache.evictAll(); player?.release(); player = null; super.onDestroy() }
+    override fun onDestroy() { epgExecutor.shutdownNow(); artExecutor.shutdownNow(); artCache.evictAll(); player?.release(); player = null; super.onDestroy() }
     @Deprecated("Deprecated in Java")
     override fun onBackPressed() { if (player != null) home() else if (currentPage != "Início") home() else super.onBackPressed() }
 }
