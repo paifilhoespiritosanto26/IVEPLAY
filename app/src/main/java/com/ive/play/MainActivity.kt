@@ -499,8 +499,15 @@ class MainActivity : Activity() {
     }
 
     private fun channelSortKey(name: String): String {
-        val clean = name.trim()
-        return (if (clean.firstOrNull()?.isDigit() == true) "1" else "0") + normalizedName(clean)
+        // Ignore decorative prefixes, spaces and invisible formatting before classifying.
+        val clean = normalizedName(name).replace(Regex("^[^\\p{L}\\p{N}]+"), "")
+        val first = clean.firstOrNull()
+        val bucket = when {
+            first?.isLetter() == true -> "0"
+            first?.isDigit() == true -> "2"
+            else -> "1"
+        }
+        return bucket + clean
     }
 
     private fun normalizedName(clean: String): String = java.text.Normalizer.normalize(clean, java.text.Normalizer.Form.NFD)
@@ -688,7 +695,7 @@ class MainActivity : Activity() {
             groups.removeAllViews()
             groups.addView(text("Categorias",16f,true,orange))
             cell(groups,"Todos",selected == null) { selected = null; limit = 40; renderGroups(); renderTitles() }
-            source.map { it.group }.distinct().sortedWith(compareBy<String> { it.firstOrNull()?.isDigit() == true }.thenBy { channelSortKey(it) }).forEach { group ->
+            source.map { it.group }.distinct().sortedBy { channelSortKey(it) }.forEach { group ->
                 val label = if (group.isNotBlank() && group.all(Char::isDigit)) "Categoria $group" else group.ifBlank { "Outros" }
                 cell(groups,label,selected == group) { selected = group; limit = 40; renderGroups(); renderTitles() }
             }
