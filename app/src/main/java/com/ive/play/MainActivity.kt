@@ -69,6 +69,9 @@ class MainActivity : Activity() {
         player?.release()
         player = null
         currentPage = page
+        val tv = resources.configuration.uiMode and android.content.res.Configuration.UI_MODE_TYPE_MASK == android.content.res.Configuration.UI_MODE_TYPE_TELEVISION
+        val orientation = if (tv || page != "Xtream Codes") android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE else android.content.pm.ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+        if (requestedOrientation != orientation) requestedOrientation = orientation
         root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(16), dp(12), dp(16), dp(30))
@@ -411,7 +414,8 @@ class MainActivity : Activity() {
         begin(page)
         val search = field("Buscar por nome ou categoria")
         val columns = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        val height = (resources.displayMetrics.heightPixels - dp(160)).coerceAtLeast(dp(220))
+        val metrics = resources.displayMetrics
+        val height = (minOf(metrics.heightPixels, metrics.widthPixels) - dp(150)).coerceAtLeast(dp(180))
         root.addView(columns, LinearLayout.LayoutParams(-1, height))
         fun pane(weight: Float): LinearLayout {
             val content = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(5),dp(5),dp(5),dp(5)) }
