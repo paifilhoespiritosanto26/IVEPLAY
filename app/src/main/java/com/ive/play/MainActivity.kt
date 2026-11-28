@@ -59,6 +59,8 @@ class MainActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // Keep both login and automatic playlist restoration in landscape on phones.
+        requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
         favorites.addAll(getPreferences(MODE_PRIVATE).getStringSet("favorites", emptySet()) ?: emptySet())
         history.addAll(getPreferences(MODE_PRIVATE).getString("history", "")!!.split("\n").filter { it.isNotBlank() })
         val prefs = getPreferences(MODE_PRIVATE)
