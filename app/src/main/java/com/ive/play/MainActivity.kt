@@ -615,7 +615,7 @@ class MainActivity : Activity() {
         fun pane(weight: Float): LinearLayout {
             val content = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(5),dp(5),dp(5),dp(5)) }
             val scroll = ScrollView(this).apply {
-                addView(content, ScrollView.LayoutParams(-1, -2))
+                addView(content, android.widget.FrameLayout.LayoutParams(-1, -2))
                 isFillViewport = true
                 isVerticalScrollBarEnabled = true
                 isScrollbarFadingEnabled = false
