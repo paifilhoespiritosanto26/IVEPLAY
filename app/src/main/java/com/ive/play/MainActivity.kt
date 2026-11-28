@@ -648,7 +648,7 @@ class MainActivity : Activity() {
         gap(12)
         val channels = filtered("Esportes")
             .filter { it.kind == "TV ao Vivo" && it.url.isNotBlank() }
-            .sortedBy { it.name.trim().replace(Regex("""^\\d+[\\s._:|\\-]*"""), "").lowercase(java.util.Locale.ROOT) }
+            .sortedWith(compareBy<MediaEntry> { alphabetBucket(it.name) }.thenBy { channelOrderKey(it.name) })
         val search = field("Buscar canal esportivo")
         root.addView(text("Use a busca para encontrar canais pelo nome ou grupo.", 12f, false, muted))
         gap(8)
@@ -748,7 +748,7 @@ class MainActivity : Activity() {
         root.addView(text("Brasileirão • Champions League • principais ligas", 13f, false, muted))
         gap(10)
         val sportsChannels = filtered("Esportes").filter { it.kind == "TV ao Vivo" && it.url.isNotBlank() }
-            .sortedBy { it.name.lowercase(java.util.Locale.ROOT) }
+            .sortedWith(compareBy<MediaEntry> { alphabetBucket(it.name) }.thenBy { channelOrderKey(it.name) })
         if (sportsChannels.isNotEmpty()) {
             button("📺  CANAIS ESPORTIVOS DA MINHA LISTA (${sportsChannels.size})", panel) {
                 sportsChannelsPage()
@@ -1225,7 +1225,16 @@ class MainActivity : Activity() {
     private fun alphabetKey(name: String): String =
         java.text.Normalizer.normalize(name.trim(), java.text.Normalizer.Form.NFD)
             .replace(Regex("\\p{M}+"), "").lowercase(java.util.Locale.ROOT)
-    private fun alphabetBucket(name: String): Int = if (alphabetKey(name).firstOrNull()?.isLetter() == true) 0 else 1
+    private fun channelOrderKey(name: String): String = alphabetKey(name).dropWhile { !it.isLetterOrDigit() }
+    private fun alphabetBucket(name: String): Int = when {
+        channelOrderKey(name).firstOrNull()?.isLetter() == true -> 0
+        channelOrderKey(name).firstOrNull()?.isDigit() == true -> 2
+        else -> 1
+    }
+    private fun orderedChannels(entries: List<MediaEntry>): List<MediaEntry> =
+        entries.map { Triple(it, alphabetBucket(it.name), channelOrderKey(it.name)) }
+            .sortedWith(compareBy<Triple<MediaEntry,Int,String>> { it.second }.thenBy { it.third })
+            .map { it.first }
 
     private fun liveCatalog(section: String = "TV ao Vivo", prepared: List<MediaEntry>? = null) {
         if (prepared == null && section != "TV ao Vivo") {
@@ -1338,9 +1347,7 @@ class MainActivity : Activity() {
                 setOnClickListener { navigate(page) }
             })
         }
-        val channels = prepared ?: items.filter { it.kind == section }.sortedWith(
-            compareBy<MediaEntry> { alphabetBucket(it.name) }.thenBy { alphabetKey(it.name) }
-        )
+        val channels = prepared ?: orderedChannels(items.filter { it.kind == section })
                 val groups = channels.map { it.group.trim().ifBlank { "Outros" } }
             .distinctBy { it.lowercase() }.sortedWith(String.CASE_INSENSITIVE_ORDER)
         val groupCounts = channels.groupingBy { it.group.trim().ifBlank { "Outros" }.lowercase() }.eachCount()
@@ -1716,7 +1723,7 @@ class MainActivity : Activity() {
         if (origin == "Canais esportivos" && entry.kind == "TV ao Vivo") {
             val sportsList = filtered("Esportes")
                 .filter { it.kind == "TV ao Vivo" && it.url.isNotBlank() }
-                .sortedBy { it.name.lowercase(java.util.Locale.ROOT) }
+                .sortedWith(compareBy<MediaEntry> { alphabetBucket(it.name) }.thenBy { channelOrderKey(it.name) })
             val currentIndex = sportsList.indexOfFirst { it.url == entry.url }
             fun channelSwitch(label: String, offset: Int): TextView = text(label, 12f, true, gold).apply {
                 gravity = Gravity.CENTER
@@ -1742,7 +1749,7 @@ class MainActivity : Activity() {
         }
         val playbackLabel = if (origin == "Canais esportivos" && entry.kind == "TV ao Vivo") {
             val sportsList = filtered("Esportes").filter { it.kind == "TV ao Vivo" && it.url.isNotBlank() }
-                .sortedBy { it.name.lowercase(java.util.Locale.ROOT) }
+                .sortedWith(compareBy<MediaEntry> { alphabetBucket(it.name) }.thenBy { channelOrderKey(it.name) })
             val position = sportsList.indexOfFirst { it.url == entry.url }
             val count = if (position >= 0) " • ${position + 1}/${sportsList.size}" else ""
             "${entry.name}$count"
@@ -1790,7 +1797,7 @@ class MainActivity : Activity() {
             if (direction != 0) {
                 val sportsList = filtered("Esportes")
                     .filter { it.kind == "TV ao Vivo" && it.url.isNotBlank() }
-                    .sortedBy { it.name.lowercase(java.util.Locale.ROOT) }
+                    .sortedWith(compareBy<MediaEntry> { alphabetBucket(it.name) }.thenBy { channelOrderKey(it.name) })
                 val index = sportsList.indexOfFirst { it.url == currentPlayingUrl }
                 if (index >= 0 && sportsList.size > 1) {
                     val next = sportsList[(index + direction + sportsList.size) % sportsList.size]
