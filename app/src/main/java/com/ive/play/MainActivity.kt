@@ -77,8 +77,8 @@ class MainActivity : Activity() {
                 val found = parseM3u(body)
                 runOnUiThread {
                     if (found.isEmpty()) {
-                        toast(m3uFailureReason(body))
                         loginScreen()
+                        showRestoreError(m3uFailureReason(body))
                     } else {
                         xtreamSession = null
                         items.clear()
@@ -88,11 +88,19 @@ class MainActivity : Activity() {
                 }
             } catch (e: Exception) {
                 runOnUiThread {
-                    toast(connectionMessage(e))
                     loginScreen()
+                    showRestoreError(connectionMessage(e))
                 }
             }
         }
+    }
+
+    private fun showRestoreError(message: String) {
+        android.app.AlertDialog.Builder(this)
+            .setTitle("Não foi possível conectar à lista salva")
+            .setMessage(message)
+            .setPositiveButton("OK", null)
+            .show()
     }
 
     private fun saveM3uSession(name: String, url: String, keep: Boolean) {
