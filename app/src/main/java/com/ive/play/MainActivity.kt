@@ -1234,7 +1234,7 @@ class MainActivity : Activity() {
             val loadingRoot = root
             val snapshot = items.toList()
             thread {
-                val sorted = snapshot.filter { it.kind == section }.sortedWith(compareBy<MediaEntry> { alphabetBucket(it.name) }.thenBy { alphabetKey(it.name) })
+                val sorted = snapshot.filter { it.kind == section }.map { it to alphabetKey(it.name) }.sortedWith(compareBy<Pair<MediaEntry,String>> { if (it.second.firstOrNull()?.isLetter() == true) 0 else 1 }.thenBy { it.second }).map { it.first }
                 runOnUiThread { if (!isDestroyed && !isFinishing && root === loadingRoot) liveCatalog(section,sorted) }
             }
             return
@@ -1415,27 +1415,29 @@ class MainActivity : Activity() {
                 toast("Não foi possível abrir a pré-visualização")
             }
         }
+        var filterGeneration = 0
+        val catalogRoot = root
         fun refreshChannels() {
             val query = channelSearch.text.toString().trim()
-            val matches = channels.filter {
-                (selectedGroup == null || it.group.trim().ifBlank { "Outros" }
-                    .equals(selectedGroup, ignoreCase = true)) &&
-                    (query.isBlank() || it.name.contains(query, ignoreCase = true))
-            }
-            channelCount.text = "${minOf(matches.size,300)} de ${matches.size} • Use a busca para mais"
+            val group = selectedGroup
+            val generation = ++filterGeneration
+            fun renderMatches(matches: List<MediaEntry>) {
+                if (root !== catalogRoot || generation != filterGeneration || isDestroyed) return
+            channelCount.text = "${matches.size} títulos"
             val labels = if (matches.isEmpty()) {
                 listOf(if (channels.isEmpty()) "Nenhum canal carregado" else "Nenhum canal encontrado")
             } else {
-                matches.take(300).map { "▶  " + it.name }
+                matches.map { "▶  " + it.name }
             }
             channelsList.adapter = object : ArrayAdapter<String>(this, android.R.layout.simple_list_item_1, labels) {
                 override fun getView(position: Int, convertView: View?, parent: android.view.ViewGroup): View {
-                    val row = LinearLayout(this@MainActivity).apply {
+                    val row = (convertView as? LinearLayout) ?: LinearLayout(this@MainActivity).apply {
                         orientation = LinearLayout.HORIZONTAL
                         gravity = Gravity.CENTER_VERTICAL
                         setPadding(dp(5),dp(5),dp(5),dp(5))
                         background = shape(panel,8)
                     }
+                    row.removeAllViews()
                     val entry = matches.getOrNull(position)
                     if (entry != null) {
                         val image = ImageView(this@MainActivity).apply { scaleType = ImageView.ScaleType.FIT_CENTER }
@@ -1464,7 +1466,18 @@ class MainActivity : Activity() {
             channelsList.setSelection(if (selectedIndex >= 0 && selectedIndex < labels.size) {
                 selectedIndex + if (compact) 0 else 1
             } else if (compact) 0 else 1)
+            }
+            if (section == "TV ao Vivo") {
+                renderMatches(channels.filter { (group == null || it.group.trim().ifBlank { "Outros" }.equals(group,true)) && (query.isBlank() || it.name.contains(query,true)) })
+            } else {
+                channelCount.text = "Carregando..."
+                thread {
+                    val result = channels.filter { (group == null || it.group.trim().ifBlank { "Outros" }.equals(group,true)) && (query.isBlank() || it.name.contains(query,true)) }
+                    runOnUiThread { renderMatches(result) }
+                }
+            }
         }
+
         val choices = listOf("Todos os Canais" to null) + groups.map { it to it }
         groupsList.adapter = ArrayAdapter(this, android.R.layout.simple_list_item_1, choices.map { (name, group) ->
             if (group == null) "$name (${channels.size})" else "$name (${groupCounts[group.lowercase()] ?: 0})"
