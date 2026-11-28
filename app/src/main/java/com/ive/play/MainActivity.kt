@@ -39,7 +39,7 @@ class MainActivity : Activity() {
         super.onCreate(savedInstanceState)
         favorites.addAll(getPreferences(MODE_PRIVATE).getStringSet("favorites", emptySet()) ?: emptySet())
         history.addAll(getPreferences(MODE_PRIVATE).getString("history", "")!!.split("\n").filter { it.isNotBlank() })
-        home()
+        xtreamLogin()
     }
 
     private fun dp(value: Int) = (value * resources.displayMetrics.density).toInt()
@@ -111,7 +111,7 @@ class MainActivity : Activity() {
             textSize = 15f
             setSingleLine(true)
             setPadding(dp(14), 0, dp(14), 0)
-            background = shape(panel, 10, Color.DKGRAY)
+            background = shape(panel, 10, orange)
             if (password) inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD
         }
         root.addView(input, LinearLayout.LayoutParams(-1, dp(52)).apply { bottomMargin = dp(12) })
@@ -230,11 +230,22 @@ class MainActivity : Activity() {
     }
 
     private fun xtreamLogin() {
-        begin("Xtream Codes")
-        val server = field("Servidor: https://exemplo.com")
+        begin("Xtream Codes", false)
+        root.addView(ImageView(this).apply { setImageResource(R.drawable.ive_logo); scaleType = ImageView.ScaleType.FIT_CENTER }, LinearLayout.LayoutParams(-1, dp(100)))
+        root.addView(text("♛ IVEPLAY", 30f, true, orange).apply { gravity = Gravity.CENTER })
+        root.addView(text("Seu entretenimento em um só lugar", 16f, false, muted).apply { gravity = Gravity.CENTER })
+        gap(18)
+        val server = field("URL / Ex.: http://exemplo.com:8080")
         val user = field("Usuário")
         val pass = field("Senha", true)
-        button("CONECTAR") {
+        val showPassword = CheckBox(this).apply { text = "Mostrar senha"; setTextColor(Color.WHITE); buttonTintList = ColorStateList.valueOf(orange); setOnCheckedChangeListener { _, checked -> pass.transformationMethod = if (checked) null else android.text.method.PasswordTransformationMethod.getInstance(); pass.setSelection(pass.text.length) } }
+        root.addView(showPassword)
+        val status = text("Acesso por Xtream Codes", 14f, false, orange)
+        root.addView(status)
+        gap(10)
+        var loading = false
+        button("ENTRAR") {
+            if (loading) return@button
             val host = server.text.toString().trim().trimEnd('/')
             val username = user.text.toString().trim()
             val password = pass.text.toString().trim()
@@ -245,7 +256,8 @@ class MainActivity : Activity() {
             val p = URLEncoder.encode(password, "UTF-8")
             val found = mutableListOf<MediaEntry>()
             val actions = listOf("get_live_streams", "get_vod_streams", "get_series")
-            toast("Carregando catálogo...")
+            loading = true
+            status.text = "Conectando ao servidor..."
             thread {
                 try {
                     actions.forEach { action ->
@@ -271,13 +283,15 @@ class MainActivity : Activity() {
                         } catch (_: Exception) { /* Some authorized servers expose only selected categories. */ }
                     }
                     runOnUiThread {
+                        loading = false
+                        status.text = if (found.isEmpty()) "Não foi possível carregar. Confira seu acesso." else "Catálogo carregado"
                         if (found.isEmpty()) toast("Não foi possível carregar o catálogo. Confira o acesso.")
                         else { items.clear(); items.addAll(found.sortedWith(compareBy<MediaEntry> { channelSortKey(it.name) }.thenBy { it.name.lowercase(java.util.Locale.ROOT) })); toast("${items.size} itens carregados"); home() }
                     }
-                } catch (e: Exception) { runOnUiThread { toast("Erro ao carregar: ${e.localizedMessage}") } }
+                } catch (e: Exception) { runOnUiThread { loading = false; status.text = "Falha na conexão. Tente novamente."; toast("Erro ao carregar catálogo") } }
             }
         }
-        button("VOLTAR", panel) { settings() }
+        if (items.isNotEmpty()) button("VOLTAR", panel) { settings() }
     }
 
     private fun validUrl(value: String) = value.startsWith("https://", true) || value.startsWith("http://", true)
