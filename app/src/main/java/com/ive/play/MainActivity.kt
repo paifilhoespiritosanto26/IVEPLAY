@@ -70,8 +70,8 @@ class MainActivity : Activity() {
         player = null
         currentPage = page
         val tv = resources.configuration.uiMode and android.content.res.Configuration.UI_MODE_TYPE_MASK == android.content.res.Configuration.UI_MODE_TYPE_TELEVISION
-        val orientation = if (tv || page != "Xtream Codes") android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE else android.content.pm.ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
-        if (requestedOrientation != orientation) requestedOrientation = orientation
+        val screenDirection = if (tv || page != "Xtream Codes") android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE else android.content.pm.ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+        if (requestedOrientation != screenDirection) requestedOrientation = screenDirection
         root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(16), dp(12), dp(16), dp(30))
