@@ -1042,16 +1042,19 @@ class MainActivity : Activity() {
             instanceFollowRedirects = true
             setRequestProperty("Accept", "application/x-mpegURL, audio/x-mpegurl, text/plain, */*")
             setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android) IVEPLAY/2.0")
-            setRequestProperty("Accept-Encoding", "gzip")
+            setRequestProperty("Accept-Encoding", "gzip, deflate")
         }
         return try {
             val status = connection.responseCode
             if (status !in 200..299) throw java.io.IOException("Servidor respondeu HTTP $status")
             val contentType = connection.contentType.orEmpty()
             val stream = connection.inputStream
-            val decoded = if (connection.contentEncoding?.contains("gzip", true) == true) {
-                java.util.zip.GZIPInputStream(stream)
-            } else stream
+            val encoding = connection.contentEncoding.orEmpty()
+            val decoded = when {
+                encoding.contains("gzip", true) -> java.util.zip.GZIPInputStream(stream)
+                encoding.contains("deflate", true) -> java.util.zip.InflaterInputStream(stream)
+                else -> stream
+            }
             val declaredCharset = Regex("""charset\s*=\s*["']?([A-Za-z0-9._-]+)""", RegexOption.IGNORE_CASE)
                 .find(contentType)?.groupValues?.getOrNull(1)
             val charset = try {
