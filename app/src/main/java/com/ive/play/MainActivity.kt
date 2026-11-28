@@ -473,13 +473,25 @@ class MainActivity : Activity() {
             else "Acompanhe os canais e conteúdos esportivos da sua lista",
             14f, false, Color.WHITE
         ).apply { setPadding(0, 0, 0, dp(12)) })
-        val watch = text(if (items.isEmpty()) "ADICIONAR CONTEÚDO" else "EXPLORAR ESPORTES", 15f, true).apply {
-            gravity = Gravity.CENTER
-            background = shape(orange)
-            isFocusable = true
-            setOnClickListener { navigate("Esportes") }
+        val sportsStrip = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        val sports = filtered("Esportes").filter { it.kind == "TV ao Vivo" && it.url.isNotBlank() }.take(12)
+        sports.forEach { entry ->
+            val card = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                gravity = Gravity.CENTER
+                background = shape(panel,12,orange)
+                setPadding(dp(8),dp(8),dp(8),dp(8))
+                isFocusable = true
+                setOnClickListener { play(entry) }
+            }
+            val poster = ImageView(this).apply { scaleType = ImageView.ScaleType.FIT_CENTER; setImageResource(R.drawable.ive_category_sports) }
+            card.addView(poster,LinearLayout.LayoutParams(-1,dp(66)))
+            if (validUrl(entry.image)) loadPoster(poster,entry.image)
+            card.addView(text(entry.name,13f,true).apply { gravity = Gravity.CENTER; maxLines = 2 })
+            sportsStrip.addView(card,LinearLayout.LayoutParams(dp(154),dp(114)).apply { rightMargin = dp(8) })
         }
-        hero.addView(watch, LinearLayout.LayoutParams(-1, dp(46)))
+        if (sports.isEmpty()) hero.addView(text("Nenhum canal esportivo disponível.",13f,false,muted))
+        else hero.addView(HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false; addView(sportsStrip) })
         root.addView(hero)
         gap(22)
         root.addView(text("Categorias", 21f, true))
@@ -1159,10 +1171,15 @@ class MainActivity : Activity() {
 
     // Four-column live-TV view: navigation, groups, channels, preview.
     // Independently scrolling channel/category lists: no nested ScrollView gesture conflicts.
-    private fun liveCatalog() {
+    private fun alphabetKey(name: String): String =
+        java.text.Normalizer.normalize(name.trim(), java.text.Normalizer.Form.NFD)
+            .replace(Regex("\\p{M}+"), "").lowercase(java.util.Locale.ROOT)
+    private fun alphabetBucket(name: String): Int = if (alphabetKey(name).firstOrNull()?.isLetter() == true) 0 else 1
+
+    private fun liveCatalog(section: String = "TV ao Vivo") {
         // Full-screen layout keeps the channel lists independently scrollable.
-        begin("TV ao Vivo", false, false)
-        val channelSearch = field("Buscar canal pelo nome")
+        begin(section, false, false)
+        val channelSearch = field("Buscar pelo nome")
         // Keep search and its clear action in one compact row above the channel browser.
         root.removeView(channelSearch)
         val searchRow = LinearLayout(this).apply {
@@ -1238,58 +1255,29 @@ class MainActivity : Activity() {
             groupsList.addHeaderView(text("CATEGORIAS", 12f, true, orange).apply {
                 setPadding(dp(8), dp(8), dp(4), dp(8))
             }, null, false)
-            channelsList.addHeaderView(text("CANAIS", 12f, true, orange).apply {
+            channelsList.addHeaderView(text(if (section == "TV ao Vivo") "CANAIS" else section.uppercase(), 12f, true, orange).apply {
                 setPadding(dp(8), dp(8), dp(4), dp(8))
             }, null, false)
         }
         nav.addView(text("♛ IVEPLAY", 17f, true, gold))
         listOf("Início", "TV ao Vivo", "Filmes", "Séries", "Esportes", "Infantil", "Favoritos", "Histórico", "Configurações").forEach { page ->
-            nav.addView(text(page, 12f, page == "TV ao Vivo", if (page == "TV ao Vivo") orange else Color.WHITE).apply {
+            nav.addView(text(page, 12f, page == section, if (page == section) orange else Color.WHITE).apply {
                 setPadding(dp(6), dp(10), 0, dp(10))
                 isFocusable = true
                 isClickable = true
-                background = shape(if (page == "TV ao Vivo") Color.rgb(63, 33, 18) else panel, 8)
+                background = shape(if (page == section) Color.rgb(63, 33, 18) else panel, 8)
                 setOnFocusChangeListener { view, focused ->
                     view.background = shape(
-                        if (focused) orange else if (page == "TV ao Vivo") Color.rgb(63, 33, 18) else panel,
+                        if (focused) orange else if (page == section) Color.rgb(63, 33, 18) else panel,
                         8
                     )
-                    setTextColor(if (focused) Color.BLACK else if (page == "TV ao Vivo") orange else Color.WHITE)
+                    setTextColor(if (focused) Color.BLACK else if (page == section) orange else Color.WHITE)
                 }
                 setOnClickListener { navigate(page) }
             })
         }
-        fun cleanChannelName(name: String): String =
-            name.trim().replace(Regex("""^\\d+[\\s._:|\\-]*"""), "")
-                .trim().lowercase(java.util.Locale.ROOT)
-                .replace(Regex("""[\\s._:|\\-]+"""), " ")
-                .trim()
-        fun featuredRank(name: String): Int {
-            val clean = cleanChannelName(name)
-            // Match exact broadcaster names and common stream-quality suffixes,
-            // without accidentally promoting unrelated channels (e.g. GloboNews).
-            val broadcaster = clean.replace(Regex("""[!]+"""), "").trim()
-            val names = listOf("globo", "record", "sbt", "band", "rede tv", "redetv")
-            val suffixes = setOf("", "hd", "fhd", "full hd", "sd", "4k", "uhd", "h265", "hevc", "1080p", "720p")
-            val rank = names.indexOfFirst { namePart ->
-                broadcaster == namePart || (
-                    broadcaster.startsWith("$namePart ") &&
-                    broadcaster.removePrefix("$namePart ").trim() in suffixes
-                )
-            }
-            return when (rank) {
-                0 -> 0
-                1 -> 1
-                2 -> 2
-                3 -> 3
-                4, 5 -> 4
-                else -> Int.MAX_VALUE
-            }
-        }
-        val channels = items.filter { it.kind == "TV ao Vivo" }.sortedWith(
-            compareBy<MediaEntry> { featuredRank(it.name) }
-                .thenBy { cleanChannelName(it.name) }
-                .thenBy { it.name.lowercase(java.util.Locale.ROOT) }
+        val channels = items.filter { it.kind == section }.sortedWith(
+            compareBy<MediaEntry> { alphabetBucket(it.name) }.thenBy { alphabetKey(it.name) }
         )
                 val groups = channels.map { it.group.trim().ifBlank { "Outros" } }
             .distinctBy { it.lowercase() }.sortedWith(String.CASE_INSENSITIVE_ORDER)
@@ -1325,6 +1313,7 @@ class MainActivity : Activity() {
         fullscreenButton.nextFocusLeftId = channelsList.id
         preview.addView(fullscreenButton)
         fun showPreview(entry: MediaEntry) {
+            if (entry.kind == "Séries" && entry.url.isBlank()) { seriesEpisodes(entry); return }
             selected = entry
             playerTitle.text = entry.name
             playbackStatus.text = "Conectando ao canal..."
@@ -1377,7 +1366,24 @@ class MainActivity : Activity() {
             } else {
                 matches.map { "▶  " + it.name }
             }
-            channelsList.adapter = ArrayAdapter(this, android.R.layout.simple_list_item_1, labels)
+            channelsList.adapter = object : ArrayAdapter<String>(this, android.R.layout.simple_list_item_1, labels) {
+                override fun getView(position: Int, convertView: View?, parent: android.view.ViewGroup): View {
+                    val row = LinearLayout(this@MainActivity).apply {
+                        orientation = LinearLayout.HORIZONTAL
+                        gravity = Gravity.CENTER_VERTICAL
+                        setPadding(dp(5),dp(5),dp(5),dp(5))
+                        background = shape(panel,8)
+                    }
+                    val entry = matches.getOrNull(position)
+                    if (entry != null) {
+                        val image = ImageView(this@MainActivity).apply { scaleType = ImageView.ScaleType.FIT_CENTER }
+                        row.addView(image, LinearLayout.LayoutParams(dp(58),dp(46)))
+                        if (validUrl(entry.image)) loadPoster(image,entry.image)
+                    }
+                    row.addView(text(getItem(position) ?: "",13f,true).apply { maxLines = 2; setPadding(dp(5),0,0,0) },LinearLayout.LayoutParams(0,dp(48),1f))
+                    return row
+                }
+            }
             // Preserve the selected channel when searching or switching categories.
             // Do not leave a placeholder row selected when there are no matches.
             val selectedIndex = matches.indexOfFirst { it.url == selected?.url && it.name == selected?.name }
@@ -1421,7 +1427,7 @@ class MainActivity : Activity() {
     }
 
     private fun catalog(page: String) {
-        if (page == "TV ao Vivo") { liveCatalog(); return }
+        if (page in listOf("TV ao Vivo", "Filmes", "Séries")) { liveCatalog(page); return }
         begin(page)
         val search = field("Buscar por nome ou categoria")
         val source = filtered(page)
