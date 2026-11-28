@@ -768,7 +768,7 @@ class MainActivity : Activity() {
                 val url = "https://api.football-data.org/v4/matches?dateFrom=$start&dateTo=$end&competitions=BSA,CL,PL,PD,SA,BL1,FL1"
                 val connection = (URL(url).openConnection() as HttpURLConnection).apply {
                     connectTimeout = 12000
-                    readTimeout = 20000
+                    readTimeout = 45000
                     setRequestProperty("X-Auth-Token", token)
                     setRequestProperty("Accept", "application/json")
                 }
@@ -997,7 +997,15 @@ class MainActivity : Activity() {
         is java.net.UnknownHostException -> "Servidor não encontrado. Confira o endereço e a internet."
         is javax.net.ssl.SSLException -> "Falha na conexão segura HTTPS. Confira o servidor."
         is java.net.ConnectException -> "Servidor recusou a conexão ou está indisponível."
-        else -> "Falha ao conectar: ${error.localizedMessage ?: "verifique a URL e o servidor"}"
+        is java.net.MalformedURLException -> "Endereço da lista inválido. Confira se o link está completo."
+        is java.io.FileNotFoundException -> "A lista não foi encontrada no servidor (HTTP 404)."
+        is java.io.IOException -> {
+            val message = error.message.orEmpty()
+            val status = Regex("""HTTP (\\d{3})""").find(message)?.groupValues?.get(1)
+            if (status != null) "O servidor respondeu HTTP $status. Confira a lista e a autorização."
+            else "Falha ao baixar a lista. Verifique a conexão e tente novamente."
+        }
+        else -> "Não foi possível processar a lista M3U. Tente novamente."
     }
 
     private fun m3uFailureReason(body: String): String {
