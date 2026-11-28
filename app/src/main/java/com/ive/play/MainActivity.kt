@@ -373,6 +373,8 @@ class MainActivity : Activity() {
                         pendingKinds.addAll(listOf("Filmes","Séries"))
                         items.clear(); items.addAll(sorted)
                         home()
+                        retryCatalog("Filmes")
+                        retryCatalog("Séries")
                         val session = catalogSession
                         thread {
                             try {
@@ -386,7 +388,7 @@ class MainActivity : Activity() {
                                     if (session != catalogSession || isDestroyed) return@runOnUiThread
                                     for (i in items.indices) if (items[i].kind == "TV ao Vivo") items[i] = items[i].copy(group = names[items[i].group]?.ifBlank { items[i].group } ?: items[i].group)
                                     if (currentPage == "Início" && player == null) home()
-                                    else if (currentPage == "TV ao Vivo" && player == null) splitCatalog(currentPage)
+                                    else if (currentPage in listOf("TV ao Vivo", "Esportes", "Infantil") && player == null) splitCatalog(currentPage)
                                 }
                             } catch (_: Exception) {}
                         }
@@ -401,16 +403,21 @@ class MainActivity : Activity() {
 
     private fun fetchCatalog(action: String, host: String, u: String, p: String): List<MediaEntry> {
         val result = mutableListOf<MediaEntry>()
-                            val categoryAction = when(action) { "get_live_streams" -> "get_live_categories"; "get_vod_streams" -> "get_vod_categories"; else -> "get_series_categories" }
-                            val groups = mutableMapOf<String, String>()
-                            try {
-                                val categories = JSONArray(download("$host/player_api.php?username=$u&password=$p&action=$categoryAction", 5000, 7000))
-                                for (i in 0 until categories.length()) {
-                                    val category = categories.optJSONObject(i) ?: continue
-                                    groups[category.optString("category_id")] = category.optString("category_name", "Outros")
-                                }
-                            } catch (_: Exception) {}
-                            val body = download("$host/player_api.php?username=$u&password=$p&action=$action", 12000, 20000, "IVEPlay/0.1")
+        val categoryAction = when(action) { "get_live_streams" -> "get_live_categories"; "get_vod_streams" -> "get_vod_categories"; else -> "get_series_categories" }
+        val categoryTask = java.util.concurrent.FutureTask {
+            val groups = mutableMapOf<String, String>()
+            try {
+                val categories = JSONArray(download("$host/player_api.php?username=$u&password=$p&action=$categoryAction", 5000, 7000))
+                for (i in 0 until categories.length()) {
+                    val category = categories.optJSONObject(i) ?: continue
+                    groups[category.optString("category_id")] = category.optString("category_name", "Outros")
+                }
+            } catch (_: Exception) {}
+            groups
+        }
+        thread { categoryTask.run() }
+        val body = download("$host/player_api.php?username=$u&password=$p&action=$action", 12000, 35000, "IVEPlay/0.1")
+        val groups = try { categoryTask.get(3, java.util.concurrent.TimeUnit.SECONDS) } catch (_: Exception) { emptyMap<String, String>() }
                             val array = JSONArray(body)
                             for (i in 0 until array.length()) {
                                 val obj = array.optJSONObject(i) ?: continue
@@ -450,7 +457,7 @@ class MainActivity : Activity() {
         val action = when(kind) { "TV ao Vivo" -> "get_live_streams"; "Filmes" -> "get_vod_streams"; else -> "get_series" }
         thread {
             try {
-                val result = boundedCatalog(action, host, credentials.substringBefore('/'), credentials.substringAfter('/'), if (kind == "Séries") 25L else 45L)
+                val result = boundedCatalog(action, host, credentials.substringBefore('/'), credentials.substringAfter('/'), 60L)
                 val sorted = result.sortedBy { channelSortKey(it.name) }
                 runOnUiThread {
                     if (catalogSession != session || isFinishing || isDestroyed) return@runOnUiThread
@@ -458,8 +465,8 @@ class MainActivity : Activity() {
                     pendingKinds.remove(kind)
                     items.removeAll { it.kind == kind }
                     items.addAll(sorted)
-                    if (currentPage == kind || (kind == "TV ao Vivo" && currentPage == "Esportes")) splitCatalog(currentPage)
-                    else if (currentPage == "Início") home()
+                    if (currentPage == kind || (kind == "TV ao Vivo" && currentPage in listOf("Esportes", "Infantil"))) splitCatalog(currentPage)
+                    else if (currentPage == "Início" && player == null) { /* Keep home stable while catalogs load. */ }
                     toast("${sorted.size} itens de $kind carregados")
                 }
             } catch (_: Exception) {
@@ -467,7 +474,7 @@ class MainActivity : Activity() {
                     if (catalogSession != session || isFinishing || isDestroyed) return@runOnUiThread
                     retryingKinds.remove(kind)
                     toast("$kind indisponível. Tente novamente.")
-                    if (currentPage == kind || (kind == "TV ao Vivo" && currentPage == "Esportes")) splitCatalog(currentPage)
+                    if (currentPage == kind || (kind == "TV ao Vivo" && currentPage in listOf("Esportes", "Infantil"))) splitCatalog(currentPage)
                 }
             }
         }
@@ -481,23 +488,30 @@ class MainActivity : Activity() {
             readTimeout = readMs
             instanceFollowRedirects = true
             setRequestProperty("User-Agent", agent)
+            setRequestProperty("Accept-Encoding", "gzip")
         }
-        return try { connection.inputStream.bufferedReader().use { it.readText() } }
+        return try {
+            val input = connection.inputStream
+            val decoded = if (connection.contentEncoding.equals("gzip", true)) java.util.zip.GZIPInputStream(input) else input
+            decoded.bufferedReader().use { it.readText() }
+        }
         finally { connection.disconnect() }
     }
 
     private fun channelSortKey(name: String): String {
-        val clean = name.trim().replace(Regex("^\\d+[\\s.\\-_:|)]+"), "").trim()
-        return java.text.Normalizer.normalize(clean, java.text.Normalizer.Form.NFD)
-            .replace(Regex("\\p{M}+"), "").lowercase(java.util.Locale.ROOT)
+        val clean = name.trim()
+        return (if (clean.firstOrNull()?.isDigit() == true) "1" else "0") + normalizedName(clean)
     }
+
+    private fun normalizedName(clean: String): String = java.text.Normalizer.normalize(clean, java.text.Normalizer.Form.NFD)
+            .replace(Regex("\\p{M}+"), "").lowercase(java.util.Locale.ROOT)
 
     private fun filtered(page: String): List<MediaEntry> = when (page) {
         "Início", "Buscar" -> items
         "Favoritos" -> items.filter { it.url.isNotBlank() && it.url in favorites }
         "Histórico" -> history.mapNotNull { key -> items.find { it.url == key && key.isNotBlank() } }
-        "Esportes" -> items.filter { listOf("sport", "esport", "futebol", "football", "espn", "premiere", "combate", "ufc", "dazn").any { word -> word in it.group.lowercase() || word in it.name.lowercase() } }
-        "Infantil" -> items.filter { listOf("infantil", "kids", "desenho", "cartoon").any { word -> word in it.group.lowercase() || word in it.name.lowercase() } }
+        "Esportes" -> items.filter { it.kind == "TV ao Vivo" && listOf("sport", "esport", "futebol", "football", "espn", "premiere", "combate", "ufc", "dazn").any { word -> word in it.group.lowercase() || word in it.name.lowercase() } }
+        "Infantil" -> items.filter { it.kind == "TV ao Vivo" && listOf("infantil", "kids", "desenho", "cartoon", "disney", "nickelodeon", "nick jr", "gloob", " discovery kids", "baby tv", "boomerang").any { word -> word in it.group.lowercase() || word in it.name.lowercase() } }
         else -> items.filter { it.kind == page }
     }
 
@@ -551,7 +565,7 @@ class MainActivity : Activity() {
 
     private fun splitCatalog(page: String) {
         begin(page)
-        val kind = if (page == "Esportes") "TV ao Vivo" else page
+        val kind = if (page in listOf("Esportes", "Infantil")) "TV ao Vivo" else page
         if (kind in pendingKinds) {
             root.addView(text(if (kind in retryingKinds) "Carregando $kind..." else "Selecione carregar para acessar $kind.", 16f, true, orange))
             val busy = kind in retryingKinds
@@ -650,9 +664,9 @@ class MainActivity : Activity() {
         fun renderTitles() {
             titles.removeAllViews()
             val q = search.text.toString().trim()
-            val key = channelSortKey(q)
-            val results = source.filter { (selected == null || it.group == selected) && (channelSortKey(it.name).contains(key) || channelSortKey(it.group).contains(key)) }
-            titles.addView(text(if (page == "TV ao Vivo") "Canais (${results.size})" else "Títulos (${results.size})",16f,true,orange))
+            val key = normalizedName(q)
+            val results = source.filter { (selected == null || it.group == selected) && (normalizedName(it.name).contains(key) || normalizedName(it.group).contains(key)) }
+            titles.addView(text(if (page in listOf("TV ao Vivo", "Esportes", "Infantil")) "Canais (${results.size})" else "Títulos (${results.size})",16f,true,orange))
             results.take(limit).forEach { entry ->
                 val banner = LinearLayout(this).apply {
                     orientation = LinearLayout.VERTICAL
@@ -674,7 +688,7 @@ class MainActivity : Activity() {
             groups.removeAllViews()
             groups.addView(text("Categorias",16f,true,orange))
             cell(groups,"Todos",selected == null) { selected = null; limit = 40; renderGroups(); renderTitles() }
-            source.map { it.group }.distinct().sortedWith(compareBy<String> { it.all(Char::isDigit) }.thenBy { channelSortKey(it) }).forEach { group ->
+            source.map { it.group }.distinct().sortedWith(compareBy<String> { it.firstOrNull()?.isDigit() == true }.thenBy { channelSortKey(it) }).forEach { group ->
                 val label = if (group.isNotBlank() && group.all(Char::isDigit)) "Categoria $group" else group.ifBlank { "Outros" }
                 cell(groups,label,selected == group) { selected = group; limit = 40; renderGroups(); renderTitles() }
             }
@@ -689,7 +703,7 @@ class MainActivity : Activity() {
     }
 
     private fun catalog(page: String) {
-        if (page in listOf("TV ao Vivo", "Filmes", "Séries", "Esportes")) { splitCatalog(page); return }
+        if (page in listOf("TV ao Vivo", "Filmes", "Séries", "Esportes", "Infantil")) { splitCatalog(page); return }
         begin(page)
         val search = field("Buscar por nome ou categoria")
         val list = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
