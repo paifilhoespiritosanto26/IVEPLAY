@@ -32,8 +32,11 @@ class MainActivity : Activity() {
     private val history = mutableListOf<String>()
     private var drawerOpen = false
     private var currentPage = "Início"
+    private var apiBase = ""
+    private var streamBase = ""
+    private var streamCredentials = ""
 
-    data class MediaEntry(val name: String, val url: String, val group: String, val kind: String = "TV ao Vivo")
+    data class MediaEntry(val name: String, val url: String, val group: String, val kind: String = "TV ao Vivo", val seriesId: String = "")
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -262,12 +265,21 @@ class MainActivity : Activity() {
                 try {
                     actions.forEach { action ->
                         try {
+                            val categoryAction = when(action) { "get_live_streams" -> "get_live_categories"; "get_vod_streams" -> "get_vod_categories"; else -> "get_series_categories" }
+                            val groups = mutableMapOf<String, String>()
+                            try {
+                                val categories = JSONArray(download("$host/player_api.php?username=$u&password=$p&action=$categoryAction"))
+                                for (i in 0 until categories.length()) {
+                                    val category = categories.optJSONObject(i) ?: continue
+                                    groups[category.optString("category_id")] = category.optString("category_name", "Outros")
+                                }
+                            } catch (_: Exception) {}
                             val body = download("$host/player_api.php?username=$u&password=$p&action=$action")
                             val array = JSONArray(body)
                             for (i in 0 until array.length()) {
                                 val obj = array.optJSONObject(i) ?: continue
                                 val name = obj.optString("name", "Conteúdo")
-                                val group = obj.optString("category_id", "Outros")
+                                val group = groups[obj.optString("category_id")] ?: "Outros"
                                 val id = if (action == "get_series") obj.optString("series_id") else obj.optString("stream_id")
                                 if (id.isBlank()) continue
                                 when (action) {
@@ -277,7 +289,7 @@ class MainActivity : Activity() {
                                         found.add(MediaEntry(name, "$host/movie/$u/$p/$id.$ext", group, "Filmes"))
                                     }
                                     // Series require selecting a season/episode; don't invent a playback URL.
-                                    "get_series" -> found.add(MediaEntry(name, "", group, "Séries"))
+                                    "get_series" -> found.add(MediaEntry(name, "", group, "Séries", id))
                                 }
                             }
                         } catch (_: Exception) { /* Some authorized servers expose only selected categories. */ }
@@ -286,7 +298,7 @@ class MainActivity : Activity() {
                         loading = false
                         status.text = if (found.isEmpty()) "Não foi possível carregar. Confira seu acesso." else "Catálogo carregado"
                         if (found.isEmpty()) toast("Não foi possível carregar o catálogo. Confira o acesso.")
-                        else { items.clear(); items.addAll(found.sortedWith(compareBy<MediaEntry> { channelSortKey(it.name) }.thenBy { it.name.lowercase(java.util.Locale.ROOT) })); toast("${items.size} itens carregados"); home() }
+                        else { apiBase = "$host/player_api.php?username=$u&password=$p"; streamBase = host; streamCredentials = "$u/$p"; items.clear(); items.addAll(found.sortedWith(compareBy<MediaEntry> { channelSortKey(it.name) }.thenBy { it.name.lowercase(java.util.Locale.ROOT) })); toast("${items.size} itens carregados"); home() }
                     }
                 } catch (e: Exception) { runOnUiThread { loading = false; status.text = "Falha na conexão. Tente novamente."; toast("Erro ao carregar catálogo") } }
             }
@@ -322,7 +334,118 @@ class MainActivity : Activity() {
         else -> items.filter { it.kind == page }
     }
 
+    private fun splitCatalog(page: String) {
+        begin(page)
+        val search = field("Buscar por nome ou categoria")
+        val columns = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        val height = (resources.displayMetrics.heightPixels - dp(160)).coerceAtLeast(dp(220))
+        root.addView(columns, LinearLayout.LayoutParams(-1, height))
+        fun pane(weight: Float): LinearLayout {
+            val content = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(5),dp(5),dp(5),dp(5)) }
+            val scroll = ScrollView(this).apply { addView(content); isFillViewport = true }
+            columns.addView(scroll, LinearLayout.LayoutParams(0,-1,weight))
+            return content
+        }
+        val groups = pane(1f)
+        val titles = pane(1.5f)
+        val preview = pane(2f)
+        val source = filtered(page)
+        var selected: String? = null
+        var request = 0
+        var limit = 150
+        fun cell(parent: LinearLayout, label: String, active: Boolean = false, action: () -> Unit) {
+            parent.addView(text(label,14f,true).apply {
+                setPadding(dp(10),dp(9),dp(10),dp(9))
+                background = shape(if(active) orange else panel,8,orange)
+                isFocusable = true
+                setOnClickListener { action() }
+            }, LinearLayout.LayoutParams(-1,-2).apply { bottomMargin = dp(6) })
+        }
+        fun start(entry: MediaEntry) {
+            player?.release(); player = null
+            preview.removeAllViews()
+            preview.addView(text(entry.name,18f,true,orange))
+            val view = PlayerView(this).apply { useController = true }
+            preview.addView(view, LinearLayout.LayoutParams(-1,dp(180)))
+            try {
+                player = ExoPlayer.Builder(this).build().also { view.player = it; it.setMediaItem(MediaItem.fromUri(entry.url)); it.prepare(); it.playWhenReady = true }
+                history.remove(entry.url); history.add(0,entry.url)
+                while(history.size > 100) history.removeAt(history.lastIndex)
+                getPreferences(MODE_PRIVATE).edit().putString("history",history.joinToString("\n")).apply()
+            } catch (_: Exception) { toast("Não foi possível reproduzir") }
+            cell(preview,"AMPLIAR PLAYER") { play(entry) }
+            cell(preview,if(entry.url in favorites) "★ Remover favorito" else "☆ Favoritar") {
+                if (!favorites.add(entry.url)) favorites.remove(entry.url)
+                getPreferences(MODE_PRIVATE).edit().putStringSet("favorites",favorites.toSet()).apply()
+                toast("Favoritos atualizados")
+            }
+        }
+        fun choose(entry: MediaEntry) {
+            val token = ++request
+            if (entry.url.isNotBlank()) { start(entry); return }
+            player?.release(); player = null
+            preview.removeAllViews()
+            preview.addView(text("Carregando temporadas...",16f,true,orange))
+            val api = apiBase
+            val host = streamBase
+            val credentials = streamCredentials
+            thread {
+                try {
+                    val id = URLEncoder.encode(entry.seriesId, "UTF-8")
+                    val json = org.json.JSONObject(download("$api&action=get_series_info&series_id=$id"))
+                    val episodes = json.optJSONObject("episodes") ?: org.json.JSONObject()
+                    val seasons = episodes.keys().asSequence().toList().sortedWith(compareBy<String> { it.toIntOrNull() ?: Int.MAX_VALUE }.thenBy { it })
+                    runOnUiThread {
+                        if (token != request || !preview.isAttachedToWindow) return@runOnUiThread
+                        preview.removeAllViews()
+                        preview.addView(text(entry.name,18f,true,orange))
+                        if (seasons.isEmpty()) preview.addView(text("Nenhum episódio disponível."))
+                        seasons.forEach { season ->
+                            cell(preview,"Temporada $season") {
+                                preview.removeAllViews()
+                                cell(preview,"← Temporadas") { choose(entry) }
+                                val list = episodes.optJSONArray(season) ?: JSONArray()
+                                for(i in 0 until list.length()) {
+                                    val ep = list.optJSONObject(i) ?: continue
+                                    val eid = ep.optString("id")
+                                    if (eid.isBlank()) continue
+                                    val ext = ep.optString("container_extension","mp4").ifBlank { "mp4" }
+                                    val title = ep.optString("title","Episódio ${i+1}")
+                                    cell(preview,title) { start(MediaEntry(title,"$host/series/$credentials/$eid.$ext",entry.group,"Séries")) }
+                                }
+                            }
+                        }
+                    }
+                } catch (_: Exception) { runOnUiThread { if(token == request && preview.isAttachedToWindow) { preview.removeAllViews(); preview.addView(text("Falha ao carregar episódios.")); cell(preview,"Tentar novamente") { choose(entry) } } } }
+            }
+        }
+        fun renderTitles() {
+            titles.removeAllViews()
+            val q = search.text.toString().trim()
+            val results = source.filter { (selected == null || it.group == selected) && (it.name.contains(q,true) || it.group.contains(q,true)) }
+            titles.addView(text("Títulos (${results.size})",16f,true,orange))
+            results.take(limit).forEach { entry -> cell(titles,entry.name) { choose(entry) } }
+            if(results.size > limit) cell(titles,"Mostrar mais") { limit += 150; renderTitles() }
+        }
+        fun renderGroups() {
+            groups.removeAllViews()
+            groups.addView(text("Categorias",16f,true,orange))
+            cell(groups,"Todos",selected == null) { selected = null; limit = 150; renderGroups(); renderTitles() }
+            source.map { it.group }.distinct().sortedBy { channelSortKey(it) }.forEach { group ->
+                cell(groups,group,selected == group) { selected = group; limit = 150; renderGroups(); renderTitles() }
+            }
+        }
+        preview.addView(text("Selecione um título para assistir",16f,true,muted))
+        search.addTextChangedListener(object : TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) { limit = 150; renderTitles() }
+            override fun afterTextChanged(s: Editable?) {}
+        })
+        renderGroups(); renderTitles()
+    }
+
     private fun catalog(page: String) {
+        if (page in listOf("TV ao Vivo", "Filmes", "Séries", "Esportes")) { splitCatalog(page); return }
         begin(page)
         val search = field("Buscar por nome ou categoria")
         val list = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
