@@ -1038,9 +1038,6 @@ class MainActivity : Activity() {
             val status = connection.responseCode
             if (status !in 200..299) throw java.io.IOException("Servidor respondeu HTTP $status")
             val contentType = connection.contentType.orEmpty()
-            if (contentType.contains("text/html", true)) {
-                throw java.io.IOException("Servidor retornou HTML em vez de uma lista M3U")
-            }
             val stream = connection.inputStream
             val decoded = if (connection.contentEncoding?.contains("gzip", true) == true) {
                 java.util.zip.GZIPInputStream(stream)
