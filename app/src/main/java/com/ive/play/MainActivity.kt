@@ -272,7 +272,7 @@ class MainActivity : Activity() {
                     }
                     runOnUiThread {
                         if (found.isEmpty()) toast("Não foi possível carregar o catálogo. Confira o acesso.")
-                        else { items.clear(); items.addAll(found); toast("${items.size} itens carregados"); home() }
+                        else { items.clear(); items.addAll(found.sortedWith(compareBy<MediaEntry> { channelSortKey(it.name) }.thenBy { it.name.lowercase(java.util.Locale.ROOT) })); toast("${items.size} itens carregados"); home() }
                     }
                 } catch (e: Exception) { runOnUiThread { toast("Erro ao carregar: ${e.localizedMessage}") } }
             }
@@ -291,6 +291,12 @@ class MainActivity : Activity() {
         }
         return try { connection.inputStream.bufferedReader().use { it.readText() } }
         finally { connection.disconnect() }
+    }
+
+    private fun channelSortKey(name: String): String {
+        val clean = name.trim().replace(Regex("^\\d+[\\s.\\-_:|)]+"), "").trim()
+        return java.text.Normalizer.normalize(clean, java.text.Normalizer.Form.NFD)
+            .replace(Regex("\\p{M}+"), "").lowercase(java.util.Locale.ROOT)
     }
 
     private fun filtered(page: String): List<MediaEntry> = when (page) {
