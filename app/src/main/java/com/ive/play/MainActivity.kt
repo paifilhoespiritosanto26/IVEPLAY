@@ -185,10 +185,10 @@ class MainActivity : Activity() {
         }
         gap(18)
         if (items.isEmpty()) {
-            root.addView(text("Conecte sua lista autorizada para mostrar canais, filmes e séries.", 15f, false, muted))
+            root.addView(text("Conecte seu servidor autorizado para mostrar canais, filmes e séries.", 15f, false, muted))
             gap(12)
-            button("ENTRAR COM LISTA M3U") { m3uLogin() }
-            button("ENTRAR COM XTREAM CODES", panel) { xtreamLogin() }
+
+            button("ENTRAR COM XTREAM CODES") { xtreamLogin() }
         } else {
             listOf("TV ao Vivo", "Filmes", "Séries").forEach { kind ->
                 val matching = items.filter { it.kind == kind }.take(8)
@@ -221,27 +221,12 @@ class MainActivity : Activity() {
         begin("Configurações")
         root.addView(text("Adicionar sua fonte de conteúdo autorizada", 16f, false, muted))
         gap(14)
-        button("ENTRAR COM LISTA M3U") { m3uLogin() }
-        button("ENTRAR COM XTREAM CODES", panel) { xtreamLogin() }
+
+        button("ENTRAR COM XTREAM CODES") { xtreamLogin() }
         gap(14)
         root.addView(text("Itens carregados: ${items.size}", 15f))
         gap(12)
         button("VOLTAR AO INÍCIO", panel) { home() }
-    }
-
-    private fun m3uLogin() {
-        begin("Adicionar lista M3U")
-        val input = field("URL da lista M3U (https://...)")
-        button("CARREGAR CONTEÚDO") {
-            val link = input.text.toString().trim()
-            if (!validUrl(link)) { toast("Informe uma URL HTTP ou HTTPS válida"); return@button }
-            fetch(link) { body ->
-                val found = parseM3u(body)
-                if (found.isEmpty()) toast("Nenhum conteúdo encontrado na lista")
-                else { items.clear(); items.addAll(found); toast("${items.size} itens carregados"); home() }
-            }
-        }
-        button("VOLTAR", panel) { settings() }
     }
 
     private fun xtreamLogin() {
@@ -308,37 +293,6 @@ class MainActivity : Activity() {
         finally { connection.disconnect() }
     }
 
-    private fun fetch(link: String, done: (String) -> Unit) {
-        toast("Conectando...")
-        thread {
-            try { val result = download(link); runOnUiThread { done(result) } }
-            catch (e: Exception) { runOnUiThread { toast("Falha na conexão: ${e.localizedMessage ?: "verifique o servidor"}") } }
-        }
-    }
-
-    private fun parseM3u(content: String): List<MediaEntry> {
-        val result = mutableListOf<MediaEntry>()
-        var name = "Canal"
-        var group = "TV ao Vivo"
-        for (line in content.lineSequence()) {
-            val s = line.trim()
-            if (s.startsWith("#EXTINF", true)) {
-                name = s.substringAfterLast(',', "Canal").trim().ifBlank { "Canal" }
-                group = Regex("group-title=\"([^\"]*)\"", RegexOption.IGNORE_CASE).find(s)?.groupValues?.get(1)?.ifBlank { "TV ao Vivo" } ?: "TV ao Vivo"
-            } else if (validUrl(s)) {
-                val lower = group.lowercase()
-                val kind = when {
-                    "filme" in lower || "movie" in lower || "vod" in lower -> "Filmes"
-                    "série" in lower || "serie" in lower || "series" in lower -> "Séries"
-                    else -> "TV ao Vivo"
-                }
-                result.add(MediaEntry(name, s, group, kind))
-                name = "Canal"
-            }
-        }
-        return result
-    }
-
     private fun filtered(page: String): List<MediaEntry> = when (page) {
         "Início", "Buscar" -> items
         "Favoritos" -> items.filter { it.url.isNotBlank() && it.url in favorites }
@@ -357,7 +311,7 @@ class MainActivity : Activity() {
             list.removeAllViews()
             val results = filtered(page).filter { it.name.contains(query, true) || it.group.contains(query, true) }
             if (results.isEmpty()) {
-                list.addView(text(if (items.isEmpty()) "Adicione uma lista em Configurações." else "Nenhum item encontrado.", 15f, false, muted))
+                list.addView(text(if (items.isEmpty()) "Conecte seu servidor em Configurações." else "Nenhum item encontrado.", 15f, false, muted))
             }
             results.take(250).forEach { entry ->
                 val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; background = shape(panel) }
