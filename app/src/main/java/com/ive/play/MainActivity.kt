@@ -89,6 +89,7 @@ class MainActivity : Activity() {
             setOnClickListener { drawerOpen = !drawerOpen; if (drawerOpen) showMenu() else navigate(currentPage) }
         }
         bar.addView(menuButton, LinearLayout.LayoutParams(dp(48), dp(48)))
+        bar.addView(ImageView(this).apply { setImageResource(R.drawable.ive_logo); scaleType = ImageView.ScaleType.FIT_CENTER; contentDescription = "IVEPLAY" }, LinearLayout.LayoutParams(dp(90), dp(48)))
         bar.addView(text("IVEPLAY", 23f, true, orange), LinearLayout.LayoutParams(0, dp(48), 1f))
         bar.addView(text("⌕", 30f, true).apply {
             gravity = Gravity.CENTER
@@ -103,7 +104,8 @@ class MainActivity : Activity() {
     private fun button(title: String, color: Int = orange, action: () -> Unit) {
         val view = text(title, 15f, true).apply {
             gravity = Gravity.CENTER
-            background = shape(color)
+            background = android.graphics.drawable.StateListDrawable().apply { addState(intArrayOf(android.R.attr.state_focused), shape(Color.rgb(165, 65, 12), 14, Color.WHITE)); addState(intArrayOf(), shape(color, 14, orange)) }
+            isFocusable = true
             setOnClickListener { action() }
         }
         root.addView(view, LinearLayout.LayoutParams(-1, dp(48)).apply { bottomMargin = dp(10) })
@@ -396,12 +398,12 @@ class MainActivity : Activity() {
                                     groups[category.optString("category_id")] = category.optString("category_name", "Outros")
                                 }
                             } catch (_: Exception) {}
-                            val body = download("$host/player_api.php?username=$u&password=$p&action=$action")
+                            val body = download("$host/player_api.php?username=$u&password=$p&action=$action", 12000, 20000, "IVEPlay/0.1")
                             val array = JSONArray(body)
                             for (i in 0 until array.length()) {
                                 val obj = array.optJSONObject(i) ?: continue
                                 val name = obj.optString("name", "Conteúdo")
-                                val group = groups[obj.optString("category_id")] ?: "Outros"
+                                val group = groups[obj.optString("category_id")] ?: obj.optString("category_id", "Outros")
                                 val id = if (action == "get_series") obj.optString("series_id") else obj.optString("stream_id")
                                 if (id.isBlank()) continue
                                 when (action) {
@@ -492,7 +494,9 @@ class MainActivity : Activity() {
         val kind = if (page == "Esportes") "TV ao Vivo" else page
         if (kind in pendingKinds) {
             root.addView(text(if (kind in retryingKinds) "Carregando $kind..." else "Selecione carregar para acessar $kind.", 16f, true, orange))
-            button("CARREGAR " + kind.uppercase(java.util.Locale.ROOT)) { retryCatalog(kind); splitCatalog(page) }
+            val busy = kind in retryingKinds
+            if (busy) root.addView(ProgressBar(this).apply { indeterminateTintList = ColorStateList.valueOf(orange) })
+            else button("CARREGAR " + kind.uppercase(java.util.Locale.ROOT)) { retryCatalog(kind); splitCatalog(page) }
             return
         }
         val search = field("Buscar por nome ou categoria")
@@ -516,7 +520,7 @@ class MainActivity : Activity() {
         fun cell(parent: LinearLayout, label: String, active: Boolean = false, action: () -> Unit) {
             parent.addView(text(label,14f,true).apply {
                 setPadding(dp(10),dp(9),dp(10),dp(9))
-                background = shape(if(active) orange else panel,8,orange)
+                background = android.graphics.drawable.StateListDrawable().apply { addState(intArrayOf(android.R.attr.state_focused), shape(Color.rgb(165, 65, 12),8,Color.WHITE)); addState(intArrayOf(),shape(if(active) orange else panel,8,orange)) }
                 isFocusable = true
                 setOnClickListener { action() }
             }, LinearLayout.LayoutParams(-1,-2).apply { bottomMargin = dp(6) })
