@@ -342,6 +342,26 @@ class MainActivity : Activity() {
                         val label = when(action) { "get_live_streams" -> "Canais"; "get_vod_streams" -> "Filmes"; else -> "Séries" }
                         runOnUiThread { status.text = "Carregando $label..." }
                         try {
+                            found.addAll(boundedCatalog(action, host, u, p, if (action == "get_series") 25L else 45L))
+                        } catch (e: Exception) { failures.add("$label: " + when(e) { is java.net.SocketTimeoutException, is java.util.concurrent.TimeoutException -> "tempo limite"; is java.net.UnknownHostException -> "servidor não encontrado"; else -> "resposta indisponível" }) }
+                    }
+                    val sorted = found.sortedWith(compareBy<MediaEntry> { channelSortKey(it.name) }.thenBy { it.name.lowercase(java.util.Locale.ROOT) })
+                    runOnUiThread {
+                        loading = false
+                        status.text = if (found.isEmpty()) failures.joinToString(" • ").ifBlank { "Catálogo vazio. Confira seu acesso." } else "Catálogo carregado"
+                        if (found.isEmpty()) toast("Não foi possível carregar o catálogo. Confira o acesso.")
+                        else { if (keep && remember.isChecked) { try { saveLogin(host, username, password) } catch (_: Exception) { forgetLogin(); toast("Não foi possível salvar o acesso") } } else forgetLogin(); apiBase = "$host/player_api.php?username=$u&password=$p"; streamBase = host; streamCredentials = "$u/$p"; seriesPending = failures.any { it.startsWith("Séries:") }; seriesLoading = false; items.clear(); items.addAll(sorted); toast("${items.size} itens carregados" + if (failures.isNotEmpty()) ". Algumas categorias falharam." else ""); home() }
+                    }
+                } catch (e: Exception) { runOnUiThread { loading = false; status.text = "Falha na conexão. Tente novamente."; toast("Erro ao carregar catálogo") } }
+            }
+        }
+        val enter = root.getChildAt(root.childCount - 1)
+        if (items.isNotEmpty()) button("VOLTAR", panel) { settings() }
+        if (auto && saved != null) enter.post { if (enter.isAttachedToWindow) enter.performClick() }
+    }
+
+    private fun fetchCatalog(action: String, host: String, u: String, p: String): List<MediaEntry> {
+        val result = mutableListOf<MediaEntry>()
                             val categoryAction = when(action) { "get_live_streams" -> "get_live_categories"; "get_vod_streams" -> "get_vod_categories"; else -> "get_series_categories" }
                             val groups = mutableMapOf<String, String>()
                             try {
@@ -360,30 +380,53 @@ class MainActivity : Activity() {
                                 val id = if (action == "get_series") obj.optString("series_id") else obj.optString("stream_id")
                                 if (id.isBlank()) continue
                                 when (action) {
-                                    "get_live_streams" -> found.add(MediaEntry(name, "$host/live/$u/$p/$id.ts", group, "TV ao Vivo", streamId = id))
+                                    "get_live_streams" -> result.add(MediaEntry(name, "$host/live/$u/$p/$id.ts", group, "TV ao Vivo", streamId = id))
                                     "get_vod_streams" -> {
                                         val ext = obj.optString("container_extension", "mp4").ifBlank { "mp4" }
-                                        found.add(MediaEntry(name, "$host/movie/$u/$p/$id.$ext", group, "Filmes"))
+                                        result.add(MediaEntry(name, "$host/movie/$u/$p/$id.$ext", group, "Filmes"))
                                     }
                                     // Series require selecting a season/episode; don't invent a playback URL.
-                                    "get_series" -> found.add(MediaEntry(name, "", group, "Séries", id))
+                                    "get_series" -> result.add(MediaEntry(name, "", group, "Séries", id))
                                 }
                             }
-                        } catch (e: Exception) { failures.add("$label: " + when(e) { is java.net.SocketTimeoutException -> "tempo limite"; is java.net.UnknownHostException -> "servidor não encontrado"; else -> "resposta indisponível" }) }
-                    }
-                    val sorted = found.sortedWith(compareBy<MediaEntry> { channelSortKey(it.name) }.thenBy { it.name.lowercase(java.util.Locale.ROOT) })
-                    runOnUiThread {
-                        loading = false
-                        status.text = if (found.isEmpty()) failures.joinToString(" • ").ifBlank { "Catálogo vazio. Confira seu acesso." } else "Catálogo carregado"
-                        if (found.isEmpty()) toast("Não foi possível carregar o catálogo. Confira o acesso.")
-                        else { if (keep && remember.isChecked) { try { saveLogin(host, username, password) } catch (_: Exception) { forgetLogin(); toast("Não foi possível salvar o acesso") } } else forgetLogin(); apiBase = "$host/player_api.php?username=$u&password=$p"; streamBase = host; streamCredentials = "$u/$p"; items.clear(); items.addAll(sorted); toast("${items.size} itens carregados" + if (failures.isNotEmpty()) ". Algumas categorias falharam." else ""); home() }
-                    }
-                } catch (e: Exception) { runOnUiThread { loading = false; status.text = "Falha na conexão. Tente novamente."; toast("Erro ao carregar catálogo") } }
+        return result
+    }
+
+    private fun boundedCatalog(action: String, host: String, u: String, p: String, seconds: Long): List<MediaEntry> {
+        val executor = java.util.concurrent.Executors.newSingleThreadExecutor()
+        val future = executor.submit(java.util.concurrent.Callable { fetchCatalog(action, host, u, p) })
+        return try { future.get(seconds, java.util.concurrent.TimeUnit.SECONDS) }
+        finally { future.cancel(true); executor.shutdownNow() }
+    }
+
+    private var seriesPending = false
+    private var seriesLoading = false
+
+    private fun retrySeries() {
+        if (seriesLoading || streamBase.isBlank()) return
+        seriesLoading = true
+        val host = streamBase
+        val credentials = streamCredentials
+        thread {
+            try {
+                val result = boundedCatalog("get_series", host, credentials.substringBefore('/'), credentials.substringAfter('/'), 25)
+                runOnUiThread {
+                    if (streamBase != host || streamCredentials != credentials) return@runOnUiThread
+                    seriesLoading = false
+                    seriesPending = false
+                    items.removeAll { it.kind == "Séries" }
+                    items.addAll(result.sortedBy { channelSortKey(it.name) })
+                    if (currentPage == "Séries") splitCatalog("Séries")
+                }
+            } catch (_: Exception) {
+                runOnUiThread {
+                    if (streamBase != host || streamCredentials != credentials) return@runOnUiThread
+                    seriesLoading = false
+                    toast("Séries indisponíveis. Tente novamente.")
+                    if (currentPage == "Séries") splitCatalog("Séries")
+                }
             }
         }
-        val enter = root.getChildAt(root.childCount - 1)
-        if (items.isNotEmpty()) button("VOLTAR", panel) { settings() }
-        if (auto && saved != null) enter.post { if (enter.isAttachedToWindow) enter.performClick() }
     }
 
     private fun validUrl(value: String) = value.startsWith("https://", true) || value.startsWith("http://", true)
@@ -416,6 +459,11 @@ class MainActivity : Activity() {
 
     private fun splitCatalog(page: String) {
         begin(page)
+        if (page == "Séries" && seriesPending) {
+            root.addView(text(if (seriesLoading) "Carregando séries..." else "Séries não carregadas. Tente novamente.", 16f, true, orange))
+            button("CARREGAR SÉRIES") { retrySeries(); splitCatalog(page) }
+            return
+        }
         val search = field("Buscar por nome ou categoria")
         val columns = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         val metrics = resources.displayMetrics
