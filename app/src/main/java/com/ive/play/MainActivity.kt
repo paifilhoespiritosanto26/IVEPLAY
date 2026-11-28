@@ -65,7 +65,7 @@ class MainActivity : Activity() {
     private fun gap(height: Int) { root.addView(View(this), LinearLayout.LayoutParams(1, dp(height))) }
     private fun toast(value: String) = Toast.makeText(this, value, Toast.LENGTH_LONG).show()
 
-    private fun begin(page: String, menu: Boolean = true) {
+    private fun begin(page: String, menu: Boolean = true, fixedPanel: Boolean = false) {
         player?.release()
         player = null
         currentPage = page
@@ -77,8 +77,10 @@ class MainActivity : Activity() {
             setPadding(dp(16), dp(12), dp(16), dp(30))
             setBackgroundColor(bg)
         }
-        val scroll = ScrollView(this).apply { isFillViewport = true; addView(root) }
-        setContentView(scroll)
+        if (fixedPanel) setContentView(root) else {
+            val scroll = ScrollView(this).apply { isFillViewport = true; addView(root) }
+            setContentView(scroll)
+        }
         if (menu) header(page)
     }
 
@@ -598,7 +600,8 @@ class MainActivity : Activity() {
     }
 
     private fun splitCatalog(page: String) {
-        begin(page)
+        begin(page, fixedPanel = true)
+        root.setPadding(dp(16), dp(12), dp(16), dp(8))
         val kind = if (page in listOf("Esportes", "Infantil")) "TV ao Vivo" else page
         if (kind in pendingKinds) {
             root.addView(text(if (kind in retryingKinds) "Carregando $kind..." else "Selecione carregar para acessar $kind.", 16f, true, orange))
@@ -609,12 +612,16 @@ class MainActivity : Activity() {
         }
         val search = field("Buscar por nome ou categoria")
         val columns = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        val metrics = resources.displayMetrics
-        val height = (minOf(metrics.heightPixels, metrics.widthPixels) - dp(150)).coerceAtLeast(dp(180))
-        root.addView(columns, LinearLayout.LayoutParams(-1, height))
+        root.addView(columns, LinearLayout.LayoutParams(-1, 0, 1f))
         fun pane(weight: Float): LinearLayout {
             val content = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(5),dp(5),dp(5),dp(5)) }
-            val scroll = ScrollView(this).apply { addView(content); isFillViewport = true }
+            val scroll = ScrollView(this).apply {
+                addView(content, ScrollView.LayoutParams(-1, -2))
+                isFillViewport = true
+                isVerticalScrollBarEnabled = true
+                isScrollbarFadingEnabled = false
+                overScrollMode = View.OVER_SCROLL_IF_CONTENT_SCROLLS
+            }
             columns.addView(scroll, LinearLayout.LayoutParams(0,-1,weight))
             return content
         }
@@ -625,6 +632,7 @@ class MainActivity : Activity() {
         var selected: String? = null
         var request = 0
         var limit = 40
+        var renderedCount = 0
         fun cell(parent: LinearLayout, label: String, active: Boolean = false, action: () -> Unit) {
             parent.addView(text(label,14f,true).apply {
                 setPadding(dp(10),dp(9),dp(10),dp(9))
@@ -695,13 +703,14 @@ class MainActivity : Activity() {
                 } catch (_: Exception) { runOnUiThread { if(token == request && preview.isAttachedToWindow) { preview.removeAllViews(); preview.addView(text("Falha ao carregar episódios.")); cell(preview,"Tentar novamente") { choose(entry) } } } }
             }
         }
-        fun renderTitles() {
-            titles.removeAllViews()
+        fun renderTitles(append: Boolean = false) {
+            if (!append) { titles.removeAllViews(); renderedCount = 0; (titles.parent as? ScrollView)?.scrollTo(0,0) }
+            else if (titles.childCount > 0) titles.removeViewAt(titles.childCount - 1)
             val q = search.text.toString().trim()
             val key = normalizedName(q)
             val results = source.filter { (selected == null || it.group == selected) && (normalizedName(it.name).contains(key) || normalizedName(it.group).contains(key)) }
-            titles.addView(text(if (page in listOf("TV ao Vivo", "Esportes", "Infantil")) "Canais (${results.size})" else "Títulos (${results.size})",16f,true,orange))
-            results.take(limit).forEach { entry ->
+            if (!append) titles.addView(text(if (page in listOf("TV ao Vivo", "Esportes", "Infantil")) "Canais (${results.size})" else "Títulos (${results.size})",16f,true,orange))
+            results.drop(renderedCount).take(limit - renderedCount).forEach { entry ->
                 val banner = LinearLayout(this).apply {
                     orientation = LinearLayout.VERTICAL
                     setPadding(dp(7),dp(6),dp(7),dp(6))
@@ -716,7 +725,8 @@ class MainActivity : Activity() {
                 banner.addView(text(entry.name,13f,true).apply { maxLines = 2; setPadding(0,dp(4),0,dp(4)) })
                 titles.addView(banner,LinearLayout.LayoutParams(-1,-2).apply { bottomMargin = dp(6) })
             }
-            if(results.size > limit) cell(titles,"Mostrar mais") { limit += 40; renderTitles() }
+            renderedCount = minOf(limit, results.size)
+            if(results.size > limit) cell(titles,"Mostrar mais") { limit += 40; renderTitles(true) }
         }
         fun renderGroups() {
             groups.removeAllViews()
