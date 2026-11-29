@@ -167,7 +167,7 @@ class MainActivity : Activity() {
             setPadding(dp(15),dp(10),dp(15),dp(10))
             background = GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT,intArrayOf(Color.rgb(8,15,15),Color.rgb(24,43,42),Color.rgb(8,10,13))).apply { cornerRadius = dp(14).toFloat() }
         }
-        val featured = items.firstOrNull { it.kind == "Filmes" && validUrl(it.artwork) } ?: items.firstOrNull { it.kind == "TV ao Vivo" }
+        val featured = items.filterNot { blocked(it) }.firstOrNull { it.kind == "Filmes" && validUrl(it.artwork) } ?: items.filterNot { blocked(it) }.firstOrNull { it.kind == "TV ao Vivo" }
         val info = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_VERTICAL }
         info.addView(text("★ EM DESTAQUE",12f,true,orange))
         info.addView(text(featured?.name ?: "Seu cinema em casa",25f,true).apply { maxLines = 2 })
@@ -255,6 +255,63 @@ class MainActivity : Activity() {
             }
     }
 
+    private fun restricted(entry: MediaEntry): Boolean {
+        val label = (entry.group + " " + entry.name).lowercase(java.util.Locale.ROOT)
+        return Regex("""(^|[^a-z0-9])(adulto[s]?|adult|xxx|18\+|porn[oô]?|er[oó]tic[oa]s?)([^a-z0-9]|$)""").containsMatchIn(label)
+    }
+
+    private fun parentalEnabled(): Boolean = getPreferences(MODE_PRIVATE).contains("parental_hash")
+
+    private fun pinHash(pin: String, salt: ByteArray): String {
+        val spec = javax.crypto.spec.PBEKeySpec(pin.toCharArray(),salt,120000,256)
+        return try {
+            android.util.Base64.encodeToString(javax.crypto.SecretKeyFactory.getInstance("PBKDF2WithHmacSHA1").generateSecret(spec).encoded,android.util.Base64.NO_WRAP)
+        } finally { spec.clearPassword() }
+    }
+
+    private fun parentalSettings() {
+        val prefs = getPreferences(MODE_PRIVATE)
+        val enabled = parentalEnabled()
+        val form = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(20),dp(8),dp(20),dp(8)) }
+        fun pinField(hintText: String): EditText = EditText(this).apply {
+            hint = hintText
+            inputType = android.text.InputType.TYPE_CLASS_NUMBER or android.text.InputType.TYPE_NUMBER_VARIATION_PASSWORD
+            filters = arrayOf(android.text.InputFilter.LengthFilter(8))
+            form.addView(this)
+        }
+        val current = if(enabled) pinField("PIN atual") else null
+        val next = pinField("Novo PIN (4 a 8 dígitos)")
+        val confirmation = pinField("Confirme o novo PIN")
+        val dialog = android.app.AlertDialog.Builder(this)
+            .setTitle(if(enabled) "Alterar controle parental" else "Ativar controle parental")
+            .setMessage("Oculta e bloqueia conteúdo identificado como adulto pelos nomes e categorias da fonte. Não substitui a supervisão familiar.")
+            .setView(form).setNegativeButton("Cancelar",null).setPositiveButton("Salvar",null)
+            .apply { if(enabled) setNeutralButton("Desativar",null) }.create()
+        fun validCurrent(): Boolean = if(!enabled) true else try {
+            val salt = android.util.Base64.decode(prefs.getString("parental_salt",""),android.util.Base64.NO_WRAP)
+            pinHash(current?.text.toString(),salt) == prefs.getString("parental_hash","")
+        } catch (_: Exception) { false }
+        dialog.setOnShowListener {
+            dialog.getButton(android.app.AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+                if(!validCurrent()) { toast("PIN atual incorreto"); return@setOnClickListener }
+                val pin = next.text.toString()
+                if(pin.length !in 4..8 || !pin.all { it.isDigit() } || pin != confirmation.text.toString()) { toast("Informe e confirme um PIN de 4 a 8 dígitos"); return@setOnClickListener }
+                val salt = ByteArray(16).apply { java.security.SecureRandom().nextBytes(this) }
+                prefs.edit().putString("parental_salt",android.util.Base64.encodeToString(salt,android.util.Base64.NO_WRAP)).putString("parental_hash",pinHash(pin,salt)).apply()
+                preparedCatalogs.clear(); player?.release(); player = null
+                dialog.dismiss(); settings(); toast("Controle parental ativado")
+            }
+            if(enabled) dialog.getButton(android.app.AlertDialog.BUTTON_NEUTRAL).setOnClickListener {
+                if(!validCurrent()) { toast("PIN atual incorreto"); return@setOnClickListener }
+                prefs.edit().remove("parental_hash").remove("parental_salt").apply()
+                preparedCatalogs.clear(); dialog.dismiss(); settings(); toast("Controle parental desativado")
+            }
+        }
+        dialog.show()
+    }
+
+    private fun blocked(entry: MediaEntry): Boolean = parentalEnabled() && restricted(entry)
+
     private fun settings() {
         begin("Configurações")
         val prefs = getPreferences(MODE_PRIVATE)
@@ -268,6 +325,7 @@ class MainActivity : Activity() {
             Triple("HISTÓRICO",Color.rgb(20,158,245),{ catalog("Histórico") }),
             Triple("VPN DO ANDROID",Color.rgb(20,158,245),{ try { startActivity(android.content.Intent(android.provider.Settings.ACTION_VPN_SETTINGS)) } catch (_: Exception) { toast("Abra as configurações de VPN do aparelho") } }),
             Triple("JOGOS",Color.rgb(183,71,245),{ games() }),
+            Triple(if(parentalEnabled()) "CONTROLE PARENTAL • ATIVO" else "CONTROLE PARENTAL",orange,{ parentalSettings() }),
             Triple("LIMPAR HISTÓRICO",muted,{ android.app.AlertDialog.Builder(this).setMessage("Apagar histórico de reprodução?").setNegativeButton("Cancelar",null).setPositiveButton("Apagar") { _,_ -> history.clear(); prefs.edit().remove("history").apply(); toast("Histórico apagado") }.show(); Unit }),
             Triple("SAIR DA CONTA",Color.rgb(255,64,88),{ android.app.AlertDialog.Builder(this).setMessage("Desconectar e apagar o acesso salvo?").setNegativeButton("Cancelar",null).setPositiveButton("Sair") { _,_ -> forgetLogin(); catalogSession++; pendingKinds.clear(); retryingKinds.clear(); preparedCatalogs.clear(); catalogRevisions.clear(); items.clear(); apiBase=""; streamBase=""; streamCredentials=""; xtreamLogin() }.show(); Unit })
         )
@@ -760,14 +818,14 @@ class MainActivity : Activity() {
     private fun normalizedName(clean: String): String = java.text.Normalizer.normalize(clean, java.text.Normalizer.Form.NFD)
             .replace(Regex("\\p{M}+"), "").lowercase(java.util.Locale.ROOT)
 
-    private fun filtered(page: String): List<MediaEntry> = when (page) {
+    private fun filtered(page: String): List<MediaEntry> = (when (page) {
         "Início", "Buscar" -> items
         "Favoritos" -> items.filter { it.url.isNotBlank() && it.url in favorites }
         "Histórico" -> history.mapNotNull { key -> items.find { it.url == key && key.isNotBlank() } }
         "Esportes" -> items.filter { it.kind == "TV ao Vivo" && listOf("sport", "esport", "futebol", "football", "espn", "premiere", "combate", "ufc", "dazn").any { word -> word in it.group.lowercase() || word in it.name.lowercase() } }
         "Infantil" -> items.filter { listOf("infantil", "kids", "desenho", "cartoon", "disney", "nickelodeon", "nick jr", "gloob", " discovery kids", "baby tv", "boomerang").any { word -> word in it.group.lowercase() || word in it.name.lowercase() } }
         else -> items.filter { it.kind == page }
-    }
+    }).filterNot { blocked(it) }
 
     private val artCache = object : android.util.LruCache<String, android.graphics.Bitmap>(24 * 1024 * 1024) { override fun sizeOf(key: String, value: android.graphics.Bitmap): Int = value.byteCount }
     private val artExecutor = java.util.concurrent.ThreadPoolExecutor(2,2,0L,java.util.concurrent.TimeUnit.MILLISECONDS,java.util.concurrent.ArrayBlockingQueue<Runnable>(96),java.util.concurrent.ThreadPoolExecutor.DiscardOldestPolicy())
@@ -879,6 +937,7 @@ class MainActivity : Activity() {
             }, LinearLayout.LayoutParams(-1,-2).apply { bottomMargin = dp(6) })
         }
         fun start(entry: MediaEntry) {
+            if(blocked(entry)) { toast("Conteúdo bloqueado pelo controle parental"); return }
             player?.release(); player = null
             preview.removeAllViews()
             preview.addView(text(entry.name,18f,true,orange))
@@ -902,6 +961,7 @@ class MainActivity : Activity() {
             }
         }
         fun choose(entry: MediaEntry) {
+            if(blocked(entry)) { toast("Conteúdo bloqueado pelo controle parental"); return }
             if(gridMode && entry.url.isNotBlank()) { play(entry); return }
             revealPreview()
             val token = ++request
@@ -1146,6 +1206,7 @@ class MainActivity : Activity() {
     }
 
     private fun externalPlayer(entry: MediaEntry) {
+        if(blocked(entry)) { toast("Conteúdo bloqueado pelo controle parental"); return }
         if (!validUrl(entry.url)) { toast("Selecione um conteúdo reproduzível"); return }
         android.app.AlertDialog.Builder(this)
             .setTitle("Reprodutor externo")
@@ -1163,6 +1224,7 @@ class MainActivity : Activity() {
     }
 
     private fun play(entry: MediaEntry) {
+        if(blocked(entry)) { toast("Conteúdo bloqueado pelo controle parental"); return }
         if (entry.url.isBlank()) {
             toast("Esta série precisa de seleção de temporada e episódio. Recurso em desenvolvimento.")
             return
