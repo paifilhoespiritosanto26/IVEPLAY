@@ -192,7 +192,7 @@ class MainActivity : Activity() {
             setPadding(dp(15),dp(10),dp(15),dp(10))
             background = GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT,intArrayOf(Color.rgb(8,15,15),Color.rgb(24,43,42),Color.rgb(8,10,13))).apply { cornerRadius = dp(14).toFloat() }
         }
-        val featured = items.filterNot { blocked(it) }.firstOrNull { it.kind == "Filmes" && validUrl(it.artwork) } ?: items.filterNot { blocked(it) }.firstOrNull { it.kind == "TV ao Vivo" }
+        val featured = items.firstOrNull { it.kind == "Filmes" && !blocked(it) && validUrl(it.artwork) } ?: items.firstOrNull { it.kind == "TV ao Vivo" && !blocked(it) }
         val info = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_VERTICAL }
         info.addView(text("★ EM DESTAQUE",12f,true,orange))
         info.addView(text(featured?.name ?: "Seu cinema em casa",25f,true).apply { maxLines = 2 })
@@ -631,7 +631,7 @@ class MainActivity : Activity() {
                         val id = x.optString("stream_id")
                         if (id.isNotBlank()) channels.add(MediaEntry(x.optString("name","Canal"),"$host/live/$u/$p/$id.ts",x.optString("category_id","TV ao Vivo"),"TV ao Vivo",streamId = id, artwork = x.optString("stream_icon")))
                     }
-                    val sorted = channels.sortedBy { channelSortKey(it.name) }
+                    val sorted = channels.sortedBy { livePriority(it.name) }
                     runOnUiThread {
                         loading = false
                         progress.visibility = View.GONE
@@ -659,6 +659,7 @@ class MainActivity : Activity() {
                                 runOnUiThread {
                                     if (session != catalogSession || isDestroyed) return@runOnUiThread
                                     for (i in items.indices) if (items[i].kind == "TV ao Vivo") items[i] = items[i].copy(group = names[items[i].group]?.ifBlank { items[i].group } ?: items[i].group)
+                                    invalidatePrepared("TV ao Vivo")
                                     if (currentPage == "Início" && player == null) home()
                                     else if (currentPage in listOf("TV ao Vivo", "Esportes", "Infantil") && player == null) splitCatalog(currentPage)
                                 }
@@ -782,12 +783,14 @@ class MainActivity : Activity() {
     private val preparedCatalogs = mutableMapOf<String,PreparedCatalog>()
     private val catalogRevisions = mutableMapOf<String,Int>()
     private fun invalidatePrepared(kind: String) {
+        for(page in listOf("Infantil","Esportes")) { preparedCatalogs.remove(page); catalogRevisions[page] = (catalogRevisions[page] ?: 0) + 1 }
         preparedCatalogs.remove(kind)
         catalogRevisions[kind] = (catalogRevisions[kind] ?: 0) + 1
     }
     private fun prepareCatalog(entries: List<MediaEntry>): PreparedCatalog {
-        val sorted = entries.distinctBy { if (it.url.isNotBlank()) it.url else it.kind + ":" + it.seriesId }.map { channelSortKey(it.name) to it }.sortedBy { it.first }.map { it.second }
-        return PreparedCatalog(sorted, sorted.map { Triple(it, normalizedName(it.name), normalizedName(it.group)) }, sorted.map { it.group }.distinct().sortedBy { channelSortKey(it) })
+        val live = entries.isNotEmpty() && entries.all { it.kind == "TV ao Vivo" }
+        val sorted = entries.distinctBy { if (it.url.isNotBlank()) it.url else it.kind + ":" + it.seriesId }.map { (if(live) livePriority(it.name) else channelSortKey(it.name)) to it }.sortedBy { it.first }.map { it.second }
+        return PreparedCatalog(sorted, sorted.map { Triple(it, normalizedName(it.name), normalizedName(it.group)) }, sorted.map { it.group }.distinct().sortedBy { if(live) livePriority(it) else channelSortKey(it) })
     }
 
     private fun catalogCacheFile(host: String, credentials: String, kind: String): java.io.File {
@@ -872,8 +875,8 @@ class MainActivity : Activity() {
                             if (catalogSession != session || isFinishing || isDestroyed || kind !in retryingKinds) return@runOnUiThread
                             if (initial) items.removeAll { it.kind == kind }
                             items.addAll(batch)
+                            invalidatePrepared(kind)
                             if (initial) {
-                                invalidatePrepared(kind)
                                 pendingKinds.remove(kind)
                                 if (currentPage == kind) splitCatalog(kind)
                             }
@@ -925,6 +928,14 @@ class MainActivity : Activity() {
             decoded.bufferedReader().use { it.readText() }
         }
         finally { connection.disconnect() }
+    }
+
+    private val priorityChannels = listOf("sbt","globo","band","record","hbo","space","telecine","discovery","national geographic","sony","warner","tnt","espn","sportv","premiere","rede tv","cultura")
+    private val priorityPattern = priorityChannels.map { Regex("(^|[^a-z0-9])" + Regex.escape(it) + "([^a-z0-9]|$)") }
+    private fun livePriority(name: String): String {
+        val clean = normalizedName(name)
+        val rank = priorityPattern.indexOfFirst { it.containsMatchIn(clean) }
+        return (if(rank < 0) "99" else rank.toString().padStart(2,'0')) + channelSortKey(name)
     }
 
     private fun channelSortKey(name: String): String {
@@ -1050,7 +1061,8 @@ class MainActivity : Activity() {
         var filterVersion = 0
         var selected: String? = null
         var request = 0
-        var limit = 40
+        var limit = 16
+        var groupLimit = 32
         var renderedCount = 0
         fun cell(parent: LinearLayout, label: String, active: Boolean = false, action: () -> Unit) {
             parent.addView(text(label,14f,true).apply {
@@ -1163,31 +1175,32 @@ class MainActivity : Activity() {
                 } else titles.addView(banner,LinearLayout.LayoutParams(-1,-2).apply { bottomMargin = dp(6) })
             }
             renderedCount = minOf(visibleLimit, results.size)
-            if(results.size > visibleLimit) cell(titles,"Mostrar mais") { limit += 40; renderTitles(true) }
+            if(results.size > visibleLimit) cell(titles,"Mostrar mais") { limit += 16; renderTitles(true) }
             }
             if (group == null && q.isBlank()) showResults(source)
-            else if (page == "Filmes" || page == "Séries") {
+            else {
                 val snapshot = indexed
                 thread {
                     val results = snapshot.asSequence().filter { (group == null || it.first.group == group) && (it.second.contains(q) || it.third.contains(q)) }.map { it.first }.toList()
                     runOnUiThread { showResults(results) }
                 }
-            } else showResults(indexed.asSequence().filter { (group == null || it.first.group == group) && (it.second.contains(q) || it.third.contains(q)) }.map { it.first }.toList())
+            }
         }
         fun renderGroups() {
             groups.removeAllViews()
             groups.addView(text("Categorias",16f,true,orange))
-            cell(groups,"Todos",selected == null) { selected = null; limit = 40; renderGroups(); renderTitles() }
+            cell(groups,"Todos",selected == null) { selected = null; limit = 16; renderGroups(); renderTitles() }
             if(page == "Infantil") groups.addView(text("Conteúdo infantil identificado pelas categorias da fonte. Confira a classificação indicativa.",11f,false,muted))
-            groupNames.forEach { group ->
+            groupNames.take(groupLimit).forEach { group ->
                 val label = if (group.isNotBlank() && group.all(Char::isDigit)) "Categoria $group" else group.ifBlank { "Outros" }
-                cell(groups,label,selected == group) { selected = group; limit = 40; renderGroups(); renderTitles() }
+                cell(groups,label,selected == group) { selected = group; limit = 16; renderGroups(); renderTitles() }
             }
+            if(groupNames.size > groupLimit) cell(groups,"Mais categorias") { groupLimit += 32; renderGroups() }
         }
         preview.addView(text("Selecione um título para assistir",16f,true,muted))
         search.addTextChangedListener(object : TextWatcher {
             override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
-            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) { limit = 40; renderTitles() }
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) { limit = 16; renderTitles() }
             override fun afterTextChanged(s: Editable?) {}
         })
         if (waiting) return
@@ -1199,12 +1212,12 @@ class MainActivity : Activity() {
             source = data.entries; indexed = data.index; groupNames = data.groups
             renderGroups(); renderTitles()
         }
-        val existing = if (isVod) preparedCatalogs[page] else null
+        val existing = if (!parentalEnabled()) preparedCatalogs[page] else null
         if (existing != null) {
             applyPrepared(existing)
         } else {
             val entries = filtered(page)
-            if (isVod) {
+            run {
                 titles.addView(text("Carregando...",16f,true,orange))
                 thread {
                     val prepared = prepareCatalog(entries)
@@ -1214,7 +1227,7 @@ class MainActivity : Activity() {
                         applyPrepared(prepared)
                     }
                 }
-            } else applyPrepared(prepareCatalog(entries))
+            }
         }
     }
 
@@ -1230,7 +1243,7 @@ class MainActivity : Activity() {
         root.addView(content)
         val channels = filtered("Esportes")
         var day = 0
-        var count = 12
+        var count = 6
         var generation = 0
         val screen = root
         val session = catalogSession
@@ -1275,10 +1288,10 @@ class MainActivity : Activity() {
                 if(batch.size == 1) row.addView(View(this),LinearLayout.LayoutParams(0,1,1f))
                 content.addView(row)
             }
-            if(found.size > count) content.addView(proTile("MOSTRAR MAIS CANAIS",orange) { count += 12; render() },LinearLayout.LayoutParams(-1,dp(40)))
+            if(found.size > count) content.addView(proTile("MOSTRAR MAIS CANAIS",orange) { count += 6; render() },LinearLayout.LayoutParams(-1,dp(40)))
         }
         listOf("ONTEM" to -1,"HOJE" to 0,"AMANHÃ" to 1).forEach { (label,value) ->
-            filters.addView(proTile(label,orange) { day = value; count = 12; render() },LinearLayout.LayoutParams(0,dp(40),1f).apply { rightMargin = dp(5) })
+            filters.addView(proTile(label,orange) { day = value; count = 6; render() },LinearLayout.LayoutParams(0,dp(40),1f).apply { rightMargin = dp(5) })
         }
         search.addTextChangedListener(object : TextWatcher {
             override fun beforeTextChanged(s: CharSequence?,start: Int,count: Int,after: Int) {}
