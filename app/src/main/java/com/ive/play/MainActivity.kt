@@ -1468,8 +1468,29 @@ class MainActivity : Activity() {
         view.keepScreenOn = prefs.getBoolean("player_keep_screen",true)
         view.isFocusable = true
         view.player = engine
+        val handler = android.os.Handler(android.os.Looper.getMainLooper())
+        var firstFrame = false
+        var failed = false
+        var warned = false
+        val checkVideo = Runnable {
+            if (player === engine && view.isAttachedToWindow && engine.playWhenReady && !firstFrame && !failed && !warned) {
+                warned = true
+                val detail = when (engine.playbackState) {
+                    androidx.media3.common.Player.STATE_BUFFERING -> "Canal ainda carregando: verifique a conexão ou a disponibilidade da transmissão."
+                    androidx.media3.common.Player.STATE_READY -> "Transmissão conectada, mas sem imagem de vídeo. Confira a fonte ou teste outro player."
+                    else -> "Transmissão ainda não iniciou. Confira a disponibilidade do canal."
+                }
+                toast(detail)
+            }
+        }
         engine.addListener(object : androidx.media3.common.Player.Listener {
+            override fun onRenderedFirstFrame() {
+                firstFrame = true
+                handler.removeCallbacks(checkVideo)
+            }
             override fun onPlayerError(error: androidx.media3.common.PlaybackException) {
+                failed = true
+                handler.removeCallbacks(checkVideo)
                 if (player !== engine || !view.isAttachedToWindow) return
                 val response = generateSequence<Throwable>(error) { it.cause }.filterIsInstance<androidx.media3.datasource.HttpDataSource.InvalidResponseCodeException>().firstOrNull()
                 val detail = when (response?.responseCode) {
@@ -1486,6 +1507,7 @@ class MainActivity : Activity() {
         engine.setMediaItem(MediaItem.fromUri(entry.url))
         engine.prepare()
         engine.playWhenReady = prefs.getBoolean("player_autoplay",true)
+        handler.postDelayed(checkVideo, 20000L)
         return engine
     }
 
