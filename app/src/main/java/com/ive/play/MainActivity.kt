@@ -65,9 +65,13 @@ class MainActivity : Activity() {
     private fun gap(height: Int) { root.addView(View(this), LinearLayout.LayoutParams(1, dp(height))) }
     private fun toast(value: String) = Toast.makeText(this, value, Toast.LENGTH_LONG).show()
 
+    @Volatile private var artworkGeneration = 0
     private fun begin(page: String, menu: Boolean = true, fixedPanel: Boolean = false) {
-        player?.release()
+        artworkGeneration++
+        artExecutor.queue.clear()
+        val previousPlayer = player
         player = null
+        previousPlayer?.pause()
         currentPage = page
         val screenDirection = android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
         if (requestedOrientation != screenDirection) requestedOrientation = screenDirection
@@ -83,6 +87,7 @@ class MainActivity : Activity() {
         if (menu) header(page)
         val screen = root
         screen.post { if(root === screen && currentFocus == null) firstRemoteFocus(screen)?.requestFocus() }
+        if(previousPlayer != null) android.os.Handler(android.os.Looper.getMainLooper()).post { previousPlayer.release() }
     }
 
     private fun firstRemoteFocus(view: View): View? {
@@ -157,7 +162,17 @@ class MainActivity : Activity() {
         }
     }
 
+    private var navigationRequest = 0
     private fun navigate(page: String) {
+        val request = ++navigationRequest
+        val screen = root
+        screen.postOnAnimation {
+            if(request != navigationRequest || root !== screen || isDestroyed) return@postOnAnimation
+            navigateNow(page)
+        }
+    }
+
+    private fun navigateNow(page: String) {
         when (page) {
             "Início" -> home()
             "Configurações" -> settings()
@@ -243,7 +258,7 @@ class MainActivity : Activity() {
         gap(8)
         val tiles = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         listOf(Triple("📺 AO VIVO","TV ao Vivo",Color.rgb(255,64,88)),Triple("🎬 FILMES","Filmes",Color.rgb(255,166,43)),Triple("▣ SÉRIES","Séries",Color.rgb(183,71,245)),Triple("⚽ ESPORTES","Esportes",orange),Triple("☺ KIDS","Infantil",Color.rgb(255,212,56)),Triple("🎮 JOGOS","Jogos",Color.rgb(20,158,245))).forEach { (label,page,color) ->
-            tiles.addView(proTile(label,color) { if (page == "Jogos") games() else catalog(page) },LinearLayout.LayoutParams(0,dp(52),1f).apply { rightMargin = dp(4) })
+            tiles.addView(proTile(label,color) { if (page == "Jogos") games() else navigate(page) },LinearLayout.LayoutParams(0,dp(52),1f).apply { rightMargin = dp(4) })
         }
         root.addView(tiles)
         homeHighlights = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
@@ -978,8 +993,9 @@ class MainActivity : Activity() {
         }
         parent.addView(view, LinearLayout.LayoutParams(-1,dp(height)))
         artCache.get(url)?.let { view.setImageBitmap(it); return }
+        val generation = artworkGeneration
         artExecutor.execute {
-            if (!view.isAttachedToWindow && view.parent == null) return@execute
+            if (generation != artworkGeneration) return@execute
             try {
                 val connection = URL(url).openConnection() as HttpURLConnection
                 connection.connectTimeout = 5000
@@ -1065,8 +1081,8 @@ class MainActivity : Activity() {
         var filterVersion = 0
         var selected: String? = null
         var request = 0
-        var limit = 16
-        var groupLimit = 32
+        var limit = 8
+        var groupLimit = 16
         var renderedCount = 0
         fun cell(parent: LinearLayout, label: String, active: Boolean = false, action: () -> Unit) {
             parent.addView(text(label,14f,true).apply {
@@ -1193,18 +1209,18 @@ class MainActivity : Activity() {
         fun renderGroups() {
             groups.removeAllViews()
             groups.addView(text("Categorias",16f,true,orange))
-            cell(groups,"Todos",selected == null) { selected = null; limit = 16; renderGroups(); renderTitles() }
+            cell(groups,"Todos",selected == null) { selected = null; limit = 8; renderGroups(); renderTitles() }
             if(page == "Infantil") groups.addView(text("Conteúdo infantil identificado pelas categorias da fonte. Confira a classificação indicativa.",11f,false,muted))
             groupNames.take(groupLimit).forEach { group ->
                 val label = if (group.isNotBlank() && group.all(Char::isDigit)) "Categoria $group" else group.ifBlank { "Outros" }
-                cell(groups,label,selected == group) { selected = group; limit = 16; renderGroups(); renderTitles() }
+                cell(groups,label,selected == group) { selected = group; limit = 8; renderGroups(); renderTitles() }
             }
             if(groupNames.size > groupLimit) cell(groups,"Mais categorias") { groupLimit += 32; renderGroups() }
         }
         preview.addView(text("Selecione um título para assistir",16f,true,muted))
         search.addTextChangedListener(object : TextWatcher {
             override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
-            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) { limit = 16; renderTitles() }
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) { limit = 8; renderTitles() }
             override fun afterTextChanged(s: Editable?) {}
         })
         if (waiting) return
@@ -1219,7 +1235,7 @@ class MainActivity : Activity() {
         val parental = parentalEnabled()
         val existing = if (!parental) preparedCatalogs[page] else null
         if (existing != null) {
-            titles.post { applyPrepared(existing) }
+            titles.postOnAnimation { applyPrepared(existing) }
         } else {
             val snapshot = items.toList()
             run {
