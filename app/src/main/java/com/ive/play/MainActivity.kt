@@ -348,7 +348,6 @@ class MainActivity : Activity() {
             Triple("LISTA M3U",orange,{ xtreamLogin(false,true) }),
             Triple("FAVORITOS",Color.rgb(255,212,56),{ catalog("Favoritos") }),
             Triple("HISTÓRICO",Color.rgb(20,158,245),{ catalog("Histórico") }),
-            Triple("VPN DO ANDROID",Color.rgb(20,158,245),{ try { startActivity(android.content.Intent(android.provider.Settings.ACTION_VPN_SETTINGS)) } catch (_: Exception) { toast("Abra as configurações de VPN do aparelho") } }),
             Triple("JOGOS",Color.rgb(183,71,245),{ games() }),
             Triple("REPRODUÇÃO",orange,{ playbackSettings() }),
             Triple("LIMPAR CACHE DE CAPAS",muted,{ artCache.evictAll(); preparedCatalogs.clear(); toast("Cache em memória limpo") }),
@@ -361,7 +360,6 @@ class MainActivity : Activity() {
             batch.forEach { (label,color,action) -> row.addView(proTile(label,color,action),LinearLayout.LayoutParams(0,dp(65),1f).apply { rightMargin = dp(5); bottomMargin = dp(5) }) }
             root.addView(row)
         }
-        root.addView(text("VPN: configuração do sistema; exige um provedor ou servidor próprio.",12f,false,muted))
         button("VOLTAR AO INÍCIO",panel) { home() }
     }
 
