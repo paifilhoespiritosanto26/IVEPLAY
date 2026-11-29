@@ -652,7 +652,21 @@ class MainActivity : Activity() {
             thread {
                 try {
                     val api = "$host/player_api.php?username=$u&password=$p&action=get_live_streams"
-                    val found = JSONArray(download(api, 12000, 20000, "IVEPlay/0.1"))
+                    val raw = diagnosticDownload(api)
+                    val clean = raw.trim().trimStart('\uFEFF').trim()
+                    val found = try { JSONArray(clean) } catch (_: Exception) {
+                        val type = when {
+                            clean.isEmpty() -> "resposta vazia"
+                            clean.startsWith("<") -> "HTML em vez de JSON"
+                            clean.startsWith("{") -> {
+                                val obj = try { org.json.JSONObject(clean) } catch (_: Exception) { null }
+                                val auth = obj?.optJSONObject("user_info")?.optString("auth")
+                                if (auth == "0" || auth == "false") "autenticação recusada" else "objeto JSON em vez de lista"
+                            }
+                            else -> "formato desconhecido"
+                        }
+                        throw java.io.IOException("API: " + type)
+                    }
                     val channels = mutableListOf<MediaEntry>()
                     for (i in 0 until found.length()) {
                         val x = found.optJSONObject(i) ?: continue
@@ -664,7 +678,7 @@ class MainActivity : Activity() {
                         loading = false
                         progress.visibility = View.GONE
                         if (!status.isAttachedToWindow || isFinishing || isDestroyed) return@runOnUiThread
-                        if (sorted.isEmpty()) { status.text = "Nenhum canal disponível. Confira o acesso."; return@runOnUiThread }
+                        if (sorted.isEmpty()) { status.text = "DIAGNÓSTICO: JSON recebido, mas sem canais com stream_id."; return@runOnUiThread }
                         if (keep && remember.isChecked) { try { saveLogin(host, username, password) } catch (_: Exception) { forgetLogin() } } else forgetLogin()
                         getPreferences(MODE_PRIVATE).edit().putString("profile_name",profileName).apply()
                         apiBase = "$host/player_api.php?username=$u&password=$p"
@@ -694,7 +708,17 @@ class MainActivity : Activity() {
                             } catch (_: Exception) {}
                         }
                     }
-                } catch (_: Exception) { runOnUiThread { loading = false; progress.visibility = View.GONE; status.text = "Falha na conexão ou resposta inválida. Tente novamente." } }
+                } catch (e: Exception) { runOnUiThread {
+                    loading = false; progress.visibility = View.GONE
+                    status.text = "DIAGNÓSTICO: " + when(e) {
+                        is java.net.UnknownHostException -> "DNS: servidor não localizado."
+                        is java.net.SocketTimeoutException -> "Tempo limite de conexão ou leitura."
+                        is javax.net.ssl.SSLException -> "Falha TLS/HTTPS."
+                        is java.net.ConnectException -> "Conexão recusada ou indisponível."
+                        is java.io.IOException -> if(e.message?.startsWith("HTTP ") == true && e.message!!.matches(Regex("HTTP [0-9]{3}"))) e.message!! else if(e.message?.startsWith("API: ") == true) e.message!! else "Falha de leitura da resposta."
+                        else -> "Resposta inválida (" + e.javaClass.simpleName + ")."
+                    }
+                } }
             }
         }
         val enter = root.getChildAt(root.childCount - 1)
@@ -942,6 +966,23 @@ class MainActivity : Activity() {
     }
 
     private fun validUrl(value: String) = value.startsWith("https://", true) || value.startsWith("http://", true)
+
+    private fun diagnosticDownload(link: String): String {
+        val connection = (URL(link).openConnection() as HttpURLConnection).apply {
+            connectTimeout = 12000
+            readTimeout = 20000
+            instanceFollowRedirects = true
+            setRequestProperty("User-Agent", "IVEPlay/0.1")
+            setRequestProperty("Accept-Encoding", "gzip")
+        }
+        return try {
+            val code = connection.responseCode
+            if (code !in 200..299) throw java.io.IOException("HTTP " + code)
+            val input = connection.inputStream
+            val decoded = if (connection.contentEncoding.equals("gzip", true)) java.util.zip.GZIPInputStream(input) else input
+            decoded.bufferedReader().use { it.readText() }
+        } finally { connection.disconnect() }
+    }
 
     private fun download(link: String, connectMs: Int = 12000, readMs: Int = 20000, agent: String = "IVEPLAY/2.0"): String {
         val connection = (URL(link).openConnection() as HttpURLConnection).apply {
