@@ -85,17 +85,19 @@ class MainActivity : Activity() {
         backdrop.addView(ImageView(this).apply {
             setImageResource(R.drawable.ultra_faith_art)
             scaleType = ImageView.ScaleType.CENTER_CROP
-            alpha = if (page == "Início") 0.66f else 0.27f
+            alpha = if (page == "Início") 0.90f else 0.27f
             if (page == "Início") {
                 scaleType = ImageView.ScaleType.MATRIX
                 addOnLayoutChangeListener { view, _, _, _, _, _, _, _, _ ->
                     val image = view as ImageView
                     val art = image.drawable ?: return@addOnLayoutChangeListener
                     if (image.width <= 0 || image.height <= 0 || art.intrinsicWidth <= 0 || art.intrinsicHeight <= 0) return@addOnLayoutChangeListener
-                    val scale = maxOf(image.width.toFloat() / art.intrinsicWidth, image.height.toFloat() / art.intrinsicHeight)
+                    val sidebar = dp(115).toFloat().coerceAtMost(image.width * 0.2f)
+                    val available = image.width - sidebar
+                    val scale = minOf(available / art.intrinsicWidth, image.height * 0.80f / art.intrinsicHeight)
                     image.imageMatrix = android.graphics.Matrix().apply {
                         setScale(scale, scale)
-                        postTranslate((image.width - art.intrinsicWidth * scale) / 2f, 0f)
+                        postTranslate(sidebar + (available - art.intrinsicWidth * scale) / 2f, 0f)
                     }
                 }
             }
