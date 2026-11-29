@@ -1218,7 +1218,78 @@ class MainActivity : Activity() {
         }
     }
 
+    private fun sportsGuide() {
+        begin("Esportes")
+        root.addView(text("PROGRAMAÇÃO ESPORTIVA",22f,true,orange))
+        root.addView(text("Eventos e horários fornecidos pelos canais da sua lista.",13f,false,muted))
+        button("TODOS OS CANAIS ESPORTIVOS",panel) { splitCatalog("Esportes") }
+        val search = field("Buscar canal esportivo")
+        val filters = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        root.addView(filters)
+        val content = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        root.addView(content)
+        val channels = filtered("Esportes")
+        var day = 0
+        var count = 12
+        var generation = 0
+        val screen = root
+        val session = catalogSession
+        fun render() {
+            val version = ++generation
+            content.removeAllViews()
+            val found = channels.filter { it.name.contains(search.text.toString(),true) || it.group.contains(search.text.toString(),true) }
+            val api = apiBase
+            val startDay = java.util.Calendar.getInstance().apply { set(java.util.Calendar.HOUR_OF_DAY,0); set(java.util.Calendar.MINUTE,0); set(java.util.Calendar.SECOND,0); set(java.util.Calendar.MILLISECOND,0); add(java.util.Calendar.DATE,day) }
+            val startSeconds = startDay.timeInMillis/1000
+            val endSeconds = (startDay.clone() as java.util.Calendar).apply { add(java.util.Calendar.DATE,1) }.timeInMillis/1000
+            if(found.isEmpty()) content.addView(text("Nenhum canal esportivo disponível.",14f,false,muted))
+            found.take(count).chunked(2).forEach { batch ->
+                val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+                batch.forEach { entry ->
+                    val card = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(10),dp(8),dp(10),dp(8)); background = shape(panel,12,orange) }
+                    card.addView(text(entry.name,15f,true,orange))
+                    val guide = text(if(api.isBlank() || entry.streamId.isBlank()) "Fonte sem guia esportivo disponível." else "Consultando programação...",12f,false,muted)
+                    card.addView(guide)
+                    card.addView(proTile("▶ ASSISTIR CANAL",orange) { play(entry) },LinearLayout.LayoutParams(-1,dp(36)))
+                    row.addView(card,LinearLayout.LayoutParams(0,-2,1f).apply { rightMargin = dp(6); bottomMargin = dp(6) })
+                    if(api.isNotBlank() && entry.streamId.isNotBlank()) epgExecutor.execute {
+                        if(version != generation || session != catalogSession) return@execute
+                        val lines = try {
+                            val data = org.json.JSONObject(download("$api&action=get_short_epg&stream_id=${URLEncoder.encode(entry.streamId,"UTF-8")}&limit=30",6000,8000))
+                            val list = data.optJSONArray("epg_listings") ?: JSONArray()
+                            val formatter = java.text.SimpleDateFormat("HH:mm",java.util.Locale.getDefault())
+                            val now = System.currentTimeMillis()/1000
+                            (0 until list.length()).mapNotNull { index ->
+                                val event = list.optJSONObject(index) ?: return@mapNotNull null
+                                val start = event.optString("start_timestamp").toLongOrNull() ?: return@mapNotNull null
+                                val end = event.optString("stop_timestamp").toLongOrNull() ?: start
+                                if(start >= endSeconds || end <= startSeconds) return@mapNotNull null
+                                val raw = event.optString("title")
+                                val title = try { String(android.util.Base64.decode(raw,android.util.Base64.DEFAULT),Charsets.UTF_8).takeIf { it.isNotBlank() && !it.contains('\uFFFD') && it.none { c -> c.isISOControl() } } ?: raw } catch (_: Exception) { raw }
+                                (if(now in start until end) "AGORA • " else "") + formatter.format(java.util.Date(start*1000)) + "  " + title
+                            }.take(6).joinToString("\n").ifBlank { "Sem eventos informados para esta data." }
+                        } catch (_: Exception) { "Programação indisponível no momento." }
+                        runOnUiThread { if(root === screen && session == catalogSession && version == generation && guide.isAttachedToWindow) guide.text = lines }
+                    }
+                }
+                if(batch.size == 1) row.addView(View(this),LinearLayout.LayoutParams(0,1,1f))
+                content.addView(row)
+            }
+            if(found.size > count) content.addView(proTile("MOSTRAR MAIS CANAIS",orange) { count += 12; render() },LinearLayout.LayoutParams(-1,dp(40)))
+        }
+        listOf("ONTEM" to -1,"HOJE" to 0,"AMANHÃ" to 1).forEach { (label,value) ->
+            filters.addView(proTile(label,orange) { day = value; count = 12; render() },LinearLayout.LayoutParams(0,dp(40),1f).apply { rightMargin = dp(5) })
+        }
+        search.addTextChangedListener(object : TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?,start: Int,count: Int,after: Int) {}
+            override fun onTextChanged(s: CharSequence?,start: Int,before: Int,count: Int) { render() }
+            override fun afterTextChanged(s: Editable?) {}
+        })
+        render()
+    }
+
     private fun catalog(page: String) {
+        if (page == "Esportes") { sportsGuide(); return }
         if (page in listOf("TV ao Vivo", "Filmes", "Séries", "Esportes", "Infantil")) { splitCatalog(page); return }
         begin(page)
         val search = field("Buscar por nome ou categoria")
