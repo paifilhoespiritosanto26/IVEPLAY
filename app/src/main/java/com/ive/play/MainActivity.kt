@@ -765,7 +765,7 @@ class MainActivity : Activity() {
         "Favoritos" -> items.filter { it.url.isNotBlank() && it.url in favorites }
         "Histórico" -> history.mapNotNull { key -> items.find { it.url == key && key.isNotBlank() } }
         "Esportes" -> items.filter { it.kind == "TV ao Vivo" && listOf("sport", "esport", "futebol", "football", "espn", "premiere", "combate", "ufc", "dazn").any { word -> word in it.group.lowercase() || word in it.name.lowercase() } }
-        "Infantil" -> items.filter { it.kind == "TV ao Vivo" && listOf("infantil", "kids", "desenho", "cartoon", "disney", "nickelodeon", "nick jr", "gloob", " discovery kids", "baby tv", "boomerang").any { word -> word in it.group.lowercase() || word in it.name.lowercase() } }
+        "Infantil" -> items.filter { listOf("infantil", "kids", "desenho", "cartoon", "disney", "nickelodeon", "nick jr", "gloob", " discovery kids", "baby tv", "boomerang").any { word -> word in it.group.lowercase() || word in it.name.lowercase() } }
         else -> items.filter { it.kind == page }
     }
 
@@ -851,7 +851,7 @@ class MainActivity : Activity() {
             columns.addView(scroll, LinearLayout.LayoutParams(0,-1,weight))
             return content
         }
-        val gridMode = page in listOf("Filmes","Séries")
+        val gridMode = page in listOf("Filmes","Séries","Infantil")
         val groups = pane(if(gridMode) 1f else 1.1f)
         val titles = pane(if(gridMode) 3.7f else 1.5f)
         val preview = if(gridMode) LinearLayout(this).apply { orientation = LinearLayout.VERTICAL } else pane(2.5f)
@@ -893,6 +893,7 @@ class MainActivity : Activity() {
             } catch (_: Exception) { toast("Não foi possível reproduzir") }
             if (entry.description.isNotBlank()) preview.addView(text(entry.description,13f,false,muted))
             cell(preview,"⛶ TELA CHEIA") { play(entry) }
+            cell(preview,"ABRIR EM OUTRO PLAYER") { externalPlayer(entry) }
             cell(preview,if(entry.url in favorites) "★ Remover favorito" else "☆ Favoritar") {
                 if (!favorites.add(entry.url)) favorites.remove(entry.url)
                 getPreferences(MODE_PRIVATE).edit().putStringSet("favorites",favorites.toSet()).apply()
@@ -952,7 +953,7 @@ class MainActivity : Activity() {
             if (!append) { titles.removeAllViews(); renderedCount = 0; (titles.parent as? ScrollView)?.scrollTo(0,0) }
             else if (titles.childCount > 0) titles.removeViewAt(titles.childCount - 1)
 
-            if (!append) titles.addView(text(if (page in listOf("TV ao Vivo", "Esportes", "Infantil")) "Canais (${results.size})" else "Títulos (${results.size})",16f,true,orange))
+            if (!append) titles.addView(text(if (page in listOf("TV ao Vivo", "Esportes")) "Canais (${results.size})" else "Títulos (${results.size})",16f,true,orange))
             var gridRow: LinearLayout? = null
             results.drop(renderedCount).take(visibleLimit - renderedCount).forEachIndexed { i, entry ->
                 val banner = LinearLayout(this).apply {
@@ -992,6 +993,7 @@ class MainActivity : Activity() {
             groups.removeAllViews()
             groups.addView(text("Categorias",16f,true,orange))
             cell(groups,"Todos",selected == null) { selected = null; limit = 40; renderGroups(); renderTitles() }
+            if(page == "Infantil") groups.addView(text("Conteúdo infantil identificado pelas categorias da fonte. Confira a classificação indicativa.",11f,false,muted))
             groupNames.forEach { group ->
                 val label = if (group.isNotBlank() && group.all(Char::isDigit)) "Categoria $group" else group.ifBlank { "Outros" }
                 cell(groups,label,selected == group) { selected = group; limit = 40; renderGroups(); renderTitles() }
@@ -1105,6 +1107,23 @@ class MainActivity : Activity() {
         return engine
     }
 
+    private fun externalPlayer(entry: MediaEntry) {
+        if (!validUrl(entry.url)) { toast("Selecione um conteúdo reproduzível"); return }
+        android.app.AlertDialog.Builder(this)
+            .setTitle("Reprodutor externo")
+            .setMessage("O aplicativo escolhido receberá o endereço do vídeo, que pode conter dados de acesso. Continue apenas com um reprodutor de confiança.")
+            .setNegativeButton("Cancelar",null)
+            .setPositiveButton("Continuar") { _,_ ->
+                try {
+                    val intent = android.content.Intent(android.content.Intent.ACTION_VIEW).apply {
+                        setDataAndType(android.net.Uri.parse(entry.url),"video/*")
+                    }
+                    startActivity(android.content.Intent.createChooser(intent,"Escolha o reprodutor"))
+                    player?.pause()
+                } catch (_: Exception) { toast("Nenhum reprodutor externo compatível encontrado") }
+            }.show()
+    }
+
     private fun play(entry: MediaEntry) {
         if (entry.url.isBlank()) {
             toast("Esta série precisa de seleção de temporada e episódio. Recurso em desenvolvimento.")
@@ -1126,6 +1145,7 @@ class MainActivity : Activity() {
         gap(16)
         root.addView(text("${entry.kind}  •  ${entry.group}", 15f, false, muted))
         gap(18)
+        button("ABRIR EM OUTRO PLAYER",panel) { externalPlayer(entry) }
         button("VOLTAR PARA ${entry.kind.uppercase()}") { catalog(entry.kind) }
         button("INÍCIO", panel) { home() }
     }
