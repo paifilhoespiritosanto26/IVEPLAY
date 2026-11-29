@@ -176,6 +176,7 @@ class MainActivity : Activity() {
         when (page) {
             "Início" -> home()
             "Configurações" -> settings()
+            "Jogos" -> games()
             else -> catalog(page)
         }
     }
@@ -805,8 +806,9 @@ class MainActivity : Activity() {
     }
     private fun prepareCatalog(entries: List<MediaEntry>): PreparedCatalog {
         val live = entries.isNotEmpty() && entries.all { it.kind == "TV ao Vivo" }
-        val sorted = entries.distinctBy { if (it.url.isNotBlank()) it.url else it.kind + ":" + it.seriesId }.map { (if(live) livePriority(it.name) else channelSortKey(it.name)) to it }.sortedBy { it.first }.map { it.second }
-        return PreparedCatalog(sorted, sorted.map { Triple(it, normalizedName(it.name), normalizedName(it.group)) }, sorted.map { it.group }.distinct().sortedBy { if(live) livePriority(it) else channelSortKey(it) })
+        val grouped = entries.map { entry -> if(entry.kind == "TV ao Vivo" && isRedeTv(entry.name)) entry.copy(group = "REDETV!") else entry }
+        val sorted = grouped.distinctBy { if (it.url.isNotBlank()) it.url else it.kind + ":" + it.seriesId }.map { (if(live) livePriority(it.name) else channelSortKey(it.name)) to it }.sortedBy { it.first }.map { it.second }
+        return PreparedCatalog(sorted, sorted.map { Triple(it, normalizedName(it.name), normalizedName(it.group)) }, sorted.map { it.group }.distinct().sortedBy { if(live) liveGroupPriority(it) else channelSortKey(it) })
     }
 
     private fun catalogCacheFile(host: String, credentials: String, kind: String): java.io.File {
@@ -948,6 +950,16 @@ class MainActivity : Activity() {
 
     private val priorityChannels = listOf("sbt","globo","band","rede tv","record","hbo","space","telecine","discovery","national geographic","sony","warner","tnt","espn","sportv","premiere","cultura")
     private val priorityPattern = priorityChannels.map { Regex("(^|[^a-z0-9])" + Regex.escape(it) + "([^a-z0-9]|$)") }
+    private val redeTvPattern = Regex("""(^|[^a-z0-9])rede[\s._-]*tv([^a-z0-9]|$)""")
+    private fun isRedeTv(name: String): Boolean = redeTvPattern.containsMatchIn(normalizedName(name))
+    private fun liveGroupPriority(name: String): String {
+        val clean = normalizedName(name).trim()
+        if(clean == "band" || clean == "bandeirantes" || clean == "bande") return "02" + channelSortKey(name)
+        if(isRedeTv(name)) return "03" + channelSortKey(name)
+        if(priorityPattern[2].containsMatchIn(clean)) return "04a" + channelSortKey(name)
+        return livePriority(name)
+    }
+
     private fun livePriority(name: String): String {
         val clean = normalizedName(name).replace(Regex("""\brede[\s._-]*tv\b"""),"rede tv").replace(Regex("""\b(bandeirantes|bande)\b"""),"band")
         val rank = priorityPattern.indexOfFirst { it.containsMatchIn(clean) }
@@ -1030,8 +1042,26 @@ class MainActivity : Activity() {
         }
     }
 
+    private fun addSideNavigation(parent: LinearLayout, page: String) {
+        parent.addView(ImageView(this).apply {
+            setImageResource(R.drawable.ive_launcher)
+            scaleType = ImageView.ScaleType.FIT_CENTER
+            contentDescription = "Início"
+            isFocusable = true
+            setOnClickListener { navigate("Início") }
+        },LinearLayout.LayoutParams(-1,dp(42)))
+        listOf("INÍCIO" to "Início","AO VIVO" to "TV ao Vivo","FILMES" to "Filmes","SÉRIES" to "Séries","ESPORTES" to "Esportes","KIDS" to "Infantil","JOGOS" to "Jogos","AJUSTES" to "Configurações").forEach { (label,destination) ->
+            val tile = proTile(label,if(page == destination) orange else Color.rgb(43,55,59)) {
+                if(page != destination) navigate(destination)
+            }
+            tile.textSize = 11f
+            if(page == destination) tile.setTextColor(orange)
+            parent.addView(tile,LinearLayout.LayoutParams(-1,dp(32)).apply { bottomMargin = dp(4) })
+        }
+    }
+
     private fun splitCatalog(page: String) {
-        begin(page, fixedPanel = true)
+        begin(page, menu = false, fixedPanel = true)
         root.setPadding(dp(16), dp(6), dp(16), dp(8))
         val kind = if (page in listOf("Esportes", "Infantil")) "TV ao Vivo" else page
         val waiting = kind in pendingKinds && items.none { it.kind == kind }
@@ -1049,6 +1079,7 @@ class MainActivity : Activity() {
         search.setPadding(dp(10), 0, dp(10), 0)
         search.minHeight = 0
         searchRow.addView(search, LinearLayout.LayoutParams(0, dp(32), 1.6f))
+        if(page == "Esportes") searchRow.addView(proTile("PROGRAMAÇÃO",orange) { sportsGuide() },LinearLayout.LayoutParams(dp(105),dp(32)))
         root.addView(searchRow, LinearLayout.LayoutParams(-1, dp(36)).apply { bottomMargin = dp(4) })
         val columns = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         root.addView(columns, LinearLayout.LayoutParams(-1, 0, 1f))
@@ -1065,7 +1096,9 @@ class MainActivity : Activity() {
             return content
         }
         val gridMode = page in listOf("Filmes","Séries","Infantil")
-        val groups = pane(if(gridMode) 1f else 1.1f)
+        val navigation = pane(0.72f)
+        addSideNavigation(navigation,page)
+        val groups = pane(if(gridMode) 1.05f else 1.15f)
         val titles = pane(if(gridMode) 3.7f else 1.5f)
         val preview = if(gridMode) LinearLayout(this).apply { orientation = LinearLayout.VERTICAL } else pane(2.5f)
         fun revealPreview() {
@@ -1330,7 +1363,6 @@ class MainActivity : Activity() {
     }
 
     private fun catalog(page: String) {
-        if (page == "Esportes") { sportsGuide(); return }
         if (page in listOf("TV ao Vivo", "Filmes", "Séries", "Esportes", "Infantil")) { splitCatalog(page); return }
         begin(page)
         val search = field("Buscar por nome ou categoria")
