@@ -309,22 +309,38 @@ class MainActivity : Activity() {
         }
     } catch (_: Exception) { forgetLogin(); null }
 
-    private fun xtreamLogin(auto: Boolean = false) {
-        begin("Xtream Codes", false)
-        root.addView(ImageView(this).apply { setImageResource(R.drawable.ive_launcher); scaleType = ImageView.ScaleType.FIT_CENTER }, LinearLayout.LayoutParams(-1, dp(100)))
-        root.addView(text("IVEPLAY PRO", 30f, true, orange).apply { gravity = Gravity.CENTER })
-        root.addView(text("Seu entretenimento em um só lugar", 16f, false, muted).apply { gravity = Gravity.CENTER })
-        gap(18)
-        val server = field("URL / Ex.: http://exemplo.com:8080")
-        val user = field("Usuário")
-        val pass = field("Senha", true)
-        val showPassword = CheckBox(this).apply { text = "Mostrar senha"; setTextColor(Color.WHITE); buttonTintList = ColorStateList.valueOf(orange); setOnCheckedChangeListener { _, checked -> pass.transformationMethod = if (checked) null else android.text.method.PasswordTransformationMethod.getInstance(); pass.setSelection(pass.text.length) } }
-        root.addView(showPassword)
+    private fun xtreamLogin(auto: Boolean = false, m3u: Boolean = false) {
         val saved = savedLogin()
-        val remember = CheckBox(this).apply { text = "Manter conectado"; setTextColor(Color.WHITE); buttonTintList = ColorStateList.valueOf(orange); isChecked = saved != null; setOnCheckedChangeListener { _, checked -> if (!checked) forgetLogin() } }
-        root.addView(remember)
-        saved?.let { server.setText(it.optString(0)); user.setText(it.optString(1)); pass.setText(it.optString(2)) }
-        val status = text("Acesso por Xtream Codes", 14f, false, orange)
+        if (auto && !m3u && saved?.optString(1) == "__M3U__") { xtreamLogin(true,true); return }
+        begin("Login", false)
+        val brand = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER }
+        brand.addView(ImageView(this).apply { setImageResource(R.drawable.ive_launcher); scaleType = ImageView.ScaleType.FIT_CENTER },LinearLayout.LayoutParams(dp(64),dp(64)))
+        val brandText = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(10),0,0,0) }
+        brandText.addView(text("IVEPLAY PRO",28f,true,orange))
+        brandText.addView(text("Seu entretenimento em um só lugar",13f,false,muted))
+        brand.addView(brandText)
+        root.addView(brand)
+        gap(6)
+        val tabs = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        tabs.addView(proTile(if (!m3u) "● XTREAM CODES" else "XTREAM CODES",if (!m3u) orange else muted) { if (m3u) xtreamLogin() },LinearLayout.LayoutParams(0,dp(38),1f).apply { rightMargin = dp(5) })
+        tabs.addView(proTile(if (m3u) "● LISTA M3U" else "LISTA M3U",if (m3u) orange else muted) { if (!m3u) xtreamLogin(false,true) },LinearLayout.LayoutParams(0,dp(38),1f))
+        root.addView(tabs)
+        gap(8)
+        val profile = field("Nome do perfil (opcional)")
+        val server = field(if (m3u) "URL da lista M3U" else "URL do servidor (HTTP ou HTTPS)")
+        val user = field("Usuário")
+        val pass = field("Senha",true)
+        if (m3u) { user.visibility = View.GONE; pass.visibility = View.GONE }
+        val options = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        val showPassword = CheckBox(this).apply { text = "Mostrar senha"; setTextColor(Color.WHITE); buttonTintList = ColorStateList.valueOf(orange); setOnCheckedChangeListener { _, checked -> pass.transformationMethod = if (checked) null else android.text.method.PasswordTransformationMethod.getInstance(); pass.setSelection(pass.text.length) } }
+        val matching = saved?.let { (it.optString(1) == "__M3U__") == m3u } == true
+        val remember = CheckBox(this).apply { text = "Manter conectado"; setTextColor(Color.WHITE); buttonTintList = ColorStateList.valueOf(orange); isChecked = matching; setOnCheckedChangeListener { _, checked -> if (!checked) forgetLogin() } }
+        if (!m3u) options.addView(showPassword)
+        options.addView(remember)
+        root.addView(options)
+        if (matching && saved != null) { server.setText(saved.optString(0)); if (!m3u) { user.setText(saved.optString(1)); pass.setText(saved.optString(2)) } }
+        profile.setText(getPreferences(MODE_PRIVATE).getString("profile_name",""))
+        val status = text(if (m3u) "Acesso por lista M3U" else "Acesso por Xtream Codes", 14f, false, orange)
         root.addView(status)
         val progress = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply { max = 3; progress = 0; visibility = View.GONE; progressTintList = ColorStateList.valueOf(orange) }
         root.addView(progress, LinearLayout.LayoutParams(-1, dp(6)))
@@ -332,6 +348,31 @@ class MainActivity : Activity() {
         var loading = false
         button("ENTRAR") {
             if (loading) return@button
+            if (m3u) {
+                val link = server.text.toString().trim()
+                if (!validUrl(link)) { toast("Informe uma URL M3U HTTP ou HTTPS válida"); return@button }
+                val keep = remember.isChecked
+                val profileName = profile.text.toString().trim()
+                loading = true; progress.isIndeterminate = true; progress.visibility = View.VISIBLE
+                status.text = "Carregando lista M3U..."
+                thread {
+                    try {
+                        val loaded = parseM3u(download(link,15000,60000),link)
+                        runOnUiThread {
+                            loading = false; progress.visibility = View.GONE
+                            if (!status.isAttachedToWindow || isDestroyed || isFinishing) return@runOnUiThread
+                            if (loaded.isEmpty()) { status.text = "Nenhum conteúdo M3U válido encontrado."; return@runOnUiThread }
+                            if (keep && remember.isChecked) { try { saveLogin(link,"__M3U__","") } catch (_: Exception) { forgetLogin() } } else forgetLogin()
+                            getPreferences(MODE_PRIVATE).edit().putString("profile_name",profileName).apply()
+                            catalogSession++; pendingKinds.clear(); retryingKinds.clear(); preparedCatalogs.clear(); catalogRevisions.clear()
+                            apiBase = ""; streamBase = ""; streamCredentials = ""
+                            items.clear(); items.addAll(loaded)
+                            home()
+                        }
+                    } catch (_: Exception) { runOnUiThread { loading = false; progress.visibility = View.GONE; status.text = "Não foi possível carregar a lista M3U." } }
+                }
+                return@button
+            }
             val host = server.text.toString().trim().trimEnd('/')
             val username = user.text.toString().trim()
             val password = pass.text.toString().trim()
@@ -341,6 +382,7 @@ class MainActivity : Activity() {
             val u = URLEncoder.encode(username, "UTF-8")
             val p = URLEncoder.encode(password, "UTF-8")
             val keep = remember.isChecked
+            val profileName = profile.text.toString().trim()
             loading = true
             progress.isIndeterminate = true
             progress.visibility = View.VISIBLE
@@ -362,6 +404,7 @@ class MainActivity : Activity() {
                         if (!status.isAttachedToWindow || isFinishing || isDestroyed) return@runOnUiThread
                         if (sorted.isEmpty()) { status.text = "Nenhum canal disponível. Confira o acesso."; return@runOnUiThread }
                         if (keep && remember.isChecked) { try { saveLogin(host, username, password) } catch (_: Exception) { forgetLogin() } } else forgetLogin()
+                        getPreferences(MODE_PRIVATE).edit().putString("profile_name",profileName).apply()
                         apiBase = "$host/player_api.php?username=$u&password=$p"
                         streamBase = host; streamCredentials = "$u/$p"
                         catalogSession++; pendingKinds.clear(); retryingKinds.clear(); preparedCatalogs.clear(); catalogRevisions.clear()
@@ -393,7 +436,39 @@ class MainActivity : Activity() {
         }
         val enter = root.getChildAt(root.childCount - 1)
         if (items.isNotEmpty()) button("VOLTAR", panel) { settings() }
-        if (auto && saved != null) enter.post { if (enter.isAttachedToWindow) enter.performClick() }
+        root.addView(text("TV por aplicativo • Utilize somente listas autorizadas.",11f,false,muted).apply { gravity = Gravity.CENTER })
+        if (auto && matching) enter.post { if (enter.isAttachedToWindow) enter.performClick() }
+    }
+
+    private fun parseM3u(raw: String, base: String): List<MediaEntry> {
+        val result = ArrayList<MediaEntry>()
+        var meta = ""
+        var groupOverride = ""
+        val attributes = Regex("""([\w-]+)="([^"]*)"""")
+        raw.lineSequence().forEach { value ->
+            val line = value.trim().trimStart('\uFEFF')
+            when {
+                line.startsWith("#EXTINF:",true) -> { meta = line; groupOverride = "" }
+                line.startsWith("#EXTGRP:",true) -> groupOverride = line.substringAfter(':').trim()
+                line.isNotBlank() && !line.startsWith("#") && meta.isNotBlank() -> {
+                    val url = try { URL(URL(base),line).toString() } catch (_: Exception) { "" }
+                    if (validUrl(url)) {
+                        val attrs = attributes.findAll(meta).associate { it.groupValues[1].lowercase() to it.groupValues[2] }
+                        val name = meta.substringAfter(',',"").trim().ifBlank { attrs["tvg-name"] ?: "Conteúdo" }
+                        val group = groupOverride.ifBlank { attrs["group-title"].orEmpty().ifBlank { "Outros" } }
+                        val path = try { URL(url).path.lowercase() } catch (_: Exception) { "" }
+                        val kind = when {
+                            "/series/" in path || group.contains("série",true) || group.contains("series",true) -> "Séries"
+                            "/movie/" in path || group.contains("filme",true) || group.contains("movie",true) || path.endsWith(".mp4") || path.endsWith(".mkv") -> "Filmes"
+                            else -> "TV ao Vivo"
+                        }
+                        result.add(MediaEntry(name,url,group,kind,artwork=attrs["tvg-logo"].orEmpty()))
+                    }
+                    meta = ""; groupOverride = ""
+                }
+            }
+        }
+        return result.distinctBy { it.url }.sortedBy { channelSortKey(it.name) }
     }
 
     private fun fetchCatalog(action: String, host: String, u: String, p: String, onBatch: ((List<MediaEntry>) -> Unit)? = null): List<MediaEntry> {
