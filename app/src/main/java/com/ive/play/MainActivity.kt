@@ -715,6 +715,7 @@ class MainActivity : Activity() {
                         is java.net.SocketTimeoutException -> "Tempo limite de conexão ou leitura."
                         is javax.net.ssl.SSLException -> "Falha TLS/HTTPS."
                         is java.net.ConnectException -> "Conexão recusada ou indisponível."
+                        is RedirectFailure -> e.message ?: "Redirecionamento inválido."
                         is java.io.IOException -> if(e.message?.startsWith("HTTP ") == true && e.message!!.matches(Regex("HTTP [0-9]{3}"))) e.message!! else if(e.message?.startsWith("API: ") == true) e.message!! else "Falha de leitura da resposta."
                         else -> "Resposta inválida (" + e.javaClass.simpleName + ")."
                     }
@@ -967,37 +968,42 @@ class MainActivity : Activity() {
 
     private fun validUrl(value: String) = value.startsWith("https://", true) || value.startsWith("http://", true)
 
-    private fun diagnosticDownload(link: String): String {
-        val connection = (URL(link).openConnection() as HttpURLConnection).apply {
-            connectTimeout = 12000
-            readTimeout = 20000
-            instanceFollowRedirects = true
-            setRequestProperty("User-Agent", "IVEPlay/0.1")
-            setRequestProperty("Accept-Encoding", "gzip")
-        }
-        return try {
-            val code = connection.responseCode
-            if (code !in 200..299) throw java.io.IOException("HTTP " + code)
-            val input = connection.inputStream
-            val decoded = if (connection.contentEncoding.equals("gzip", true)) java.util.zip.GZIPInputStream(input) else input
-            decoded.bufferedReader().use { it.readText() }
-        } finally { connection.disconnect() }
-    }
+    private fun diagnosticDownload(link: String): String =
+        download(link, 12000, 20000, "IVEPlay/0.1")
+
+    private class RedirectFailure(message: String): java.io.IOException(message)
 
     private fun download(link: String, connectMs: Int = 12000, readMs: Int = 20000, agent: String = "IVEPLAY/2.0"): String {
-        val connection = (URL(link).openConnection() as HttpURLConnection).apply {
-            connectTimeout = connectMs
-            readTimeout = readMs
-            instanceFollowRedirects = true
-            setRequestProperty("User-Agent", agent)
-            setRequestProperty("Accept-Encoding", "gzip")
+        var current = URL(link)
+        val visited = mutableSetOf<String>()
+        repeat(6) {
+            if (!visited.add(current.toExternalForm())) throw RedirectFailure("Redirecionamento circular.")
+            val connection = (current.openConnection() as HttpURLConnection).apply {
+                connectTimeout = connectMs
+                readTimeout = readMs
+                instanceFollowRedirects = false
+                setRequestProperty("User-Agent", agent)
+                setRequestProperty("Accept-Encoding", "gzip")
+            }
+            try {
+                val code = connection.responseCode
+                if (code in listOf(301,302,303,307,308)) {
+                    val location = connection.getHeaderField("Location") ?: throw RedirectFailure("HTTP $code sem destino.")
+                    val next = try { URL(current, location) } catch (_: Exception) { throw RedirectFailure("HTTP $code com destino inválido.") }
+                    if (next.protocol !in listOf("http","https") || next.userInfo != null || !next.host.equals(current.host,true))
+                        throw RedirectFailure("HTTP $code: destino externo ou inválido; confirme a URL oficial com o fornecedor.")
+                    if (current.protocol == "https" && next.protocol != "https")
+                        throw RedirectFailure("HTTP $code: retorno inseguro para HTTP bloqueado.")
+                    current = next
+                } else {
+                    if (code !in 200..299) throw java.io.IOException("HTTP " + code)
+                    val input = connection.inputStream
+                    val decoded = if (connection.contentEncoding.equals("gzip", true)) java.util.zip.GZIPInputStream(input) else input
+                    return decoded.bufferedReader().use { it.readText() }
+                }
+            } finally { connection.disconnect() }
         }
-        return try {
-            val input = connection.inputStream
-            val decoded = if (connection.contentEncoding.equals("gzip", true)) java.util.zip.GZIPInputStream(input) else input
-            decoded.bufferedReader().use { it.readText() }
-        }
-        finally { connection.disconnect() }
+        throw RedirectFailure("Limite de redirecionamentos atingido.")
     }
 
     private val priorityChannels = listOf("sbt","globo","band","rede tv","record","hbo","space","telecine","discovery","national geographic","sony","warner","tnt","espn","sportv","premiere","cultura")
