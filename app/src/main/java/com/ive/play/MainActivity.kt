@@ -814,8 +814,8 @@ class MainActivity : Activity() {
     private fun prepareCatalog(entries: List<MediaEntry>): PreparedCatalog {
         val live = entries.isNotEmpty() && entries.all { it.kind == "TV ao Vivo" }
         val grouped = entries.map { entry -> if(entry.kind == "TV ao Vivo" && isRedeTv(entry.name)) entry.copy(group = "REDETV!") else entry }
-        val sorted = grouped.distinctBy { if (it.url.isNotBlank()) it.url else it.kind + ":" + it.seriesId }.map { (if(live) livePriority(it.name) else channelSortKey(it.name)) to it }.sortedBy { it.first }.map { it.second }
-        return PreparedCatalog(sorted, sorted.map { Triple(it, normalizedName(it.name), normalizedName(it.group)) }, sorted.map { it.group }.distinct().sortedBy { if(live) liveGroupPriority(it) else channelSortKey(it) })
+        val sorted = grouped.distinctBy { if (it.url.isNotBlank()) it.url else it.kind + ":" + it.seriesId }.map { (if(live) livePriority(it.name) else vodSortKey(it)) to it }.sortedBy { it.first }.map { it.second }
+        return PreparedCatalog(sorted, sorted.map { Triple(it, normalizedName(it.name), normalizedName(it.group)) }, sorted.map { it.group }.distinct().sortedBy { if(live) liveGroupPriority(it) else vodGroupSortKey(it) })
     }
 
     private fun catalogCacheFile(host: String, credentials: String, kind: String): java.io.File {
@@ -908,7 +908,7 @@ class MainActivity : Activity() {
                         }
                     }
                 }
-                val sorted = result.map { channelSortKey(it.name) to it }.sortedBy { it.first }.map { it.second }
+                val sorted = result.map { (if(kind == "TV ao Vivo") livePriority(it.name) else vodSortKey(it)) to it }.sortedBy { it.first }.map { it.second }
                 val updatedPrepared = if (kind != "TV ao Vivo" && sorted.isNotEmpty()) prepareCatalog(sorted) else null
                 if (kind != "TV ao Vivo" && sorted.isNotEmpty()) writeCatalogCache(cache,kind,sorted)
                 runOnUiThread {
@@ -1004,9 +1004,16 @@ class MainActivity : Activity() {
 
     private fun livePriority(name: String): String {
         val clean = normalizedName(name).replace(Regex("""\brede[\s._-]*tv\b"""),"rede tv").replace(Regex("""\b(bandeirantes|bande)\b"""),"band")
+        if (Regex("""\bsbt[\s._-]*news\b""").containsMatchIn(clean)) return "zz" + channelSortKey(name)
         val rank = priorityPattern.indexOfFirst { it.containsMatchIn(clean) }
         return (if(rank < 0) "99" else rank.toString().padStart(2,'0')) + channelSortKey(name)
     }
+
+    private fun vodGroupSortKey(name: String): String =
+        (if (adultLabelPattern.containsMatchIn(normalizedName(name))) "1" else "0") + channelSortKey(name)
+
+    private fun vodSortKey(entry: MediaEntry): String =
+        (if (restricted(entry)) "1" else "0") + channelSortKey(entry.name)
 
     private fun channelSortKey(name: String): String {
         // Ignore decorative prefixes, spaces and invisible formatting before classifying.
