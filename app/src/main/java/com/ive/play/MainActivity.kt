@@ -199,75 +199,33 @@ class MainActivity : Activity() {
         }
 
     private fun home() {
-        begin("Início", false)
-        val top = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
-        top.addView(text("IVEPLAY ULTRA HD",20f,true,orange),LinearLayout.LayoutParams(0,dp(38),1f))
-        val clock = text(java.text.SimpleDateFormat("HH:mm  •  dd/MM/yyyy",java.util.Locale.getDefault()).format(java.util.Date()),12f,true)
-        top.addView(clock)
-        top.addView(proTile("⚙",orange) { settings() },LinearLayout.LayoutParams(dp(44),dp(36)).apply { leftMargin = dp(12) })
-        root.addView(top)
-        gap(6)
-        val hero = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            setPadding(dp(15),dp(10),dp(15),dp(10))
-            background = GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT,intArrayOf(Color.rgb(8,15,15),Color.rgb(24,43,42),Color.rgb(8,10,13))).apply { cornerRadius = dp(14).toFloat() }
+        begin("Início", false, true)
+        root.setPadding(dp(6),dp(6),dp(8),dp(6))
+        val layout = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        root.addView(layout,LinearLayout.LayoutParams(-1,-1))
+        val menu = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(4),dp(3),dp(4),dp(3)); background = shape(Color.argb(230,8,8,10),8) }
+        layout.addView(ScrollView(this).apply { isFillViewport = true; addView(menu) },LinearLayout.LayoutParams(dp(115),-1))
+        menu.addView(text("IVEPLAY",17f,true,orange).apply { gravity = Gravity.CENTER })
+        menu.addView(text("ULTRA HD",12f,true,orange).apply { gravity = Gravity.CENTER })
+        listOf("⌂ Início" to "Início","▣ TV ao Vivo" to "TV ao Vivo","▶ Filmes" to "Filmes","▤ Séries" to "Séries","⚽ Esportes" to "Esportes","☺ Infantil" to "Infantil","♡ Favoritos" to "Favoritos","◷ Histórico" to "Histórico","⌕ Buscar" to "Buscar","⚙ Ajustes" to "Configurações").forEach { (label,page) ->
+            menu.addView(proTile(label,if(page=="Início") orange else Color.rgb(62,48,31)) { if(page!="Início") navigate(page) },LinearLayout.LayoutParams(-1,dp(28)).apply { topMargin = dp(3) })
         }
-        val featured = items.firstOrNull { it.kind == "Filmes" && !blocked(it) && validUrl(it.artwork) } ?: items.firstOrNull { it.kind == "TV ao Vivo" && !blocked(it) }
-        val info = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_VERTICAL }
-        info.addView(text("★ EM DESTAQUE",12f,true,orange))
-        info.addView(text(featured?.name ?: "Seu cinema em casa",25f,true).apply { maxLines = 2 })
-        info.addView(text(featured?.description?.take(180)?.ifBlank { "TV ao vivo • Filmes • Séries" } ?: "TV ao vivo • Filmes • Séries",12f,false,muted).apply { maxLines = 2 })
-        val actions = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        actions.addView(proTile("▶ ASSISTIR AGORA",orange) { if (featured != null) play(featured) else xtreamLogin() },LinearLayout.LayoutParams(dp(145),dp(38)))
-        actions.addView(proTile("+ MINHA LISTA",Color.LTGRAY) { catalog("Favoritos") },LinearLayout.LayoutParams(dp(120),dp(38)).apply { leftMargin = dp(7) })
-        info.addView(actions,LinearLayout.LayoutParams(-1,-2).apply { topMargin = dp(8) })
-        hero.addView(info,LinearLayout.LayoutParams(0,-1,2f))
-        if (featured != null && validUrl(featured.artwork)) {
-            val poster = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER }
-            artwork(featured,poster,140)
-            hero.addView(poster,LinearLayout.LayoutParams(0,-1,1f))
-        }
-        root.addView(hero,LinearLayout.LayoutParams(-1,dp(165)))
-        gap(8)
-        root.addView(text("⚽  PROGRAMAÇÃO ESPORTIVA",14f,true))
-        val sports = filtered("Esportes").take(6)
-        val strip = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        val colors = listOf(orange,Color.rgb(169,87,255),Color.rgb(228,64,85),Color.rgb(35,157,245))
-        sports.forEachIndexed { i, entry ->
-            val card = LinearLayout(this).apply {
-                orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER; setPadding(dp(6),dp(5),dp(6),dp(5))
-                background = shape(panel,10,colors[i % colors.size]); isFocusable = true; setOnClickListener { play(entry) }
-            }
-            if (validUrl(entry.artwork)) artwork(entry,card,40)
-            card.addView(text(entry.name,12f,true).apply { maxLines = 2; gravity = Gravity.CENTER })
-            val program = text("Consultar programação",10f,false,muted).apply { maxLines = 2; gravity = Gravity.CENTER }
-            card.addView(program)
-            strip.addView(card,LinearLayout.LayoutParams(dp(155),dp(92)).apply { rightMargin = dp(6) })
-            val api = apiBase
-            if (api.isNotBlank() && entry.streamId.isNotBlank()) epgExecutor.execute {
-                try {
-                    val json = org.json.JSONObject(download("$api&action=get_short_epg&stream_id=${URLEncoder.encode(entry.streamId,"UTF-8")}&limit=4"))
-                    val list = json.optJSONArray("epg_listings") ?: JSONArray()
-                    val now = System.currentTimeMillis()/1000
-                    val event = (0 until list.length()).mapNotNull { list.optJSONObject(it) }.firstOrNull { (it.optString("stop_timestamp").toLongOrNull() ?: 0L) > now }
-                    if (event != null) {
-                        val raw = event.optString("title")
-                        val title = try { String(android.util.Base64.decode(raw,android.util.Base64.DEFAULT),Charsets.UTF_8).takeIf { it.isNotBlank() && !it.contains('�') && it.none { c -> c.isISOControl() } } ?: raw } catch (_: Exception) { raw }
-                        runOnUiThread { if (program.isAttachedToWindow && title.isNotBlank()) program.text = title }
-                    }
-                } catch (_: Exception) {}
-            }
-        }
-        if (sports.isEmpty()) strip.addView(text("Nenhuma programação disponível.",12f,false,muted))
-        root.addView(HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false; addView(strip) })
-        gap(8)
+        val content = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(8),0,0,0) }
+        layout.addView(ScrollView(this).apply { isFillViewport = true; addView(content) },LinearLayout.LayoutParams(0,-1,1f))
+        val clock = text(java.text.SimpleDateFormat("EEE, dd/MM  HH:mm",java.util.Locale("pt","BR")).format(java.util.Date()),11f,true)
+        clock.gravity = Gravity.RIGHT
+        content.addView(clock,LinearLayout.LayoutParams(-1,dp(22)))
+        val hero = FrameLayout(this)
+        hero.addView(ImageView(this).apply { setImageResource(R.drawable.ultra_faith); scaleType = ImageView.ScaleType.FIT_CENTER; alpha = 0.72f },FrameLayout.LayoutParams(-1,-1))
+        hero.addView(text("Fé",28f,true,orange).apply { gravity = Gravity.CENTER },FrameLayout.LayoutParams(-1,dp(42),Gravity.BOTTOM))
+        content.addView(hero,LinearLayout.LayoutParams(-1,dp(128)))
         val tiles = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        listOf(Triple("📺 AO VIVO","TV ao Vivo",Color.rgb(255,64,88)),Triple("🎬 FILMES","Filmes",Color.rgb(255,166,43)),Triple("▣ SÉRIES","Séries",Color.rgb(183,71,245)),Triple("⚽ ESPORTES","Esportes",orange),Triple("☺ KIDS","Infantil",Color.rgb(255,212,56)),Triple("🎮 JOGOS","Jogos",Color.rgb(20,158,245))).forEach { (label,page,color) ->
-            tiles.addView(proTile(label,color) { if (page == "Jogos") games() else navigate(page) },LinearLayout.LayoutParams(0,dp(52),1f).apply { rightMargin = dp(4) })
+        listOf("▣ TV ao Vivo" to "TV ao Vivo","▶ Filmes" to "Filmes","▤ Séries" to "Séries","⚽ Esportes" to "Esportes","☺ Infantil" to "Infantil","♡ Favoritos" to "Favoritos").forEach { (label,page) ->
+            tiles.addView(proTile(label,orange) { navigate(page) },LinearLayout.LayoutParams(0,dp(48),1f).apply { rightMargin = dp(3) })
         }
-        root.addView(tiles)
+        content.addView(tiles)
         homeHighlights = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        root.addView(homeHighlights)
+        content.addView(homeHighlights)
         refreshHomeHighlights()
     }
 
