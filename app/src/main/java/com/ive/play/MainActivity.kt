@@ -205,8 +205,7 @@ class MainActivity : Activity() {
         root.addView(layout,LinearLayout.LayoutParams(-1,-1))
         val menu = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(4),dp(3),dp(4),dp(3)); background = shape(Color.argb(230,8,8,10),8) }
         layout.addView(ScrollView(this).apply { isFillViewport = true; addView(menu) },LinearLayout.LayoutParams(dp(115),-1))
-        menu.addView(text("IVEPLAY",17f,true,orange).apply { gravity = Gravity.CENTER })
-        menu.addView(text("ULTRA HD",12f,true,orange).apply { gravity = Gravity.CENTER })
+        menu.addView(ImageView(this).apply { setImageResource(R.drawable.ive_launcher); scaleType = ImageView.ScaleType.FIT_CENTER; contentDescription = "IVEPLAY ULTRA HD" },LinearLayout.LayoutParams(-1,dp(70)))
         listOf("⌂ Início" to "Início","▣ TV ao Vivo" to "TV ao Vivo","▶ Filmes" to "Filmes","▤ Séries" to "Séries","⚽ Esportes" to "Esportes","☺ Infantil" to "Infantil","♡ Favoritos" to "Favoritos","◷ Histórico" to "Histórico","⌕ Buscar" to "Buscar","⚙ Ajustes" to "Configurações").forEach { (label,page) ->
             menu.addView(proTile(label,if(page=="Início") orange else Color.rgb(62,48,31)) { if(page!="Início") navigate(page) },LinearLayout.LayoutParams(-1,dp(28)).apply { topMargin = dp(3) })
         }
