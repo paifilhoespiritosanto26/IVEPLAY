@@ -960,6 +960,7 @@ class MainActivity : Activity() {
     private fun compatiblePlayer(view: PlayerView, entry: MediaEntry): ExoPlayer {
         val http = androidx.media3.datasource.DefaultHttpDataSource.Factory()
             .setUserAgent("IVEPLAY/2.0")
+            .setAllowCrossProtocolRedirects(true)
             .setConnectTimeoutMs(15000)
             .setReadTimeoutMs(30000)
         val source = androidx.media3.exoplayer.source.DefaultMediaSourceFactory(this)
@@ -972,6 +973,7 @@ class MainActivity : Activity() {
                 val response = generateSequence<Throwable>(error) { it.cause }.filterIsInstance<androidx.media3.datasource.HttpDataSource.InvalidResponseCodeException>().firstOrNull()
                 val detail = when (response?.responseCode) {
                     401, 403 -> "Acesso recusado pelo servidor. Confira as permissões da conta."
+                    302 -> "Redirecionamento de reprodução não concluído pelo servidor."
                     404 -> "Endereço de reprodução indisponível."
                     429 -> "Limite de conexões do servidor atingido."
                     null -> "Falha de reprodução: " + error.errorCodeName
