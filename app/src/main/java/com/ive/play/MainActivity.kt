@@ -76,10 +76,18 @@ class MainActivity : Activity() {
             setPadding(dp(16), dp(12), dp(16), dp(30))
             setBackgroundColor(bg)
         }
-        if (fixedPanel) setContentView(root) else {
+        root.setBackgroundColor(Color.TRANSPARENT)
+        val backdrop = FrameLayout(this).apply { setBackgroundColor(bg) }
+        backdrop.addView(ImageView(this).apply {
+            setImageResource(R.drawable.ive_background)
+            scaleType = ImageView.ScaleType.CENTER_CROP
+            alpha = if (page == "Início") 0.58f else 0.20f
+        }, FrameLayout.LayoutParams(-1,-1))
+        if (fixedPanel) backdrop.addView(root, FrameLayout.LayoutParams(-1,-1)) else {
             val scroll = ScrollView(this).apply { isFillViewport = true; addView(root) }
-            setContentView(scroll)
+            backdrop.addView(scroll, FrameLayout.LayoutParams(-1,-1))
         }
+        setContentView(backdrop)
         if (menu) header(page)
     }
 
@@ -92,8 +100,7 @@ class MainActivity : Activity() {
             setOnClickListener { drawerOpen = !drawerOpen; if (drawerOpen) showMenu() else navigate(currentPage) }
         }
         bar.addView(menuButton, LinearLayout.LayoutParams(dp(barHeight), dp(barHeight)))
-        bar.addView(ImageView(this).apply { setImageResource(R.drawable.ive_logo); scaleType = ImageView.ScaleType.FIT_CENTER; contentDescription = "IVEPLAY" }, LinearLayout.LayoutParams(dp(90), dp(barHeight)))
-        bar.addView(text("IVEPLAY", 23f, true, orange), LinearLayout.LayoutParams(0, dp(barHeight), 1f))
+        bar.addView(ImageView(this).apply { setImageResource(R.drawable.ive_brand); scaleType = ImageView.ScaleType.FIT_START; contentDescription = "IVEPLAY ORIGINAL" }, LinearLayout.LayoutParams(0, dp(barHeight), 1f))
         bar.addView(text("⌕", 30f, true).apply {
             gravity = Gravity.CENTER
             setOnClickListener { catalog("Buscar") }
@@ -151,7 +158,7 @@ class MainActivity : Activity() {
     private fun home() {
         begin("Início")
         val logo = ImageView(this).apply {
-            setImageResource(R.drawable.ive_logo)
+            setImageResource(R.drawable.ive_brand)
             adjustViewBounds = true
             scaleType = ImageView.ScaleType.FIT_CENTER
         }
@@ -161,7 +168,7 @@ class MainActivity : Activity() {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(18), dp(22), dp(18), dp(22))
             background = GradientDrawable(GradientDrawable.Orientation.TL_BR,
-                intArrayOf(Color.rgb(90, 26, 9), Color.rgb(25, 12, 15), Color.rgb(7, 7, 9))).apply { cornerRadius = dp(20).toFloat() }
+                intArrayOf(Color.argb(110,90,26,9), Color.argb(110,25,12,15), Color.argb(145,7,7,9))).apply { cornerRadius = dp(20).toFloat() }
         }
         hero.addView(text("IVEPLAY", 29f, true))
         hero.addView(text("Seu entretenimento em um só lugar", 16f, false, muted))
