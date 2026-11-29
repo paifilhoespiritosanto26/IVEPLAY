@@ -22,8 +22,8 @@ import kotlin.concurrent.thread
 
 class MainActivity : Activity() {
     private val bg = Color.rgb(9, 9, 12)
-    private val panel = Color.rgb(25, 25, 29)
-    private val orange = Color.rgb(121, 245, 60)
+    private val panel = Color.argb(195, 25, 21, 18)
+    private val orange = Color.rgb(245, 180, 55)
     private val muted = Color.rgb(175, 175, 185)
     private lateinit var root: LinearLayout
     private var player: ExoPlayer? = null
@@ -80,10 +80,14 @@ class MainActivity : Activity() {
             setPadding(dp(16), dp(12), dp(16), dp(30))
             setBackgroundColor(bg)
         }
-        if (fixedPanel) setContentView(root) else {
+        root.setBackgroundColor(Color.TRANSPARENT)
+        val backdrop = FrameLayout(this).apply { setBackgroundColor(bg) }
+        backdrop.addView(ImageView(this).apply { setImageResource(R.drawable.ultra_faith); scaleType = ImageView.ScaleType.CENTER_CROP; alpha = 0.12f },FrameLayout.LayoutParams(-1,-1))
+        if (fixedPanel) backdrop.addView(root,FrameLayout.LayoutParams(-1,-1)) else {
             val scroll = ScrollView(this).apply { isFillViewport = true; addView(root) }
-            setContentView(scroll)
+            backdrop.addView(scroll,FrameLayout.LayoutParams(-1,-1))
         }
+        setContentView(backdrop)
         if (menu) header(page)
         val screen = root
         screen.post { if(root === screen && currentFocus == null) firstRemoteFocus(screen)?.requestFocus() }
@@ -128,7 +132,7 @@ class MainActivity : Activity() {
     private fun button(title: String, color: Int = orange, action: () -> Unit) {
         val view = text(title, 15f, true).apply {
             gravity = Gravity.CENTER
-            background = android.graphics.drawable.StateListDrawable().apply { addState(intArrayOf(android.R.attr.state_focused), shape(Color.rgb(38, 95, 30), 14, Color.WHITE)); addState(intArrayOf(), shape(color, 14, orange)) }
+            background = android.graphics.drawable.StateListDrawable().apply { addState(intArrayOf(android.R.attr.state_focused), shape(Color.rgb(104, 66, 20), 14, Color.WHITE)); addState(intArrayOf(), shape(color, 14, orange)) }
             isFocusable = true
             setOnClickListener { action() }
         }
@@ -144,7 +148,7 @@ class MainActivity : Activity() {
             setSingleLine(true)
             setPadding(dp(14), 0, dp(14), 0)
             background = android.graphics.drawable.StateListDrawable().apply {
-                addState(intArrayOf(android.R.attr.state_focused),shape(Color.rgb(30,55,34),10,Color.WHITE))
+                addState(intArrayOf(android.R.attr.state_focused),shape(Color.rgb(75,48,20),10,Color.WHITE))
                 addState(intArrayOf(),shape(panel,10,orange))
             }
             if (password) inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD
@@ -155,7 +159,7 @@ class MainActivity : Activity() {
 
     private fun showMenu() {
         begin("Menu", false)
-        root.addView(text("IVEPLAY PRO  •  MENU", 24f, true, orange))
+        root.addView(text("IVEPLAY ULTRA HD  •  MENU", 24f, true, orange))
         gap(16)
         listOf("Início", "TV ao Vivo", "Filmes", "Séries", "Esportes", "Infantil", "Favoritos", "Histórico", "Buscar", "Configurações").forEach { page ->
             button(page, if (page == currentPage) orange else panel) { drawerOpen = false; navigate(page) }
@@ -187,7 +191,7 @@ class MainActivity : Activity() {
         text(label, 13f, true).apply {
             gravity = Gravity.CENTER
             background = android.graphics.drawable.StateListDrawable().apply {
-                addState(intArrayOf(android.R.attr.state_focused), shape(Color.rgb(35,50,38),12,Color.WHITE))
+                addState(intArrayOf(android.R.attr.state_focused), shape(Color.rgb(74,48,20),12,Color.WHITE))
                 addState(intArrayOf(),shape(Color.rgb(10,17,24),12,color))
             }
             isFocusable = true
@@ -197,7 +201,7 @@ class MainActivity : Activity() {
     private fun home() {
         begin("Início", false)
         val top = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
-        top.addView(text("IVEPLAY PRO",20f,true,orange),LinearLayout.LayoutParams(0,dp(38),1f))
+        top.addView(text("IVEPLAY ULTRA HD",20f,true,orange),LinearLayout.LayoutParams(0,dp(38),1f))
         val clock = text(java.text.SimpleDateFormat("HH:mm  •  dd/MM/yyyy",java.util.Locale.getDefault()).format(java.util.Date()),12f,true)
         top.addView(clock)
         top.addView(proTile("⚙",orange) { settings() },LinearLayout.LayoutParams(dp(44),dp(36)).apply { leftMargin = dp(12) })
@@ -284,7 +288,7 @@ class MainActivity : Activity() {
                             orientation = LinearLayout.VERTICAL
                             gravity = Gravity.CENTER
                             setPadding(dp(8), dp(8), dp(8), dp(8))
-                            background = shape(panel, 12, Color.rgb(43,61,49))
+                            background = shape(panel, 12, Color.rgb(86,62,34))
                             setOnClickListener { if (entry.kind == "Séries") catalog("Séries") else play(entry) }
                         }
                         if (validUrl(entry.artwork)) artwork(entry,card,90) else card.addView(text(if (entry.kind == "TV ao Vivo") "▶" else "🎬", 29f, true, orange).apply { gravity = Gravity.CENTER })
@@ -357,7 +361,7 @@ class MainActivity : Activity() {
     private fun settings() {
         begin("Configurações")
         val prefs = getPreferences(MODE_PRIVATE)
-        root.addView(text("PREFERÊNCIAS DO IVEPLAY PRO",20f,true,orange))
+        root.addView(text("PREFERÊNCIAS DO IVEPLAY ULTRA HD",20f,true,orange))
         root.addView(text("Perfil: " + prefs.getString("profile_name","").orEmpty().ifBlank { "Padrão" } + "  •  Itens carregados: " + items.size,13f,false,muted))
         gap(8)
         val options = listOf(
@@ -567,7 +571,7 @@ class MainActivity : Activity() {
         val brand = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER }
         brand.addView(ImageView(this).apply { setImageResource(R.drawable.ive_launcher); scaleType = ImageView.ScaleType.FIT_CENTER },LinearLayout.LayoutParams(dp(64),dp(64)))
         val brandText = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(10),0,0,0) }
-        brandText.addView(text("IVEPLAY PRO",28f,true,orange))
+        brandText.addView(text("IVEPLAY ULTRA HD",28f,true,orange))
         brandText.addView(text("Seu entretenimento em um só lugar",13f,false,muted))
         brand.addView(brandText)
         root.addView(brand)
@@ -1095,8 +1099,8 @@ class MainActivity : Activity() {
             columns.addView(scroll, LinearLayout.LayoutParams(0,-1,weight))
             return content
         }
-        val gridMode = page in listOf("Filmes","Séries","Infantil")
-        val navigation = pane(0.72f)
+        val gridMode = false
+        val navigation = pane(0.65f)
         addSideNavigation(navigation,page)
         val groups = pane(if(gridMode) 1.05f else 1.15f)
         val titles = pane(if(gridMode) 3.7f else 1.5f)
@@ -1114,13 +1118,13 @@ class MainActivity : Activity() {
         var filterVersion = 0
         var selected: String? = null
         var request = 0
-        var limit = 8
-        var groupLimit = 16
+        var limit = 24
+        var groupLimit = 32
         var renderedCount = 0
         fun cell(parent: LinearLayout, label: String, active: Boolean = false, action: () -> Unit) {
-            parent.addView(text(label,14f,true).apply {
-                setPadding(dp(10),dp(9),dp(10),dp(9))
-                background = android.graphics.drawable.StateListDrawable().apply { addState(intArrayOf(android.R.attr.state_focused), shape(Color.rgb(38, 95, 30),8,Color.WHITE)); addState(intArrayOf(),shape(if(active) orange else panel,8,orange)) }
+            parent.addView(text(label,11f,false).apply {
+                setPadding(dp(6),dp(4),dp(6),dp(4))
+                background = android.graphics.drawable.StateListDrawable().apply { addState(intArrayOf(android.R.attr.state_focused), shape(Color.rgb(104, 66, 20),8,Color.WHITE)); addState(intArrayOf(),shape(if(active) Color.rgb(100,65,20) else panel,5)) }
                 isFocusable = true
                 setOnClickListener { action() }
             }, LinearLayout.LayoutParams(-1,-2).apply { bottomMargin = dp(6) })
@@ -1139,7 +1143,7 @@ class MainActivity : Activity() {
                 while(history.size > 100) history.removeAt(history.lastIndex)
                 getPreferences(MODE_PRIVATE).edit().putString("history",history.joinToString("\n")).apply()
             } catch (_: Exception) { toast("Não foi possível reproduzir") }
-            if (entry.description.isNotBlank()) preview.addView(text(entry.description,13f,false,muted))
+            
             cell(preview,"⛶ TELA CHEIA") { play(entry) }
             channelGuide(entry,preview)
             cell(preview,"ABRIR EM OUTRO PLAYER") { externalPlayer(entry) }
@@ -1151,7 +1155,7 @@ class MainActivity : Activity() {
         }
         fun choose(entry: MediaEntry) {
             if(blocked(entry)) { toast("Conteúdo bloqueado pelo controle parental"); return }
-            if(gridMode && entry.url.isNotBlank()) { play(entry); return }
+            
             revealPreview()
             val token = ++request
             if (entry.url.isNotBlank()) { start(entry); return }
@@ -1172,7 +1176,7 @@ class MainActivity : Activity() {
                         preview.removeAllViews()
                         preview.addView(text(entry.name,18f,true,orange))
                         artwork(entry,preview,110)
-                        if (entry.description.isNotBlank()) preview.addView(text(entry.description,13f,false,muted))
+                        
                         if (seasons.isEmpty()) preview.addView(text("Nenhum episódio disponível."))
                         seasons.forEach { season ->
                             cell(preview,"Temporada $season") {
@@ -1207,18 +1211,19 @@ class MainActivity : Activity() {
             var gridRow: LinearLayout? = null
             results.drop(renderedCount).take(visibleLimit - renderedCount).forEachIndexed { i, entry ->
                 val banner = LinearLayout(this).apply {
-                    orientation = LinearLayout.VERTICAL
-                    setPadding(dp(7),dp(6),dp(7),dp(6))
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = Gravity.CENTER_VERTICAL
+                    setPadding(dp(4),dp(3),dp(4),dp(3))
                     background = android.graphics.drawable.StateListDrawable().apply {
-                        addState(intArrayOf(android.R.attr.state_focused),shape(Color.rgb(22,65,27),10,orange))
-                        addState(intArrayOf(),shape(panel,10,Color.rgb(43,61,49)))
+                        addState(intArrayOf(android.R.attr.state_focused),shape(Color.rgb(90,58,22),10,orange))
+                        addState(intArrayOf(),shape(panel,10,Color.rgb(86,62,34)))
                     }
                     isFocusable = true
                     setOnClickListener { choose(entry) }
                 }
-                if (validUrl(entry.artwork)) artwork(entry,banner,if(gridMode) 120 else 42)
+                if (validUrl(entry.artwork)) { artwork(entry,banner,24); banner.getChildAt(0)?.let { it.layoutParams = LinearLayout.LayoutParams(dp(28),dp(24)) } }
                 else if(gridMode) banner.addView(text("▶",28f,true,orange).apply { gravity = Gravity.CENTER },LinearLayout.LayoutParams(-1,dp(120)))
-                banner.addView(text(entry.name,13f,true).apply { maxLines = 2; setPadding(0,dp(4),0,dp(4)) })
+                banner.addView(text(entry.name,11f,false).apply { maxLines = 2; setPadding(dp(4),0,0,0) },LinearLayout.LayoutParams(0,-2,1f))
                 if(gridMode) {
                     if(i % 4 == 0) {
                         gridRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; weightSum = 4f }
@@ -1242,18 +1247,18 @@ class MainActivity : Activity() {
         fun renderGroups() {
             groups.removeAllViews()
             groups.addView(text("Categorias",16f,true,orange))
-            cell(groups,"Todos",selected == null) { selected = null; limit = 8; renderGroups(); renderTitles() }
+            cell(groups,"Todos",selected == null) { selected = null; limit = 24; renderGroups(); renderTitles() }
             if(page == "Infantil") groups.addView(text("Conteúdo infantil identificado pelas categorias da fonte. Confira a classificação indicativa.",11f,false,muted))
             groupNames.take(groupLimit).forEach { group ->
                 val label = if (group.isNotBlank() && group.all(Char::isDigit)) "Categoria $group" else group.ifBlank { "Outros" }
-                cell(groups,label,selected == group) { selected = group; limit = 8; renderGroups(); renderTitles() }
+                cell(groups,label,selected == group) { selected = group; limit = 24; renderGroups(); renderTitles() }
             }
             if(groupNames.size > groupLimit) cell(groups,"Mais categorias") { groupLimit += 32; renderGroups() }
         }
         preview.addView(text("Selecione um título para assistir",16f,true,muted))
         search.addTextChangedListener(object : TextWatcher {
             override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
-            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) { limit = 8; renderTitles() }
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) { limit = 24; renderTitles() }
             override fun afterTextChanged(s: Editable?) {}
         })
         if (waiting) return
