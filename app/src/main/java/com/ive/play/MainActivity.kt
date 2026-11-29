@@ -66,6 +66,10 @@ class MainActivity : Activity() {
     private fun toast(value: String) = Toast.makeText(this, value, Toast.LENGTH_LONG).show()
 
     private fun begin(page: String, menu: Boolean = true, fixedPanel: Boolean = false) {
+        if (fullScreenPlayback) {
+            fullScreenPlayback = false
+            immersivePlayback(false)
+        }
         player?.release()
         player = null
         currentPage = page
@@ -1022,17 +1026,43 @@ class MainActivity : Activity() {
         return engine
     }
 
+    private var fullScreenPlayback = false
+
+    @Suppress("DEPRECATION")
+    private fun immersivePlayback(enabled: Boolean) {
+        if (enabled) {
+            window.addFlags(android.view.WindowManager.LayoutParams.FLAG_FULLSCREEN)
+            window.decorView.systemUiVisibility = (View.SYSTEM_UI_FLAG_FULLSCREEN
+                or View.SYSTEM_UI_FLAG_HIDE_NAVIGATION or View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
+                or View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN or View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
+                or View.SYSTEM_UI_FLAG_LAYOUT_STABLE)
+        } else {
+            window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_FULLSCREEN)
+            window.decorView.systemUiVisibility = 0
+        }
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus && fullScreenPlayback) immersivePlayback(true)
+    }
+
     private fun play(entry: MediaEntry) {
         if (entry.url.isBlank()) {
             toast("Esta série precisa de seleção de temporada e episódio. Recurso em desenvolvimento.")
             return
         }
-        begin(entry.name)
+        begin(entry.name, menu = false, fixedPanel = true)
+        fullScreenPlayback = true
+        immersivePlayback(true)
         val view = PlayerView(this).apply {
             useController = true
+            controllerShowTimeoutMs = 4000
+            controllerHideOnTouch = true
+            resizeMode = androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_ZOOM
             setBackgroundColor(Color.BLACK)
         }
-        root.addView(view, LinearLayout.LayoutParams(-1, dp(280)))
+        setContentView(view, android.view.ViewGroup.LayoutParams(-1, -1))
         try {
             player = compatiblePlayer(view, entry)
             history.remove(entry.url)
@@ -1040,14 +1070,9 @@ class MainActivity : Activity() {
             while (history.size > 100) history.removeAt(history.lastIndex)
             getPreferences(MODE_PRIVATE).edit().putString("history", history.joinToString("\n")).apply()
         } catch (e: Exception) { toast("Não foi possível iniciar a reprodução") }
-        gap(16)
-        root.addView(text("${entry.kind}  •  ${entry.group}", 15f, false, muted))
-        gap(18)
-        button("VOLTAR PARA ${entry.kind.uppercase()}") { catalog(entry.kind) }
-        button("INÍCIO", panel) { home() }
     }
 
     override fun onDestroy() { epgExecutor.shutdownNow(); artExecutor.shutdownNow(); artCache.evictAll(); player?.release(); player = null; super.onDestroy() }
     @Deprecated("Deprecated in Java")
-    override fun onBackPressed() { if (player != null) home() else if (currentPage != "Início") home() else super.onBackPressed() }
+    override fun onBackPressed() { if (fullScreenPlayback || player != null) home() else if (currentPage != "Início") home() else super.onBackPressed() }
 }
