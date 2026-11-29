@@ -172,6 +172,37 @@ class MainActivity : Activity() {
     private fun home() {
         begin("Início")
         gap(4)
+        root.addView(text("Categorias", 21f, true))
+        gap(10)
+        val categories = listOf(
+            Triple("📺 TV ao Vivo", "TV ao Vivo", Color.rgb(155, 45, 18)),
+            Triple("🎬 Filmes", "Filmes", Color.rgb(20, 76, 145)),
+            Triple("🎞 Séries", "Séries", Color.rgb(96, 43, 138)),
+            Triple("⚽ Esportes", "Esportes", Color.rgb(27, 112, 64)),
+            Triple("🧸 Infantil", "Infantil", Color.rgb(158, 83, 27))
+        )
+        val categoryRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER }
+        categories.forEach { (label, page, color) ->
+            val tile = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                gravity = Gravity.CENTER
+                isFocusable = true
+                setOnClickListener { catalog(page) }
+            }
+            val icon = text(label.substringBefore(" "), 48f, true).apply {
+                gravity = Gravity.CENTER
+                background = GradientDrawable().apply {
+                    shape = GradientDrawable.OVAL
+                    setColor(Color.argb(210,Color.red(color),Color.green(color),Color.blue(color)))
+                    setStroke(dp(2), color)
+                }
+            }
+            tile.addView(icon, LinearLayout.LayoutParams(dp(108),dp(108)))
+            tile.addView(text(page,14f,true).apply { gravity = Gravity.CENTER; setPadding(0,dp(5),0,0) })
+            categoryRow.addView(tile,LinearLayout.LayoutParams(0,dp(148),1f))
+        }
+        root.addView(categoryRow)
+        gap(10)
         val hero = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(18), dp(6), dp(18), dp(10))
@@ -220,37 +251,6 @@ class MainActivity : Activity() {
         }
         hero.addView(HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false; addView(sportStrip) })
         root.addView(hero)
-        gap(10)
-        root.addView(text("Categorias", 21f, true))
-        gap(10)
-        val categories = listOf(
-            Triple("📺 TV ao Vivo", "TV ao Vivo", Color.rgb(155, 45, 18)),
-            Triple("🎬 Filmes", "Filmes", Color.rgb(20, 76, 145)),
-            Triple("🎞 Séries", "Séries", Color.rgb(96, 43, 138)),
-            Triple("⚽ Esportes", "Esportes", Color.rgb(27, 112, 64)),
-            Triple("🧸 Infantil", "Infantil", Color.rgb(158, 83, 27))
-        )
-        val categoryRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER }
-        categories.forEach { (label, page, color) ->
-            val tile = LinearLayout(this).apply {
-                orientation = LinearLayout.VERTICAL
-                gravity = Gravity.CENTER
-                isFocusable = true
-                setOnClickListener { catalog(page) }
-            }
-            val icon = text(label.substringBefore(" "), 48f, true).apply {
-                gravity = Gravity.CENTER
-                background = GradientDrawable().apply {
-                    shape = GradientDrawable.OVAL
-                    setColor(Color.argb(210,Color.red(color),Color.green(color),Color.blue(color)))
-                    setStroke(dp(2), color)
-                }
-            }
-            tile.addView(icon, LinearLayout.LayoutParams(dp(108),dp(108)))
-            tile.addView(text(page,14f,true).apply { gravity = Gravity.CENTER; setPadding(0,dp(5),0,0) })
-            categoryRow.addView(tile,LinearLayout.LayoutParams(0,dp(148),1f))
-        }
-        root.addView(categoryRow)
         gap(18)
         homeHighlights = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         root.addView(homeHighlights)
