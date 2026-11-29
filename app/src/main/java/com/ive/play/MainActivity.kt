@@ -218,7 +218,7 @@ class MainActivity : Activity() {
         val hero = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             setPadding(dp(15),dp(10),dp(15),dp(10))
-            background = GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT,intArrayOf(Color.rgb(8,15,15),Color.rgb(24,43,42),Color.rgb(8,10,13))).apply { cornerRadius = dp(14).toFloat() }
+            background = GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT,intArrayOf(Color.rgb(8,15,15),Color.rgb(24,43,42),Color.rgb(8,10,13))).apply { cornerRadius = dp(14).toFloat(); setStroke(dp(2), Color.rgb(100,255,30)) }
         }
         val featured = items.firstOrNull { it.kind == "Filmes" && !blocked(it) && validUrl(it.artwork) } ?: items.firstOrNull { it.kind == "TV ao Vivo" && !blocked(it) }
         val info = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_VERTICAL }
@@ -240,11 +240,10 @@ class MainActivity : Activity() {
         root.addView(text("⚽  PROGRAMAÇÃO ESPORTIVA",14f,true))
         val sports = filtered("Esportes").take(6)
         val strip = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        val colors = listOf(orange,Color.rgb(169,87,255),Color.rgb(228,64,85),Color.rgb(35,157,245))
-        sports.forEachIndexed { i, entry ->
+        sports.forEach { entry ->
             val card = LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER; setPadding(dp(6),dp(5),dp(6),dp(5))
-                background = shape(panel,10,colors[i % colors.size]); isFocusable = true; setOnClickListener { play(entry) }
+                background = shape(panel,10,Color.rgb(100,255,30)).apply { setStroke(dp(2), Color.rgb(100,255,30)) }; isFocusable = true; setOnClickListener { play(entry) }
             }
             if (validUrl(entry.artwork)) artwork(entry,card,40)
             card.addView(text(entry.name,12f,true).apply { maxLines = 2; gravity = Gravity.CENTER })
@@ -296,7 +295,7 @@ class MainActivity : Activity() {
                             orientation = LinearLayout.VERTICAL
                             gravity = Gravity.CENTER
                             setPadding(dp(8), dp(8), dp(8), dp(8))
-                            background = shape(panel, 12, Color.rgb(43,61,49))
+                            background = shape(panel, 12, Color.rgb(100,255,30)).apply { setStroke(dp(2), Color.rgb(100,255,30)) }
                             setOnClickListener { if (entry.kind == "Séries") catalog("Séries") else play(entry) }
                         }
                         if (validUrl(entry.artwork)) artwork(entry,card,90) else card.addView(text(if (entry.kind == "TV ao Vivo") "▶" else "🎬", 29f, true, orange).apply { gravity = Gravity.CENTER })
