@@ -383,6 +383,86 @@ class MainActivity : Activity() {
 
     private fun games() {
         begin("Jogos")
+        root.addView(text("CENTRAL DE JOGOS • OFFLINE",23f,true,orange))
+        val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        listOf("MEMÓRIA" to { memoryGame() },"JOGO DA VELHA" to { ticTacToe() },"DESAFIO DE MATEMÁTICA" to { mathGame() }).forEach { (label,action) ->
+            row.addView(proTile(label,Color.rgb(20,158,245),action),LinearLayout.LayoutParams(0,dp(100),1f).apply { rightMargin = dp(8) })
+        }
+        root.addView(row)
+        root.addView(text("Jogue sem internet, usando o toque ou o controle remoto.",14f,false,muted))
+        button("VOLTAR AO INÍCIO",panel) { home() }
+    }
+
+    private fun ticTacToe() {
+        begin("Jogos")
+        root.addView(text("JOGO DA VELHA • 2 JOGADORES",20f,true,orange))
+        val status = text("Vez de X",16f,true)
+        root.addView(status)
+        val board = Array(9) { "" }
+        val views = mutableListOf<TextView>()
+        val wins = listOf(listOf(0,1,2),listOf(3,4,5),listOf(6,7,8),listOf(0,3,6),listOf(1,4,7),listOf(2,5,8),listOf(0,4,8),listOf(2,4,6))
+        var turn = "X"
+        var finished = false
+        for(y in 0..2) {
+            val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+            for(x in 0..2) {
+                val i = y*3+x
+                val tile = proTile("·",Color.rgb(20,158,245)) {
+                    if(!finished && board[i].isBlank()) {
+                        board[i] = turn
+                        views[i].text = turn
+                        views[i].setTextColor(if(turn == "X") orange else Color.rgb(20,158,245))
+                        val win = wins.firstOrNull { line -> line.all { board[it] == turn } }
+                        if(win != null) { finished = true; status.text = "$turn venceu!" }
+                        else if(board.none { it.isBlank() }) { finished = true; status.text = "Empate!" }
+                        else { turn = if(turn == "X") "O" else "X"; status.text = "Vez de $turn" }
+                    }
+                }
+                tile.textSize = 26f
+                views.add(tile)
+                row.addView(tile,LinearLayout.LayoutParams(0,dp(45),1f).apply { rightMargin = dp(5); bottomMargin = dp(5) })
+            }
+            root.addView(row)
+        }
+        button("NOVA PARTIDA") { ticTacToe() }
+        button("VOLTAR AOS JOGOS",panel) { games() }
+    }
+
+    private fun mathGame() {
+        begin("Jogos")
+        root.addView(text("DESAFIO DE MATEMÁTICA",22f,true,orange))
+        val score = text("Pontos: 0 / 10",15f,true)
+        val question = text("",28f,true)
+        val feedback = text("",15f,true,orange)
+        root.addView(score); root.addView(question); root.addView(feedback)
+        val answers = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        root.addView(answers)
+        var round = 0
+        var points = 0
+        fun next() {
+            answers.removeAllViews()
+            if(round == 10) { question.text = "Resultado: $points de 10"; feedback.text = "Desafio concluído!"; return }
+            val a = (1..20).random()
+            val b = (1..20).random()
+            val correct = a+b
+            question.text = "${round+1}/10  •  $a + $b = ?"
+            val choices = (listOf(correct) + (2..40).filter { it != correct }.shuffled().take(3)).shuffled()
+            choices.forEach { value ->
+                answers.addView(proTile(value.toString(),Color.rgb(20,158,245)) {
+                    round++
+                    if(value == correct) { points++; feedback.text = "Correto!" } else feedback.text = "Resposta correta: $correct"
+                    score.text = "Pontos: $points / 10"
+                    next()
+                },LinearLayout.LayoutParams(0,dp(60),1f).apply { rightMargin = dp(6) })
+            }
+        }
+        next()
+        button("REINICIAR") { mathGame() }
+        button("VOLTAR AOS JOGOS",panel) { games() }
+    }
+
+    private fun memoryGame() {
+        begin("Jogos")
         root.addView(text("JOGO DA MEMÓRIA",23f,true,orange))
         val status = text("Encontre os seis pares",15f,true)
         root.addView(status)
@@ -423,7 +503,8 @@ class MainActivity : Activity() {
             }
             root.addView(row)
         }
-        button("NOVO JOGO") { games() }
+        button("NOVO JOGO") { memoryGame() }
+        button("VOLTAR AOS JOGOS",panel) { games() }
     }
 
     private fun loginKey(): javax.crypto.SecretKey {
