@@ -1078,13 +1078,15 @@ class MainActivity : Activity() {
         var limit = 24
         var groupLimit = 32
         var renderedCount = 0
+        var totalResults = 0
+        var loadingTitles = false
         fun cell(parent: LinearLayout, label: String, active: Boolean = false, action: () -> Unit) {
             parent.addView(text(label,11f,false).apply {
                 setPadding(dp(6),dp(4),dp(6),dp(4))
                 background = android.graphics.drawable.StateListDrawable().apply { addState(intArrayOf(android.R.attr.state_focused), shape(Color.rgb(104, 66, 20),8,Color.WHITE)); addState(intArrayOf(),shape(if(active) Color.rgb(100,65,20) else panel,5)) }
                 isFocusable = true
                 setOnClickListener { action() }
-            }, LinearLayout.LayoutParams(-1,-2).apply { bottomMargin = dp(6) })
+            }, LinearLayout.LayoutParams(-1,-2).apply { bottomMargin = dp(3) })
         }
         fun start(entry: MediaEntry) {
             if(blocked(entry)) { toast("Conteúdo bloqueado pelo controle parental"); return }
@@ -1102,7 +1104,7 @@ class MainActivity : Activity() {
             } catch (_: Exception) { toast("Não foi possível reproduzir") }
             
             cell(preview,"⛶ TELA CHEIA") { play(entry) }
-            channelGuide(entry,preview)
+            if(entry.kind == "TV ao Vivo") channelGuide(entry,preview)
             cell(preview,"ABRIR EM OUTRO PLAYER") { externalPlayer(entry) }
             cell(preview,if(entry.url in favorites) "★ Remover favorito" else "☆ Favoritar") {
                 if (!favorites.add(entry.url)) favorites.remove(entry.url)
@@ -1132,7 +1134,7 @@ class MainActivity : Activity() {
                         if (token != request || !preview.isAttachedToWindow) return@runOnUiThread
                         preview.removeAllViews()
                         preview.addView(text(entry.name,18f,true,orange))
-                        artwork(entry,preview,110)
+                        artwork(entry,preview,64)
                         
                         if (seasons.isEmpty()) preview.addView(text("Nenhum episódio disponível."))
                         seasons.forEach { season ->
@@ -1156,11 +1158,13 @@ class MainActivity : Activity() {
         }
         fun renderTitles(append: Boolean = false) {
             val version = ++filterVersion
+            loadingTitles = true
             val q = normalizedName(search.text.toString().trim())
             val group = selected
             val visibleLimit = limit
             fun showResults(results: List<MediaEntry>) {
             if (root !== screenRoot || version != filterVersion || isDestroyed) return
+            totalResults = results.size
             if (!append) { titles.removeAllViews(); renderedCount = 0; (titles.parent as? ScrollView)?.scrollTo(0,0) }
             else if (titles.childCount > 0) titles.removeViewAt(titles.childCount - 1)
 
@@ -1190,7 +1194,8 @@ class MainActivity : Activity() {
                 } else titles.addView(banner,LinearLayout.LayoutParams(-1,-2).apply { bottomMargin = dp(6) })
             }
             renderedCount = minOf(visibleLimit, results.size)
-            if(results.size > visibleLimit) cell(titles,"Mostrar mais") { limit += 16; renderTitles(true) }
+            if(results.size > visibleLimit) cell(titles,"Mostrar mais") { if(!loadingTitles) { limit += 24; renderTitles(true) } }
+            loadingTitles = false
             }
             if (group == null && q.isBlank()) showResults(source)
             else {
@@ -1218,6 +1223,13 @@ class MainActivity : Activity() {
             override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) { limit = 24; renderTitles() }
             override fun afterTextChanged(s: Editable?) {}
         })
+        (titles.parent as? ScrollView)?.setOnScrollChangeListener { v, _, y, _, oldY ->
+            val sc = v as ScrollView
+            if (y > oldY && !loadingTitles && renderedCount < totalResults && sc.getChildAt(0).bottom - (sc.height + y) <= dp(64)) {
+                limit += 24
+                renderTitles(true)
+            }
+        }
         if (waiting) return
         val isVod = page == "Filmes" || page == "Séries"
         val revision = catalogRevisions[page] ?: 0
