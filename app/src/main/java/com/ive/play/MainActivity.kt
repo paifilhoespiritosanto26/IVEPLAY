@@ -82,7 +82,7 @@ class MainActivity : Activity() {
         }
         root.setBackgroundColor(Color.TRANSPARENT)
         val backdrop = FrameLayout(this).apply { setBackgroundColor(bg) }
-        backdrop.addView(ImageView(this).apply { setImageResource(R.drawable.ultra_faith); scaleType = ImageView.ScaleType.CENTER_CROP; alpha = 0.12f },FrameLayout.LayoutParams(-1,-1))
+        backdrop.addView(ImageView(this).apply { setImageResource(R.drawable.ultra_faith_art); scaleType = ImageView.ScaleType.CENTER_CROP; alpha = 0.12f },FrameLayout.LayoutParams(-1,-1))
         if (fixedPanel) backdrop.addView(root,FrameLayout.LayoutParams(-1,-1)) else {
             val scroll = ScrollView(this).apply { isFillViewport = true; addView(root) }
             backdrop.addView(scroll,FrameLayout.LayoutParams(-1,-1))
@@ -215,8 +215,8 @@ class MainActivity : Activity() {
         clock.gravity = Gravity.RIGHT
         content.addView(clock,LinearLayout.LayoutParams(-1,dp(22)))
         val hero = FrameLayout(this)
-        hero.addView(ImageView(this).apply { setImageResource(R.drawable.ultra_faith); scaleType = ImageView.ScaleType.FIT_CENTER; alpha = 0.72f },FrameLayout.LayoutParams(-1,-1))
-        hero.addView(text("Fé",28f,true,orange).apply { gravity = Gravity.CENTER },FrameLayout.LayoutParams(-1,dp(42),Gravity.BOTTOM))
+        hero.addView(ImageView(this).apply { setImageResource(R.drawable.ultra_faith_art); scaleType = ImageView.ScaleType.FIT_CENTER; alpha = 0.72f },FrameLayout.LayoutParams(-1,-1))
+        
         content.addView(hero,LinearLayout.LayoutParams(-1,dp(128)))
         val tiles = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         listOf("▣ TV ao Vivo" to "TV ao Vivo","▶ Filmes" to "Filmes","▤ Séries" to "Séries","⚽ Esportes" to "Esportes","☺ Infantil" to "Infantil","♡ Favoritos" to "Favoritos").forEach { (label,page) ->
