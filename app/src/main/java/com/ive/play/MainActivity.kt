@@ -81,6 +81,28 @@ class MainActivity : Activity() {
             setContentView(scroll)
         }
         if (menu) header(page)
+        val screen = root
+        screen.post { if(root === screen && currentFocus == null) firstRemoteFocus(screen)?.requestFocus() }
+    }
+
+    private fun firstRemoteFocus(view: View): View? {
+        if(view.visibility != View.VISIBLE || !view.isEnabled) return null
+        if(view is android.view.ViewGroup) for(i in 0 until view.childCount) firstRemoteFocus(view.getChildAt(i))?.let { return it }
+        return if(view.isFocusable && view !is android.view.ViewGroup) view else null
+    }
+
+    override fun dispatchKeyEvent(event: android.view.KeyEvent): Boolean {
+        if(event.action == android.view.KeyEvent.ACTION_DOWN) {
+            val active = player
+            when(event.keyCode) {
+                android.view.KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE -> if(active != null) { if(active.isPlaying) active.pause() else active.play(); return true }
+                android.view.KeyEvent.KEYCODE_MEDIA_PLAY -> if(active != null) { active.play(); return true }
+                android.view.KeyEvent.KEYCODE_MEDIA_PAUSE -> if(active != null) { active.pause(); return true }
+                android.view.KeyEvent.KEYCODE_MEDIA_STOP -> if(active != null) { active.pause(); return true }
+                android.view.KeyEvent.KEYCODE_MENU -> { settings(); return true }
+            }
+        }
+        return super.dispatchKeyEvent(event)
     }
 
     private fun header(page: String) {
@@ -116,7 +138,10 @@ class MainActivity : Activity() {
             textSize = 15f
             setSingleLine(true)
             setPadding(dp(14), 0, dp(14), 0)
-            background = shape(panel, 10, orange)
+            background = android.graphics.drawable.StateListDrawable().apply {
+                addState(intArrayOf(android.R.attr.state_focused),shape(Color.rgb(30,55,34),10,Color.WHITE))
+                addState(intArrayOf(),shape(panel,10,orange))
+            }
             if (password) inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD
         }
         root.addView(input, LinearLayout.LayoutParams(-1, dp(52)).apply { bottomMargin = dp(12) })
@@ -325,6 +350,8 @@ class MainActivity : Activity() {
             Triple("HISTÓRICO",Color.rgb(20,158,245),{ catalog("Histórico") }),
             Triple("VPN DO ANDROID",Color.rgb(20,158,245),{ try { startActivity(android.content.Intent(android.provider.Settings.ACTION_VPN_SETTINGS)) } catch (_: Exception) { toast("Abra as configurações de VPN do aparelho") } }),
             Triple("JOGOS",Color.rgb(183,71,245),{ games() }),
+            Triple("REPRODUÇÃO",orange,{ playbackSettings() }),
+            Triple("LIMPAR CACHE DE CAPAS",muted,{ artCache.evictAll(); preparedCatalogs.clear(); toast("Cache em memória limpo") }),
             Triple(if(parentalEnabled()) "CONTROLE PARENTAL • ATIVO" else "CONTROLE PARENTAL",orange,{ parentalSettings() }),
             Triple("LIMPAR HISTÓRICO",muted,{ android.app.AlertDialog.Builder(this).setMessage("Apagar histórico de reprodução?").setNegativeButton("Cancelar",null).setPositiveButton("Apagar") { _,_ -> history.clear(); prefs.edit().remove("history").apply(); toast("Histórico apagado") }.show(); Unit }),
             Triple("SAIR DA CONTA",Color.rgb(255,64,88),{ android.app.AlertDialog.Builder(this).setMessage("Desconectar e apagar o acesso salvo?").setNegativeButton("Cancelar",null).setPositiveButton("Sair") { _,_ -> forgetLogin(); catalogSession++; pendingKinds.clear(); retryingKinds.clear(); preparedCatalogs.clear(); catalogRevisions.clear(); items.clear(); apiBase=""; streamBase=""; streamCredentials=""; xtreamLogin() }.show(); Unit })
@@ -336,6 +363,24 @@ class MainActivity : Activity() {
         }
         root.addView(text("VPN: configuração do sistema; exige um provedor ou servidor próprio.",12f,false,muted))
         button("VOLTAR AO INÍCIO",panel) { home() }
+    }
+
+    private fun playbackSettings() {
+        begin("Reprodução")
+        val prefs = getPreferences(MODE_PRIVATE)
+        root.addView(text("AJUSTES DO PLAYER",20f,true,orange))
+        val auto = CheckBox(this).apply { text = "Reproduzir automaticamente"; setTextColor(Color.WHITE); buttonTintList = ColorStateList.valueOf(orange); isChecked = prefs.getBoolean("player_autoplay",true); setOnCheckedChangeListener { _, checked -> prefs.edit().putBoolean("player_autoplay",checked).apply() } }
+        root.addView(auto)
+        val keepScreen = CheckBox(this).apply { text = "Manter tela ligada durante a reprodução"; setTextColor(Color.WHITE); buttonTintList = ColorStateList.valueOf(orange); isChecked = prefs.getBoolean("player_keep_screen",true); setOnCheckedChangeListener { _,checked -> prefs.edit().putBoolean("player_keep_screen",checked).apply() } }
+        root.addView(keepScreen)
+        root.addView(text("Ajuste de imagem",16f,true,orange))
+        listOf("Original (sem cortes)" to 0,"Preencher tela (pode distorcer)" to 3,"Zoom (pode cortar bordas)" to 4).forEach { (label,mode) ->
+            button((if(prefs.getInt("player_resize",0)==mode) "● " else "") + label,panel) {
+                prefs.edit().putInt("player_resize",mode).apply()
+                playbackSettings()
+            }
+        }
+        button("VOLTAR",panel) { settings() }
     }
 
     private fun games() {
@@ -1146,6 +1191,10 @@ class MainActivity : Activity() {
         val source = androidx.media3.exoplayer.source.DefaultMediaSourceFactory(this)
             .setDataSourceFactory(androidx.media3.datasource.DefaultDataSource.Factory(this, http))
         val engine = ExoPlayer.Builder(this).setMediaSourceFactory(source).build()
+        val prefs = getPreferences(MODE_PRIVATE)
+        view.resizeMode = prefs.getInt("player_resize",0)
+        view.keepScreenOn = prefs.getBoolean("player_keep_screen",true)
+        view.isFocusable = true
         view.player = engine
         engine.addListener(object : androidx.media3.common.Player.Listener {
             override fun onPlayerError(error: androidx.media3.common.PlaybackException) {
@@ -1164,7 +1213,7 @@ class MainActivity : Activity() {
         })
         engine.setMediaItem(MediaItem.fromUri(entry.url))
         engine.prepare()
-        engine.playWhenReady = true
+        engine.playWhenReady = prefs.getBoolean("player_autoplay",true)
         return engine
     }
 
