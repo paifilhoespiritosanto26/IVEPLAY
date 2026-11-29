@@ -157,23 +157,16 @@ class MainActivity : Activity() {
 
     private fun home() {
         begin("Início")
-        val logo = ImageView(this).apply {
-            setImageResource(R.drawable.ive_brand)
-            adjustViewBounds = true
-            scaleType = ImageView.ScaleType.FIT_CENTER
-        }
-        root.addView(logo, LinearLayout.LayoutParams(-1, dp(105)))
-        gap(8)
+        gap(4)
         val hero = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(18), dp(22), dp(18), dp(22))
+            setPadding(dp(18), dp(6), dp(18), dp(10))
             background = GradientDrawable(GradientDrawable.Orientation.TL_BR,
                 intArrayOf(Color.argb(110,90,26,9), Color.argb(110,25,12,15), Color.argb(145,7,7,9))).apply { cornerRadius = dp(20).toFloat() }
         }
-        hero.addView(text("IVEPLAY", 29f, true))
-        hero.addView(text("Seu entretenimento em um só lugar", 16f, false, muted))
-        hero.addView(text("TV ao vivo • Filmes • Séries", 14f, false, Color.WHITE).apply { setPadding(0, dp(12), 0, dp(12)) })
-        hero.addView(text("PROGRAMAÇÃO ESPORTIVA EM DESTAQUE", 19f, true, orange).apply { setPadding(0, dp(14), 0, dp(10)) })
+        hero.addView(text("Seu entretenimento em um só lugar", 13f, false, muted))
+        hero.addView(text("TV ao vivo • Filmes • Séries", 14f, false, Color.WHITE).apply { setPadding(0, dp(3), 0, dp(3)) })
+        hero.addView(text("PROGRAMAÇÃO ESPORTIVA EM DESTAQUE", 19f, true, orange).apply { setPadding(0, dp(6), 0, dp(5)) })
         val sports = filtered("Esportes").filter { it.kind == "TV ao Vivo" }.take(6)
         val api = apiBase
         if (sports.isEmpty()) hero.addView(text("Nenhum canal esportivo disponível.", 14f, false, muted))
@@ -213,7 +206,7 @@ class MainActivity : Activity() {
         }
         hero.addView(HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false; addView(sportStrip) })
         root.addView(hero)
-        gap(22)
+        gap(10)
         root.addView(text("Categorias", 21f, true))
         gap(10)
         val categories = listOf(
