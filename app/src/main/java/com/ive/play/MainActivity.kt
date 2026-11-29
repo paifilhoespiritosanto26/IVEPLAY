@@ -138,7 +138,7 @@ class MainActivity : Activity() {
 
     private fun header(page: String) {
         val bar = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
-        bar.addView(ImageView(this).apply { setImageResource(R.drawable.ive_launcher); scaleType = ImageView.ScaleType.FIT_CENTER; contentDescription = "Início"; isFocusable = true; setOnClickListener { home() } },LinearLayout.LayoutParams(dp(38),dp(38)))
+        bar.addView(ImageView(this).apply { setImageResource(R.drawable.ultra_icon); scaleType = ImageView.ScaleType.FIT_CENTER; contentDescription = "Início"; isFocusable = true; setOnClickListener { home() } },LinearLayout.LayoutParams(dp(38),dp(38)))
         listOf("INÍCIO" to "Início","AO VIVO" to "TV ao Vivo","FILMES" to "Filmes","SÉRIES" to "Séries","ESPORTES" to "Esportes","KIDS" to "Infantil").forEach { (label,destination) ->
             val tile = proTile(label,if(page == destination) orange else Color.rgb(43,55,59)) { if(page != destination) navigate(destination) }
             tile.textSize = 11f
@@ -227,7 +227,7 @@ class MainActivity : Activity() {
         root.addView(layout,LinearLayout.LayoutParams(-1,-1))
         val menu = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(4),dp(3),dp(4),dp(3)); background = shape(Color.argb(230,8,8,10),8) }
         layout.addView(ScrollView(this).apply { isFillViewport = true; addView(menu) },LinearLayout.LayoutParams(dp(115),-1))
-        menu.addView(ImageView(this).apply { setImageResource(R.drawable.ive_launcher); scaleType = ImageView.ScaleType.FIT_CENTER; contentDescription = "IVEPLAY ULTRA HD" },LinearLayout.LayoutParams(-1,dp(70)))
+        menu.addView(ImageView(this).apply { setImageResource(R.drawable.ultra_icon); scaleType = ImageView.ScaleType.FIT_CENTER; contentDescription = "IVEPLAY ULTRA HD" },LinearLayout.LayoutParams(-1,dp(70)))
         listOf("⌂ Início" to "Início","▣ TV ao Vivo" to "TV ao Vivo","▶ Filmes" to "Filmes","▤ Séries" to "Séries","⚽ Esportes" to "Esportes","☺ Infantil" to "Infantil","♡ Favoritos" to "Favoritos","◷ Histórico" to "Histórico","⌕ Buscar" to "Buscar","⚙ Ajustes" to "Configurações").forEach { (label,page) ->
             menu.addView(proTile(label,if(page=="Início") orange else Color.rgb(62,48,31)) { if(page!="Início") navigate(page) },LinearLayout.LayoutParams(-1,dp(28)).apply { topMargin = dp(3) })
         }
@@ -545,7 +545,7 @@ class MainActivity : Activity() {
         if (auto && !m3u && saved?.optString(1) == "__M3U__") { xtreamLogin(true,true); return }
         begin("Login", false)
         val brand = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER }
-        brand.addView(ImageView(this).apply { setImageResource(R.drawable.ive_launcher); scaleType = ImageView.ScaleType.FIT_CENTER },LinearLayout.LayoutParams(dp(64),dp(64)))
+        brand.addView(ImageView(this).apply { setImageResource(R.drawable.ultra_icon); scaleType = ImageView.ScaleType.FIT_CENTER },LinearLayout.LayoutParams(dp(64),dp(64)))
         val brandText = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(10),0,0,0) }
         brandText.addView(text("IVEPLAY ULTRA HD",28f,true,orange))
         brandText.addView(text("Seu entretenimento em um só lugar",13f,false,muted))
@@ -1024,7 +1024,7 @@ class MainActivity : Activity() {
 
     private fun addSideNavigation(parent: LinearLayout, page: String) {
         parent.addView(ImageView(this).apply {
-            setImageResource(R.drawable.ive_launcher)
+            setImageResource(R.drawable.ultra_icon)
             scaleType = ImageView.ScaleType.FIT_CENTER
             contentDescription = "Início"
             isFocusable = true
