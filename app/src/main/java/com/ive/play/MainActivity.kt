@@ -280,9 +280,10 @@ class MainActivity : Activity() {
             }
     }
 
+    private val adultLabelPattern = Regex("""(^|[^a-z0-9])(adulto[s]?|adult|xxx|18\+|porn[oô]?|er[oó]tic[oa]s?)([^a-z0-9]|$)""")
     private fun restricted(entry: MediaEntry): Boolean {
         val label = (entry.group + " " + entry.name).lowercase(java.util.Locale.ROOT)
-        return Regex("""(^|[^a-z0-9])(adulto[s]?|adult|xxx|18\+|porn[oô]?|er[oó]tic[oa]s?)([^a-z0-9]|$)""").containsMatchIn(label)
+        return adultLabelPattern.containsMatchIn(label)
     }
 
     private fun parentalEnabled(): Boolean = getPreferences(MODE_PRIVATE).contains("parental_hash")
@@ -930,10 +931,10 @@ class MainActivity : Activity() {
         finally { connection.disconnect() }
     }
 
-    private val priorityChannels = listOf("sbt","globo","band","record","hbo","space","telecine","discovery","national geographic","sony","warner","tnt","espn","sportv","premiere","rede tv","cultura")
+    private val priorityChannels = listOf("sbt","globo","band","rede tv","record","hbo","space","telecine","discovery","national geographic","sony","warner","tnt","espn","sportv","premiere","cultura")
     private val priorityPattern = priorityChannels.map { Regex("(^|[^a-z0-9])" + Regex.escape(it) + "([^a-z0-9]|$)") }
     private fun livePriority(name: String): String {
-        val clean = normalizedName(name)
+        val clean = normalizedName(name).replace(Regex("""\brede[\s._-]*tv\b"""),"rede tv").replace(Regex("""\b(bandeirantes|bande)\b"""),"band")
         val rank = priorityPattern.indexOfFirst { it.containsMatchIn(clean) }
         return (if(rank < 0) "99" else rank.toString().padStart(2,'0')) + channelSortKey(name)
     }
@@ -953,14 +954,16 @@ class MainActivity : Activity() {
     private fun normalizedName(clean: String): String = java.text.Normalizer.normalize(clean, java.text.Normalizer.Form.NFD)
             .replace(Regex("\\p{M}+"), "").lowercase(java.util.Locale.ROOT)
 
-    private fun filtered(page: String): List<MediaEntry> = (when (page) {
-        "Início", "Buscar" -> items
-        "Favoritos" -> items.filter { it.url.isNotBlank() && it.url in favorites }
-        "Histórico" -> history.mapNotNull { key -> items.find { it.url == key && key.isNotBlank() } }
-        "Esportes" -> items.filter { it.kind == "TV ao Vivo" && listOf("sport", "esport", "futebol", "football", "espn", "premiere", "combate", "ufc", "dazn").any { word -> word in it.group.lowercase() || word in it.name.lowercase() } }
-        "Infantil" -> items.filter { listOf("infantil", "kids", "desenho", "cartoon", "disney", "nickelodeon", "nick jr", "gloob", " discovery kids", "baby tv", "boomerang").any { word -> word in it.group.lowercase() || word in it.name.lowercase() } }
-        else -> items.filter { it.kind == page }
-    }).filterNot { blocked(it) }
+    private fun filtered(page: String): List<MediaEntry> = filterEntries(page,items,parentalEnabled())
+
+    private fun filterEntries(page: String, entries: List<MediaEntry>, parental: Boolean): List<MediaEntry> = (when (page) {
+        "Início", "Buscar" -> entries
+        "Favoritos" -> entries.filter { it.url.isNotBlank() && it.url in favorites }
+        "Histórico" -> history.mapNotNull { key -> entries.find { it.url == key && key.isNotBlank() } }
+        "Esportes" -> entries.filter { it.kind == "TV ao Vivo" && listOf("sport", "esport", "futebol", "football", "espn", "premiere", "combate", "ufc", "dazn").any { word -> word in it.group.lowercase() || word in it.name.lowercase() } }
+        "Infantil" -> entries.filter { listOf("infantil", "kids", "desenho", "cartoon", "disney", "nickelodeon", "nick jr", "gloob", " discovery kids", "baby tv", "boomerang").any { word -> word in it.group.lowercase() || word in it.name.lowercase() } }
+        else -> entries.filter { it.kind == page }
+    }).let { if(parental) it.filterNot { entry -> restricted(entry) } else it }
 
     private val artCache = object : android.util.LruCache<String, android.graphics.Bitmap>(24 * 1024 * 1024) { override fun sizeOf(key: String, value: android.graphics.Bitmap): Int = value.byteCount }
     private val artExecutor = java.util.concurrent.ThreadPoolExecutor(2,2,0L,java.util.concurrent.TimeUnit.MILLISECONDS,java.util.concurrent.ArrayBlockingQueue<Runnable>(96),java.util.concurrent.ThreadPoolExecutor.DiscardOldestPolicy())
@@ -976,6 +979,7 @@ class MainActivity : Activity() {
         parent.addView(view, LinearLayout.LayoutParams(-1,dp(height)))
         artCache.get(url)?.let { view.setImageBitmap(it); return }
         artExecutor.execute {
+            if (!view.isAttachedToWindow && view.parent == null) return@execute
             try {
                 val connection = URL(url).openConnection() as HttpURLConnection
                 connection.connectTimeout = 5000
@@ -1212,18 +1216,20 @@ class MainActivity : Activity() {
             source = data.entries; indexed = data.index; groupNames = data.groups
             renderGroups(); renderTitles()
         }
-        val existing = if (!parentalEnabled()) preparedCatalogs[page] else null
+        val parental = parentalEnabled()
+        val existing = if (!parental) preparedCatalogs[page] else null
         if (existing != null) {
-            applyPrepared(existing)
+            titles.post { applyPrepared(existing) }
         } else {
-            val entries = filtered(page)
+            val snapshot = items.toList()
             run {
                 titles.addView(text("Carregando...",16f,true,orange))
                 thread {
-                    val prepared = prepareCatalog(entries)
+                    val prepared = prepareCatalog(filterEntries(page,snapshot,parental))
                     runOnUiThread {
                         if (catalogSession != session || isDestroyed || (catalogRevisions[page] ?: 0) != revision) return@runOnUiThread
-                        preparedCatalogs[page] = prepared
+                        if(parental != parentalEnabled()) return@runOnUiThread
+                        if(!parental) preparedCatalogs[page] = prepared
                         applyPrepared(prepared)
                     }
                 }
@@ -1241,7 +1247,7 @@ class MainActivity : Activity() {
         root.addView(filters)
         val content = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         root.addView(content)
-        val channels = filtered("Esportes")
+        var channels = emptyList<MediaEntry>()
         var day = 0
         var count = 6
         var generation = 0
@@ -1298,7 +1304,13 @@ class MainActivity : Activity() {
             override fun onTextChanged(s: CharSequence?,start: Int,before: Int,count: Int) { render() }
             override fun afterTextChanged(s: Editable?) {}
         })
-        render()
+        content.addView(text("Carregando canais esportivos...",14f,false,muted))
+        val snapshot = items.toList()
+        val parental = parentalEnabled()
+        thread {
+            val available = filterEntries("Esportes",snapshot,parental)
+            runOnUiThread { if(root === screen && session == catalogSession && !isDestroyed && parental == parentalEnabled()) { channels = available; render() } }
+        }
     }
 
     private fun catalog(page: String) {
