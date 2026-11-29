@@ -218,7 +218,7 @@ class MainActivity : Activity() {
         gap(8)
         val tiles = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         listOf(Triple("📺 AO VIVO","TV ao Vivo",Color.rgb(255,64,88)),Triple("🎬 FILMES","Filmes",Color.rgb(255,166,43)),Triple("▣ SÉRIES","Séries",Color.rgb(183,71,245)),Triple("⚽ ESPORTES","Esportes",orange),Triple("☺ KIDS","Infantil",Color.rgb(255,212,56)),Triple("🎮 JOGOS","Jogos",Color.rgb(20,158,245))).forEach { (label,page,color) ->
-            tiles.addView(proTile(label,color) { if (page == "Jogos") toast("Jogos ainda não disponíveis") else catalog(page) },LinearLayout.LayoutParams(0,dp(52),1f).apply { rightMargin = dp(4) })
+            tiles.addView(proTile(label,color) { if (page == "Jogos") games() else catalog(page) },LinearLayout.LayoutParams(0,dp(52),1f).apply { rightMargin = dp(4) })
         }
         root.addView(tiles)
         homeHighlights = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
@@ -257,14 +257,72 @@ class MainActivity : Activity() {
 
     private fun settings() {
         begin("Configurações")
-        root.addView(text("Adicionar sua fonte de conteúdo autorizada", 16f, false, muted))
-        gap(14)
+        val prefs = getPreferences(MODE_PRIVATE)
+        root.addView(text("PREFERÊNCIAS DO IVEPLAY PRO",20f,true,orange))
+        root.addView(text("Perfil: " + prefs.getString("profile_name","").orEmpty().ifBlank { "Padrão" } + "  •  Itens carregados: " + items.size,13f,false,muted))
+        gap(8)
+        val options = listOf(
+            Triple("XTREAM CODES",orange,{ xtreamLogin() }),
+            Triple("LISTA M3U",orange,{ xtreamLogin(false,true) }),
+            Triple("FAVORITOS",Color.rgb(255,212,56),{ catalog("Favoritos") }),
+            Triple("HISTÓRICO",Color.rgb(20,158,245),{ catalog("Histórico") }),
+            Triple("VPN DO ANDROID",Color.rgb(20,158,245),{ try { startActivity(android.content.Intent(android.provider.Settings.ACTION_VPN_SETTINGS)) } catch (_: Exception) { toast("Abra as configurações de VPN do aparelho") } }),
+            Triple("JOGOS",Color.rgb(183,71,245),{ games() }),
+            Triple("LIMPAR HISTÓRICO",muted,{ android.app.AlertDialog.Builder(this).setMessage("Apagar histórico de reprodução?").setNegativeButton("Cancelar",null).setPositiveButton("Apagar") { _,_ -> history.clear(); prefs.edit().remove("history").apply(); toast("Histórico apagado") }.show(); Unit }),
+            Triple("SAIR DA CONTA",Color.rgb(255,64,88),{ android.app.AlertDialog.Builder(this).setMessage("Desconectar e apagar o acesso salvo?").setNegativeButton("Cancelar",null).setPositiveButton("Sair") { _,_ -> forgetLogin(); catalogSession++; pendingKinds.clear(); retryingKinds.clear(); preparedCatalogs.clear(); catalogRevisions.clear(); items.clear(); apiBase=""; streamBase=""; streamCredentials=""; xtreamLogin() }.show(); Unit })
+        )
+        options.chunked(4).forEach { batch ->
+            val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+            batch.forEach { (label,color,action) -> row.addView(proTile(label,color,action),LinearLayout.LayoutParams(0,dp(65),1f).apply { rightMargin = dp(5); bottomMargin = dp(5) }) }
+            root.addView(row)
+        }
+        root.addView(text("VPN: configuração do sistema; exige um provedor ou servidor próprio.",12f,false,muted))
+        button("VOLTAR AO INÍCIO",panel) { home() }
+    }
 
-        button("ENTRAR COM XTREAM CODES") { xtreamLogin() }
-        gap(14)
-        root.addView(text("Itens carregados: ${items.size}", 15f))
-        gap(12)
-        button("VOLTAR AO INÍCIO", panel) { home() }
+    private fun games() {
+        begin("Jogos")
+        root.addView(text("JOGO DA MEMÓRIA",23f,true,orange))
+        val status = text("Encontre os seis pares",15f,true)
+        root.addView(status)
+        val values = (1..6).flatMap { listOf(it,it) }.shuffled()
+        val cards = mutableListOf<TextView>()
+        val matched = mutableSetOf<Int>()
+        var first = -1
+        var busy = false
+        var moves = 0
+        val gameRoot = root
+        for (rowIndex in 0..2) {
+            val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+            for (col in 0..3) {
+                val i = rowIndex * 4 + col
+                val tile = proTile("?",Color.rgb(20,158,245)) {
+                    if (!busy && i !in matched && i != first) {
+                        cards[i].text = values[i].toString()
+                        if (first == -1) first = i else {
+                            moves++
+                            val previous = first
+                            first = -1
+                            if (values[i] == values[previous]) {
+                                matched.add(i); matched.add(previous)
+                                cards[i].setTextColor(orange); cards[previous].setTextColor(orange)
+                                status.text = if(matched.size == 12) "Parabéns! Você venceu em $moves jogadas." else "Pares: ${matched.size/2}/6  •  Jogadas: $moves"
+                            } else {
+                                busy = true
+                                cards[i].postDelayed({
+                                    if(root === gameRoot) { cards[i].text = "?"; cards[previous].text = "?"; busy = false }
+                                },650)
+                            }
+                        }
+                    }
+                }
+                tile.textSize = 25f
+                cards.add(tile)
+                row.addView(tile,LinearLayout.LayoutParams(0,dp(48),1f).apply { rightMargin = dp(5); bottomMargin = dp(5) })
+            }
+            root.addView(row)
+        }
+        button("NOVO JOGO") { games() }
     }
 
     private fun loginKey(): javax.crypto.SecretKey {
