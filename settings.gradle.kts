@@ -14,5 +14,5 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "IVE_PLAY"
+rootProject.name = "IVEPLAY_PRO"
 include(":app")
