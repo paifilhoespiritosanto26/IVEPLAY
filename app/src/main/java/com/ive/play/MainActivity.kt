@@ -84,10 +84,18 @@ class MainActivity : Activity() {
             setPadding(dp(16), dp(12), dp(16), dp(30))
             setBackgroundColor(bg)
         }
-        if (fixedPanel) setContentView(root) else {
+        root.setBackgroundColor(Color.TRANSPARENT)
+        val backdrop = FrameLayout(this).apply { setBackgroundColor(bg) }
+        backdrop.addView(ImageView(this).apply {
+            setImageResource(R.drawable.pro_background)
+            scaleType = ImageView.ScaleType.CENTER_CROP
+            alpha = if (page == "Início") 0.65f else 0.22f
+        }, FrameLayout.LayoutParams(-1,-1))
+        if (fixedPanel) backdrop.addView(root, FrameLayout.LayoutParams(-1,-1)) else {
             val scroll = ScrollView(this).apply { isFillViewport = true; addView(root) }
-            setContentView(scroll)
+            backdrop.addView(scroll, FrameLayout.LayoutParams(-1,-1))
         }
+        setContentView(backdrop)
         if (menu) header(page)
         val screen = root
         screen.post { if(root === screen && currentFocus == null) firstRemoteFocus(screen)?.requestFocus() }
@@ -116,7 +124,7 @@ class MainActivity : Activity() {
 
     private fun header(page: String) {
         val bar = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
-        bar.addView(ImageView(this).apply { setImageResource(R.drawable.ive_launcher); scaleType = ImageView.ScaleType.FIT_CENTER; contentDescription = "Início"; isFocusable = true; setOnClickListener { home() } },LinearLayout.LayoutParams(dp(38),dp(38)))
+        bar.addView(ImageView(this).apply { setImageResource(R.drawable.pro_brand); scaleType = ImageView.ScaleType.FIT_CENTER; contentDescription = "IVEPLAY PRO — Início"; isFocusable = true; setOnClickListener { home() } },LinearLayout.LayoutParams(dp(76),dp(38)))
         listOf("INÍCIO" to "Início","AO VIVO" to "TV ao Vivo","FILMES" to "Filmes","SÉRIES" to "Séries","ESPORTES" to "Esportes","KIDS" to "Infantil").forEach { (label,destination) ->
             val tile = proTile(label,if(page == destination) orange else Color.rgb(43,55,59)) { if(page != destination) navigate(destination) }
             tile.textSize = 11f
@@ -201,7 +209,7 @@ class MainActivity : Activity() {
     private fun home() {
         begin("Início", false)
         val top = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
-        top.addView(text("IVEPLAY PRO",20f,true,orange),LinearLayout.LayoutParams(0,dp(38),1f))
+        top.addView(ImageView(this).apply { setImageResource(R.drawable.pro_brand); scaleType = ImageView.ScaleType.FIT_START; contentDescription = "IVEPLAY PRO" },LinearLayout.LayoutParams(0,dp(38),1f))
         val clock = text(java.text.SimpleDateFormat("HH:mm  •  dd/MM/yyyy",java.util.Locale.getDefault()).format(java.util.Date()),12f,true)
         top.addView(clock)
         top.addView(proTile("⚙",orange) { settings() },LinearLayout.LayoutParams(dp(44),dp(36)).apply { leftMargin = dp(12) })
