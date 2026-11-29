@@ -893,6 +893,7 @@ class MainActivity : Activity() {
             } catch (_: Exception) { toast("Não foi possível reproduzir") }
             if (entry.description.isNotBlank()) preview.addView(text(entry.description,13f,false,muted))
             cell(preview,"⛶ TELA CHEIA") { play(entry) }
+            channelGuide(entry,preview)
             cell(preview,"ABRIR EM OUTRO PLAYER") { externalPlayer(entry) }
             cell(preview,if(entry.url in favorites) "★ Remover favorito" else "☆ Favoritar") {
                 if (!favorites.add(entry.url)) favorites.remove(entry.url)
@@ -1107,6 +1108,43 @@ class MainActivity : Activity() {
         return engine
     }
 
+    private fun channelGuide(entry: MediaEntry, parent: LinearLayout) {
+        if(entry.kind != "TV ao Vivo") return
+        parent.addView(text("PROGRAMAÇÃO DO CANAL",14f,true,orange))
+        val guide = text("Consultando programação...",12f,false,muted)
+        parent.addView(guide)
+        val api = apiBase
+        val session = catalogSession
+        if(api.isBlank() || entry.streamId.isBlank()) { guide.text = "Programação não fornecida por esta fonte."; return }
+        epgExecutor.execute {
+            try {
+                val data = org.json.JSONObject(download("$api&action=get_short_epg&stream_id=${URLEncoder.encode(entry.streamId,"UTF-8")}&limit=8",6000,8000))
+                val list = data.optJSONArray("epg_listings") ?: JSONArray()
+                fun decode(value: String): String = try {
+                    val decoded = String(android.util.Base64.decode(value,android.util.Base64.DEFAULT),Charsets.UTF_8)
+                    if(decoded.isNotBlank() && !decoded.contains('\uFFFD') && decoded.none { it.isISOControl() && it != '\n' }) decoded else value
+                } catch (_: Exception) { value }
+                val now = System.currentTimeMillis()/1000
+                val formatter = java.text.SimpleDateFormat("HH:mm",java.util.Locale.getDefault())
+                val lines = mutableListOf<String>()
+                for(i in 0 until list.length()) {
+                    val item = list.optJSONObject(i) ?: continue
+                    val start = item.optString("start_timestamp").toLongOrNull() ?: 0L
+                    val end = item.optString("stop_timestamp").toLongOrNull() ?: 0L
+                    if(end > 0 && end <= now) continue
+                    val title = decode(item.optString("title")).ifBlank { "Programa sem título" }
+                    val time = if(start > 0) formatter.format(java.util.Date(start*1000)) else item.optString("start")
+                    val current = start > 0 && end > start && now in start until end
+                    val progress = if(current) "  •  " + ((now-start)*100/(end-start)).toInt() + "%" else ""
+                    lines.add((if(current) "AGORA  " else "") + time + "  " + title + progress)
+                }
+                runOnUiThread {
+                    if(session == catalogSession && guide.isAttachedToWindow && !isDestroyed) guide.text = lines.joinToString("\n\n").ifBlank { "Nenhuma programação disponível." }
+                }
+            } catch (_: Exception) { runOnUiThread { if(guide.isAttachedToWindow && session == catalogSession && !isDestroyed) guide.text = "Programação indisponível no momento." } }
+        }
+    }
+
     private fun externalPlayer(entry: MediaEntry) {
         if (!validUrl(entry.url)) { toast("Selecione um conteúdo reproduzível"); return }
         android.app.AlertDialog.Builder(this)
@@ -1145,6 +1183,7 @@ class MainActivity : Activity() {
         gap(16)
         root.addView(text("${entry.kind}  •  ${entry.group}", 15f, false, muted))
         gap(18)
+        channelGuide(entry,root)
         button("ABRIR EM OUTRO PLAYER",panel) { externalPlayer(entry) }
         button("VOLTAR PARA ${entry.kind.uppercase()}") { catalog(entry.kind) }
         button("INÍCIO", panel) { home() }
