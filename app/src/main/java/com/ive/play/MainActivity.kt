@@ -413,8 +413,10 @@ class MainActivity : Activity() {
         if (auto && saved != null) enter.post { if (enter.isAttachedToWindow) enter.performClick() }
     }
 
-    private fun fetchCatalog(action: String, host: String, u: String, p: String): List<MediaEntry> {
+    private fun fetchCatalog(action: String, host: String, u: String, p: String, onBatch: ((List<MediaEntry>) -> Unit)? = null): List<MediaEntry> {
         val result = mutableListOf<MediaEntry>()
+        var published = 0
+        var lastPublish = 0L
         val categoryAction = when(action) { "get_live_streams" -> "get_live_categories"; "get_vod_streams" -> "get_vod_categories"; else -> "get_series_categories" }
         val categoryTask = java.util.concurrent.FutureTask {
             val groups = mutableMapOf<String, String>()
@@ -462,6 +464,11 @@ class MainActivity : Activity() {
                                     // Series require selecting a season/episode; don't invent a playback URL.
                                     "get_series" -> result.add(MediaEntry(name, "", group, "Séries", id, artwork = obj.optString("cover"), description = obj.optString("plot")))
                                 }
+                    if (onBatch != null && result.size - published >= (if (published == 0) 60 else 500) && (published == 0 || android.os.SystemClock.elapsedRealtime() - lastPublish >= 1500L)) {
+                        onBatch(result.subList(published,result.size).toList())
+                        published = result.size
+                        lastPublish = android.os.SystemClock.elapsedRealtime()
+                    }
                 }
                 reader.endArray()
             }
@@ -469,9 +476,9 @@ class MainActivity : Activity() {
         return result
     }
 
-    private fun boundedCatalog(action: String, host: String, u: String, p: String, seconds: Long): List<MediaEntry> {
+    private fun boundedCatalog(action: String, host: String, u: String, p: String, seconds: Long, onBatch: ((List<MediaEntry>) -> Unit)? = null): List<MediaEntry> {
         val executor = java.util.concurrent.Executors.newSingleThreadExecutor()
-        val future = executor.submit(java.util.concurrent.Callable { fetchCatalog(action, host, u, p) })
+        val future = executor.submit(java.util.concurrent.Callable { fetchCatalog(action, host, u, p, onBatch) })
         return try { future.get(seconds, java.util.concurrent.TimeUnit.SECONDS) }
         finally { future.cancel(true); executor.shutdownNow() }
     }
@@ -488,7 +495,22 @@ class MainActivity : Activity() {
         val action = when(kind) { "TV ao Vivo" -> "get_live_streams"; "Filmes" -> "get_vod_streams"; else -> "get_series" }
         thread {
             try {
-                val result = boundedCatalog(action, host, credentials.substringBefore('/'), credentials.substringAfter('/'), 60L)
+                var firstBatch = true
+                val result = boundedCatalog(action, host, credentials.substringBefore('/'), credentials.substringAfter('/'), 60L) { batch ->
+                    if (kind != "TV ao Vivo") {
+                        val initial = firstBatch
+                        firstBatch = false
+                        runOnUiThread {
+                            if (catalogSession != session || isFinishing || isDestroyed || kind !in retryingKinds) return@runOnUiThread
+                            if (initial) items.removeAll { it.kind == kind }
+                            items.addAll(batch)
+                            if (initial) {
+                                pendingKinds.remove(kind)
+                                if (currentPage == kind) splitCatalog(kind)
+                            }
+                        }
+                    }
+                }
                 val sorted = result.map { channelSortKey(it.name) to it }.sortedBy { it.first }.map { it.second }
                 runOnUiThread {
                     if (catalogSession != session || isFinishing || isDestroyed) return@runOnUiThread
@@ -504,7 +526,8 @@ class MainActivity : Activity() {
                 runOnUiThread {
                     if (catalogSession != session || isFinishing || isDestroyed) return@runOnUiThread
                     retryingKinds.remove(kind)
-                    toast("$kind indisponível. Tente novamente.")
+                    pendingKinds.add(kind)
+                    toast("$kind: carregamento incompleto. Tente novamente.")
                     if (currentPage == kind || (kind == "TV ao Vivo" && currentPage in listOf("Esportes", "Infantil"))) splitCatalog(currentPage)
                 }
             }
@@ -605,7 +628,7 @@ class MainActivity : Activity() {
         begin(page, fixedPanel = true)
         root.setPadding(dp(16), dp(6), dp(16), dp(8))
         val kind = if (page in listOf("Esportes", "Infantil")) "TV ao Vivo" else page
-        val waiting = kind in pendingKinds
+        val waiting = kind in pendingKinds && items.none { it.kind == kind }
         if (waiting) {
             root.addView(text(if (kind in retryingKinds) "Carregando $kind..." else "Selecione carregar para acessar $kind.", 16f, true, orange))
             val busy = kind in retryingKinds
