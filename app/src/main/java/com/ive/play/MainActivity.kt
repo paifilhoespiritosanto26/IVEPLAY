@@ -1059,7 +1059,8 @@ class MainActivity : Activity() {
             useController = true
             controllerShowTimeoutMs = 4000
             controllerHideOnTouch = true
-            resizeMode = androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_ZOOM
+            // Fullscreen reference: preserve the entire source image and its aspect ratio.
+            resizeMode = androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_FIT
             setBackgroundColor(Color.BLACK)
         }
         setContentView(view, android.view.ViewGroup.LayoutParams(-1, -1))
