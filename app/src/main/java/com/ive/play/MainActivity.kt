@@ -228,8 +228,8 @@ class MainActivity : Activity() {
                 gravity = Gravity.CENTER
                 background = GradientDrawable().apply {
                     shape = GradientDrawable.OVAL
-                    setColor(Color.argb(55,Color.red(color),Color.green(color),Color.blue(color)))
-                    setStroke(dp(1), color)
+                    setColor(Color.argb(210,Color.red(color),Color.green(color),Color.blue(color)))
+                    setStroke(dp(2), color)
                 }
             }
             tile.addView(icon, LinearLayout.LayoutParams(dp(108),dp(108)))
