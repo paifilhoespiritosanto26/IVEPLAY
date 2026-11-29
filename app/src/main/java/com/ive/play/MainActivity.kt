@@ -487,6 +487,58 @@ class MainActivity : Activity() {
     private val retryingKinds = mutableSetOf<String>()
     private var catalogSession = 0
 
+    private fun catalogCacheFile(host: String, credentials: String, kind: String): java.io.File {
+        val key = java.security.MessageDigest.getInstance("SHA-256").digest((host + "\n" + credentials + "\n" + kind).toByteArray(Charsets.UTF_8)).joinToString("") { "%02x".format(it.toInt() and 255) }
+        return java.io.File(cacheDir, "catalog_v1_" + key + ".gz")
+    }
+
+    private fun readCatalogCache(file: java.io.File, kind: String, host: String, credentials: String): List<MediaEntry> {
+        if (!file.isFile || System.currentTimeMillis() - file.lastModified() > 7L * 24 * 60 * 60 * 1000) return emptyList()
+        return try {
+            val result = ArrayList<MediaEntry>()
+            android.util.JsonReader(java.util.zip.GZIPInputStream(file.inputStream()).reader(Charsets.UTF_8)).use { reader ->
+                reader.beginArray()
+                while (reader.hasNext()) {
+                    reader.beginArray()
+                    val name = reader.nextString()
+                    val group = reader.nextString()
+                    val id = reader.nextString()
+                    val extension = reader.nextString()
+                    val art = reader.nextString()
+                    val description = reader.nextString()
+                    reader.endArray()
+                    val url = if (kind == "Filmes") "$host/movie/$credentials/$id.$extension" else ""
+                    result.add(MediaEntry(name,url,group,kind,seriesId = if (kind == "Séries") id else "",artwork = art,description = description))
+                }
+                reader.endArray()
+            }
+            result
+        } catch (_: Exception) { emptyList() }
+    }
+
+    private fun writeCatalogCache(file: java.io.File, kind: String, entries: List<MediaEntry>) {
+        if (entries.isEmpty()) return
+        val atomic = android.util.AtomicFile(file)
+        var output: java.io.FileOutputStream? = null
+        try {
+            val raw = atomic.startWrite()
+            output = raw
+            val gzip = java.util.zip.GZIPOutputStream(raw)
+            val writer = android.util.JsonWriter(gzip.writer(Charsets.UTF_8))
+            writer.beginArray()
+            entries.forEach { entry ->
+                val tail = entry.url.substringAfterLast('/')
+                val id = if (kind == "Séries") entry.seriesId else tail.substringBeforeLast('.')
+                val ext = if (kind == "Filmes") tail.substringAfterLast('.', "mp4") else ""
+                writer.beginArray().value(entry.name).value(entry.group).value(id).value(ext).value(entry.artwork).value(entry.description).endArray()
+            }
+            writer.endArray()
+            writer.flush()
+            gzip.finish()
+            atomic.finishWrite(raw)
+        } catch (_: Exception) { output?.let { atomic.failWrite(it) } }
+    }
+
     private fun retryCatalog(kind: String) {
         if (streamBase.isBlank() || !retryingKinds.add(kind)) return
         val host = streamBase
@@ -495,9 +547,19 @@ class MainActivity : Activity() {
         val action = when(kind) { "TV ao Vivo" -> "get_live_streams"; "Filmes" -> "get_vod_streams"; else -> "get_series" }
         thread {
             try {
+                val cache = catalogCacheFile(host,credentials,kind)
+                val cached = if (kind != "TV ao Vivo") readCatalogCache(cache,kind,host,credentials) else emptyList()
+                if (cached.isNotEmpty()) runOnUiThread {
+                    if (catalogSession == session && !isFinishing && !isDestroyed) {
+                        items.removeAll { it.kind == kind }
+                        items.addAll(cached)
+                        pendingKinds.remove(kind)
+                        if (currentPage == kind && player == null) splitCatalog(kind)
+                    }
+                }
                 var firstBatch = true
                 val result = boundedCatalog(action, host, credentials.substringBefore('/'), credentials.substringAfter('/'), 60L) { batch ->
-                    if (kind != "TV ao Vivo") {
+                    if (kind != "TV ao Vivo" && cached.isEmpty()) {
                         val initial = firstBatch
                         firstBatch = false
                         runOnUiThread {
@@ -512,13 +574,16 @@ class MainActivity : Activity() {
                     }
                 }
                 val sorted = result.map { channelSortKey(it.name) to it }.sortedBy { it.first }.map { it.second }
+                if (kind != "TV ao Vivo" && sorted.isNotEmpty()) writeCatalogCache(cache,kind,sorted)
                 runOnUiThread {
                     if (catalogSession != session || isFinishing || isDestroyed) return@runOnUiThread
                     retryingKinds.remove(kind)
                     pendingKinds.remove(kind)
-                    items.removeAll { it.kind == kind }
-                    items.addAll(sorted)
-                    if (currentPage == kind || (kind == "TV ao Vivo" && currentPage in listOf("Esportes", "Infantil"))) splitCatalog(currentPage)
+                    if (sorted.isNotEmpty() || cached.isEmpty()) {
+                        items.removeAll { it.kind == kind }
+                        items.addAll(sorted)
+                    }
+                    if (player == null && (currentPage == kind || (kind == "TV ao Vivo" && currentPage in listOf("Esportes", "Infantil")))) splitCatalog(currentPage)
                     else if (currentPage == "Início" && player == null) refreshHomeHighlights()
                     toast("${sorted.size} itens de $kind carregados")
                 }
@@ -526,9 +591,9 @@ class MainActivity : Activity() {
                 runOnUiThread {
                     if (catalogSession != session || isFinishing || isDestroyed) return@runOnUiThread
                     retryingKinds.remove(kind)
-                    pendingKinds.add(kind)
-                    toast("$kind: carregamento incompleto. Tente novamente.")
-                    if (currentPage == kind || (kind == "TV ao Vivo" && currentPage in listOf("Esportes", "Infantil"))) splitCatalog(currentPage)
+                    if (items.none { it.kind == kind }) pendingKinds.add(kind)
+                    toast("$kind: atualização incompleta.")
+                    if (player == null && (currentPage == kind || (kind == "TV ao Vivo" && currentPage in listOf("Esportes", "Infantil")))) splitCatalog(currentPage)
                 }
             }
         }
