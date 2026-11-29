@@ -751,11 +751,7 @@ class MainActivity : Activity() {
             groups
         }
         thread { categoryTask.run() }
-        val connection = (URL("$host/player_api.php?username=$u&password=$p&action=$action").openConnection() as HttpURLConnection).apply {
-            connectTimeout = 12000; readTimeout = 35000
-            setRequestProperty("User-Agent", "IVEPlay/0.1")
-            setRequestProperty("Accept-Encoding", "gzip")
-        }
+        val connection = openCatalogConnection("$host/player_api.php?username=$u&password=$p&action=$action", 12000, 35000, "IVEPlay/0.1")
         val wantedFields = setOf("name","category_id","series_id","stream_id","container_extension","stream_icon","cover","plot")
         try {
             val input = connection.inputStream
@@ -929,12 +925,19 @@ class MainActivity : Activity() {
                     else if (currentPage == "Início" && player == null) refreshHomeHighlights()
                     toast("${sorted.size} itens de $kind carregados")
                 }
-            } catch (_: Exception) {
+            } catch (e: Exception) {
+                val cause = (e as? java.util.concurrent.ExecutionException)?.cause ?: e
+                val reason = when(cause) {
+                    is java.net.SocketTimeoutException, is java.util.concurrent.TimeoutException -> "tempo limite"
+                    is RedirectFailure -> "redirecionamento inválido"
+                    is java.io.IOException -> cause.message?.takeIf { it.matches(Regex("HTTP [0-9]{3}")) } ?: "falha de leitura"
+                    else -> "resposta inválida"
+                }
                 runOnUiThread {
                     if (catalogSession != session || isFinishing || isDestroyed) return@runOnUiThread
                     retryingKinds.remove(kind)
                     if (items.none { it.kind == kind }) pendingKinds.add(kind)
-                    toast("$kind: atualização incompleta.")
+                    toast("$kind: atualização incompleta ($reason).")
                     if (player == null && (currentPage == kind || (kind == "TV ao Vivo" && currentPage in listOf("Esportes", "Infantil")))) splitCatalog(currentPage)
                 }
             }
@@ -945,7 +948,7 @@ class MainActivity : Activity() {
 
     private class RedirectFailure(message: String): java.io.IOException(message)
 
-    private fun download(link: String, connectMs: Int = 12000, readMs: Int = 20000, agent: String = "IVEPLAY/2.0"): String {
+    private fun openCatalogConnection(link: String, connectMs: Int, readMs: Int, agent: String): HttpURLConnection {
         var current = URL(link)
         val visited = mutableSetOf<String>()
         repeat(6) {
@@ -957,25 +960,34 @@ class MainActivity : Activity() {
                 setRequestProperty("User-Agent", agent)
                 setRequestProperty("Accept-Encoding", "gzip")
             }
+            var keep = false
             try {
                 val code = connection.responseCode
                 if (code in listOf(301,302,303,307,308)) {
                     val location = connection.getHeaderField("Location") ?: throw RedirectFailure("HTTP $code sem destino.")
                     val next = try { URL(current, location) } catch (_: Exception) { throw RedirectFailure("HTTP $code com destino inválido.") }
                     if (next.protocol !in listOf("http","https") || next.userInfo != null || !next.host.equals(current.host,true))
-                        throw RedirectFailure("HTTP $code: destino externo ou inválido; confirme a URL oficial com o fornecedor.")
+                        throw RedirectFailure("HTTP $code: destino externo ou inválido.")
                     if (current.protocol == "https" && next.protocol != "https")
                         throw RedirectFailure("HTTP $code: retorno inseguro para HTTP bloqueado.")
                     current = next
                 } else {
                     if (code !in 200..299) throw java.io.IOException("HTTP " + code)
-                    val input = connection.inputStream
-                    val decoded = if (connection.contentEncoding.equals("gzip", true)) java.util.zip.GZIPInputStream(input) else input
-                    return decoded.bufferedReader().use { it.readText() }
+                    keep = true
+                    return connection
                 }
-            } finally { connection.disconnect() }
+            } finally { if (!keep) connection.disconnect() }
         }
         throw RedirectFailure("Limite de redirecionamentos atingido.")
+    }
+
+    private fun download(link: String, connectMs: Int = 12000, readMs: Int = 20000, agent: String = "IVEPLAY/2.0"): String {
+        val connection = openCatalogConnection(link, connectMs, readMs, agent)
+        return try {
+            val input = connection.inputStream
+            val decoded = if (connection.contentEncoding.equals("gzip", true)) java.util.zip.GZIPInputStream(input) else input
+            decoded.bufferedReader().use { it.readText() }
+        } finally { connection.disconnect() }
     }
 
     private val priorityChannels = listOf("sbt","globo","band","rede tv","record","hbo","space","telecine","discovery","national geographic","sony","warner","tnt","espn","sportv","premiere","cultura")
