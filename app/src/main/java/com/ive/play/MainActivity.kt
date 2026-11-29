@@ -372,7 +372,7 @@ class MainActivity : Activity() {
                         val id = x.optString("stream_id")
                         if (id.isNotBlank()) channels.add(MediaEntry(x.optString("name","Canal"),"$host/live/$u/$p/$id.ts",x.optString("category_id","TV ao Vivo"),"TV ao Vivo",streamId = id, artwork = x.optString("stream_icon")))
                     }
-                    val sorted = channels.sortedBy { channelSortKey(it.name) }
+                    val sorted = channels.sortedBy { livePriority(it.name) }
                     runOnUiThread {
                         loading = false
                         progress.visibility = View.GONE
@@ -494,8 +494,10 @@ class MainActivity : Activity() {
         catalogRevisions[kind] = (catalogRevisions[kind] ?: 0) + 1
     }
     private fun prepareCatalog(entries: List<MediaEntry>): PreparedCatalog {
-        val sorted = entries.distinctBy { if (it.url.isNotBlank()) it.url else it.kind + ":" + it.seriesId }.map { channelSortKey(it.name) to it }.sortedBy { it.first }.map { it.second }
-        return PreparedCatalog(sorted, sorted.map { Triple(it, normalizedName(it.name), normalizedName(it.group)) }, sorted.map { it.group }.distinct().sortedBy { channelSortKey(it) })
+        val live = entries.isNotEmpty() && entries.all { it.kind == "TV ao Vivo" }
+        val grouped = entries.map { entry -> if(entry.kind == "TV ao Vivo" && isRedeTv(entry.name)) entry.copy(group = "REDETV!") else entry }
+        val sorted = grouped.distinctBy { if (it.url.isNotBlank()) it.url else it.kind + ":" + it.seriesId }.map { (if(live) livePriority(it.name) else channelSortKey(it.name)) to it }.sortedBy { it.first }.map { it.second }
+        return PreparedCatalog(sorted, sorted.map { Triple(it, normalizedName(it.name), normalizedName(it.group)) }, sorted.map { it.group }.distinct().sortedBy { if(live) liveGroupPriority(it) else channelSortKey(it) })
     }
 
     private fun catalogCacheFile(host: String, credentials: String, kind: String): java.io.File {
@@ -588,7 +590,7 @@ class MainActivity : Activity() {
                         }
                     }
                 }
-                val sorted = result.map { channelSortKey(it.name) to it }.sortedBy { it.first }.map { it.second }
+                val sorted = result.map { (if(kind == "TV ao Vivo") livePriority(it.name) else channelSortKey(it.name)) to it }.sortedBy { it.first }.map { it.second }
                 val updatedPrepared = if (kind != "TV ao Vivo" && sorted.isNotEmpty()) prepareCatalog(sorted) else null
                 if (kind != "TV ao Vivo" && sorted.isNotEmpty()) writeCatalogCache(cache,kind,sorted)
                 runOnUiThread {
@@ -633,6 +635,24 @@ class MainActivity : Activity() {
             decoded.bufferedReader().use { it.readText() }
         }
         finally { connection.disconnect() }
+    }
+
+    private val priorityChannels = listOf("sbt","globo","band","rede tv","record","hbo","space","telecine","discovery","national geographic","sony","warner","tnt","espn","sportv","premiere","cultura")
+    private val priorityPattern = priorityChannels.map { Regex("(^|[^a-z0-9])" + Regex.escape(it) + "([^a-z0-9]|$)") }
+    private val redeTvPattern = Regex("""(^|[^a-z0-9])rede[\s._-]*tv([^a-z0-9]|$)""")
+    private fun isRedeTv(name: String): Boolean = redeTvPattern.containsMatchIn(normalizedName(name))
+    private fun liveGroupPriority(name: String): String {
+        val clean = normalizedName(name).trim()
+        if(clean == "band" || clean == "bandeirantes" || clean == "bande") return "02" + channelSortKey(name)
+        if(isRedeTv(name)) return "03" + channelSortKey(name)
+        if(priorityPattern[2].containsMatchIn(clean)) return "04a" + channelSortKey(name)
+        return livePriority(name)
+    }
+
+    private fun livePriority(name: String): String {
+        val clean = normalizedName(name).replace(Regex("""\brede[\s._-]*tv\b"""),"rede tv").replace(Regex("""\b(bandeirantes|bande)\b"""),"band")
+        val rank = priorityPattern.indexOfFirst { it.containsMatchIn(clean) }
+        return (if(rank < 0) "99" else rank.toString().padStart(2,'0')) + channelSortKey(name)
     }
 
     private fun channelSortKey(name: String): String {
