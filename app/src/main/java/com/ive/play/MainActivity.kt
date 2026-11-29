@@ -381,7 +381,7 @@ class MainActivity : Activity() {
                         if (keep && remember.isChecked) { try { saveLogin(host, username, password) } catch (_: Exception) { forgetLogin() } } else forgetLogin()
                         apiBase = "$host/player_api.php?username=$u&password=$p"
                         streamBase = host; streamCredentials = "$u/$p"
-                        catalogSession++; pendingKinds.clear(); retryingKinds.clear()
+                        catalogSession++; pendingKinds.clear(); retryingKinds.clear(); preparedCatalogs.clear(); catalogRevisions.clear()
                         pendingKinds.addAll(listOf("Filmes","Séries"))
                         items.clear(); items.addAll(sorted)
                         home()
@@ -486,6 +486,17 @@ class MainActivity : Activity() {
     private val pendingKinds = mutableSetOf<String>()
     private val retryingKinds = mutableSetOf<String>()
     private var catalogSession = 0
+    private data class PreparedCatalog(val entries: List<MediaEntry>, val index: List<Triple<MediaEntry,String,String>>, val groups: List<String>)
+    private val preparedCatalogs = mutableMapOf<String,PreparedCatalog>()
+    private val catalogRevisions = mutableMapOf<String,Int>()
+    private fun invalidatePrepared(kind: String) {
+        preparedCatalogs.remove(kind)
+        catalogRevisions[kind] = (catalogRevisions[kind] ?: 0) + 1
+    }
+    private fun prepareCatalog(entries: List<MediaEntry>): PreparedCatalog {
+        val sorted = entries.distinctBy { if (it.url.isNotBlank()) it.url else it.kind + ":" + it.seriesId }.map { channelSortKey(it.name) to it }.sortedBy { it.first }.map { it.second }
+        return PreparedCatalog(sorted, sorted.map { Triple(it, normalizedName(it.name), normalizedName(it.group)) }, sorted.map { it.group }.distinct().sortedBy { channelSortKey(it) })
+    }
 
     private fun catalogCacheFile(host: String, credentials: String, kind: String): java.io.File {
         val key = java.security.MessageDigest.getInstance("SHA-256").digest((host + "\n" + credentials + "\n" + kind).toByteArray(Charsets.UTF_8)).joinToString("") { "%02x".format(it.toInt() and 255) }
@@ -549,10 +560,13 @@ class MainActivity : Activity() {
             try {
                 val cache = catalogCacheFile(host,credentials,kind)
                 val cached = if (kind != "TV ao Vivo") readCatalogCache(cache,kind,host,credentials) else emptyList()
-                if (cached.isNotEmpty()) runOnUiThread {
+                val cachedPrepared = if (cached.isNotEmpty()) prepareCatalog(cached) else null
+                if (cachedPrepared != null) runOnUiThread {
                     if (catalogSession == session && !isFinishing && !isDestroyed) {
                         items.removeAll { it.kind == kind }
                         items.addAll(cached)
+                        invalidatePrepared(kind)
+                        preparedCatalogs[kind] = cachedPrepared
                         pendingKinds.remove(kind)
                         if (currentPage == kind && player == null) splitCatalog(kind)
                     }
@@ -567,6 +581,7 @@ class MainActivity : Activity() {
                             if (initial) items.removeAll { it.kind == kind }
                             items.addAll(batch)
                             if (initial) {
+                                invalidatePrepared(kind)
                                 pendingKinds.remove(kind)
                                 if (currentPage == kind) splitCatalog(kind)
                             }
@@ -574,6 +589,7 @@ class MainActivity : Activity() {
                     }
                 }
                 val sorted = result.map { channelSortKey(it.name) to it }.sortedBy { it.first }.map { it.second }
+                val updatedPrepared = if (kind != "TV ao Vivo" && sorted.isNotEmpty()) prepareCatalog(sorted) else null
                 if (kind != "TV ao Vivo" && sorted.isNotEmpty()) writeCatalogCache(cache,kind,sorted)
                 runOnUiThread {
                     if (catalogSession != session || isFinishing || isDestroyed) return@runOnUiThread
@@ -582,6 +598,8 @@ class MainActivity : Activity() {
                     if (sorted.isNotEmpty() || cached.isEmpty()) {
                         items.removeAll { it.kind == kind }
                         items.addAll(sorted)
+                        invalidatePrepared(kind)
+                        if (updatedPrepared != null) preparedCatalogs[kind] = updatedPrepared
                     }
                     if (player == null && (currentPage == kind || (kind == "TV ao Vivo" && currentPage in listOf("Esportes", "Infantil")))) splitCatalog(currentPage)
                     else if (currentPage == "Início" && player == null) refreshHomeHighlights()
@@ -844,7 +862,8 @@ class MainActivity : Activity() {
             renderedCount = minOf(visibleLimit, results.size)
             if(results.size > visibleLimit) cell(titles,"Mostrar mais") { limit += 40; renderTitles(true) }
             }
-            if (page == "Filmes" || page == "Séries") {
+            if (group == null && q.isBlank()) showResults(source)
+            else if (page == "Filmes" || page == "Séries") {
                 val snapshot = indexed
                 thread {
                     val results = snapshot.asSequence().filter { (group == null || it.first.group == group) && (it.second.contains(q) || it.third.contains(q)) }.map { it.first }.toList()
@@ -868,21 +887,31 @@ class MainActivity : Activity() {
             override fun afterTextChanged(s: Editable?) {}
         })
         if (waiting) return
-        fun prepare(entries: List<MediaEntry>) {
-            val sorted = entries.distinctBy { if (it.url.isNotBlank()) it.url else it.kind + ":" + it.seriesId }.map { channelSortKey(it.name) to it }.sortedBy { it.first }.map { it.second }
-            val index = sorted.map { Triple(it, normalizedName(it.name), normalizedName(it.group)) }
-            val names = sorted.map { it.group }.distinct().sortedBy { channelSortKey(it) }
-            runOnUiThread {
-                if (root !== screenRoot || isDestroyed) return@runOnUiThread
-                source = sorted; indexed = index; groupNames = names
-                renderGroups(); renderTitles()
-            }
+        val isVod = page == "Filmes" || page == "Séries"
+        val revision = catalogRevisions[page] ?: 0
+        val session = catalogSession
+        fun applyPrepared(data: PreparedCatalog) {
+            if (root !== screenRoot || isDestroyed) return
+            source = data.entries; indexed = data.index; groupNames = data.groups
+            renderGroups(); renderTitles()
         }
-        val entries = filtered(page)
-        if (page == "Filmes" || page == "Séries") {
-            titles.addView(text("Carregando...",16f,true,orange))
-            thread { prepare(entries) }
-        } else prepare(entries)
+        val existing = if (isVod) preparedCatalogs[page] else null
+        if (existing != null) {
+            applyPrepared(existing)
+        } else {
+            val entries = filtered(page)
+            if (isVod) {
+                titles.addView(text("Carregando...",16f,true,orange))
+                thread {
+                    val prepared = prepareCatalog(entries)
+                    runOnUiThread {
+                        if (catalogSession != session || isDestroyed || (catalogRevisions[page] ?: 0) != revision) return@runOnUiThread
+                        preparedCatalogs[page] = prepared
+                        applyPrepared(prepared)
+                    }
+                }
+            } else applyPrepared(prepareCatalog(entries))
+        }
     }
 
     private fun catalog(page: String) {
