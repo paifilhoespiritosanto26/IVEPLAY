@@ -155,6 +155,20 @@ class MainActivity : Activity() {
 
     private val epgExecutor = java.util.concurrent.Executors.newFixedThreadPool(2)
 
+    private fun imperialBanner(radius: Int): android.graphics.drawable.Drawable {
+        val r = dp(radius).toFloat()
+        val outer = GradientDrawable(GradientDrawable.Orientation.TL_BR,
+            intArrayOf(Color.rgb(255,218,120), Color.rgb(255,132,18), Color.rgb(115,47,7), Color.rgb(255,190,65), Color.rgb(255,107,12))).apply { cornerRadius = r }
+        val inner = GradientDrawable(GradientDrawable.Orientation.TL_BR,
+            intArrayOf(Color.rgb(74,40,19), Color.rgb(15,13,14), Color.rgb(33,24,21), Color.rgb(68,32,12))).apply {
+            cornerRadius = (r-dp(2)).coerceAtLeast(0f)
+            setStroke(dp(1), Color.rgb(126,75,28))
+        }
+        return android.graphics.drawable.LayerDrawable(arrayOf(outer, inner)).apply {
+            setLayerInset(1, dp(2), dp(2), dp(2), dp(2))
+        }
+    }
+
     private fun home() {
         begin("Início")
         gap(4)
@@ -175,7 +189,7 @@ class MainActivity : Activity() {
             val row = LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL
                 setPadding(dp(12), dp(8), dp(12), dp(8))
-                background = shape(panel, 10, orange)
+                background = imperialBanner(10)
                 isFocusable = true
                 setOnClickListener { play(entry) }
             }
@@ -266,7 +280,7 @@ class MainActivity : Activity() {
                             orientation = LinearLayout.VERTICAL
                             gravity = Gravity.CENTER
                             setPadding(dp(8), dp(8), dp(8), dp(8))
-                            background = shape(panel, 12, Color.rgb(69, 43, 34))
+                            background = imperialBanner(12)
                             setOnClickListener { if (entry.kind == "Séries") catalog("Séries") else play(entry) }
                         }
                         if (validUrl(entry.artwork)) artwork(entry,card,90) else card.addView(text(if (entry.kind == "TV ao Vivo") "▶" else "🎬", 29f, true, orange).apply { gravity = Gravity.CENTER })
