@@ -82,7 +82,27 @@ class MainActivity : Activity() {
         }
         root.setBackgroundColor(Color.TRANSPARENT)
         val backdrop = FrameLayout(this).apply { setBackgroundColor(bg) }
-        backdrop.addView(ImageView(this).apply { setImageResource(R.drawable.ultra_faith_art); scaleType = ImageView.ScaleType.CENTER_CROP; alpha = 0.12f },FrameLayout.LayoutParams(-1,-1))
+        backdrop.addView(ImageView(this).apply {
+            setImageResource(R.drawable.ultra_faith_art)
+            scaleType = ImageView.ScaleType.CENTER_CROP
+            alpha = if (page == "Início") 0.66f else 0.27f
+            if (page == "Início") {
+                scaleType = ImageView.ScaleType.MATRIX
+                addOnLayoutChangeListener { view, _, _, _, _, _, _, _, _ ->
+                    val image = view as ImageView
+                    val art = image.drawable ?: return@addOnLayoutChangeListener
+                    if (image.width <= 0 || image.height <= 0 || art.intrinsicWidth <= 0 || art.intrinsicHeight <= 0) return@addOnLayoutChangeListener
+                    val scale = maxOf(image.width.toFloat() / art.intrinsicWidth, image.height.toFloat() / art.intrinsicHeight)
+                    image.imageMatrix = android.graphics.Matrix().apply {
+                        setScale(scale, scale)
+                        postTranslate((image.width - art.intrinsicWidth * scale) / 2f, 0f)
+                    }
+                }
+            }
+        },FrameLayout.LayoutParams(-1,-1))
+        if (page == "Início") backdrop.addView(View(this).apply {
+            background = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,intArrayOf(Color.TRANSPARENT,Color.argb(10,0,0,0),Color.argb(155,0,0,0)))
+        },FrameLayout.LayoutParams(-1,-1))
         if (fixedPanel) backdrop.addView(root,FrameLayout.LayoutParams(-1,-1)) else {
             val scroll = ScrollView(this).apply { isFillViewport = true; addView(root) }
             backdrop.addView(scroll,FrameLayout.LayoutParams(-1,-1))
@@ -214,10 +234,7 @@ class MainActivity : Activity() {
         val clock = text(java.text.SimpleDateFormat("EEE, dd/MM  HH:mm",java.util.Locale("pt","BR")).format(java.util.Date()),11f,true)
         clock.gravity = Gravity.RIGHT
         content.addView(clock,LinearLayout.LayoutParams(-1,dp(22)))
-        val hero = FrameLayout(this)
-        hero.addView(ImageView(this).apply { setImageResource(R.drawable.ultra_faith_art); scaleType = ImageView.ScaleType.FIT_CENTER; alpha = 0.72f },FrameLayout.LayoutParams(-1,-1))
-        
-        content.addView(hero,LinearLayout.LayoutParams(-1,dp(128)))
+        content.addView(View(this),LinearLayout.LayoutParams(-1,dp(128)))
         val tiles = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         listOf("▣ TV ao Vivo" to "TV ao Vivo","▶ Filmes" to "Filmes","▤ Séries" to "Séries","⚽ Esportes" to "Esportes","☺ Infantil" to "Infantil","♡ Favoritos" to "Favoritos").forEach { (label,page) ->
             tiles.addView(proTile(label,orange) { navigate(page) },LinearLayout.LayoutParams(0,dp(48),1f).apply { rightMargin = dp(3) })
