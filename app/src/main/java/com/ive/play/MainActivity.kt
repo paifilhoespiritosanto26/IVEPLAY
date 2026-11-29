@@ -779,7 +779,7 @@ class MainActivity : Activity() {
             preview.addView(view, LinearLayout.LayoutParams(-1,dp(180)))
             view.post { if (view.isAttachedToWindow && view.width > 0) { view.layoutParams = view.layoutParams.apply { this.height = view.width * 9 / 16 } } }
             try {
-                player = ExoPlayer.Builder(this).build().also { view.player = it; it.setMediaItem(MediaItem.fromUri(entry.url)); it.prepare(); it.playWhenReady = true }
+                player = compatiblePlayer(view, entry)
                 history.remove(entry.url); history.add(0,entry.url)
                 while(history.size > 100) history.removeAt(history.lastIndex)
                 getPreferences(MODE_PRIVATE).edit().putString("history",history.joinToString("\n")).apply()
@@ -956,6 +956,36 @@ class MainActivity : Activity() {
         render("")
     }
 
+    @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
+    private fun compatiblePlayer(view: PlayerView, entry: MediaEntry): ExoPlayer {
+        val http = androidx.media3.datasource.DefaultHttpDataSource.Factory()
+            .setUserAgent("IVEPLAY/2.0")
+            .setConnectTimeoutMs(15000)
+            .setReadTimeoutMs(30000)
+        val source = androidx.media3.exoplayer.source.DefaultMediaSourceFactory(this)
+            .setDataSourceFactory(androidx.media3.datasource.DefaultDataSource.Factory(this, http))
+        val engine = ExoPlayer.Builder(this).setMediaSourceFactory(source).build()
+        view.player = engine
+        engine.addListener(object : androidx.media3.common.Player.Listener {
+            override fun onPlayerError(error: androidx.media3.common.PlaybackException) {
+                if (player !== engine || !view.isAttachedToWindow) return
+                val response = generateSequence<Throwable>(error) { it.cause }.filterIsInstance<androidx.media3.datasource.HttpDataSource.InvalidResponseCodeException>().firstOrNull()
+                val detail = when (response?.responseCode) {
+                    401, 403 -> "Acesso recusado pelo servidor. Confira as permissões da conta."
+                    404 -> "Endereço de reprodução indisponível."
+                    429 -> "Limite de conexões do servidor atingido."
+                    null -> "Falha de reprodução: " + error.errorCodeName
+                    else -> "Erro HTTP " + response.responseCode
+                }
+                toast(detail)
+            }
+        })
+        engine.setMediaItem(MediaItem.fromUri(entry.url))
+        engine.prepare()
+        engine.playWhenReady = true
+        return engine
+    }
+
     private fun play(entry: MediaEntry) {
         if (entry.url.isBlank()) {
             toast("Esta série precisa de seleção de temporada e episódio. Recurso em desenvolvimento.")
@@ -968,12 +998,7 @@ class MainActivity : Activity() {
         }
         root.addView(view, LinearLayout.LayoutParams(-1, dp(280)))
         try {
-            player = ExoPlayer.Builder(this).build().also {
-                view.player = it
-                it.setMediaItem(MediaItem.fromUri(entry.url))
-                it.prepare()
-                it.playWhenReady = true
-            }
+            player = compatiblePlayer(view, entry)
             history.remove(entry.url)
             history.add(0, entry.url)
             while (history.size > 100) history.removeAt(history.lastIndex)
