@@ -379,24 +379,90 @@ class MainActivity : Activity() {
         }
     }
 
+    private data class PremiumEvent(val channel: MediaEntry, val title: String, val start: Long, val end: Long)
+    private val bannerExecutor=java.util.concurrent.Executors.newFixedThreadPool(2)
+    private var bannerGeneration=0
+    private var bannerSession=-1
+    private var bannerFetchedAt=0L
+    private var bannerEvents=emptyList<PremiumEvent>()
+    private var bannerLoading=false
+
     private fun refreshHomeHighlights() {
         val feature=premiumFeature ?: return
         if(currentPage!="Início") return
-        feature.removeAllViews()
-        val entry=items.firstOrNull { it.kind=="Filmes" && !restricted(it) && !blocked(it) && validUrl(it.artwork) }
-            ?: items.firstOrNull { it.kind=="TV ao Vivo" && !restricted(it) && !blocked(it) }
-        if(entry!=null && validUrl(entry.artwork)) {
-            val poster=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL; gravity=Gravity.CENTER }
-            feature.addView(poster,FrameLayout.LayoutParams(-1,-1))
-            artwork(entry,poster,170)
-            feature.addView(View(this).apply { setBackgroundColor(Color.argb(125,0,0,0)) },FrameLayout.LayoutParams(-1,-1))
+        val generation=++bannerGeneration
+        val session=catalogSession
+        val api=apiBase
+        val now=System.currentTimeMillis()/1000
+        if(bannerSession!=session) {
+            bannerSession=session; bannerFetchedAt=0L; bannerEvents=emptyList(); bannerLoading=false
         }
-        val details=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL; gravity=Gravity.CENTER; setPadding(dp(8),0,dp(8),0) }
-        details.addView(text(entry?.name ?: "Em destaque",20f,true).apply { gravity=Gravity.CENTER; maxLines=3 })
-        details.addView(text(entry?.group ?: "Filmes e TV ao vivo",13f,false).apply { gravity=Gravity.CENTER; maxLines=2 })
-        feature.addView(details,FrameLayout.LayoutParams(-1,-1))
-        feature.isFocusable=true
-        feature.setOnClickListener { if(entry!=null) play(entry) else navigate("Filmes") }
+        fun active()= !isDestroyed && currentPage=="Início" && premiumFeature===feature && feature.isAttachedToWindow && generation==bannerGeneration && session==catalogSession
+        fun show(index:Int) {
+            if(!active()) return
+            val events=bannerEvents.filter { it.end>System.currentTimeMillis()/1000 }
+            val event=events.getOrNull(if(events.isEmpty()) 0 else index%events.size)
+            feature.removeAllViews()
+            feature.background=GradientDrawable(GradientDrawable.Orientation.TL_BR,intArrayOf(0xFF26090D.toInt(),0xFF111114.toInt(),0xFF450A10.toInt())).apply { cornerRadius=dp(7).toFloat() }
+            val details=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL; gravity=Gravity.CENTER; setPadding(dp(7),dp(4),dp(7),dp(4)) }
+            details.addView(text("AGENDA ESPORTIVA",11f,true,0xFFFF565D.toInt()).apply { gravity=Gravity.CENTER })
+            if(event!=null) {
+                val icon=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL; gravity=Gravity.CENTER }
+                if(validUrl(event.channel.artwork)) artwork(event.channel,icon,42) else icon.addView(premiumLineIcon("⚽"),LinearLayout.LayoutParams(-1,dp(42)))
+                details.addView(icon,LinearLayout.LayoutParams(-1,dp(45)))
+                details.addView(text(event.title,16f,true).apply { gravity=Gravity.CENTER; maxLines=3; ellipsize=android.text.TextUtils.TruncateAt.END })
+                val date=java.text.SimpleDateFormat("dd/MM • HH:mm",java.util.Locale("pt","BR")).apply { timeZone=java.util.TimeZone.getTimeZone("America/Sao_Paulo") }.format(java.util.Date(event.start*1000))
+                details.addView(text(if(System.currentTimeMillis()/1000 in event.start until event.end) "AGORA • $date" else date,12f,true,0xFFFF6767.toInt()).apply { gravity=Gravity.CENTER })
+                details.addView(text(event.channel.name,10f,false).apply { gravity=Gravity.CENTER; maxLines=1 })
+                details.addView(text("${index%events.size+1} / ${events.size}  •  Ver agenda",10f,false,muted).apply { gravity=Gravity.CENTER })
+            } else {
+                details.addView(premiumLineIcon("⚽"),LinearLayout.LayoutParams(-1,0,1f))
+                details.addView(text(if(bannerLoading) "Consultando programação..." else "Confira os canais esportivos",15f,true).apply { gravity=Gravity.CENTER; maxLines=2 })
+                details.addView(text("Ver agenda esportiva",11f,false).apply { gravity=Gravity.CENTER })
+            }
+            feature.addView(details,FrameLayout.LayoutParams(-1,-1))
+            feature.isFocusable=true
+            feature.setOnClickListener { sportsGuide() }
+        }
+        fun rotate(index:Int) {
+            if(!active()) return
+            show(index)
+            feature.postDelayed({ if(active()) rotate(index+1) },8000)
+        }
+        val channels=filtered("Esportes").filter { !restricted(it) && it.streamId.isNotBlank() }.distinctBy { it.streamId }.take(12)
+        if(api.isNotBlank() && channels.isNotEmpty() && !bannerLoading && now-bannerFetchedAt>=900) {
+            bannerLoading=true
+            bannerFetchedAt=now
+            bannerExecutor.execute {
+                val events=mutableListOf<PremiumEvent>()
+                val sportPattern=Regex("(?i)(futebol|football|soccer|campeonato|brasileir|libertadores|champions|copa|liga|premier|bundesliga|\\bvs\\b|\\s[x×]\\s)")
+                for(channel in channels) {
+                    if(Thread.currentThread().isInterrupted) break
+                    try {
+                        val data=org.json.JSONObject(download("$api&action=get_short_epg&stream_id=${URLEncoder.encode(channel.streamId,"UTF-8")}&limit=30",3000,4000))
+                        val list=data.optJSONArray("epg_listings") ?: JSONArray()
+                        for(n in 0 until list.length()) {
+                            val row=list.optJSONObject(n) ?: continue
+                            val start=row.optString("start_timestamp").toLongOrNull() ?: continue
+                            val end=row.optString("stop_timestamp").toLongOrNull() ?: continue
+                            if(end<=now || start>now+172800 || end<=start) continue
+                            val raw=row.optString("title")
+                            val title=try { String(android.util.Base64.decode(raw,android.util.Base64.DEFAULT),Charsets.UTF_8).takeIf { it.isNotBlank() && !it.contains('�') && it.none { c->c.isISOControl() } } ?: raw } catch(_:Exception) { raw }
+                            if(title.isNotBlank() && sportPattern.containsMatchIn(title) && !adultLabelPattern.containsMatchIn(title.lowercase(java.util.Locale.ROOT))) events.add(PremiumEvent(channel,title,start,end))
+                        }
+                    } catch(_:Exception) {}
+                }
+                runOnUiThread {
+                    if(!isDestroyed && session==catalogSession) {
+                        bannerLoading=false
+                        bannerEvents=events.sortedBy { it.start }.distinctBy { it.title.lowercase(java.util.Locale.ROOT) to it.start }.take(20)
+                        if(currentPage=="Início") refreshHomeHighlights()
+                    }
+                }
+            }
+        }
+        feature.post { rotate(0) }
+        feature.postDelayed({ if(active()) refreshHomeHighlights() },900000)
     }
 
     private val adultLabelPattern = Regex("""(^|[^a-z0-9])(adulto[s]?|adult|xxx|18\+|porn[oô]?|er[oó]tic[oa]s?)([^a-z0-9]|$)""")
@@ -1745,7 +1811,7 @@ class MainActivity : Activity() {
         } catch (e: Exception) { toast("Não foi possível iniciar a reprodução") }
     }
 
-    override fun onDestroy() { epgExecutor.shutdownNow(); artExecutor.shutdownNow(); artCache.evictAll(); player?.release(); player = null; super.onDestroy() }
+    override fun onDestroy() { bannerExecutor.shutdownNow(); epgExecutor.shutdownNow(); artExecutor.shutdownNow(); artCache.evictAll(); player?.release(); player = null; super.onDestroy() }
     @Deprecated("Deprecated in Java")
     override fun onBackPressed() { if (fullScreenPlayback || player != null) home() else if (currentPage != "Início") home() else super.onBackPressed() }
 }
