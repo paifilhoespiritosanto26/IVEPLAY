@@ -724,11 +724,7 @@ class MainActivity : Activity() {
             groups
         }
         thread { categoryTask.run() }
-        val connection = (URL("$host/player_api.php?username=$u&password=$p&action=$action").openConnection() as HttpURLConnection).apply {
-            connectTimeout = 12000; readTimeout = 35000
-            setRequestProperty("User-Agent", "IVEPlay/0.1")
-            setRequestProperty("Accept-Encoding", "gzip")
-        }
+        val connection = openCatalogConnection("$host/player_api.php?username=$u&password=$p&action=$action", 12000, 35000, "IVEPlay/0.1")
         val wantedFields = setOf("name","category_id","series_id","stream_id","container_extension","stream_icon","cover","plot")
         try {
             val input = connection.inputStream
@@ -791,8 +787,8 @@ class MainActivity : Activity() {
     private fun prepareCatalog(entries: List<MediaEntry>): PreparedCatalog {
         val live = entries.isNotEmpty() && entries.all { it.kind == "TV ao Vivo" }
         val grouped = entries.map { entry -> if(entry.kind == "TV ao Vivo" && isRedeTv(entry.name)) entry.copy(group = "REDETV!") else entry }
-        val sorted = grouped.distinctBy { if (it.url.isNotBlank()) it.url else it.kind + ":" + it.seriesId }.map { (if(live) livePriority(it.name) else channelSortKey(it.name)) to it }.sortedBy { it.first }.map { it.second }
-        return PreparedCatalog(sorted, sorted.map { Triple(it, normalizedName(it.name), normalizedName(it.group)) }, sorted.map { it.group }.distinct().sortedBy { if(live) liveGroupPriority(it) else channelSortKey(it) })
+        val sorted = grouped.distinctBy { if (it.url.isNotBlank()) it.url else it.kind + ":" + it.seriesId }.map { (if(live) livePriority(it.name) else vodSortKey(it)) to it }.sortedBy { it.first }.map { it.second }
+        return PreparedCatalog(sorted, sorted.map { Triple(it, normalizedName(it.name), normalizedName(it.group)) }, sorted.map { it.group }.distinct().sortedBy { if(live) liveGroupPriority(it) else vodGroupSortKey(it) })
     }
 
     private fun catalogCacheFile(host: String, credentials: String, kind: String): java.io.File {
@@ -885,7 +881,7 @@ class MainActivity : Activity() {
                         }
                     }
                 }
-                val sorted = result.map { channelSortKey(it.name) to it }.sortedBy { it.first }.map { it.second }
+                val sorted = result.map { (if(kind == "TV ao Vivo") livePriority(it.name) else vodSortKey(it)) to it }.sortedBy { it.first }.map { it.second }
                 val updatedPrepared = if (kind != "TV ao Vivo" && sorted.isNotEmpty()) prepareCatalog(sorted) else null
                 if (kind != "TV ao Vivo" && sorted.isNotEmpty()) writeCatalogCache(cache,kind,sorted)
                 runOnUiThread {
@@ -916,20 +912,48 @@ class MainActivity : Activity() {
 
     private fun validUrl(value: String) = value.startsWith("https://", true) || value.startsWith("http://", true)
 
-    private fun download(link: String, connectMs: Int = 12000, readMs: Int = 20000, agent: String = "IVEPLAY/2.0"): String {
-        val connection = (URL(link).openConnection() as HttpURLConnection).apply {
-            connectTimeout = connectMs
-            readTimeout = readMs
-            instanceFollowRedirects = true
-            setRequestProperty("User-Agent", agent)
-            setRequestProperty("Accept-Encoding", "gzip")
+    private class RedirectFailure(message: String): java.io.IOException(message)
+
+    private fun openCatalogConnection(link: String, connectMs: Int, readMs: Int, agent: String): HttpURLConnection {
+        var current = URL(link)
+        val visited = mutableSetOf<String>()
+        repeat(6) {
+            if (!visited.add(current.toExternalForm())) throw RedirectFailure("Redirecionamento circular.")
+            val connection = (current.openConnection() as HttpURLConnection).apply {
+                connectTimeout = connectMs
+                readTimeout = readMs
+                instanceFollowRedirects = false
+                setRequestProperty("User-Agent", agent)
+                setRequestProperty("Accept-Encoding", "gzip")
+            }
+            var keep = false
+            try {
+                val code = connection.responseCode
+                if (code in listOf(301,302,303,307,308)) {
+                    val location = connection.getHeaderField("Location") ?: throw RedirectFailure("HTTP $code sem destino.")
+                    val next = try { URL(current, location) } catch (_: Exception) { throw RedirectFailure("HTTP $code com destino inválido.") }
+                    if (next.protocol !in listOf("http","https") || next.userInfo != null || !next.host.equals(current.host,true))
+                        throw RedirectFailure("HTTP $code: destino externo ou inválido.")
+                    if (current.protocol == "https" && next.protocol != "https")
+                        throw RedirectFailure("HTTP $code: retorno inseguro para HTTP bloqueado.")
+                    current = next
+                } else {
+                    if (code !in 200..299) throw java.io.IOException("HTTP " + code)
+                    keep = true
+                    return connection
+                }
+            } finally { if (!keep) connection.disconnect() }
         }
+        throw RedirectFailure("Limite de redirecionamentos atingido.")
+    }
+
+    private fun download(link: String, connectMs: Int = 12000, readMs: Int = 20000, agent: String = "IVEPLAY/2.0"): String {
+        val connection = openCatalogConnection(link, connectMs, readMs, agent)
         return try {
             val input = connection.inputStream
             val decoded = if (connection.contentEncoding.equals("gzip", true)) java.util.zip.GZIPInputStream(input) else input
             decoded.bufferedReader().use { it.readText() }
-        }
-        finally { connection.disconnect() }
+        } finally { connection.disconnect() }
     }
 
     private val priorityChannels = listOf("sbt","globo","band","rede tv","record","hbo","space","telecine","discovery","national geographic","sony","warner","tnt","espn","sportv","premiere","cultura")
@@ -946,9 +970,16 @@ class MainActivity : Activity() {
 
     private fun livePriority(name: String): String {
         val clean = normalizedName(name).replace(Regex("""\brede[\s._-]*tv\b"""),"rede tv").replace(Regex("""\b(bandeirantes|bande)\b"""),"band")
+        if (Regex("""\bsbt[\s._-]*news\b""").containsMatchIn(clean)) return "zz" + channelSortKey(name)
         val rank = priorityPattern.indexOfFirst { it.containsMatchIn(clean) }
         return (if(rank < 0) "99" else rank.toString().padStart(2,'0')) + channelSortKey(name)
     }
+
+    private fun vodGroupSortKey(name: String): String =
+        (if (adultLabelPattern.containsMatchIn(normalizedName(name))) "1" else "0") + channelSortKey(name)
+
+    private fun vodSortKey(entry: MediaEntry): String =
+        (if (restricted(entry)) "1" else "0") + channelSortKey(entry.name)
 
     private fun channelSortKey(name: String): String {
         // Ignore decorative prefixes, spaces and invisible formatting before classifying.
@@ -1416,8 +1447,29 @@ class MainActivity : Activity() {
         view.keepScreenOn = prefs.getBoolean("player_keep_screen",true)
         view.isFocusable = true
         view.player = engine
+        val handler = android.os.Handler(android.os.Looper.getMainLooper())
+        var firstFrame = false
+        var failed = false
+        var warned = false
+        val checkVideo = Runnable {
+            if (player === engine && view.isAttachedToWindow && engine.playWhenReady && !firstFrame && !failed && !warned) {
+                warned = true
+                val detail = when (engine.playbackState) {
+                    androidx.media3.common.Player.STATE_BUFFERING -> "Canal ainda carregando: verifique a conexão ou a disponibilidade da transmissão."
+                    androidx.media3.common.Player.STATE_READY -> "Transmissão conectada, mas sem imagem de vídeo. Confira a fonte ou teste outro player."
+                    else -> "Transmissão ainda não iniciou. Confira a disponibilidade do canal."
+                }
+                toast(detail)
+            }
+        }
         engine.addListener(object : androidx.media3.common.Player.Listener {
+            override fun onRenderedFirstFrame() {
+                firstFrame = true
+                handler.removeCallbacks(checkVideo)
+            }
             override fun onPlayerError(error: androidx.media3.common.PlaybackException) {
+                failed = true
+                handler.removeCallbacks(checkVideo)
                 if (player !== engine || !view.isAttachedToWindow) return
                 val response = generateSequence<Throwable>(error) { it.cause }.filterIsInstance<androidx.media3.datasource.HttpDataSource.InvalidResponseCodeException>().firstOrNull()
                 val detail = when (response?.responseCode) {
@@ -1434,6 +1486,7 @@ class MainActivity : Activity() {
         engine.setMediaItem(MediaItem.fromUri(entry.url))
         engine.prepare()
         engine.playWhenReady = prefs.getBoolean("player_autoplay",true)
+        handler.postDelayed(checkVideo, 20000L)
         return engine
     }
 
