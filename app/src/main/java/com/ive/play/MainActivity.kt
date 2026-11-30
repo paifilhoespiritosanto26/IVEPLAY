@@ -207,105 +207,99 @@ class MainActivity : Activity() {
             setOnClickListener { action() }
         }
 
+    private var premiumFeature: FrameLayout? = null
+    private var premiumExpiry: TextView? = null
+    private var expirySession = -1
+    private var expiryLabel = "Vencimento: não informado"
+
+    private fun premiumTile(symbol: String, label: String, size: Float = 32f, action: () -> Unit): LinearLayout =
+        LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER
+            setPadding(dp(6),dp(4),dp(6),dp(4))
+            background = android.graphics.drawable.StateListDrawable().apply {
+                addState(intArrayOf(android.R.attr.state_focused),shape(Color.argb(190,100,28,32),7,Color.WHITE))
+                addState(intArrayOf(),shape(Color.argb(112,95,88,96),7))
+            }
+            isFocusable = true
+            contentDescription = label
+            addView(text(symbol,size,true).apply { gravity=Gravity.CENTER })
+            addView(text(label,16f,false).apply { gravity=Gravity.CENTER; setPadding(0,dp(6),0,0) })
+            setOnClickListener { action() }
+        }
+
     private fun home() {
-        begin("Início", false)
-        val top = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
-        top.addView(ImageView(this).apply { setImageResource(R.drawable.pro_brand); scaleType = ImageView.ScaleType.FIT_START; contentDescription = "IVE PLAY PREMIUM" },LinearLayout.LayoutParams(0,dp(38),1f))
-        val clock = text(java.text.SimpleDateFormat("HH:mm  •  dd/MM/yyyy",java.util.Locale.getDefault()).format(java.util.Date()),12f,true)
-        top.addView(clock)
-        top.addView(proTile("⚙",orange) { settings() },LinearLayout.LayoutParams(dp(44),dp(36)).apply { leftMargin = dp(12) })
-        root.addView(top)
-        gap(6)
-        val hero = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            setPadding(dp(15),dp(10),dp(15),dp(10))
-            background = GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT,intArrayOf(Color.rgb(8,15,15),Color.rgb(24,43,42),Color.rgb(8,10,13))).apply { cornerRadius = dp(14).toFloat(); setStroke(dp(2), Color.rgb(100,255,30)) }
-        }
-        val featured = items.firstOrNull { it.kind == "Filmes" && !blocked(it) && validUrl(it.artwork) } ?: items.firstOrNull { it.kind == "TV ao Vivo" && !blocked(it) }
-        val info = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_VERTICAL }
-        info.addView(text("★ EM DESTAQUE",12f,true,orange))
-        info.addView(text(featured?.name ?: "Seu cinema em casa",25f,true).apply { maxLines = 2 })
-        info.addView(text(featured?.description?.take(180)?.ifBlank { "TV ao vivo • Filmes • Séries" } ?: "TV ao vivo • Filmes • Séries",12f,false,muted).apply { maxLines = 2 })
-        val actions = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        actions.addView(proTile("▶ ASSISTIR AGORA",orange) { if (featured != null) play(featured) else xtreamLogin() },LinearLayout.LayoutParams(dp(145),dp(38)))
-        actions.addView(proTile("+ MINHA LISTA",Color.LTGRAY) { catalog("Favoritos") },LinearLayout.LayoutParams(dp(120),dp(38)).apply { leftMargin = dp(7) })
-        info.addView(actions,LinearLayout.LayoutParams(-1,-2).apply { topMargin = dp(8) })
-        hero.addView(info,LinearLayout.LayoutParams(0,-1,2f))
-        if (featured != null && validUrl(featured.artwork)) {
-            val poster = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER }
-            artwork(featured,poster,140)
-            hero.addView(poster,LinearLayout.LayoutParams(0,-1,1f))
-        }
-        root.addView(hero,LinearLayout.LayoutParams(-1,dp(165)))
+        begin("Início", false, true)
+        root.setPadding(dp(20),dp(8),dp(20),dp(8))
+        root.gravity = Gravity.CENTER
+        val logoId = resources.getIdentifier("premium_logo","drawable",packageName)
+        if(logoId!=0) root.addView(ImageView(this).apply { setImageResource(logoId); scaleType=ImageView.ScaleType.FIT_CENTER; contentDescription="IVE PLAY PREMIUM" },LinearLayout.LayoutParams(dp(210),dp(52)))
+        else root.addView(text("IVE PLAY PREMIUM",24f,true).apply { gravity=Gravity.CENTER },LinearLayout.LayoutParams(-1,dp(52)))
         gap(8)
-        root.addView(text("⚽  PROGRAMAÇÃO ESPORTIVA",14f,true))
-        val sports = filtered("Esportes").take(6)
-        val strip = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        sports.forEach { entry ->
-            val card = LinearLayout(this).apply {
-                orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER; setPadding(dp(6),dp(5),dp(6),dp(5))
-                background = shape(panel,10,Color.rgb(100,255,30)).apply { setStroke(dp(2), Color.rgb(100,255,30)) }; isFocusable = true; setOnClickListener { play(entry) }
-            }
-            if (validUrl(entry.artwork)) artwork(entry,card,40)
-            card.addView(text(entry.name,12f,true).apply { maxLines = 2; gravity = Gravity.CENTER })
-            val program = text("Consultar programação",10f,false,muted).apply { maxLines = 2; gravity = Gravity.CENTER }
-            card.addView(program)
-            strip.addView(card,LinearLayout.LayoutParams(dp(155),dp(92)).apply { rightMargin = dp(6) })
-            val api = apiBase
-            if (api.isNotBlank() && entry.streamId.isNotBlank()) epgExecutor.execute {
-                try {
-                    val json = org.json.JSONObject(download("$api&action=get_short_epg&stream_id=${URLEncoder.encode(entry.streamId,"UTF-8")}&limit=4"))
-                    val list = json.optJSONArray("epg_listings") ?: JSONArray()
-                    val now = System.currentTimeMillis()/1000
-                    val event = (0 until list.length()).mapNotNull { list.optJSONObject(it) }.firstOrNull { (it.optString("stop_timestamp").toLongOrNull() ?: 0L) > now }
-                    if (event != null) {
-                        val raw = event.optString("title")
-                        val title = try { String(android.util.Base64.decode(raw,android.util.Base64.DEFAULT),Charsets.UTF_8).takeIf { it.isNotBlank() && !it.contains('�') && it.none { c -> c.isISOControl() } } ?: raw } catch (_: Exception) { raw }
-                        runOnUiThread { if (program.isAttachedToWindow && title.isNotBlank()) program.text = title }
-                    }
-                } catch (_: Exception) {}
+        val board=LinearLayout(this).apply { orientation=LinearLayout.HORIZONTAL; gravity=Gravity.CENTER }
+        root.addView(board,LinearLayout.LayoutParams(-1,0,1f))
+        board.addView(premiumTile("▣","TV ao Vivo",54f) { navigate("TV ao Vivo") },LinearLayout.LayoutParams(0,-1,1.35f).apply { rightMargin=dp(8) })
+        val middle=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL }
+        board.addView(middle,LinearLayout.LayoutParams(0,-1,1.8f).apply { rightMargin=dp(8) })
+        listOf(listOf(Triple("▤","Filmes","Filmes"),Triple("▷","Séries","Séries")),listOf(Triple("⚽","Esportes","Esportes"),Triple("⚙","Ajustes","Configurações"))).forEachIndexed { index,batch ->
+            val line=LinearLayout(this).apply { orientation=LinearLayout.HORIZONTAL }
+            middle.addView(line,LinearLayout.LayoutParams(-1,0,1f).apply { if(index==0) bottomMargin=dp(6) })
+            batch.forEachIndexed { col,(symbol,label,page) ->
+                line.addView(premiumTile(symbol,label) { if(page=="Esportes") sportsGuide() else navigate(page) },LinearLayout.LayoutParams(0,-1,1f).apply { if(col==0) rightMargin=dp(6) })
             }
         }
-        if (sports.isEmpty()) strip.addView(text("Nenhuma programação disponível.",12f,false,muted))
-        root.addView(HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false; addView(strip) })
+        val right=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL }
+        board.addView(right,LinearLayout.LayoutParams(0,-1,1.9f))
+        val feature=FrameLayout(this).apply { background=shape(Color.argb(140,22,18,20),7); clipToOutline=true }
+        premiumFeature=feature
+        right.addView(feature,LinearLayout.LayoutParams(-1,0,3.4f).apply { bottomMargin=dp(6) })
+        val quick=LinearLayout(this).apply { orientation=LinearLayout.HORIZONTAL }
+        right.addView(quick,LinearLayout.LayoutParams(-1,0,1f))
+        quick.addView(premiumTile("↻","Atualizar",20f) { if(apiBase.isBlank()) xtreamLogin(false,true) else xtreamLogin() },LinearLayout.LayoutParams(0,-1,1f).apply { rightMargin=dp(6) })
+        quick.addView(premiumTile("⇥","Sair",20f) {
+            android.app.AlertDialog.Builder(this).setMessage("Desconectar e apagar o acesso salvo?").setNegativeButton("Cancelar",null).setPositiveButton("Sair") { _,_ ->
+                forgetLogin(); catalogSession++; pendingKinds.clear(); retryingKinds.clear(); preparedCatalogs.clear(); catalogRevisions.clear(); items.clear(); apiBase=""; streamBase=""; streamCredentials=""; xtreamLogin()
+            }.show()
+        },LinearLayout.LayoutParams(0,-1,1f))
         gap(8)
-        val tiles = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        listOf(Triple("📺 AO VIVO","TV ao Vivo",Color.rgb(255,64,88)),Triple("🎬 FILMES","Filmes",Color.rgb(255,166,43)),Triple("▣ SÉRIES","Séries",Color.rgb(183,71,245)),Triple("⚽ ESPORTES","Esportes",orange),Triple("☺ KIDS","Infantil",Color.rgb(255,212,56)),Triple("🎮 JOGOS","Jogos",Color.rgb(20,158,245))).forEach { (label,page,color) ->
-            tiles.addView(proTile(label,color) { if (page == "Jogos") games() else navigate(page) },LinearLayout.LayoutParams(0,dp(52),1f).apply { rightMargin = dp(4) })
-        }
-        root.addView(tiles)
-        homeHighlights = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        root.addView(homeHighlights)
+        premiumExpiry=text(if(expirySession==catalogSession) expiryLabel else "Vencimento: não informado",14f,true).apply { gravity=Gravity.CENTER }
+        root.addView(premiumExpiry,LinearLayout.LayoutParams(-1,dp(28)))
         refreshHomeHighlights()
+        val session=catalogSession
+        val api=apiBase
+        if(api.isNotBlank() && expirySession!=session) {
+            expirySession=session
+            expiryLabel="Vencimento: consultando..."
+            premiumExpiry?.text=expiryLabel
+            thread {
+                val label=try {
+                    val data=org.json.JSONObject(download(api,5000,7000)).optJSONObject("user_info")
+                    val expires=data?.optString("exp_date")?.toLongOrNull()
+                    if(expires!=null && expires>0 && expires<253402300799L) "Vencimento: "+java.text.SimpleDateFormat("dd/MM/yyyy",java.util.Locale.getDefault()).format(java.util.Date(expires*1000L)) else "Vencimento: não informado"
+                } catch (_: Exception) { "Vencimento: não informado" }
+                runOnUiThread { if(session==catalogSession && !isDestroyed) { expiryLabel=label; premiumExpiry?.text=label } }
+            }
+        }
     }
 
-    private var homeHighlights: LinearLayout? = null
-
     private fun refreshHomeHighlights() {
-        val highlights = homeHighlights ?: return
-        highlights.removeAllViews()
-            listOf("Filmes", "Séries", "TV ao Vivo", "Esportes", "Infantil").forEach { kind ->
-                val matching = filtered(kind).take(8)
-                if (matching.isNotEmpty()) {
-                    highlights.addView(View(this), LinearLayout.LayoutParams(1,dp(14)))
-                    highlights.addView(text(if (kind == "TV ao Vivo") "Canais ao Vivo" else if (kind == "Filmes") "LANÇAMENTOS E DESTAQUES" else "$kind em Destaque", 20f, true))
-                    highlights.addView(View(this), LinearLayout.LayoutParams(1,dp(8)))
-                    val strip = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-                    matching.forEach { entry ->
-                        val card = LinearLayout(this).apply {
-                            orientation = LinearLayout.VERTICAL
-                            gravity = Gravity.CENTER
-                            setPadding(dp(8), dp(8), dp(8), dp(8))
-                            background = shape(panel, 12, Color.rgb(100,255,30)).apply { setStroke(dp(2), Color.rgb(100,255,30)) }
-                            setOnClickListener { if (entry.kind == "Séries") catalog("Séries") else play(entry) }
-                        }
-                        if (validUrl(entry.artwork)) artwork(entry,card,90) else card.addView(text(if (entry.kind == "TV ao Vivo") "▶" else "🎬", 29f, true, orange).apply { gravity = Gravity.CENTER })
-                        card.addView(text(entry.name, 12f, true).apply { gravity = Gravity.CENTER; maxLines = 2 })
-                        strip.addView(card, LinearLayout.LayoutParams(dp(130), dp(135)).apply { rightMargin = dp(9) })
-                    }
-                    highlights.addView(HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false; addView(strip) })
-                }
-            }
+        val feature=premiumFeature ?: return
+        if(currentPage!="Início") return
+        feature.removeAllViews()
+        val entry=items.firstOrNull { it.kind=="Filmes" && !restricted(it) && !blocked(it) && validUrl(it.artwork) }
+            ?: items.firstOrNull { it.kind=="TV ao Vivo" && !restricted(it) && !blocked(it) }
+        if(entry!=null && validUrl(entry.artwork)) {
+            val poster=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL; gravity=Gravity.CENTER }
+            feature.addView(poster,FrameLayout.LayoutParams(-1,-1))
+            artwork(entry,poster,170)
+            feature.addView(View(this).apply { setBackgroundColor(Color.argb(125,0,0,0)) },FrameLayout.LayoutParams(-1,-1))
+        }
+        val details=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL; gravity=Gravity.CENTER; setPadding(dp(8),0,dp(8),0) }
+        details.addView(text(entry?.name ?: "Em destaque",20f,true).apply { gravity=Gravity.CENTER; maxLines=3 })
+        details.addView(text(entry?.group ?: "Filmes e TV ao vivo",13f,false).apply { gravity=Gravity.CENTER; maxLines=2 })
+        feature.addView(details,FrameLayout.LayoutParams(-1,-1))
+        feature.isFocusable=true
+        feature.setOnClickListener { if(entry!=null) play(entry) else navigate("Filmes") }
     }
 
     private val adultLabelPattern = Regex("""(^|[^a-z0-9])(adulto[s]?|adult|xxx|18\+|porn[oô]?|er[oó]tic[oa]s?)([^a-z0-9]|$)""")
