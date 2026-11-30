@@ -211,7 +211,7 @@ class MainActivity : Activity() {
             gravity = Gravity.CENTER
             background = android.graphics.drawable.StateListDrawable().apply {
                 addState(intArrayOf(android.R.attr.state_focused), shape(Color.rgb(85,22,26),12,Color.WHITE))
-                addState(intArrayOf(),shape(Color.argb(112,95,88,96),7))
+                addState(intArrayOf(),GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,intArrayOf(0xFF29282B.toInt(),0xFF141315.toInt())).apply { cornerRadius=dp(7).toFloat(); setStroke(dp(1),0xFF353337.toInt()) })
             }
             isFocusable = true
             setOnClickListener { action() }
@@ -221,6 +221,85 @@ class MainActivity : Activity() {
     private var premiumExpiry: TextView? = null
     private var expirySession = -1
     private var expiryLabel = "Vencimento: não informado"
+
+    private fun premiumLineIcon(symbol: String): View = object : View(this) {
+        private val pen = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+            color=Color.WHITE; style=android.graphics.Paint.Style.STROKE; strokeWidth=2.8f
+            strokeCap=android.graphics.Paint.Cap.ROUND; strokeJoin=android.graphics.Paint.Join.ROUND
+        }
+        override fun onDraw(c: android.graphics.Canvas) {
+            super.onDraw(c)
+            val z=minOf(width,height)/100f
+            c.save(); c.translate((width-100*z)/2,(height-100*z)/2); c.scale(z,z)
+            fun l(x:Float,y:Float,a:Float,b:Float)=c.drawLine(x,y,a,b,pen)
+            fun r(x:Float,y:Float,a:Float,b:Float,rr:Float=2f)=c.drawRoundRect(x,y,a,b,rr,rr,pen)
+            fun o(x:Float,y:Float,rr:Float)=c.drawCircle(x,y,rr,pen)
+            fun p(vararg xy:Float, close:Boolean=true) {
+                val path=android.graphics.Path(); path.moveTo(xy[0],xy[1])
+                for(k in 2 until xy.size step 2) path.lineTo(xy[k],xy[k+1])
+                if(close) path.close(); c.drawPath(path,pen)
+            }
+            when(symbol) {
+                "▣" -> {
+                    r(5f,12f,92f,72f); r(11f,18f,86f,65f)
+                    o(47f,41f,12f); p(43f,34f,54f,41f,43f,48f)
+                    l(37f,73f,37f,83f); l(60f,73f,60f,83f); l(27f,84f,69f,84f)
+                    r(78f,54f,91f,92f,5f); o(84.5f,62f,2f)
+                    for(y in listOf(70f,76f,82f)) { o(81f,y,0.8f); o(87f,y,0.8f) }
+                }
+                "▤" -> {
+                    p(11f,34f,63f,34f,57f,81f,20f,81f)
+                    for(x in listOf(25f,36f,47f)) l(x,36f,x+2,78f)
+                    r(9f,28f,65f,35f)
+                    val path=android.graphics.Path(); path.moveTo(12f,28f)
+                    path.cubicTo(6f,20f,16f,13f,22f,18f); path.cubicTo(20f,7f,34f,6f,39f,14f)
+                    path.cubicTo(46f,5f,57f,12f,56f,19f); path.cubicTo(66f,15f,72f,23f,63f,28f)
+                    c.drawPath(path,pen)
+                    for(x in listOf(20f,33f,47f,57f)) o(x,23f,1f)
+                    p(66f,48f,94f,48f,89f,84f,71f,84f); r(64f,43f,96f,49f)
+                    p(79f,43f,84f,28f,94f,28f,close=false); l(70f,58f,92f,58f)
+                    r(6f,72f,35f,91f); l(17f,74f,17f,89f); p(22f,77f,30f,81f,22f,86f)
+                }
+                "▷" -> {
+                    r(9f,37f,61f,84f); p(9f,30f,71f,7f,76f,20f,14f,44f)
+                    for(x in listOf(20f,34f,48f,62f)) l(x,27f-(x-20f)*0.37f,x-5f,41f-(x-20f)*0.37f)
+                    l(12f,51f,60f,51f); l(14f,65f,36f,65f); l(14f,75f,36f,75f)
+                    o(68f,67f,25f); o(68f,67f,20f); o(68f,67f,4f)
+                    for(k in 0..4) { val t=k*6.2831853/5; o(68f+(kotlin.math.cos(t)*12).toFloat(),67f+(kotlin.math.sin(t)*12).toFloat(),4.5f) }
+                }
+                "⚽" -> {
+                    r(8f,15f,77f,81f,6f); l(9f,34f,76f,34f)
+                    for(x in listOf(25f,59f)) { r(x-3,7f,x+3,25f,3f) }
+                    for(x in listOf(20f,35f,50f)) for(y in listOf(45f,58f,71f)) r(x,y,x+7,y+6,0f)
+                    pen.style=android.graphics.Paint.Style.FILL; pen.color=0xFF161517.toInt(); c.drawCircle(74f,70f,23f,pen)
+                    pen.style=android.graphics.Paint.Style.STROKE; pen.color=Color.WHITE
+                    o(74f,70f,23f); p(74f,59f,84f,66f,80f,78f,68f,78f,64f,66f)
+                    l(74f,59f,74f,47f); l(84f,66f,95f,62f); l(80f,78f,87f,90f); l(68f,78f,61f,90f); l(64f,66f,52f,62f)
+                }
+                "⚙" -> {
+                    val a=mutableListOf<Float>()
+                    for(k in 0..31) { val t=k*6.2831853/32; val rad=if(k%4 in 1..2) 34f else 28f; a.add(39f+rad*kotlin.math.cos(t).toFloat()); a.add(41f+rad*kotlin.math.sin(t).toFloat()) }
+                    p(*a.toFloatArray()); o(39f,41f,17f)
+                    pen.style=android.graphics.Paint.Style.FILL; pen.color=0xFF161517.toInt(); c.drawRoundRect(49f,48f,94f,89f,6f,6f,pen)
+                    pen.style=android.graphics.Paint.Style.STROKE; pen.color=Color.WHITE
+                    r(49f,48f,94f,89f,6f)
+                    for((y,x) in listOf(59f to 65f,69f to 82f,79f to 70f)) { l(56f,y,x-4,y); o(x,y,4f); l(x+4,y,88f,y) }
+                }
+                "↻" -> {
+                    c.drawArc(15f,14f,85f,84f,195f,150f,false,pen); c.drawArc(15f,14f,85f,84f,15f,150f,false,pen)
+                    p(11f,34f,16f,48f,27f,36f,close=false); p(73f,62f,84f,50f,89f,64f,close=false)
+                    p(39f,32f,55f,32f,64f,41f,64f,69f,39f,69f); l(54f,32f,54f,42f); l(54f,42f,64f,42f)
+                    l(45f,49f,58f,49f); l(45f,56f,58f,56f); l(45f,63f,58f,63f)
+                }
+                "⇥" -> {
+                    p(18f,17f,54f,10f,54f,85f,18f,76f); p(54f,17f,70f,17f,70f,37f,close=false)
+                    p(70f,61f,70f,83f,54f,83f,close=false); o(45f,49f,1.6f)
+                    l(61f,49f,94f,49f); p(81f,37f,94f,49f,81f,61f,close=false)
+                }
+            }
+            c.restore()
+        }
+    }
 
     private fun premiumTile(symbol: String, label: String, size: Float = 32f, action: () -> Unit): LinearLayout =
         LinearLayout(this).apply {
@@ -233,14 +312,22 @@ class MainActivity : Activity() {
             }
             isFocusable = true
             contentDescription = label
-            addView(text(symbol,size,true).apply { gravity=Gravity.CENTER })
-            addView(text(label,16f,false).apply { gravity=Gravity.CENTER; setPadding(0,dp(6),0,0) })
+            val lineArt = symbol in listOf("▣","▤","▷","⚽","⚙","↻","⇥")
+            val homeTile = currentPage == "Início"
+            if(lineArt && homeTile) {
+                val quick = symbol=="↻" || symbol=="⇥"
+                addView(premiumLineIcon(symbol),LinearLayout.LayoutParams(-1,0,1f))
+                if(!quick) addView(text(label,if(symbol=="▣") 21f else 17f,true).apply { gravity=Gravity.CENTER; setPadding(0,dp(4),0,dp(8)) })
+            } else {
+                addView(text(symbol,size,true).apply { gravity=Gravity.CENTER })
+                addView(text(label,14f,false).apply { gravity=Gravity.CENTER; setPadding(0,dp(4),0,0) })
+            }
             setOnClickListener { action() }
         }
 
     private fun home() {
         begin("Início", false, true)
-        root.setPadding(dp(20),dp(8),dp(20),dp(8))
+        root.setPadding(dp(28),dp(8),dp(28),dp(8))
         root.gravity = Gravity.CENTER
         val logoId = resources.getIdentifier("premium_logo","drawable",packageName)
         if(logoId!=0) root.addView(ImageView(this).apply { setImageResource(logoId); scaleType=ImageView.ScaleType.FIT_CENTER; contentDescription="IVE PLAY PREMIUM" },LinearLayout.LayoutParams(dp(210),dp(52)))
