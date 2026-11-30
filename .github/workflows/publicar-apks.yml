@@ -1,4 +1,4 @@
-name: Publicar APKs aprovados
+name: Publicar APK de teste PREMIUM
 on:
   push:
     branches: [distribuicao-apk-2026]
@@ -26,11 +26,11 @@ jobs:
             test "${#apks[@]}" -eq 1
             cp "${apks[0]}" "dist/$output"
           }
-          baixar 46340739318 CRONOSPLAY-APK CRONOSPLAY.apk
+          baixar 46389551340 IVEPLAY-PREMIUM-APK IVEPLAY-PREMIUM.apk
           sha256sum dist/*.apk
       - name: Publicar release
         shell: bash
         run: |
           set -euo pipefail
-          gh release create cronosplay-2026-11-29 dist/CRONOSPLAY.apk --target d253833722acac4c9ae825a8e227c47a459051e2 --title "CRONOSPLAY - Jeff Entretenimento" --notes "Aplicativo Android para listas autorizadas."
-          gh release view cronosplay-2026-11-29 --json assets
+          gh release create iveplay-premium-teste-2026 dist/IVEPLAY-PREMIUM.apk --target 06f8da901061b436814b1257b440879ee1c11d61 --prerelease --title "IVE PLAY PREMIUM - Versao de teste" --notes "Compilacao inicial para validacao no celular. Utilize apenas listas autorizadas."
+          gh release view iveplay-premium-teste-2026 --json assets
