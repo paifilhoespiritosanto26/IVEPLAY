@@ -108,3 +108,12 @@ CREATE TABLE IF NOT EXISTS device_claim_codes (
  code_hash TEXT NOT NULL,
  expires_at INTEGER NOT NULL
 );
+
+CREATE TABLE IF NOT EXISTS seller_profiles (
+ account_id TEXT PRIMARY KEY REFERENCES accounts(id),
+ public_id TEXT NOT NULL UNIQUE,
+ display_name TEXT NOT NULL,
+ annual_price_cents INTEGER NOT NULL CHECK(annual_price_cents>0),
+ enabled INTEGER NOT NULL DEFAULT 0 CHECK(enabled IN (0,1)),
+ updated_at INTEGER NOT NULL
+);
