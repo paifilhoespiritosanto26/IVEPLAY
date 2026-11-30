@@ -102,3 +102,9 @@ INSERT OR IGNORE INTO app_catalog(id,name,updated_at) VALUES
  ('pro','IVEPLAY PRO',0),
  ('ultra_hd','IVEPLAY ULTRA HD',0);
 DELETE FROM app_catalog WHERE id='cronosplay';
+
+CREATE TABLE IF NOT EXISTS device_claim_codes (
+ installation_id TEXT PRIMARY KEY REFERENCES installations(id),
+ code_hash TEXT NOT NULL,
+ expires_at INTEGER NOT NULL
+);
