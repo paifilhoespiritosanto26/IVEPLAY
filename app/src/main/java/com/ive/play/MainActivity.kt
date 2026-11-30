@@ -77,7 +77,7 @@ class MainActivity : Activity() {
         player = null
         previousPlayer?.pause()
         currentPage = page
-        val screenDirection = if (page == "Login") android.content.pm.ActivityInfo.SCREEN_ORIENTATION_PORTRAIT else android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+        val screenDirection = android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
         if (requestedOrientation != screenDirection) requestedOrientation = screenDirection
         root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -577,16 +577,33 @@ class MainActivity : Activity() {
         val saved = savedLogin()
         if (auto && !m3u && saved?.optString(1) == "__M3U__") { xtreamLogin(true,true); return }
         begin("Login", false)
-        val logoId = resources.getIdentifier("cronos_login_logo","drawable",packageName)
-        if (logoId != 0) root.addView(ImageView(this).apply { setImageResource(logoId); scaleType = ImageView.ScaleType.FIT_CENTER; contentDescription = "CRONOSPLAY — JEFF ENTRETENIMENTO" }, LinearLayout.LayoutParams(-1,dp(158)))
-        else {
-            root.addView(text("CRONOSPLAY",34f,true,orange).apply { gravity = Gravity.CENTER })
-            root.addView(text("JEFF ENTRETENIMENTO",15f,true,Color.WHITE).apply { gravity = Gravity.CENTER })
+        val outer = root
+        val loginRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(12),dp(4),dp(12),dp(4))
         }
-        gap(10)
-        root.addView(text("Bem-vindo!",26f,true).apply { gravity = Gravity.CENTER })
-        root.addView(text("Conecte sua conta para acessar filmes, séries e canais.",13f,false,muted).apply { gravity = Gravity.CENTER })
-        gap(12)
+        outer.addView(loginRow,LinearLayout.LayoutParams(-1,-2))
+        val branding = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER
+            setPadding(dp(12),dp(8),dp(20),dp(8))
+        }
+        loginRow.addView(branding,LinearLayout.LayoutParams(0,-2,1f))
+        val logoId = resources.getIdentifier("cronos_login_logo","drawable",packageName)
+        if (logoId != 0) branding.addView(ImageView(this).apply { setImageResource(logoId); scaleType = ImageView.ScaleType.FIT_CENTER; contentDescription = "CRONOSPLAY — JEFF ENTRETENIMENTO" },LinearLayout.LayoutParams(-1,dp(150)))
+        else {
+            branding.addView(text("CRONOSPLAY",30f,true,orange).apply { gravity = Gravity.CENTER })
+            branding.addView(text("JEFF ENTRETENIMENTO",14f,true,Color.WHITE).apply { gravity = Gravity.CENTER })
+        }
+        branding.addView(text("Bem-vindo!",24f,true).apply { gravity = Gravity.CENTER; setPadding(0,dp(12),0,dp(6)) })
+        branding.addView(text("Conecte sua conta para acessar filmes, séries e canais.",13f,false,muted).apply { gravity = Gravity.CENTER })
+        root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(14),dp(10),dp(14),dp(10))
+            background = shape(Color.rgb(12,10,18),20,orange)
+        }
+        loginRow.addView(root,LinearLayout.LayoutParams(0,-2,1.2f))
         val tabs = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         tabs.addView(proTile(if (!m3u) "● XTREAM CODES" else "XTREAM CODES",if (!m3u) orange else muted) { if (m3u) xtreamLogin() },LinearLayout.LayoutParams(0,dp(38),1f).apply { rightMargin = dp(5) })
         tabs.addView(proTile(if (m3u) "● LISTA M3U" else "LISTA M3U",if (m3u) orange else muted) { if (!m3u) xtreamLogin(false,true) },LinearLayout.LayoutParams(0,dp(38),1f))
