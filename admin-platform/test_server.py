@@ -72,4 +72,44 @@ class ActivationTests(unittest.TestCase):
         with server.db() as c:
             c.execute("UPDATE credit_wallets SET unlimited_until=? WHERE account_id=?",(server.now()-1,u.json["id"]))
         self.assertFalse(self.client.get("/api/credits",headers=ultra).json["unlimited"])
+    def test_storefront_isolation(self):
+        first=self.panel(self.admin,"store1","master_revenda")
+        second=self.panel(self.admin,"store2","master_revenda")
+        self.assertEqual(first.status_code,201)
+        self.assertEqual(second.status_code,201)
+        a=self.login("store1","test-password-123")
+        b=self.login("store2","test-password-123")
+        offer={"display_name":"Loja A","annual_price_cents":3000,"enabled":True}
+        self.assertEqual(self.client.put("/api/storefront",json=offer).status_code,401)
+        saved=self.client.put("/api/storefront",headers=a,json=offer)
+        self.assertEqual(saved.status_code,200)
+        url="/api/storefront/"+saved.json["public_id"]
+        public=self.client.get(url).json
+        self.assertEqual(public["annual_price_cents"],3000)
+        self.assertFalse(public["payment_available"])
+        self.assertNotIn("account_id",public)
+        self.assertIsNone(self.client.get("/api/storefront",headers=b).json)
+        other=self.client.put("/api/storefront",headers=b,json={**offer,"display_name":"Loja B","annual_price_cents":4000,"account_id":first.json["id"]})
+        self.assertEqual(other.status_code,200)
+        self.assertNotEqual(other.json["public_id"],saved.json["public_id"])
+        self.assertEqual(self.client.get(url).json["annual_price_cents"],3000)
+        edit=self.client.put("/api/storefront",headers=a,json={**offer,"annual_price_cents":3500})
+        self.assertEqual(edit.json["public_id"],saved.json["public_id"])
+        self.assertEqual(self.client.get(url).json["annual_price_cents"],3500)
+        self.assertEqual(self.client.patch("/api/panels/"+first.json["id"],headers=self.admin,json={"status":"blocked"}).status_code,200)
+        self.assertEqual(self.client.get(url).status_code,404)
+    def test_catalog_permissions(self):
+        panel=self.panel(self.admin,"catalogseller","master_revenda")
+        self.assertEqual(panel.status_code,201)
+        seller=self.login("catalogseller","test-password-123")
+        initial=self.client.get("/api/admin/apps",headers=self.admin).json
+        self.assertEqual({x["id"] for x in initial},{"original","premium","pro","ultra_hd"})
+        self.assertEqual(self.client.get("/api/admin/apps",headers=seller).status_code,403)
+        data={"name":"IVEPLAY Test","version":"1.0","download_url":"https://example.com/test.apk","downloader_code":"123456","published":True}
+        self.assertEqual(self.client.put("/api/admin/apps/testapp",headers=seller,json=data).status_code,403)
+        self.assertEqual(self.client.put("/api/admin/apps/testapp",headers=self.admin,json=data).status_code,200)
+        self.assertEqual(self.client.get("/api/apps").json[0]["id"],"testapp")
+        self.assertEqual(self.client.put("/api/admin/apps/testapp",headers=self.admin,json={**data,"published":False}).status_code,200)
+        self.assertEqual(self.client.get("/api/apps").json,[])
+        self.assertEqual(self.client.post("/api/device/register",json={"app":"cronosplay","device_key":"c"*64}).status_code,400)
 if __name__=="__main__": unittest.main()
