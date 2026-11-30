@@ -373,7 +373,7 @@ class MainActivity : Activity() {
     private fun settings() {
         begin("Configurações")
         val prefs = getPreferences(MODE_PRIVATE)
-        root.addView(text("PREFERÊNCIAS DO IVE PLAY PREMIUM",20f,true,orange))
+        root.addView(text("AJUSTES",20f,true,Color.WHITE))
         root.addView(text("Perfil: " + prefs.getString("profile_name","").orEmpty().ifBlank { "Padrão" } + "  •  Itens carregados: " + items.size,13f,false,muted))
         gap(8)
         val options = listOf(
@@ -388,9 +388,11 @@ class MainActivity : Activity() {
             Triple("LIMPAR HISTÓRICO",muted,{ android.app.AlertDialog.Builder(this).setMessage("Apagar histórico de reprodução?").setNegativeButton("Cancelar",null).setPositiveButton("Apagar") { _,_ -> history.clear(); prefs.edit().remove("history").apply(); toast("Histórico apagado") }.show(); Unit }),
             Triple("SAIR DA CONTA",Color.rgb(255,64,88),{ android.app.AlertDialog.Builder(this).setMessage("Desconectar e apagar o acesso salvo?").setNegativeButton("Cancelar",null).setPositiveButton("Sair") { _,_ -> forgetLogin(); catalogSession++; pendingKinds.clear(); retryingKinds.clear(); preparedCatalogs.clear(); catalogRevisions.clear(); items.clear(); apiBase=""; streamBase=""; streamCredentials=""; xtreamLogin() }.show(); Unit })
         )
-        options.chunked(4).forEach { batch ->
+        val symbols=listOf("⇄","☰","☆","◷","▣","▶","↻","🔒","×","⇥")
+        options.chunked(4).forEachIndexed { index,batch ->
             val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-            batch.forEach { (label,color,action) -> row.addView(proTile(label,color,action),LinearLayout.LayoutParams(0,dp(65),1f).apply { rightMargin = dp(5); bottomMargin = dp(5) }) }
+            batch.forEachIndexed { col,(label,_,action) -> row.addView(premiumTile(symbols[index*4+col],label,27f,action),LinearLayout.LayoutParams(0,dp(84),1f).apply { rightMargin = dp(6); bottomMargin = dp(6) }) }
+            repeat(4-batch.size) { row.addView(View(this),LinearLayout.LayoutParams(0,1,1f).apply { rightMargin=dp(6) }) }
             root.addView(row)
         }
         button("VOLTAR AO INÍCIO",panel) { home() }
@@ -1359,10 +1361,15 @@ class MainActivity : Activity() {
 
     private fun sportsGuide() {
         begin("Esportes")
-        root.addView(text("PROGRAMAÇÃO ESPORTIVA",22f,true,orange))
+        root.addView(text("AGENDA ESPORTIVA",22f,true,Color.WHITE))
         root.addView(text("Eventos e horários fornecidos pelos canais da sua lista.",13f,false,muted))
-        button("TODOS OS CANAIS ESPORTIVOS",panel) { splitCatalog("Esportes") }
         val search = field("Buscar canal esportivo")
+        root.removeView(search)
+        val toolbar=LinearLayout(this).apply { orientation=LinearLayout.HORIZONTAL; gravity=Gravity.CENTER_VERTICAL }
+        toolbar.addView(search,LinearLayout.LayoutParams(0,dp(36),1f))
+        toolbar.addView(proTile("CANAIS ESPORTIVOS",orange) { splitCatalog("Esportes") },LinearLayout.LayoutParams(dp(170),dp(36)).apply { leftMargin=dp(8) })
+        root.addView(toolbar)
+        gap(5)
         val filters = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         root.addView(filters)
         val content = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
@@ -1385,8 +1392,15 @@ class MainActivity : Activity() {
             found.take(count).chunked(2).forEach { batch ->
                 val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
                 batch.forEach { entry ->
-                    val card = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(10),dp(8),dp(10),dp(8)); background = shape(panel,12,orange) }
-                    card.addView(text(entry.name,15f,true,orange))
+                    val card = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(10),dp(8),dp(10),dp(8)); background = shape(Color.argb(115,76,71,76),7) }
+                    val titleRow=LinearLayout(this).apply { orientation=LinearLayout.HORIZONTAL; gravity=Gravity.CENTER_VERTICAL }
+                    if(validUrl(entry.artwork)) {
+                        val logo=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL }
+                        titleRow.addView(logo,LinearLayout.LayoutParams(dp(46),dp(42)).apply { rightMargin=dp(7) })
+                        artwork(entry,logo,42)
+                    }
+                    titleRow.addView(text(entry.name,15f,true,Color.WHITE),LinearLayout.LayoutParams(0,-2,1f))
+                    card.addView(titleRow)
                     val guide = text(if(api.isBlank() || entry.streamId.isBlank()) "Fonte sem guia esportivo disponível." else "Consultando programação...",12f,false,muted)
                     card.addView(guide)
                     card.addView(proTile("▶ ASSISTIR CANAL",orange) { play(entry) },LinearLayout.LayoutParams(-1,dp(36)))
@@ -1416,8 +1430,12 @@ class MainActivity : Activity() {
             }
             if(found.size > count) content.addView(proTile("MOSTRAR MAIS CANAIS",orange) { count += 6; render() },LinearLayout.LayoutParams(-1,dp(40)))
         }
+        val dateButtons=mutableListOf<Pair<Int,TextView>>()
         listOf("ONTEM" to -1,"HOJE" to 0,"AMANHÃ" to 1).forEach { (label,value) ->
-            filters.addView(proTile(label,orange) { day = value; count = 6; render() },LinearLayout.LayoutParams(0,dp(40),1f).apply { rightMargin = dp(5) })
+            val tab=proTile(label,orange) { day = value; count = 6; dateButtons.forEach { (d,b) -> b.setTextColor(if(d==day) orange else Color.WHITE) }; render() }
+            tab.setTextColor(if(value==day) orange else Color.WHITE)
+            dateButtons.add(value to tab)
+            filters.addView(tab,LinearLayout.LayoutParams(0,dp(36),1f).apply { rightMargin = dp(5) })
         }
         search.addTextChangedListener(object : TextWatcher {
             override fun beforeTextChanged(s: CharSequence?,start: Int,count: Int,after: Int) {}
