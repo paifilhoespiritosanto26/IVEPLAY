@@ -353,6 +353,45 @@ def finance():
         return jsonify(out)
 
 
+
+@app.get("/api/storefront")
+def storefront_self():
+    with db() as c:
+        a=actor(c)
+        row=c.execute("SELECT * FROM seller_profiles WHERE account_id=?",(a["id"],)).fetchone()
+        return jsonify(dict(row) if row else None)
+
+@app.put("/api/storefront")
+def storefront_save():
+    d=body()
+    with db() as c:
+        a=actor(c)
+        name=string(d,"display_name",100).strip()
+        price=positive(d,"annual_price_cents",10000000)
+        enabled=d.get("enabled",False)
+        if not name or type(enabled) is not bool: abort(400)
+        c.execute("""INSERT INTO seller_profiles VALUES(?,?,?,?,?,?)
+          ON CONFLICT(account_id) DO UPDATE SET display_name=excluded.display_name,
+          annual_price_cents=excluded.annual_price_cents,enabled=excluded.enabled,updated_at=excluded.updated_at""",
+          (a["id"],secrets.token_urlsafe(18),name,price,int(enabled),now()))
+        audit(c,a,"storefront.update",a["id"])
+        return jsonify(dict(c.execute("SELECT * FROM seller_profiles WHERE account_id=?",(a["id"],)).fetchone()))
+
+@app.get("/api/storefront/<public_id>")
+def storefront_public(public_id):
+    with db() as c:
+        row=c.execute("SELECT * FROM seller_profiles WHERE public_id=? AND enabled=1",(public_id,)).fetchone()
+        if not row: abort(404)
+        a=c.execute("SELECT * FROM accounts WHERE id=?",(row["account_id"],)).fetchone()
+        if not account_active(c,a): abort(404)
+        return jsonify(display_name=row["display_name"],annual_price_cents=row["annual_price_cents"],duration_days=365,payment_available=False)
+
+@app.get("/venda/<public_id>")
+def storefront_page(public_id):
+    response=app.send_static_file("storefront.html")
+    response.headers["Cache-Control"]="no-store"
+    return response
+
 @app.get("/api/apps")
 def app_catalog():
     with db() as c:
