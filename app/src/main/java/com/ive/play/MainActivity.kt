@@ -855,6 +855,7 @@ class MainActivity : Activity() {
             view.post { if (view.isAttachedToWindow && view.width > 0) { view.layoutParams = view.layoutParams.apply { this.height = view.width * 9 / 16 } } }
             try {
                 player = compatiblePlayer(view, entry)
+                previewEntryUrl = entry.url
                 history.remove(entry.url); history.add(0,entry.url)
                 while(history.size > 100) history.removeAt(history.lastIndex)
                 getPreferences(MODE_PRIVATE).edit().putString("history",history.joinToString("\n")).apply()
@@ -1106,12 +1107,61 @@ class MainActivity : Activity() {
         if (hasFocus && fullScreenPlayback) immersivePlayback(true)
     }
 
+    private var fullscreenLayer: FrameLayout? = null
+    private var fullscreenView: PlayerView? = null
+    private var fullscreenPreview: PlayerView? = null
+    private var fullscreenPreviousFocus: View? = null
+    private var previewEntryUrl = ""
+
+    private fun findPlayerView(node:View, engine:ExoPlayer?):PlayerView? {
+        if(engine==null) return null
+        if(node is PlayerView && node.player===engine) return node
+        if(node is android.view.ViewGroup) for(n in 0 until node.childCount) findPlayerView(node.getChildAt(n),engine)?.let { return it }
+        return null
+    }
+
+    private fun exitFullScreen() {
+        val layer=fullscreenLayer ?: return
+        val engine=player
+        val view=fullscreenView
+        val preview=fullscreenPreview
+        if(engine!=null && view!=null && preview!=null && preview.isAttachedToWindow) {
+            androidx.media3.ui.PlayerView.switchTargetView(engine,view,preview)
+        } else {
+            view?.player=null
+            engine?.release()
+            player=null
+        }
+        val host=layer.parent as? android.view.ViewGroup
+        host?.removeView(layer)
+        if(host!=null) for(n in 0 until host.childCount) host.getChildAt(n).importantForAccessibility=View.IMPORTANT_FOR_ACCESSIBILITY_AUTO
+        fullScreenPlayback=false
+        immersivePlayback(false)
+        fullscreenLayer=null; fullscreenView=null; fullscreenPreview=null
+        fullscreenPreviousFocus?.let { if(it.isAttachedToWindow) it.requestFocus() }
+        fullscreenPreviousFocus=null
+    }
+
     private fun play(entry: MediaEntry) {
         if (entry.url.isBlank()) {
             toast("Esta série precisa de seleção de temporada e episódio. Recurso em desenvolvimento.")
             return
         }
-        begin(entry.name, menu = false, fixedPanel = true)
+        if (fullScreenPlayback) return
+        val host = findViewById<android.widget.FrameLayout>(android.R.id.content)
+        val focusBefore = currentFocus
+        val engineBefore = player
+        val previewBefore = findPlayerView(host, engineBefore)
+        val reuse = engineBefore != null && previewBefore != null && previewEntryUrl == entry.url
+        val overlay = FrameLayout(this).apply { setBackgroundColor(Color.BLACK); isClickable = true }
+        fullscreenLayer = overlay
+        fullscreenPreviousFocus = focusBefore
+        fullscreenPreview = if(reuse) previewBefore else null
+        if(!reuse) {
+            previewBefore?.player = null
+            engineBefore?.release()
+            player = null
+        }
         fullScreenPlayback = true
         immersivePlayback(true)
         val view = PlayerView(this).apply {
@@ -1122,9 +1172,18 @@ class MainActivity : Activity() {
             resizeMode = androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_FIT
             setBackgroundColor(Color.BLACK)
         }
-        setContentView(view, android.view.ViewGroup.LayoutParams(-1, -1))
+        overlay.addView(view, FrameLayout.LayoutParams(-1,-1))
+        host.addView(overlay, FrameLayout.LayoutParams(-1,-1))
+        fullscreenView = view
+        for(n in 0 until host.childCount-1) host.getChildAt(n).importantForAccessibility=View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
+        view.isFocusable=true
+        view.requestFocus()
         try {
-            player = compatiblePlayer(view, entry)
+            if(reuse && engineBefore!=null && previewBefore!=null) {
+                androidx.media3.ui.PlayerView.switchTargetView(engineBefore,previewBefore,view)
+                view.resizeMode=androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_FIT
+                view.keepScreenOn=previewBefore.keepScreenOn
+            } else player = compatiblePlayer(view, entry)
             history.remove(entry.url)
             history.add(0, entry.url)
             while (history.size > 100) history.removeAt(history.lastIndex)
@@ -1134,5 +1193,8 @@ class MainActivity : Activity() {
 
     override fun onDestroy() { epgExecutor.shutdownNow(); artExecutor.shutdownNow(); artCache.evictAll(); player?.release(); player = null; super.onDestroy() }
     @Deprecated("Deprecated in Java")
-    override fun onBackPressed() { if (fullScreenPlayback || player != null) home() else if (currentPage != "Início") home() else super.onBackPressed() }
+    override fun onBackPressed() {
+        if(fullScreenPlayback && fullscreenLayer!=null) { exitFullScreen(); return }
+        if(currentPage!="Início") home() else super.onBackPressed()
+    }
 }
