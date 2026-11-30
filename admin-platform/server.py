@@ -214,14 +214,131 @@ def edit_client(ident):
         r=c.execute("SELECT * FROM installations WHERE id=?",(ident,)).fetchone()
         if not r: abort(404)
         if a["role"]!="super_admin" and r["owner_id"] not in descendants(c,a): abort(403)
-        if "days" in d:
-            expiry=max(now(),r["expires_at"] or 0)+duration(d)
-            c.execute("UPDATE installations SET expires_at=?,trial_started_at=COALESCE(trial_started_at,?) WHERE id=?",(expiry,now(),ident))
+        if "days" in d: abort(400,"Use a rota de ativação anual")
         if "blocked" in d:
             if type(d["blocked"]) is not bool: abort(400)
             c.execute("UPDATE installations SET blocked=? WHERE id=?",(int(d["blocked"]),ident))
         audit(c,a,"client.edit",ident)
         return jsonify(ok=True)
+
+
+def wallet(c, a):
+    c.execute("INSERT OR IGNORE INTO credit_wallets(account_id) VALUES(?)",(a["id"],))
+    return c.execute("SELECT * FROM credit_wallets WHERE account_id=?",(a["id"],)).fetchone()
+
+def unlimited(c,a):
+    if a["role"]=="super_admin": return True
+    if a["role"]!="ultra_master": return False
+    w=wallet(c,a)
+    return (w["unlimited_until"] or 0)>now() and account_active(c,a)
+
+def positive(d,key,maximum=1000000):
+    n=d.get(key)
+    if type(n) is not int or not 1<=n<=maximum: abort(400)
+    return n
+
+def money(d,key):
+    n=d.get(key,0)
+    if type(n) is not int or not 0<=n<=100000000: abort(400)
+    return n
+
+def event_id(d):
+    v=string(d,"request_id",64)
+    if not re.fullmatch(r"[a-zA-Z0-9_-]{16,64}",v): abort(400)
+    return v
+
+def debit(c,a,n):
+    if unlimited(c,a): return
+    wallet(c,a)
+    if c.execute("UPDATE credit_wallets SET balance=balance-? WHERE account_id=? AND balance>=?",(n,a["id"],n)).rowcount!=1: abort(409,"Créditos insuficientes")
+
+@app.get("/api/credits")
+def credits():
+    with db() as c:
+        a=actor(c); w=wallet(c,a)
+        return jsonify(balance=w["balance"],unlimited=unlimited(c,a),unlimited_until=w["unlimited_until"],activation_days=365)
+
+@app.get("/api/credits/history")
+def credit_history():
+    with db() as c:
+        a=actor(c)
+        return jsonify([dict(r) for r in c.execute("SELECT * FROM credit_events WHERE actor_id=? OR source_id=? OR destination_id=? ORDER BY created_at DESC LIMIT 500",(a["id"],a["id"],a["id"]))])
+
+@app.post("/api/credits/transfer")
+def credit_transfer():
+    d=body()
+    with db() as c:
+        a=actor(c)
+        if a["role"]=="master_revenda": abort(403)
+        target=c.execute("SELECT * FROM accounts WHERE id=?",(string(d,"target_id",64),)).fetchone()
+        if not target or target["id"]==a["id"] or target["id"] not in descendants(c,a): abort(403)
+        if not account_active(c,target): abort(409)
+        n=positive(d,"quantity"); eid=event_id(d)
+        old=c.execute("SELECT * FROM credit_events WHERE id=?",(eid,)).fetchone()
+        if old:
+            if old["actor_id"]!=a["id"] or old["destination_id"]!=target["id"] or old["quantity"]!=n or old["action"]!="transfer": abort(409)
+            return jsonify(ok=True,replayed=True)
+        debit(c,a,n); wallet(c,target)
+        c.execute("UPDATE credit_wallets SET balance=balance+? WHERE account_id=?",(n,target["id"]))
+        c.execute("INSERT INTO credit_events VALUES(?,?,?,?,?,?,?,?)",(eid,a["id"],a["id"],target["id"],None,n,"transfer",now()))
+        audit(c,a,"credit.transfer",target["id"])
+        return jsonify(ok=True)
+
+@app.post("/api/subscriptions/<ident>")
+def grant_subscription(ident):
+    # Manual confirmed commercial grant, only by the platform owner.
+    # Automatic Pix renewal must use a verified provider payment in a future endpoint.
+    d=body()
+    with db() as c:
+        a=actor(c)
+        if a["role"]!="super_admin": abort(403)
+        target=c.execute("SELECT * FROM accounts WHERE id=? AND role='ultra_master'",(ident,)).fetchone()
+        if not target or target["parent_id"]!=a["id"]: abort(403)
+        eid=event_id(d)
+        existing=c.execute("SELECT * FROM credit_events WHERE id=?",(eid,)).fetchone()
+        if existing:
+            if existing["actor_id"]!=a["id"] or existing["destination_id"]!=ident or existing["action"]!="adjustment": abort(409)
+            return jsonify(ok=True,replayed=True)
+        w=wallet(c,target)
+        price=money(d,"monthly_price_cents")
+        expiry=max(now(),w["unlimited_until"] or 0)+30*DAY
+        c.execute("UPDATE credit_wallets SET unlimited_until=? WHERE account_id=?",(expiry,ident))
+        c.execute("UPDATE accounts SET expires_at=MAX(COALESCE(expires_at,0),?) WHERE id=?",(expiry,ident))
+        c.execute("INSERT INTO reseller_subscriptions VALUES(?,?,?,?) ON CONFLICT(account_id) DO UPDATE SET monthly_price_cents=excluded.monthly_price_cents,paid_until=excluded.paid_until",(ident,a["id"],price,expiry))
+        c.execute("INSERT INTO credit_events VALUES(?,?,?,?,?,?,?,?)",(eid,a["id"],None,ident,None,1,"adjustment",now()))
+        audit(c,a,"subscription.manual_grant",ident)
+        return jsonify(ok=True,unlimited_until=expiry)
+
+@app.post("/api/clients/<ident>/activate")
+def activate_annual(ident):
+    d=body()
+    with db() as c:
+        a=actor(c)
+        r=c.execute("SELECT * FROM installations WHERE id=?",(ident,)).fetchone()
+        if not r: abort(404)
+        if a["role"]!="super_admin" and r["owner_id"]!=a["id"]: abort(403)
+        if r["blocked"]: abort(409,"Dispositivo bloqueado")
+        eid=event_id(d); sale=money(d,"sale_cents"); cost=money(d,"cost_cents")
+        old=c.execute("SELECT * FROM credit_events WHERE id=?",(eid,)).fetchone()
+        if old:
+            if old["actor_id"]!=a["id"] or old["installation_id"]!=ident or old["action"]!="activation": abort(409)
+            return jsonify(ok=True,replayed=True)
+        debit(c,a,1)
+        expiry=max(now(),r["expires_at"] or 0)+365*DAY
+        c.execute("UPDATE installations SET expires_at=?,trial_started_at=COALESCE(trial_started_at,?) WHERE id=?",(expiry,now(),ident))
+        c.execute("INSERT INTO credit_events VALUES(?,?,?,?,?,?,?,?)",(eid,a["id"],a["id"],None,ident,1,"activation",now()))
+        c.execute("INSERT INTO activation_sales VALUES(?,?,?,?,?,?)",(eid,a["id"],ident,sale,cost,now()))
+        audit(c,a,"client.annual_activation",ident)
+        return jsonify(ok=True,expires_at=expiry)
+
+@app.get("/api/finance")
+def finance():
+    with db() as c:
+        a=actor(c)
+        totals=c.execute("SELECT COUNT(*) AS activations, COALESCE(SUM(sale_cents),0) AS revenue_cents, COALESCE(SUM(cost_cents),0) AS cost_cents FROM activation_sales WHERE seller_id=?",(a["id"],)).fetchone()
+        out=dict(totals); out["gross_margin_cents"]=out["revenue_cents"]-out["cost_cents"]
+        out["manual_values"]=True
+        return jsonify(out)
 
 @app.get("/api/config")
 def config():
