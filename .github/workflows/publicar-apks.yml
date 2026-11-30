@@ -26,14 +26,11 @@ jobs:
             test "${#apks[@]}" -eq 1
             cp "${apks[0]}" "dist/$output"
           }
-          baixar 46329948027 IVEPLAY-APK IVEPLAY.apk
-          baixar 46316661152 IVEPLAY-PRO-APK IVEPLAY-PRO.apk
-          baixar 46329954060 IVEPLAY-ULTRA-HD-APK IVEPLAY-ULTRA-HD.apk
+          baixar 46340739318 CRONOSPLAY-APK CRONOSPLAY.apk
           sha256sum dist/*.apk
       - name: Publicar release
         shell: bash
         run: |
           set -euo pipefail
-          gh release view iveplay-2026-11-29 >/dev/null
-          gh release upload iveplay-2026-11-29 dist/*.apk --clobber
-          gh release view iveplay-2026-11-29 --json assets
+          gh release create cronosplay-2026-11-29 dist/CRONOSPLAY.apk --target d253833722acac4c9ae825a8e227c47a459051e2 --title "CRONOSPLAY - Jeff Entretenimento" --notes "Aplicativo Android para listas autorizadas."
+          gh release view cronosplay-2026-11-29 --json assets
