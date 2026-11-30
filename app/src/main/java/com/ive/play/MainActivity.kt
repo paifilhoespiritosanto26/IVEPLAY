@@ -589,10 +589,10 @@ class MainActivity : Activity() {
             Triple("LIMPAR HISTÓRICO",muted,{ android.app.AlertDialog.Builder(this).setMessage("Apagar histórico de reprodução?").setNegativeButton("Cancelar",null).setPositiveButton("Apagar") { _,_ -> history.clear(); prefs.edit().remove("history").apply(); toast("Histórico apagado") }.show(); Unit }),
             Triple("SAIR DO LOGIN",Color.rgb(255,64,88),{ android.app.AlertDialog.Builder(this).setMessage("Desconectar e apagar o acesso salvo?").setNegativeButton("Cancelar",null).setPositiveButton("Sair") { _,_ -> forgetLogin(); catalogSession++; pendingKinds.clear(); retryingKinds.clear(); preparedCatalogs.clear(); catalogRevisions.clear(); items.clear(); apiBase=""; streamBase=""; streamCredentials=""; xtreamLogin() }.show(); Unit })
         )
-        val symbols=listOf("⇄","☰","☆","◷","▣","▶","↻","🔒","×","⇥")
+        val symbols=listOf("↻","+","⇄","☆","◷","▣","▶","↻","🔒","×","⇥")
         options.chunked(4).forEachIndexed { index,batch ->
             val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-            batch.forEachIndexed { col,(label,_,action) -> row.addView(premiumTile(symbols[index*4+col],label,27f,action),LinearLayout.LayoutParams(0,dp(84),1f).apply { rightMargin = dp(6); bottomMargin = dp(6) }) }
+            batch.forEachIndexed { col,(label,_,action) -> row.addView(premiumTile(symbols.getOrElse(index*4+col) { "⚙" },label,27f,action),LinearLayout.LayoutParams(0,dp(84),1f).apply { rightMargin = dp(6); bottomMargin = dp(6) }) }
             repeat(4-batch.size) { row.addView(View(this),LinearLayout.LayoutParams(0,1,1f).apply { rightMargin=dp(6) }) }
             root.addView(row)
         }
