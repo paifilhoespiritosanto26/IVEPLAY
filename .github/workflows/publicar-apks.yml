@@ -26,11 +26,11 @@ jobs:
             test "${#apks[@]}" -eq 1
             cp "${apks[0]}" "dist/$output"
           }
-          baixar 46426477556 IVEPLAY-PREMIUM-APK IVEPLAY-PREMIUM.apk
+          baixar 46452455259 IVEPLAY-PREMIUM-APK IVEPLAY-PREMIUM.apk
           sha256sum dist/*.apk
       - name: Publicar release
         shell: bash
         run: |
           set -euo pipefail
-          gh release create iveplay-premium-v3-teste-2026 dist/IVEPLAY-PREMIUM.apk --target 8d6d52479a20313d7e2215af3335d8e32f26592e --prerelease --title "IVE PLAY PREMIUM - Teste V3" --notes "Banners esportivos automaticos via EPG da fonte autorizada."
-          gh release view iveplay-premium-v3-teste-2026 --json assets
+          gh release create iveplay-premium-v4-teste-2026 dist/IVEPLAY-PREMIUM.apk --target dc5a37a64c06eff18487286f2e38003bb83e2124 --prerelease --title "IVE PLAY PREMIUM - Teste V4" --notes "Fundo limpo e nova agenda esportiva. Dados dependem da fonte autorizada."
+          gh release view iveplay-premium-v4-teste-2026 --json assets
