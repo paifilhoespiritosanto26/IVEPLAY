@@ -340,6 +340,47 @@ def finance():
         out["manual_values"]=True
         return jsonify(out)
 
+
+@app.get("/api/apps")
+def app_catalog():
+    with db() as c:
+        return jsonify([dict(r) for r in c.execute("SELECT * FROM app_catalog WHERE published=1 ORDER BY name")])
+
+@app.get("/api/admin/apps")
+def admin_app_catalog():
+    with db() as c:
+        a=actor(c)
+        if a["role"]!="super_admin": abort(403)
+        return jsonify([dict(r) for r in c.execute("SELECT * FROM app_catalog ORDER BY name")])
+
+@app.put("/api/admin/apps/<ident>")
+def update_app_catalog(ident):
+    from urllib.parse import urlsplit
+    d=body()
+    with db() as c:
+        a=actor(c)
+        if a["role"]!="super_admin": abort(403)
+        if not re.fullmatch(r"[a-z][a-z0-9_-]{1,63}",ident): abort(400)
+        name=string(d,"name",100)
+        version=d.get("version","")
+        url=d.get("download_url","")
+        code=d.get("downloader_code","")
+        published=d.get("published",False)
+        if not isinstance(version,str) or len(version)>40: abort(400)
+        if not isinstance(url,str) or len(url)>2048: abort(400)
+        if url:
+            parsed=urlsplit(url)
+            if parsed.scheme!="https" or not parsed.hostname or parsed.username or parsed.password: abort(400)
+        if not isinstance(code,str) or (code and not re.fullmatch(r"[0-9]{4,12}",code)): abort(400)
+        if type(published) is not bool or (published and not url): abort(400)
+        c.execute("""INSERT INTO app_catalog VALUES(?,?,?,?,?,?,?)
+            ON CONFLICT(id) DO UPDATE SET name=excluded.name,version=excluded.version,
+            download_url=excluded.download_url,downloader_code=excluded.downloader_code,
+            published=excluded.published,updated_at=excluded.updated_at""",
+            (ident,name,version,url,code,int(published),now()))
+        audit(c,a,"app.catalog.update",ident)
+        return jsonify(ok=True)
+
 @app.get("/api/config")
 def config():
     return jsonify(portal_url=os.environ.get("IVEPLAY_PORTAL_URL",""))
