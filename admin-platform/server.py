@@ -8,7 +8,7 @@ from werkzeug.security import generate_password_hash, check_password_hash
 app = Flask(__name__)
 app.config["MAX_CONTENT_LENGTH"] = 32768
 DB = os.environ.get("IVEPLAY_DB", "iveplay-admin.sqlite")
-APPS = {"original", "premium", "pro", "ultra_hd", "cronosplay"}
+APPS = {"original", "premium", "pro", "ultra_hd"}
 DAY = 86400
 
 def now(): return int(time.time())
@@ -384,6 +384,12 @@ def update_app_catalog(ident):
 @app.get("/api/config")
 def config():
     return jsonify(portal_url=os.environ.get("IVEPLAY_PORTAL_URL",""))
+
+@app.get("/")
+def portal_page():
+    response=app.send_static_file("portal.html")
+    response.headers["Cache-Control"]="no-store"
+    return response
 
 @app.get("/admin")
 def admin_page():
