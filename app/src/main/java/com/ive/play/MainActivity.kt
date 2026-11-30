@@ -112,6 +112,10 @@ class MainActivity : Activity() {
     }
 
     override fun dispatchKeyEvent(event: android.view.KeyEvent): Boolean {
+        if (event.keyCode == android.view.KeyEvent.KEYCODE_BACK && (fullscreenLayer != null || fullScreenPlayback)) {
+            if (event.action == android.view.KeyEvent.ACTION_UP && !event.isCanceled) onBackPressed()
+            return true
+        }
         if(event.action == android.view.KeyEvent.ACTION_DOWN) {
             val active = player
             when(event.keyCode) {
@@ -1762,13 +1766,6 @@ class MainActivity : Activity() {
     }
 
     override fun onDestroy() { epgExecutor.shutdownNow(); artExecutor.shutdownNow(); artCache.evictAll(); player?.release(); player = null; super.onDestroy() }
-    override fun dispatchKeyEvent(event: android.view.KeyEvent): Boolean {
-        if (event.keyCode == android.view.KeyEvent.KEYCODE_BACK && (fullscreenLayer != null || fullScreenPlayback)) {
-            if (event.action == android.view.KeyEvent.ACTION_UP && !event.isCanceled) onBackPressed()
-            return true
-        }
-        return super.dispatchKeyEvent(event)
-    }
 
     @Deprecated("Deprecated in Java")
     override fun onBackPressed() {
