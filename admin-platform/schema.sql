@@ -13,7 +13,7 @@ CREATE TABLE IF NOT EXISTS accounts (
 CREATE UNIQUE INDEX IF NOT EXISTS one_super_admin ON accounts(role) WHERE role='super_admin';
 CREATE TABLE IF NOT EXISTS installations (
  id TEXT PRIMARY KEY,
- app TEXT NOT NULL CHECK(app IN ('original','premium','pro','ultra_hd','cronosplay')),
+ app TEXT NOT NULL CHECK(app IN ('original','premium','pro','ultra_hd')),
  mac TEXT NOT NULL,
  key_hash TEXT NOT NULL,
  owner_id TEXT REFERENCES accounts(id),
@@ -100,5 +100,5 @@ INSERT OR IGNORE INTO app_catalog(id,name,updated_at) VALUES
  ('original','IVEPLAY ORIGINAL',0),
  ('premium','IVEPLAY PREMIUM',0),
  ('pro','IVEPLAY PRO',0),
- ('ultra_hd','IVEPLAY ULTRA HD',0),
- ('cronosplay','CRONOSPLAY – JEFF ENTRETENIMENTO',0);
+ ('ultra_hd','IVEPLAY ULTRA HD',0);
+DELETE FROM app_catalog WHERE id='cronosplay';
