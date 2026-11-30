@@ -48,7 +48,12 @@ class ActivationTests(unittest.TestCase):
         self.assertEqual(self.client.get("/api/credits",headers=seller).json["balance"],1)
         k="b"*64
         d=self.client.post("/api/device/register",json={"app":"premium","device_key":k}).json
-        self.assertEqual(self.client.post("/api/clients/claim",headers=seller,json={"app":"premium","mac":d["mac"],"device_key":k}).status_code,200)
+        pairing=self.client.post("/api/device/"+d["id"]+"/claim-code",headers={"Authorization":"Bearer "+k})
+        self.assertEqual(pairing.status_code,200)
+        claim={"app":"premium","mac":d["mac"],"claim_code":pairing.json["claim_code"]}
+        self.assertEqual(self.client.post("/api/clients/claim",headers=seller,json={**claim,"claim_code":"wrong"}).status_code,403)
+        self.assertEqual(self.client.post("/api/clients/claim",headers=seller,json=claim).status_code,200)
+        self.assertEqual(self.client.post("/api/clients/claim",headers=seller,json=claim).status_code,409)
         path="/api/clients/"+d["id"]+"/activate"
         sale={"request_id":"activation-test-01","sale_cents":3000,"cost_cents":500}
         first=self.client.post(path,headers=seller,json=sale)
