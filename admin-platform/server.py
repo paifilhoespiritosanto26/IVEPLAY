@@ -434,7 +434,30 @@ def update_app_catalog(ident):
 
 @app.get("/api/config")
 def config():
-    return jsonify(portal_url=os.environ.get("IVEPLAY_PORTAL_URL",""))
+    with db() as c:
+        row=c.execute("SELECT value FROM config WHERE key='portal_url'").fetchone()
+        response=jsonify(portal_url=row["value"] if row else os.environ.get("IVEPLAY_PORTAL_URL",""))
+        response.headers["Cache-Control"]="no-store"
+        return response
+
+@app.put("/api/admin/config")
+def update_config():
+    from urllib.parse import urlsplit
+    d=body()
+    with db() as c:
+        a=actor(c)
+        if a["role"]!="super_admin": abort(403)
+        value=string(d,"portal_url",2048).strip()
+        if any(ord(ch)<33 or ord(ch)==127 for ch in value) or "\\" in value: abort(400)
+        try:
+            parsed=urlsplit(value)
+            if parsed.scheme!="https" or not parsed.hostname or parsed.username or parsed.password or parsed.query or parsed.fragment: abort(400)
+            if parsed.port not in (None,443): abort(400)
+        except ValueError: abort(400)
+        value=value.rstrip("/")
+        c.execute("INSERT INTO config(key,value) VALUES('portal_url',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",(value,))
+        audit(c,a,"config.portal.update","portal_url")
+        return jsonify(portal_url=value)
 
 @app.get("/")
 def portal_page():
