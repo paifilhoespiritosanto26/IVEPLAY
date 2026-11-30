@@ -1,7 +1,7 @@
 "use strict";
 const $=id=>document.getElementById(id);
 let token="", role="", generation=0, busy=false;
-const titles={super_admin:"ADMIN MASTER",ultra_master:"ULTRA MASTER",master_revenda:"MASTER REVENDA"};
+const titles={super_admin:"CHEF ULTRA MASTER",ultra_master:"ULTRA MASTER",master_revenda:"MASTER REVENDA"};
 const money=n=>(n/100).toLocaleString("pt-BR",{style:"currency",currency:"BRL"});
 const date=n=>n?new Date(n*1000).toLocaleDateString("pt-BR"):"—";
 const requestId=()=>crypto.randomUUID();
@@ -10,7 +10,7 @@ async function api(path,method="GET",data){
  if(!res.ok){if(res.status===401&&token) reset();throw Error("Operação não concluída (HTTP "+res.status+").");}
  return res.status===204?null:res.json();
 }
-function reset(){generation++;token="";role="";$("dashboard").hidden=true;$("login").hidden=false;$("roleTitle").textContent="ADMIN";document.body.classList.remove("master");}
+function reset(){$("panelLogo").hidden=true;$("panelLogo").removeAttribute("src");generation++;token="";role="";$("dashboard").hidden=true;$("login").hidden=false;$("roleTitle").textContent="ADMIN";document.body.classList.remove("master");}
 function element(tag,text,cls){const el=document.createElement(tag);if(text!==undefined)el.textContent=text;if(cls)el.className=cls;return el;}
 function action(label,fn){const b=element("button",label);b.type="button";b.addEventListener("click",()=>run(fn));return b;}
 async function run(fn){if(busy)return;busy=true;$("notice").textContent="";try{await fn();}catch(e){$("notice").textContent=e.message;}finally{busy=false;}}
@@ -38,7 +38,7 @@ async function refresh(){
  $("portal").replaceChildren();if(config.portal_url&&config.portal_url.startsWith("https://")){const link=element("a",config.portal_url);link.href=config.portal_url;link.rel="noopener noreferrer";link.target="_blank";$("portal").append(link,action("Copiar",()=>copy(config.portal_url)));}else $("portal").textContent="Endereço ainda não configurado.";
  await catalog();
 }
-form("loginForm",async(d,f)=>{const out=await api("/api/login","POST",d);token=out.token;role=out.role;generation++;f.reset();$("roleTitle").textContent=titles[role]||"ADMIN";document.body.classList.toggle("master",role==="master_revenda");$("resellers").hidden=$("transfers").hidden=role==="master_revenda";$("subscriptions").hidden=$("appForm").hidden=role!=="super_admin";$("login").hidden=true;$("dashboard").hidden=false;await refresh();});
+form("loginForm",async(d,f)=>{const out=await api("/api/login","POST",d);token=out.token;role=out.role;generation++;const logo={super_admin:"super-admin.png",ultra_master:"ultra-master.png",master_revenda:"master-revenda.png"}[role];if(logo){$("panelLogo").src="/static/logos/"+logo;$("panelLogo").hidden=false;}f.reset();$("roleTitle").textContent=titles[role]||"ADMIN";document.body.classList.toggle("master",role==="master_revenda");$("resellers").hidden=$("transfers").hidden=role==="master_revenda";$("subscriptions").hidden=$("appForm").hidden=role!=="super_admin";$("login").hidden=true;$("dashboard").hidden=false;await refresh();});
 form("panelForm",async(d,f)=>{await api("/api/panels","POST",{...d,days:Number(d.days)});f.reset();await refresh();});
 form("creditForm",async(d,f)=>{if(!confirm("Confirmar transferência?"))return;await api("/api/credits/transfer","POST",{...d,quantity:Number(d.quantity),request_id:requestId()});f.reset();await refresh();});
 form("subscriptionForm",async(d,f)=>{if(!confirm("Confirma recebimento da mensalidade?"))return;await api("/api/subscriptions/"+d.target,"POST",{monthly_price_cents:Number(d.monthly_price_cents),request_id:requestId()});f.reset();await refresh();});
