@@ -66,6 +66,7 @@ class MainActivity : Activity() {
     private fun toast(value: String) = Toast.makeText(this, value, Toast.LENGTH_LONG).show()
 
     private fun begin(page: String, menu: Boolean = true, fixedPanel: Boolean = false) {
+        episodeQueue=emptyList(); episodeStarter=null
         if (fullscreenLayer != null) exitFullScreen()
         else if (fullScreenPlayback) {
             fullScreenPlayback = false
@@ -280,9 +281,7 @@ class MainActivity : Activity() {
         if (items.isEmpty()) {
             root.addView(text("Conecte seu servidor autorizado para mostrar canais, filmes e séries.", 15f, false, muted))
             gap(12)
-            button("ATUALIZAR LISTA") { xtreamLogin(true) }
-        button("TROCAR DE LISTA") { xtreamLogin() }
-        button("SAIR DO LOGIN",Color.rgb(255,64,88)) { android.app.AlertDialog.Builder(this).setMessage("Desconectar e apagar o acesso salvo?").setNegativeButton("Cancelar",null).setPositiveButton("Sair") { _,_ -> forgetLogin(); catalogSession++; pendingKinds.clear(); retryingKinds.clear(); preparedCatalogs.clear(); catalogRevisions.clear(); items.clear(); apiBase=""; streamBase=""; streamCredentials=""; xtreamLogin() }.show() }
+            button("ENTRAR COM XTREAM CODES") { xtreamLogin() }
         } else refreshHomeHighlights()
         gap(20)
         root.addView(text("Assista no celular, Android TV ou TV Box", 13f, false, muted).apply { gravity = Gravity.CENTER })
@@ -318,11 +317,15 @@ class MainActivity : Activity() {
     }
 
     private fun settings() {
+        addingList=false
         begin("Configurações")
         root.addView(text("Adicionar sua fonte de conteúdo autorizada", 16f, false, muted))
         gap(14)
 
-        button("ENTRAR COM XTREAM CODES") { xtreamLogin() }
+        button("ATUALIZAR LISTA") { xtreamLogin(true) }
+        button("ADICIONAR OUTRA LISTA") { addAnotherList() }
+        button("TROCAR DE LISTA") { switchSavedList() }
+        button("SAIR DO LOGIN",Color.rgb(255,64,88)) { android.app.AlertDialog.Builder(this).setMessage("Desconectar e apagar os acessos salvos?").setNegativeButton("Cancelar",null).setPositiveButton("Sair") { _,_ -> forgetLogin(); catalogSession++; pendingKinds.clear(); retryingKinds.clear(); preparedCatalogs.clear(); catalogRevisions.clear(); items.clear(); apiBase=""; streamBase=""; streamCredentials=""; xtreamLogin() }.show() }
         gap(14)
         root.addView(text("Itens carregados: ${items.size}", 15f))
         gap(12)
@@ -341,17 +344,63 @@ class MainActivity : Activity() {
         return gen.generateKey()
     }
 
+    private var addingList = false
+    private var episodeQueue = emptyList<MediaEntry>()
+    private var episodeStarter: ((MediaEntry) -> Unit)? = null
+
+    private fun addAnotherList() {
+        val prefs=getPreferences(MODE_PRIVATE)
+        if(prefs.contains("second_login_data")) {
+            android.app.AlertDialog.Builder(this).setMessage("Já existem duas listas salvas. Troque de lista para escolher qual deseja substituir.").setPositiveButton("OK",null).show()
+            return
+        }
+        if(savedLogin()==null) { xtreamLogin(); return }
+        addingList=true
+        xtreamLogin()
+    }
+
+    private fun switchSavedList() {
+        addingList=false
+        val prefs=getPreferences(MODE_PRIVATE)
+        val otherIv=prefs.getString("second_login_iv",null)
+        val otherData=prefs.getString("second_login_data",null)
+        val iv=prefs.getString("login_iv",null)
+        val data=prefs.getString("login_data",null)
+        if(otherIv==null || otherData==null || iv==null || data==null) {
+            xtreamLogin()
+            return
+        }
+        android.app.AlertDialog.Builder(this).setTitle("Trocar de lista").setItems(arrayOf("Usar outra lista salva","Substituir lista atual")) { _, which ->
+            if(which==0) {
+                if(prefs.edit().putString("login_iv",otherIv).putString("login_data",otherData).putString("second_login_iv",iv).putString("second_login_data",data).commit()) {
+                    catalogSession++; pendingKinds.clear(); retryingKinds.clear(); preparedCatalogs.clear(); catalogRevisions.clear()
+                    items.clear(); apiBase=""; streamBase=""; streamCredentials=""
+                    restoreSession()
+                } else toast("Não foi possível trocar de lista.")
+            } else { xtreamLogin() }
+        }.setNegativeButton("Cancelar",null).show()
+    }
+
     private fun saveLogin(host: String, user: String, pass: String) {
         val cipher = javax.crypto.Cipher.getInstance("AES/GCM/NoPadding")
         cipher.init(javax.crypto.Cipher.ENCRYPT_MODE, loginKey())
         val data = JSONArray().put(host).put(user).put(pass).toString()
         val flags = android.util.Base64.NO_WRAP
-        getPreferences(MODE_PRIVATE).edit().putString("login_iv", android.util.Base64.encodeToString(cipher.iv, flags))
-            .putString("login_data", android.util.Base64.encodeToString(cipher.doFinal(data.toByteArray(Charsets.UTF_8)), flags)).apply()
+        val prefs=getPreferences(MODE_PRIVATE)
+        val editor=prefs.edit()
+        if(addingList) {
+            val previous=savedLogin()
+            if(previous?.toString()==data) { addingList=false; toast("Esta lista já está cadastrada."); return }
+            editor.putString("second_login_iv",prefs.getString("login_iv",null)).putString("second_login_data",prefs.getString("login_data",null))
+        }
+        check(editor.putString("login_iv", android.util.Base64.encodeToString(cipher.iv, flags))
+            .putString("login_data", android.util.Base64.encodeToString(cipher.doFinal(data.toByteArray(Charsets.UTF_8)), flags)).commit())
+        addingList=false
     }
 
     private fun forgetLogin() {
-        getPreferences(MODE_PRIVATE).edit().remove("login_iv").remove("login_data").apply()
+        addingList=false
+        getPreferences(MODE_PRIVATE).edit().remove("login_iv").remove("login_data").remove("second_login_iv").remove("second_login_data").commit()
     }
 
     private fun savedLogin(): JSONArray? = try {
@@ -434,6 +483,7 @@ class MainActivity : Activity() {
                 catalogSession++
                 items.clear(); loaded.values.forEach { items.addAll(it) }
                 pendingKinds.clear(); retryingKinds.clear(); preparedCatalogs.clear(); catalogRevisions.clear()
+                apiBase=""; streamBase=""; streamCredentials=""
                 if(!m3u) {
                     streamBase=host; streamCredentials=credentials
                     apiBase="$host/player_api.php?username=${credentials.substringBefore('/')}&password=${credentials.substringAfter('/')}"
@@ -459,7 +509,7 @@ class MainActivity : Activity() {
         val saved = savedLogin()
         val remember = CheckBox(this).apply { text = "Manter conectado"; setTextColor(Color.WHITE); buttonTintList = ColorStateList.valueOf(orange); isChecked = true; isEnabled = false }
         root.addView(remember)
-        saved?.let { server.setText(it.optString(0)); user.setText(it.optString(1)); pass.setText(it.optString(2)) }
+        if(!addingList) saved?.let { server.setText(it.optString(0)); user.setText(it.optString(1)); pass.setText(it.optString(2)) }
         val status = text("Acesso por Xtream Codes", 14f, false, orange)
         root.addView(status)
         val progress = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply { max = 3; progress = 0; visibility = View.GONE; progressTintList = ColorStateList.valueOf(orange) }
@@ -976,6 +1026,7 @@ class MainActivity : Activity() {
             }
         }
         fun choose(entry: MediaEntry) {
+            episodeQueue=emptyList(); episodeStarter=null
             val token = ++request
             if (entry.url.isNotBlank()) { start(entry); return }
             player?.release(); player = null
@@ -1001,14 +1052,23 @@ class MainActivity : Activity() {
                             cell(preview,"Temporada $season") {
                                 preview.removeAllViews()
                                 cell(preview,"← Temporadas") { choose(entry) }
-                                val list = episodes.optJSONArray(season) ?: JSONArray()
-                                for(i in 0 until list.length()) {
-                                    val ep = list.optJSONObject(i) ?: continue
-                                    val eid = ep.optString("id")
-                                    if (eid.isBlank()) continue
-                                    val ext = ep.optString("container_extension","mp4").ifBlank { "mp4" }
-                                    val title = ep.optString("title","Episódio ${i+1}")
-                                    cell(preview,title) { start(MediaEntry(title,"$host/series/$credentials/$eid.$ext",entry.group,"Séries")) }
+                                fun seasonEntries(number: String): List<MediaEntry> {
+                                    val list=episodes.optJSONArray(number) ?: JSONArray()
+                                    return (0 until list.length()).mapNotNull { i ->
+                                        val ep=list.optJSONObject(i) ?: return@mapNotNull null
+                                        val eid=ep.optString("id")
+                                        if(eid.isBlank()) return@mapNotNull null
+                                        val ext=ep.optString("container_extension","mp4").ifBlank { "mp4" }
+                                        MediaEntry(ep.optString("title","Episódio ${i+1}"),"$host/series/$credentials/$eid.$ext",entry.group,"Séries")
+                                    }
+                                }
+                                val queue=seasons.flatMap { seasonEntries(it) }
+                                seasonEntries(season).forEach { episode ->
+                                    cell(preview,episode.name) {
+                                        episodeQueue=queue
+                                        episodeStarter={ selected -> start(selected) }
+                                        start(episode)
+                                    }
                                 }
                             }
                         }
@@ -1288,6 +1348,28 @@ class MainActivity : Activity() {
             setOnClickListener { exitFullScreen() }
         }
         overlay.addView(backButton,FrameLayout.LayoutParams(dp(48),dp(44),Gravity.TOP or Gravity.START).apply { topMargin=dp(12); leftMargin=dp(12) })
+        if(entry.kind=="Séries") {
+            val index=episodeQueue.indexOfFirst { it.url==entry.url }
+            val starter=episodeStarter
+            if(index>=0 && starter!=null) {
+                val controls=LinearLayout(this).apply { orientation=LinearLayout.HORIZONTAL; gravity=Gravity.CENTER_VERTICAL }
+                fun episodeButton(label: String, offset: Int) {
+                    val target=episodeQueue.getOrNull(index+offset)
+                    val control=text(label,13f,true,Color.WHITE).apply {
+                        gravity=Gravity.CENTER; background=shape(Color.argb(200,20,15,30),8,orange)
+                        isEnabled=target!=null; isFocusable=target!=null; alpha=if(target!=null) 1f else 0.4f
+                        if(target!=null) setOnClickListener {
+                            exitFullScreen()
+                            starter(target)
+                            if(previewEntryUrl==target.url && player!=null) play(target)
+                        }
+                    }
+                    controls.addView(control,LinearLayout.LayoutParams(dp(132),dp(44)).apply { leftMargin=dp(6) })
+                }
+                episodeButton("⏮ Anterior",-1); episodeButton("Próximo ⏭",1)
+                overlay.addView(controls,FrameLayout.LayoutParams(-2,-2,Gravity.TOP or Gravity.END).apply { topMargin=dp(12); rightMargin=dp(12) })
+            }
+        }
         host.addView(overlay, FrameLayout.LayoutParams(-1,-1))
         fullscreenView = view
         for(n in 0 until host.childCount-1) host.getChildAt(n).importantForAccessibility=View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
