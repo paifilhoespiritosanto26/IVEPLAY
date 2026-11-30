@@ -385,6 +385,13 @@ def update_app_catalog(ident):
 def config():
     return jsonify(portal_url=os.environ.get("IVEPLAY_PORTAL_URL",""))
 
+@app.get("/admin")
+def admin_page():
+    response=app.send_static_file("admin.html")
+    response.headers["Cache-Control"]="no-store"
+    response.headers["X-Frame-Options"]="DENY"
+    return response
+
 @app.get("/health")
 def health(): return jsonify(ok=True)
 
