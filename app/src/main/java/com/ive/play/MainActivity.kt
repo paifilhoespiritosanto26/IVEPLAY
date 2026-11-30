@@ -67,7 +67,8 @@ class MainActivity : Activity() {
 
     @Volatile private var artworkGeneration = 0
     private fun begin(page: String, menu: Boolean = true, fixedPanel: Boolean = false) {
-        if (fullScreenPlayback) {
+        if (fullscreenLayer != null) exitFullScreen()
+        else if (fullScreenPlayback) {
             fullScreenPlayback = false
             immersivePlayback(false)
         }
@@ -1177,7 +1178,7 @@ class MainActivity : Activity() {
 
     private fun splitCatalog(page: String) {
         begin(page, menu = false, fixedPanel = true)
-        root.setPadding(dp(16), dp(6), dp(16), dp(8))
+        root.setPadding(dp(5), dp(2), dp(5), dp(3))
         val kind = if (page in listOf("Esportes", "Infantil")) "TV ao Vivo" else page
         val waiting = kind in pendingKinds && items.none { it.kind == kind }
         if (waiting) {
@@ -1189,18 +1190,18 @@ class MainActivity : Activity() {
         val search = field("Buscar por nome ou categoria")
         val searchRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
         root.removeView(search)
-        searchRow.addView(ImageView(this).apply { setImageResource(R.drawable.cronos_header_logo); scaleType=ImageView.ScaleType.FIT_CENTER; setOnClickListener { home() }; contentDescription="CRONOSPLAY — Início" },LinearLayout.LayoutParams(dp(104),dp(42)))
-        searchRow.addView(text(page, 16f, true), LinearLayout.LayoutParams(0, dp(34), 1f))
-        search.textSize = 12f
+        searchRow.addView(ImageView(this).apply { setImageResource(R.drawable.cronos_header_logo); scaleType=ImageView.ScaleType.FIT_CENTER; setOnClickListener { home() }; contentDescription="CRONOSPLAY — Início" },LinearLayout.LayoutParams(dp(90),dp(29)))
+        searchRow.addView(text(page, 12f, true), LinearLayout.LayoutParams(0, dp(28), 1f))
+        search.textSize = 10f
         search.setPadding(dp(10), 0, dp(10), 0)
         search.minHeight = 0
-        searchRow.addView(search, LinearLayout.LayoutParams(0, dp(32), 1.6f))
+        searchRow.addView(search, LinearLayout.LayoutParams(0, dp(26), 1.6f))
         if(page == "Esportes") searchRow.addView(proTile("PROGRAMAÇÃO",orange) { sportsGuide() },LinearLayout.LayoutParams(dp(105),dp(32)))
-        root.addView(searchRow, LinearLayout.LayoutParams(-1, dp(44)).apply { bottomMargin = dp(4) })
+        root.addView(searchRow, LinearLayout.LayoutParams(-1, dp(32)).apply { bottomMargin = dp(2) })
         val columns = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         root.addView(columns, LinearLayout.LayoutParams(-1, 0, 1f))
         fun pane(weight: Float): LinearLayout {
-            val content = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(5),dp(5),dp(5),dp(5)) }
+            val content = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(3),dp(2),dp(3),dp(2)) }
             val scroll = ScrollView(this).apply {
                 addView(content, android.widget.FrameLayout.LayoutParams(-1, -2))
                 isFillViewport = true
@@ -1231,16 +1232,17 @@ class MainActivity : Activity() {
         var filterVersion = 0
         var selected: String? = null
         var request = 0
-        var limit = if(gridMode) 10 else 12
-        var groupLimit = 16
+        var limit = if(page=="Filmes") 24 else if(gridMode) 20 else 40
+        var groupLimit = 48
         var renderedCount = 0
         fun cell(parent: LinearLayout, label: String, active: Boolean = false, action: () -> Unit) {
-            parent.addView(text(label,14f,true).apply {
-                setPadding(dp(10),dp(9),dp(10),dp(9))
+            parent.addView(text(label,10.5f,false,if(active) orange else Color.WHITE).apply {
+                maxLines=1; ellipsize=android.text.TextUtils.TruncateAt.END
+                setPadding(dp(5),dp(2),dp(5),dp(2))
                 background = android.graphics.drawable.StateListDrawable().apply { addState(intArrayOf(android.R.attr.state_focused), shape(Color.rgb(100,35,55),8,Color.WHITE)); addState(intArrayOf(),shape(if(active) Color.rgb(170,55,18) else Color.rgb(18,15,26),8,if(active) orange else Color.rgb(67,39,81))) }
                 isFocusable = true
                 setOnClickListener { action() }
-            }, LinearLayout.LayoutParams(-1,-2).apply { bottomMargin = dp(6) })
+            }, LinearLayout.LayoutParams(-1,dp(24)).apply { bottomMargin = dp(1) })
         }
         fun start(entry: MediaEntry) {
             if(blocked(entry)) { toast("Conteúdo bloqueado pelo controle parental"); return }
@@ -1269,7 +1271,7 @@ class MainActivity : Activity() {
         }
         fun choose(entry: MediaEntry) {
             if(blocked(entry)) { toast("Conteúdo bloqueado pelo controle parental"); return }
-            if(gridMode && entry.url.isNotBlank()) { play(entry); return }
+            if(gridMode && entry.url.isNotBlank()) { revealPreview(); start(entry); play(entry); return }
             revealPreview()
             val token = ++request
             if (entry.url.isNotBlank()) { start(entry); return }
@@ -1325,8 +1327,9 @@ class MainActivity : Activity() {
             var gridRow: LinearLayout? = null
             results.drop(renderedCount).take(visibleLimit - renderedCount).forEachIndexed { i, entry ->
                 val banner = LinearLayout(this).apply {
-                    orientation = LinearLayout.VERTICAL
-                    setPadding(dp(7),dp(6),dp(7),dp(6))
+                    orientation = if(gridMode) LinearLayout.VERTICAL else LinearLayout.HORIZONTAL
+                    gravity=Gravity.CENTER_VERTICAL
+                    setPadding(dp(2),dp(1),dp(2),dp(1))
                     background = android.graphics.drawable.StateListDrawable().apply {
                         addState(intArrayOf(android.R.attr.state_focused),shape(Color.rgb(90,26,55),10,orange))
                         addState(intArrayOf(),shape(panel,10,Color.rgb(77,40,95)))
@@ -1334,19 +1337,25 @@ class MainActivity : Activity() {
                     isFocusable = true
                     setOnClickListener { choose(entry) }
                 }
-                if (validUrl(entry.artwork)) artwork(entry,banner,if(gridMode) 112 else 40)
-                else if(gridMode) banner.addView(text("▶",28f,true,orange).apply { gravity = Gravity.CENTER },LinearLayout.LayoutParams(-1,dp(120)))
-                banner.addView(text(entry.name,13f,true).apply { maxLines = 2; setPadding(0,dp(4),0,dp(4)) })
+                if (validUrl(entry.artwork)) {
+                    if(gridMode) artwork(entry,banner,if(page=="Filmes") 88 else 108) else {
+                        val iconBox=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL; gravity=Gravity.CENTER }
+                        banner.addView(iconBox,LinearLayout.LayoutParams(dp(25),dp(23)).apply { rightMargin=dp(3) })
+                        artwork(entry,iconBox,23)
+                    }
+                }
+                else if(gridMode) banner.addView(text("▶",28f,true,orange).apply { gravity = Gravity.CENTER },LinearLayout.LayoutParams(-1,dp(if(page=="Filmes") 88 else 108)))
+                banner.addView(text(entry.name,10f,false).apply { maxLines = 1; ellipsize=android.text.TextUtils.TruncateAt.END; setPadding(0,dp(1),0,dp(1)) })
                 if(gridMode) {
-                    if(i % 5 == 0) {
-                        gridRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; weightSum = 5f }
+                    if(i % (if(page=="Filmes") 8 else 5) == 0) {
+                        gridRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; weightSum = if(page=="Filmes") 8f else 5f }
                         titles.addView(gridRow,LinearLayout.LayoutParams(-1,-2))
                     }
-                    gridRow?.addView(banner,LinearLayout.LayoutParams(0,dp(148),1f).apply { rightMargin = dp(4); bottomMargin = dp(4) })
-                } else titles.addView(banner,LinearLayout.LayoutParams(-1,-2).apply { bottomMargin = dp(6) })
+                    gridRow?.addView(banner,LinearLayout.LayoutParams(0,dp(if(page=="Filmes") 108 else 128),1f).apply { rightMargin = dp(4); bottomMargin = dp(4) })
+                } else titles.addView(banner,LinearLayout.LayoutParams(-1,dp(25)).apply { bottomMargin = dp(1) })
             }
             renderedCount = minOf(visibleLimit, results.size)
-            if(results.size > visibleLimit) cell(titles,"Mostrar mais") { limit += if(gridMode) 20 else 24; renderTitles(true) }
+            if(results.size > visibleLimit) cell(titles,"Mostrar mais") { limit += if(page=="Filmes") 24 else if(gridMode) 20 else 40; renderTitles(true) }
             }
             if (group == null && q.isBlank()) showResults(source)
             else {
@@ -1359,12 +1368,12 @@ class MainActivity : Activity() {
         }
         fun renderGroups() {
             groups.removeAllViews()
-            groups.addView(text("Categorias",16f,true,orange))
-            cell(groups,"Todos",selected == null) { selected = null; limit = if(gridMode) 10 else 12; renderGroups(); renderTitles() }
+            groups.addView(text("Categorias",11f,true,orange))
+            cell(groups,"Todos",selected == null) { selected = null; limit = if(page=="Filmes") 24 else if(gridMode) 20 else 40; renderGroups(); renderTitles() }
             if(page == "Infantil") groups.addView(text("Conteúdo infantil identificado pelas categorias da fonte. Confira a classificação indicativa.",11f,false,muted))
             groupNames.take(groupLimit).forEach { group ->
                 val label = if (group.isNotBlank() && group.all(Char::isDigit)) "Categoria $group" else group.ifBlank { "Outros" }
-                cell(groups,label,selected == group) { selected = group; limit = if(gridMode) 10 else 12; renderGroups(); renderTitles() }
+                cell(groups,label,selected == group) { selected = group; limit = if(page=="Filmes") 24 else if(gridMode) 20 else 40; renderGroups(); renderTitles() }
             }
             if(groupNames.size > groupLimit) cell(groups,"Mais categorias") { groupLimit += 32; renderGroups() }
         }
@@ -1375,7 +1384,7 @@ class MainActivity : Activity() {
         }
         search.addTextChangedListener(object : TextWatcher {
             override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
-            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) { limit = if(gridMode) 10 else 12; renderTitles() }
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) { limit = if(page=="Filmes") 24 else if(gridMode) 20 else 40; renderTitles() }
             override fun afterTextChanged(s: Editable?) {}
         })
         if (waiting) return
@@ -1725,6 +1734,14 @@ class MainActivity : Activity() {
             setBackgroundColor(Color.BLACK)
         }
         overlay.addView(view, FrameLayout.LayoutParams(-1,-1))
+        val backButton = text("←",24f,true,Color.WHITE).apply {
+            gravity=Gravity.CENTER
+            background=shape(Color.argb(190,20,15,30),12,orange)
+            contentDescription="Voltar para a tela menor"
+            isFocusable=true
+            setOnClickListener { exitFullScreen() }
+        }
+        overlay.addView(backButton,FrameLayout.LayoutParams(dp(48),dp(44),Gravity.TOP or Gravity.START).apply { topMargin=dp(12); leftMargin=dp(12) })
         host.addView(overlay, FrameLayout.LayoutParams(-1,-1))
         fullscreenView = view
         for(n in 0 until host.childCount-1) host.getChildAt(n).importantForAccessibility=View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
@@ -1745,9 +1762,18 @@ class MainActivity : Activity() {
     }
 
     override fun onDestroy() { epgExecutor.shutdownNow(); artExecutor.shutdownNow(); artCache.evictAll(); player?.release(); player = null; super.onDestroy() }
+    override fun dispatchKeyEvent(event: android.view.KeyEvent): Boolean {
+        if (event.keyCode == android.view.KeyEvent.KEYCODE_BACK && (fullscreenLayer != null || fullScreenPlayback)) {
+            if (event.action == android.view.KeyEvent.ACTION_UP && !event.isCanceled) onBackPressed()
+            return true
+        }
+        return super.dispatchKeyEvent(event)
+    }
+
     @Deprecated("Deprecated in Java")
     override fun onBackPressed() {
-        if(fullScreenPlayback && fullscreenLayer!=null) { exitFullScreen(); return }
+        if (fullscreenLayer != null) { exitFullScreen(); return }
+        if (fullScreenPlayback) { fullScreenPlayback=false; immersivePlayback(false); return }
         if(currentPage!="Início") home() else super.onBackPressed()
     }
 }
