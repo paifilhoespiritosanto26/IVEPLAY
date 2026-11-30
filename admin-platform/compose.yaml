@@ -1,0 +1,20 @@
+services:
+  iveplay:
+    build: .
+    restart: unless-stopped
+    environment:
+      IVEPLAY_ADMIN_USER: ${IVEPLAY_ADMIN_USER:-admin}
+      IVEPLAY_ADMIN_PASSWORD: ${IVEPLAY_ADMIN_PASSWORD:?Configure a strong initial password}
+      IVEPLAY_PORTAL_URL: ${IVEPLAY_PORTAL_URL:?Configure the HTTPS portal URL}
+      IVEPLAY_DB: /data/iveplay.sqlite
+    ports:
+      - "127.0.0.1:8000:8000"
+    volumes:
+      - iveplay_data:/data
+    healthcheck:
+      test: ["CMD","python","-c","import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=5)"]
+      interval: 30s
+      timeout: 8s
+      retries: 3
+volumes:
+  iveplay_data:
