@@ -28,6 +28,18 @@ async function catalog(){
  if(role==="super_admin")row.append(action("Editar",()=>{const f=$("appForm");for(const k of ["id","name","version","download_url","downloader_code"])f.elements[k].value=a[k];f.elements.published.checked=!!a.published;f.scrollIntoView({behavior:"smooth"});}));
  });
 }
+async function loadStore(){
+ const profile=await api("/api/storefront"), f=$("storeForm"), box=$("storeLink");
+ f.reset();box.replaceChildren();
+ if(!profile){box.textContent="Salve suas configurações para gerar o link.";return;}
+ f.elements.display_name.value=profile.display_name;
+ f.elements.price.value=(profile.annual_price_cents/100).toFixed(2);
+ f.elements.enabled.checked=!!profile.enabled;
+ const url=location.origin+"/venda/"+encodeURIComponent(profile.public_id);
+ const link=element("a",url);link.href=url;link.target="_blank";link.rel="noopener noreferrer";
+ box.append(element("p",profile.enabled?"Oferta publicada":"Oferta desativada"),link,action("Copiar link",()=>copy(url)));
+ if(navigator.share)box.append(action("Compartilhar",()=>navigator.share({title:"IVEPLAY",url})));
+}
 async function refresh(){
  const g=generation;const [credits,finance,panels,clients,history,config]=await Promise.all([api("/api/credits"),api("/api/finance"),api("/api/panels"),api("/api/clients"),api("/api/credits/history"),api("/api/config")]);if(g!==generation)return;
  $("metrics").replaceChildren(metric("Créditos",credits.unlimited?"∞ Ilimitados":credits.balance),metric("Ativações",finance.activations),metric("Faturamento registrado",money(finance.revenue_cents)),metric("Margem bruta registrada",money(finance.gross_margin_cents)));
@@ -37,8 +49,10 @@ async function refresh(){
  rows("history",history,(row,h)=>row.append(element("strong",h.action+" • "+h.quantity),element("p",date(h.created_at))));
  $("portal").replaceChildren();if(config.portal_url&&config.portal_url.startsWith("https://")){const link=element("a",config.portal_url);link.href=config.portal_url;link.rel="noopener noreferrer";link.target="_blank";$("portal").append(link,action("Copiar",()=>copy(config.portal_url)));}else $("portal").textContent="Endereço ainda não configurado.";
  await catalog();
+ await loadStore();
 }
 form("loginForm",async(d,f)=>{const out=await api("/api/login","POST",d);token=out.token;role=out.role;generation++;const logo={super_admin:"super-admin.png",ultra_master:"ultra-master.png",master_revenda:"master-revenda.png"}[role];if(logo){$("panelLogo").src="/static/logos/"+logo;$("panelLogo").hidden=false;}f.reset();$("roleTitle").textContent=titles[role]||"ADMIN";document.body.classList.toggle("master",role==="master_revenda");$("resellers").hidden=$("transfers").hidden=role==="master_revenda";$("subscriptions").hidden=$("appForm").hidden=role!=="super_admin";$("login").hidden=true;$("dashboard").hidden=false;await refresh();});
+form("storeForm",async(d,f)=>{const cents=Math.round(Number(d.price)*100);if(!Number.isSafeInteger(cents)||cents<1)throw Error("Preço inválido.");await api("/api/storefront","PUT",{display_name:d.display_name,annual_price_cents:cents,enabled:f.elements.enabled.checked});await loadStore();$("notice").textContent="Configuração comercial salva.";});
 form("claimForm",async(d,f)=>{await api("/api/clients/claim","POST",d);f.reset();await refresh();$("notice").textContent="Cliente vinculado com sucesso.";});
 form("panelForm",async(d,f)=>{await api("/api/panels","POST",{...d,days:Number(d.days)});f.reset();await refresh();});
 form("creditForm",async(d,f)=>{if(!confirm("Confirmar transferência?"))return;await api("/api/credits/transfer","POST",{...d,quantity:Number(d.quantity),request_id:requestId()});f.reset();await refresh();});
