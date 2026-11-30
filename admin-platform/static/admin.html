@@ -1,0 +1,18 @@
+<!doctype html>
+<html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>IVEPLAY • Administração</title>
+<style>
+:root{color-scheme:dark;--gold:#e9b747;--bg:#101014;--panel:#19191f;--line:#53462c}*{box-sizing:border-box}body{margin:0;background:var(--bg);color:#eee;font:16px system-ui,sans-serif}main{max-width:1000px;margin:auto;padding:20px}h1,h2{color:var(--gold)}h1{font-size:25px}section{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:18px;margin:12px 0}label{display:block;margin-top:12px}input,select,button{font:inherit;padding:10px;border-radius:7px;border:1px solid var(--line);background:#101014;color:#eee;max-width:100%}input,select{width:100%}button{cursor:pointer;margin:8px 4px 0 0;background:#342b19;color:var(--gold)}button:hover{border-color:var(--gold)}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px}.metric{padding:12px;background:#101014;border-radius:8px}.metric strong{display:block;font-size:23px;margin-top:5px;color:var(--gold)}.entry{border-top:1px solid var(--line);padding:12px 0;overflow-wrap:anywhere}small{color:#aaa}#notice{white-space:pre-wrap;color:#f5ca70}body.master{--gold:#65b5ff;--line:#284a68} [hidden]{display:none!important}
+</style></head><body><main>
+<h1>♛ IVEPLAY <span id="roleTitle">ADMIN</span></h1>
+<p id="notice" role="status" aria-live="polite"></p>
+<section id="login"><h2>Entrar no painel</h2><form id="loginForm"><label>Usuário<input name="username" autocomplete="username" required></label><label>Senha<input name="password" type="password" autocomplete="current-password" required></label><button>Entrar</button></form></section>
+<div id="dashboard" hidden>
+<button id="refresh">Atualizar painel</button><button id="logout">Sair</button>
+<section><h2>Visão geral</h2><div class="grid" id="metrics"></div><small>Financeiro: valores registrados manualmente; não representam confirmação Pix.</small></section>
+<section id="resellers"><h2>Revenda de painéis</h2><form id="panelForm"><label>Usuário<input name="username" required maxlength="80"></label><label>Senha inicial<input name="password" type="password" minlength="12" required></label><label>Tipo<select name="role"><option value="ultra_master">Ultra Master</option><option value="master_revenda">Master Revenda</option></select></label><label>Validade<select name="days"><option value="30">1 mês</option><option value="90">3 meses</option><option value="180">6 meses</option><option value="365">1 ano</option></select></label><button>Criar painel</button></form><div id="panels"></div></section>
+<section id="transfers"><h2>Transferir créditos</h2><form id="creditForm"><label>Revendedor<select name="target_id" id="targets" required></select></label><label>Quantidade<input name="quantity" type="number" min="1" max="1000000" required></label><button>Transferir</button></form></section>
+<section id="subscriptions"><h2>Planos mensais ilimitados</h2><form id="subscriptionForm"><label>Ultra Master<select name="target" id="ultras" required></select></label><label>Mensalidade registrada (centavos)<input name="monthly_price_cents" type="number" min="0" required></label><button>Registrar 30 dias pagos</button></form><small>Confirme o recebimento antes de conceder o benefício.</small></section>
+<section><h2>Clientes e MACs</h2><div id="clients"></div></section>
+<section><h2>Histórico de créditos</h2><div id="history"></div></section>
+<section><h2>Portal de ativação</h2><p id="portal"></p><small>Downloads e códigos Downloader serão cadastrados após publicação dos APKs.</small></section>
+</div></main><script src="/admin-ui.js" defer></script></body></html>
