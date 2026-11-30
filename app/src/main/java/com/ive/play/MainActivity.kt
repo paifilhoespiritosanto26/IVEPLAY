@@ -86,11 +86,7 @@ class MainActivity : Activity() {
         }
         root.setBackgroundColor(Color.TRANSPARENT)
         val backdrop = FrameLayout(this).apply { setBackgroundColor(bg) }
-        val backdropId = if (page == "Início") R.drawable.premium_background else 0
-        if (backdropId != 0) backdrop.addView(ImageView(this).apply {
-            setImageResource(backdropId)
-            scaleType = ImageView.ScaleType.CENTER_CROP
-        }, FrameLayout.LayoutParams(-1,-1))
+        if (page == "Início") backdrop.addView(premiumCleanBackdrop(), FrameLayout.LayoutParams(-1,-1))
         else backdrop.background = GradientDrawable(GradientDrawable.Orientation.TL_BR,intArrayOf(0xFF300609.toInt(),0xFF050506.toInt(),0xFF080708.toInt(),0xFF50090D.toInt()))
         if (fixedPanel) backdrop.addView(root, FrameLayout.LayoutParams(-1,-1)) else {
             val scroll = ScrollView(this).apply { isFillViewport = true; addView(root) }
@@ -222,6 +218,32 @@ class MainActivity : Activity() {
     private var expirySession = -1
     private var expiryLabel = "Vencimento: não informado"
 
+    private fun premiumCleanBackdrop(): View = object : View(this) {
+        private val brush = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
+        override fun onDraw(canvas: android.graphics.Canvas) {
+            val w=width.toFloat(); val h=height.toFloat()
+            if(w<=0f || h<=0f) return
+            brush.style=android.graphics.Paint.Style.FILL
+            brush.shader=android.graphics.LinearGradient(0f,0f,w,h,intArrayOf(0xFF210307.toInt(),0xFF080708.toInt(),0xFF080708.toInt(),0xFF320508.toInt()),floatArrayOf(0f,0.33f,0.68f,1f),android.graphics.Shader.TileMode.CLAMP)
+            canvas.drawRect(0f,0f,w,h,brush)
+            fun ribbon(top:Boolean) {
+                val p=android.graphics.Path()
+                if(top) { p.moveTo(0f,h*0.32f); p.cubicTo(w*0.18f,h*0.06f,w*0.40f,h*0.15f,w*0.52f,-h*0.04f); p.lineTo(w*0.29f,-h*0.04f); p.cubicTo(w*0.14f,h*0.07f,w*0.08f,h*0.03f,0f,h*0.13f) }
+                else { p.moveTo(w,h*0.70f); p.cubicTo(w*0.85f,h*0.96f,w*0.66f,h*0.88f,w*0.47f,h*1.04f); p.lineTo(w*0.76f,h*1.04f); p.cubicTo(w*0.89f,h*0.96f,w*0.96f,h*0.94f,w,h*0.87f) }
+                p.close()
+                brush.shader=android.graphics.LinearGradient(0f,0f,w,h,intArrayOf(0xFFB60914.toInt(),0xFF210408.toInt(),0xFFD11019.toInt()),null,android.graphics.Shader.TileMode.CLAMP)
+                canvas.drawPath(p,brush)
+            }
+            ribbon(true); ribbon(false)
+            val y=h*0.83f
+            brush.shader=android.graphics.LinearGradient(0f,y-h*0.03f,0f,y+h*0.03f,intArrayOf(0x00FF1020,0x55FF1020,0x00FF1020),null,android.graphics.Shader.TileMode.CLAMP)
+            canvas.drawRect(0f,y-h*0.03f,w,y+h*0.03f,brush)
+            brush.shader=android.graphics.LinearGradient(0f,y,w,y,intArrayOf(0x00FF2020,0xFFD71520.toInt(),0x33FF2020,0xFFB01018.toInt(),0x00FF2020),null,android.graphics.Shader.TileMode.CLAMP)
+            canvas.drawRect(0f,y-1f,w,y+1f,brush)
+            brush.shader=null
+        }
+    }
+
     private fun premiumLineIcon(symbol: String): View = object : View(this) {
         private val pen = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
             color=Color.WHITE; style=android.graphics.Paint.Style.STROKE; strokeWidth=2.8f
@@ -308,7 +330,7 @@ class MainActivity : Activity() {
             setPadding(dp(6),dp(4),dp(6),dp(4))
             background = android.graphics.drawable.StateListDrawable().apply {
                 addState(intArrayOf(android.R.attr.state_focused),shape(Color.argb(190,100,28,32),7,Color.WHITE))
-                addState(intArrayOf(),shape(Color.argb(112,95,88,96),7))
+                addState(intArrayOf(),GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,intArrayOf(0xF52B292D.toInt(),0xF51A181B.toInt())).apply { cornerRadius=dp(7).toFloat(); setStroke(dp(1),0xFF393236.toInt()) })
             }
             isFocusable = true
             contentDescription = label
