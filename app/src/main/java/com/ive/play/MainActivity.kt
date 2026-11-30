@@ -437,8 +437,7 @@ class MainActivity : Activity() {
         root.addView(text("Perfil: " + prefs.getString("profile_name","").orEmpty().ifBlank { "Padrão" } + "  •  Itens carregados: " + items.size,13f,false,muted))
         gap(8)
         val options = listOf(
-            Triple("XTREAM CODES",orange,{ xtreamLogin() }),
-            Triple("LISTA M3U",orange,{ xtreamLogin(false,true) }),
+            Triple("TROCAR DE LISTA",orange,{ android.app.AlertDialog.Builder(this).setTitle("Trocar de lista").setItems(arrayOf("Xtream Codes","Lista M3U")) { _, which -> xtreamLogin(false, which == 1) }.setNegativeButton("Cancelar",null).show(); Unit }),
             Triple("FAVORITOS",Color.rgb(255,212,56),{ catalog("Favoritos") }),
             Triple("HISTÓRICO",Color.rgb(20,158,245),{ catalog("Histórico") }),
             Triple("JOGOS",Color.rgb(183,71,245),{ games() }),
@@ -446,7 +445,7 @@ class MainActivity : Activity() {
             Triple("LIMPAR CACHE DE CAPAS",muted,{ artCache.evictAll(); preparedCatalogs.clear(); toast("Cache em memória limpo") }),
             Triple(if(parentalEnabled()) "CONTROLE PARENTAL • ATIVO" else "CONTROLE PARENTAL",orange,{ parentalSettings() }),
             Triple("LIMPAR HISTÓRICO",muted,{ android.app.AlertDialog.Builder(this).setMessage("Apagar histórico de reprodução?").setNegativeButton("Cancelar",null).setPositiveButton("Apagar") { _,_ -> history.clear(); prefs.edit().remove("history").apply(); toast("Histórico apagado") }.show(); Unit }),
-            Triple("SAIR DA CONTA",Color.rgb(255,64,88),{ android.app.AlertDialog.Builder(this).setMessage("Desconectar e apagar o acesso salvo?").setNegativeButton("Cancelar",null).setPositiveButton("Sair") { _,_ -> forgetLogin(); catalogSession++; pendingKinds.clear(); retryingKinds.clear(); preparedCatalogs.clear(); catalogRevisions.clear(); items.clear(); apiBase=""; streamBase=""; streamCredentials=""; xtreamLogin() }.show(); Unit })
+            Triple("SAIR DO LOGIN",Color.rgb(255,64,88),{ android.app.AlertDialog.Builder(this).setMessage("Desconectar e apagar o acesso salvo?").setNegativeButton("Cancelar",null).setPositiveButton("Sair") { _,_ -> forgetLogin(); catalogSession++; pendingKinds.clear(); retryingKinds.clear(); preparedCatalogs.clear(); catalogRevisions.clear(); items.clear(); apiBase=""; streamBase=""; streamCredentials=""; xtreamLogin() }.show(); Unit })
         )
         options.chunked(4).forEach { batch ->
             val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
@@ -634,7 +633,7 @@ class MainActivity : Activity() {
             cipher.init(javax.crypto.Cipher.DECRYPT_MODE, loginKey(), javax.crypto.spec.GCMParameterSpec(128, android.util.Base64.decode(iv, android.util.Base64.NO_WRAP)))
             JSONArray(String(cipher.doFinal(android.util.Base64.decode(data, android.util.Base64.NO_WRAP)), Charsets.UTF_8))
         }
-    } catch (_: Exception) { forgetLogin(); null }
+    } catch (_: Exception) { null }
 
     private fun xtreamLogin(auto: Boolean = false, m3u: Boolean = false) {
         val saved = savedLogin()
@@ -684,7 +683,7 @@ class MainActivity : Activity() {
         val options = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
         val showPassword = CheckBox(this).apply { text = "Mostrar senha"; setTextColor(Color.WHITE); buttonTintList = ColorStateList.valueOf(orange); setOnCheckedChangeListener { _, checked -> pass.transformationMethod = if (checked) null else android.text.method.PasswordTransformationMethod.getInstance(); pass.setSelection(pass.text.length) } }
         val matching = saved?.let { (it.optString(1) == "__M3U__") == m3u } == true
-        val remember = CheckBox(this).apply { text = "Manter conectado"; setTextColor(Color.WHITE); buttonTintList = ColorStateList.valueOf(orange); isChecked = matching; setOnCheckedChangeListener { _, checked -> if (!checked) forgetLogin() } }
+        val remember = CheckBox(this).apply { text = "Manter conectado"; setTextColor(Color.WHITE); buttonTintList = ColorStateList.valueOf(orange); isChecked = true; isEnabled = false }
         if (!m3u) options.addView(showPassword)
         options.addView(remember)
         root.addView(options)
@@ -701,7 +700,6 @@ class MainActivity : Activity() {
             if (m3u) {
                 val link = server.text.toString().trim()
                 if (!validUrl(link)) { toast("Informe uma URL M3U HTTP ou HTTPS válida"); return@button }
-                val keep = remember.isChecked
                 val profileName = profile.text.toString().trim()
                 loading = true; progress.isIndeterminate = true; progress.visibility = View.VISIBLE
                 status.text = "Carregando lista M3U..."
@@ -712,14 +710,14 @@ class MainActivity : Activity() {
                             loading = false; progress.visibility = View.GONE
                             if (!status.isAttachedToWindow || isDestroyed || isFinishing) return@runOnUiThread
                             if (loaded.isEmpty()) { status.text = "Nenhum conteúdo M3U válido encontrado."; return@runOnUiThread }
-                            if (keep && remember.isChecked) { try { saveLogin(link,"__M3U__","") } catch (_: Exception) { forgetLogin() } } else forgetLogin()
+                            try { saveLogin(link,"__M3U__","") } catch (_: Exception) { toast("Não foi possível salvar o acesso neste aparelho.") }
                             getPreferences(MODE_PRIVATE).edit().putString("profile_name",profileName).apply()
                             catalogSession++; pendingKinds.clear(); retryingKinds.clear(); preparedCatalogs.clear(); catalogRevisions.clear()
                             apiBase = ""; streamBase = ""; streamCredentials = ""
                             items.clear(); items.addAll(loaded)
                             home()
                         }
-                    } catch (_: Exception) { runOnUiThread { loading = false; progress.visibility = View.GONE; status.text = "Não foi possível carregar a lista M3U." } }
+                    } catch (_: Exception) { runOnUiThread { loading = false; progress.visibility = View.GONE; status.text = if (matching) "Conexão indisponível. Seu acesso continua salvo. Toque em ENTRAR para tentar novamente." else "Não foi possível carregar a lista M3U." } }
                 }
                 return@button
             }
@@ -731,7 +729,6 @@ class MainActivity : Activity() {
             }
             val u = URLEncoder.encode(username, "UTF-8")
             val p = URLEncoder.encode(password, "UTF-8")
-            val keep = remember.isChecked
             val profileName = profile.text.toString().trim()
             loading = true
             progress.isIndeterminate = true
@@ -753,7 +750,7 @@ class MainActivity : Activity() {
                         progress.visibility = View.GONE
                         if (!status.isAttachedToWindow || isFinishing || isDestroyed) return@runOnUiThread
                         if (sorted.isEmpty()) { status.text = "Nenhum canal disponível. Confira o acesso."; return@runOnUiThread }
-                        if (keep && remember.isChecked) { try { saveLogin(host, username, password) } catch (_: Exception) { forgetLogin() } } else forgetLogin()
+                        try { saveLogin(host, username, password) } catch (_: Exception) { toast("Não foi possível salvar o acesso neste aparelho.") }
                         getPreferences(MODE_PRIVATE).edit().putString("profile_name",profileName).apply()
                         apiBase = "$host/player_api.php?username=$u&password=$p"
                         streamBase = host; streamCredentials = "$u/$p"
@@ -782,7 +779,7 @@ class MainActivity : Activity() {
                             } catch (_: Exception) {}
                         }
                     }
-                } catch (_: Exception) { runOnUiThread { loading = false; progress.visibility = View.GONE; status.text = "Falha na conexão ou resposta inválida. Tente novamente." } }
+                } catch (_: Exception) { runOnUiThread { loading = false; progress.visibility = View.GONE; status.text = if (matching) "Conexão indisponível. Seu acesso continua salvo. Toque em ENTRAR para tentar novamente." else "Falha na conexão ou resposta inválida. Tente novamente." } }
             }
         }
         val enter = root.getChildAt(root.childCount - 1)
