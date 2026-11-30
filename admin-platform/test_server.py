@@ -38,4 +38,33 @@ class ActivationTests(unittest.TestCase):
         self.assertTrue(t.json["active"])
         self.assertEqual(t.json["expires_at"]-t.json["server_time"],259200)
         self.assertEqual(self.client.post(path+"/trial",headers=headers).status_code,409)
+    def test_annual_credit_and_idempotency(self):
+        m=self.panel(self.admin,"seller","master_revenda")
+        self.assertEqual(m.status_code,201)
+        seller=self.login("seller","test-password-123")
+        data={"target_id":m.json["id"],"quantity":1,"request_id":"transfer-test-0001"}
+        for _ in range(2):
+            self.assertEqual(self.client.post("/api/credits/transfer",headers=self.admin,json=data).status_code,200)
+        self.assertEqual(self.client.get("/api/credits",headers=seller).json["balance"],1)
+        k="b"*64
+        d=self.client.post("/api/device/register",json={"app":"premium","device_key":k}).json
+        self.assertEqual(self.client.post("/api/clients/claim",headers=seller,json={"app":"premium","mac":d["mac"],"device_key":k}).status_code,200)
+        path="/api/clients/"+d["id"]+"/activate"
+        sale={"request_id":"activation-test-01","sale_cents":3000,"cost_cents":500}
+        first=self.client.post(path,headers=seller,json=sale)
+        self.assertEqual(first.status_code,200)
+        self.assertLessEqual(abs(first.json["expires_at"]-server.now()-365*86400),2)
+        self.assertEqual(self.client.post(path,headers=seller,json=sale).status_code,200)
+        self.assertEqual(self.client.post(path,headers=seller,json={**sale,"request_id":"activation-test-02"}).status_code,409)
+        self.assertEqual(self.client.get("/api/credits",headers=seller).json["balance"],0)
+        self.assertEqual(self.client.get("/api/finance",headers=seller).json["gross_margin_cents"],2500)
+    def test_monthly_unlimited(self):
+        u=self.panel(self.admin,"monthly","ultra_master",365)
+        ultra=self.login("monthly","test-password-123")
+        self.assertFalse(self.client.get("/api/credits",headers=ultra).json["unlimited"])
+        self.assertEqual(self.client.post("/api/subscriptions/"+u.json["id"],headers=self.admin,json={"request_id":"subscription-0001","monthly_price_cents":10000}).status_code,200)
+        self.assertTrue(self.client.get("/api/credits",headers=ultra).json["unlimited"])
+        with server.db() as c:
+            c.execute("UPDATE credit_wallets SET unlimited_until=? WHERE account_id=?",(server.now()-1,u.json["id"]))
+        self.assertFalse(self.client.get("/api/credits",headers=ultra).json["unlimited"])
 if __name__=="__main__": unittest.main()
