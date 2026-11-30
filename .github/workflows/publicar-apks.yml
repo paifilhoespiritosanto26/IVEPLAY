@@ -26,12 +26,14 @@ jobs:
             test "${#apks[@]}" -eq 1
             cp "${apks[0]}" "dist/$output"
           }
-          baixar 46289168979 IVEPLAY-APK IVEPLAY.apk
-          baixar 46294212934 IVEPLAY-PRO-APK IVEPLAY-PRO.apk
-          baixar 46289750234 IVEPLAY-ULTRA-HD-APK IVEPLAY-ULTRA-HD.apk
+          baixar 46329948027 IVEPLAY-APK IVEPLAY.apk
+          baixar 46316661152 IVEPLAY-PRO-APK IVEPLAY-PRO.apk
+          baixar 46329954060 IVEPLAY-ULTRA-HD-APK IVEPLAY-ULTRA-HD.apk
           sha256sum dist/*.apk
       - name: Publicar release
         shell: bash
         run: |
           set -euo pipefail
-          gh release create iveplay-2026-11-29 dist/*.apk --target 76eb17cf229bcecb663baca0ddfe81f23d5c7ba4 --title "IVEPLAY - Versoes 29/11/2026" --notes "APKs Android das tres edicoes aprovadas, para uso com fontes de conteudo autorizadas."
+          gh release view iveplay-2026-11-29 >/dev/null
+          gh release upload iveplay-2026-11-29 dist/*.apk --clobber
+          gh release view iveplay-2026-11-29 --json assets
