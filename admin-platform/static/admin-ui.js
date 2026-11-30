@@ -1,0 +1,50 @@
+"use strict";
+const $=id=>document.getElementById(id);
+let token="", role="", generation=0, busy=false;
+const titles={super_admin:"ADMIN MASTER",ultra_master:"ULTRA MASTER",master_revenda:"MASTER REVENDA"};
+const money=n=>(n/100).toLocaleString("pt-BR",{style:"currency",currency:"BRL"});
+const date=n=>n?new Date(n*1000).toLocaleDateString("pt-BR"):"—";
+const requestId=()=>crypto.randomUUID();
+async function api(path,method="GET",data){
+ const res=await fetch(path,{method,cache:"no-store",headers:{...(token?{Authorization:"Bearer "+token}:{}),...(data?{"Content-Type":"application/json"}:{})},...(data?{body:JSON.stringify(data)}:{})});
+ if(!res.ok){if(res.status===401&&token) reset();throw Error("Operação não concluída (HTTP "+res.status+").");}
+ return res.status===204?null:res.json();
+}
+function reset(){generation++;token="";role="";$("dashboard").hidden=true;$("login").hidden=false;$("roleTitle").textContent="ADMIN";document.body.classList.remove("master");}
+function element(tag,text,cls){const el=document.createElement(tag);if(text!==undefined)el.textContent=text;if(cls)el.className=cls;return el;}
+function action(label,fn){const b=element("button",label);b.type="button";b.addEventListener("click",()=>run(fn));return b;}
+async function run(fn){if(busy)return;busy=true;$("notice").textContent="";try{await fn();}catch(e){$("notice").textContent=e.message;}finally{busy=false;}}
+function form(id,fn){$(id).addEventListener("submit",e=>{e.preventDefault();const f=e.currentTarget;run(()=>fn(Object.fromEntries(new FormData(f)),f));});}
+function rows(id,items,render){const box=$(id);box.replaceChildren();if(!items.length)box.append(element("p","Nenhum registro disponível."));for(const item of items){const row=element("div",undefined,"entry");render(row,item);box.append(row);}}
+function options(id,items){const el=$(id),prev=el.value;el.replaceChildren();for(const item of items){const o=element("option",item.username);o.value=item.id;el.append(o);}if(items.some(i=>i.id===prev))el.value=prev;}
+function metric(label,value){const m=element("div",undefined,"metric");m.append(element("small",label),element("strong",value));return m;}
+async function copy(value){await navigator.clipboard.writeText(value);$("notice").textContent="Copiado.";}
+async function catalog(){
+ const g=generation;const apps=await api(role==="super_admin"?"/api/admin/apps":"/api/apps");if(g!==generation)return;
+ rows("apps",apps,(row,a)=>{
+ row.append(element("strong",a.name),element("p",(a.version||"Versão não cadastrada")+" • "+(a.published?"Publicado":"Rascunho")),element("p","Downloader: "+(a.downloader_code||"A gerar")));
+ if(a.download_url&&a.published){const link=element("a","Baixar APK");link.href=a.download_url;link.target="_blank";link.rel="noopener noreferrer";row.append(link,action("Copiar link",()=>copy(a.download_url)));}
+ if(a.downloader_code&&a.published)row.append(action("Copiar código",()=>copy(a.downloader_code)));
+ if(role==="super_admin")row.append(action("Editar",()=>{const f=$("appForm");for(const k of ["id","name","version","download_url","downloader_code"])f.elements[k].value=a[k];f.elements.published.checked=!!a.published;f.scrollIntoView({behavior:"smooth"});}));
+ });
+}
+async function refresh(){
+ const g=generation;const [credits,finance,panels,clients,history,config]=await Promise.all([api("/api/credits"),api("/api/finance"),api("/api/panels"),api("/api/clients"),api("/api/credits/history"),api("/api/config")]);if(g!==generation)return;
+ $("metrics").replaceChildren(metric("Créditos",credits.unlimited?"∞ Ilimitados":credits.balance),metric("Ativações",finance.activations),metric("Faturamento registrado",money(finance.revenue_cents)),metric("Margem bruta registrada",money(finance.gross_margin_cents)));
+ options("targets",panels);options("ultras",panels.filter(p=>p.role==="ultra_master"));
+ rows("panels",panels,(row,p)=>{row.append(element("strong",p.username+" • "+(titles[p.role]||p.role)),element("p",p.status+" • "+date(p.expires_at)),action(p.status==="blocked"?"Desbloquear":"Bloquear",async()=>{if(!confirm("Alterar situação deste painel?"))return;await api("/api/panels/"+p.id,"PATCH",{status:p.status==="blocked"?"active":"blocked"});await refresh();}));});
+ rows("clients",clients,(row,c)=>{row.append(element("strong",c.mac+" • "+c.app),element("p",(c.blocked?"Bloqueado":"Validade: "+date(c.expires_at))),action("Ativar / renovar 365 dias",async()=>{if(!confirm("Consumir um crédito e acrescentar 365 dias?"))return;const sale=prompt("Valor recebido em centavos (ex.: 3000 = R$ 30,00)","0");if(sale===null)return;const cost=prompt("Custo do crédito em centavos","0");if(cost===null)return;if(!/^\d+$/.test(sale)||!/^\d+$/.test(cost))throw Error("Informe valores inteiros em centavos.");await api("/api/clients/"+c.id+"/activate","POST",{request_id:requestId(),sale_cents:Number(sale),cost_cents:Number(cost)});await refresh();}),action(c.blocked?"Desbloquear":"Bloquear",async()=>{if(!confirm("Alterar situação deste MAC?"))return;await api("/api/clients/"+c.id,"PATCH",{blocked:!c.blocked});await refresh();}));});
+ rows("history",history,(row,h)=>row.append(element("strong",h.action+" • "+h.quantity),element("p",date(h.created_at))));
+ $("portal").replaceChildren();if(config.portal_url&&config.portal_url.startsWith("https://")){const link=element("a",config.portal_url);link.href=config.portal_url;link.rel="noopener noreferrer";link.target="_blank";$("portal").append(link,action("Copiar",()=>copy(config.portal_url)));}else $("portal").textContent="Endereço ainda não configurado.";
+ await catalog();
+}
+form("loginForm",async(d,f)=>{const out=await api("/api/login","POST",d);token=out.token;role=out.role;generation++;f.reset();$("roleTitle").textContent=titles[role]||"ADMIN";document.body.classList.toggle("master",role==="master_revenda");$("resellers").hidden=$("transfers").hidden=role==="master_revenda";$("subscriptions").hidden=$("appForm").hidden=role!=="super_admin";$("login").hidden=true;$("dashboard").hidden=false;await refresh();});
+form("panelForm",async(d,f)=>{await api("/api/panels","POST",{...d,days:Number(d.days)});f.reset();await refresh();});
+form("creditForm",async(d,f)=>{if(!confirm("Confirmar transferência?"))return;await api("/api/credits/transfer","POST",{...d,quantity:Number(d.quantity),request_id:requestId()});f.reset();await refresh();});
+form("subscriptionForm",async(d,f)=>{if(!confirm("Confirma recebimento da mensalidade?"))return;await api("/api/subscriptions/"+d.target,"POST",{monthly_price_cents:Number(d.monthly_price_cents),request_id:requestId()});f.reset();await refresh();});
+form("appForm",async(d,f)=>{const {id,...payload}=d;await api("/api/admin/apps/"+encodeURIComponent(id),"PUT",{...payload,published:f.elements.published.checked});f.reset();await catalog();$("notice").textContent="Catálogo atualizado.";});
+$("newApp").onclick=()=>$("appForm").reset();
+$("refresh").onclick=()=>run(refresh);
+$("logout").onclick=()=>run(async()=>{try{await api("/api/logout","POST");}finally{reset();}});
+setInterval(()=>{if(token&&!busy&&!document.hidden)run(catalog);},15000);
+document.addEventListener("visibilitychange",()=>{if(token&&!busy&&!document.hidden)run(catalog);});
