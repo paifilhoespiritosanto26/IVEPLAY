@@ -42,7 +42,7 @@ class MainActivity : Activity() {
         super.onCreate(savedInstanceState)
         favorites.addAll(getPreferences(MODE_PRIVATE).getStringSet("favorites", emptySet()) ?: emptySet())
         history.addAll(getPreferences(MODE_PRIVATE).getString("history", "")!!.split("\n").filter { it.isNotBlank() })
-        xtreamLogin(true)
+        restoreSession()
     }
 
     private fun dp(value: Int) = (value * resources.displayMetrics.density).toInt()
@@ -437,6 +437,7 @@ class MainActivity : Activity() {
         root.addView(text("Perfil: " + prefs.getString("profile_name","").orEmpty().ifBlank { "Padrão" } + "  •  Itens carregados: " + items.size,13f,false,muted))
         gap(8)
         val options = listOf(
+            Triple("ATUALIZAR LISTA",orange,{ val saved=savedLogin(); xtreamLogin(true,saved?.optString(1) == "__M3U__") }),
             Triple("TROCAR DE LISTA",orange,{ android.app.AlertDialog.Builder(this).setTitle("Trocar de lista").setItems(arrayOf("Xtream Codes","Lista M3U")) { _, which -> xtreamLogin(false, which == 1) }.setNegativeButton("Cancelar",null).show(); Unit }),
             Triple("FAVORITOS",Color.rgb(255,212,56),{ catalog("Favoritos") }),
             Triple("HISTÓRICO",Color.rgb(20,158,245),{ catalog("Histórico") }),
@@ -635,6 +636,86 @@ class MainActivity : Activity() {
         }
     } catch (_: Exception) { null }
 
+    private fun sessionFile(host: String, credentials: String, kind: String): java.io.File {
+        val key = java.security.MessageDigest.getInstance("SHA-256").digest((host + "\n" + credentials + "\n" + kind).toByteArray(Charsets.UTF_8)).joinToString("") { "%02x".format(it.toInt() and 255) }
+        return java.io.File(filesDir, "session_catalog_" + key + ".bin")
+    }
+
+    private fun saveSessionCatalog(host: String, credentials: String, kind: String, entries: List<MediaEntry>) {
+        if (entries.isEmpty()) return
+        val atomic = android.util.AtomicFile(sessionFile(host,credentials,kind))
+        var output: java.io.FileOutputStream? = null
+        try {
+            val buffer = java.io.ByteArrayOutputStream()
+            java.util.zip.GZIPOutputStream(buffer).writer(Charsets.UTF_8).use { stream ->
+                android.util.JsonWriter(stream).apply {
+                    beginArray()
+                    entries.forEach { e -> beginArray().value(e.name).value(e.url).value(e.group).value(e.kind).value(e.seriesId).value(e.streamId).value(e.artwork).value(e.description).endArray() }
+                    endArray(); flush()
+                }
+            }
+            val cipher = javax.crypto.Cipher.getInstance("AES/GCM/NoPadding")
+            cipher.init(javax.crypto.Cipher.ENCRYPT_MODE, loginKey())
+            val raw = atomic.startWrite()
+            output = raw
+            raw.write(cipher.iv.size); raw.write(cipher.iv); raw.write(cipher.doFinal(buffer.toByteArray()))
+            atomic.finishWrite(raw)
+        } catch (_: Exception) { output?.let { atomic.failWrite(it) } }
+    }
+
+    private fun loadSessionCatalog(host: String, credentials: String, kind: String): List<MediaEntry> {
+        return try {
+            val bytes = android.util.AtomicFile(sessionFile(host,credentials,kind)).readFully()
+            val ivSize = bytes[0].toInt() and 255
+            require(ivSize == 12 && bytes.size > ivSize + 1)
+            val cipher = javax.crypto.Cipher.getInstance("AES/GCM/NoPadding")
+            cipher.init(javax.crypto.Cipher.DECRYPT_MODE,loginKey(),javax.crypto.spec.GCMParameterSpec(128,bytes.copyOfRange(1,1+ivSize)))
+            val plain = cipher.doFinal(bytes.copyOfRange(1+ivSize,bytes.size))
+            val result = ArrayList<MediaEntry>()
+            android.util.JsonReader(java.util.zip.GZIPInputStream(plain.inputStream()).reader(Charsets.UTF_8)).use { reader ->
+                reader.beginArray()
+                while(reader.hasNext()) {
+                    reader.beginArray()
+                    result.add(MediaEntry(reader.nextString(),reader.nextString(),reader.nextString(),reader.nextString(),reader.nextString(),reader.nextString(),reader.nextString(),reader.nextString()))
+                    reader.endArray()
+                }
+                reader.endArray()
+            }
+            result
+        } catch (_: Exception) { emptyList() }
+    }
+
+    private fun restoreSession() {
+        val saved = savedLogin()
+        if(saved == null) { xtreamLogin(); return }
+        val host = saved.optString(0)
+        val m3u = saved.optString(1) == "__M3U__"
+        val credentials = if(m3u) "__M3U__" else URLEncoder.encode(saved.optString(1),"UTF-8") + "/" + URLEncoder.encode(saved.optString(2),"UTF-8")
+        begin("Início",false,true)
+        root.addView(text("Abrindo catálogo salvo...",16f,true,orange))
+        thread {
+            val kinds = if(m3u) listOf("M3U") else listOf("TV ao Vivo","Filmes","Séries")
+            val loaded = kinds.associateWith { kind ->
+                val data = loadSessionCatalog(host,credentials,kind)
+                if(data.isEmpty() && kind in listOf("Filmes","Séries")) readCatalogCache(catalogCacheFile(host,credentials,kind),kind,host,credentials) else data
+            }
+            runOnUiThread {
+                if(isDestroyed || isFinishing) return@runOnUiThread
+                if(loaded.values.all { it.isEmpty() }) { xtreamLogin(true); return@runOnUiThread }
+                catalogSession++
+                items.clear(); loaded.values.forEach { items.addAll(it) }
+                pendingKinds.clear(); retryingKinds.clear(); preparedCatalogs.clear(); catalogRevisions.clear()
+                if(!m3u) {
+                    streamBase=host; streamCredentials=credentials
+                    apiBase="$host/player_api.php?username=${credentials.substringBefore('/')}&password=${credentials.substringAfter('/')}"
+                    pendingKinds.addAll(kinds.filter { loaded[it].isNullOrEmpty() })
+                }
+                home()
+                pendingKinds.toList().forEach { retryCatalog(it) }
+            }
+        }
+    }
+
     private fun xtreamLogin(auto: Boolean = false, m3u: Boolean = false) {
         val saved = savedLogin()
         if (auto && !m3u && saved?.optString(1) == "__M3U__") { xtreamLogin(true,true); return }
@@ -715,6 +796,7 @@ class MainActivity : Activity() {
                             catalogSession++; pendingKinds.clear(); retryingKinds.clear(); preparedCatalogs.clear(); catalogRevisions.clear()
                             apiBase = ""; streamBase = ""; streamCredentials = ""
                             items.clear(); items.addAll(loaded)
+                            thread { saveSessionCatalog(link,"__M3U__","M3U",loaded) }
                             home()
                         }
                     } catch (_: Exception) { runOnUiThread { loading = false; progress.visibility = View.GONE; status.text = if (matching) "Conexão indisponível. Seu acesso continua salvo. Toque em ENTRAR para tentar novamente." else "Não foi possível carregar a lista M3U." } }
@@ -757,6 +839,7 @@ class MainActivity : Activity() {
                         catalogSession++; pendingKinds.clear(); retryingKinds.clear(); preparedCatalogs.clear(); catalogRevisions.clear()
                         pendingKinds.addAll(listOf("Filmes","Séries"))
                         items.clear(); items.addAll(sorted)
+                        thread { saveSessionCatalog(host,"$u/$p","TV ao Vivo",sorted) }
                         home()
                         retryCatalog("Filmes")
                         retryCatalog("Séries")
@@ -772,6 +855,8 @@ class MainActivity : Activity() {
                                 runOnUiThread {
                                     if (session != catalogSession || isDestroyed) return@runOnUiThread
                                     for (i in items.indices) if (items[i].kind == "TV ao Vivo") items[i] = items[i].copy(group = names[items[i].group]?.ifBlank { items[i].group } ?: items[i].group)
+                                    val liveSnapshot = items.filter { it.kind == "TV ao Vivo" }
+                                    thread { saveSessionCatalog(host,"$u/$p","TV ao Vivo",liveSnapshot) }
                                     invalidatePrepared("TV ao Vivo")
                                     if (currentPage == "Início" && player == null) home()
                                     else if (currentPage in listOf("TV ao Vivo", "Esportes", "Infantil") && player == null) splitCatalog(currentPage)
@@ -997,6 +1082,7 @@ class MainActivity : Activity() {
                 val sorted = result.map { (if(kind == "TV ao Vivo") livePriority(it.name) else vodSortKey(it)) to it }.sortedBy { it.first }.map { it.second }
                 val updatedPrepared = if (kind != "TV ao Vivo" && sorted.isNotEmpty()) prepareCatalog(sorted) else null
                 if (kind != "TV ao Vivo" && sorted.isNotEmpty()) writeCatalogCache(cache,kind,sorted)
+                if (sorted.isNotEmpty()) saveSessionCatalog(host,credentials,kind,sorted)
                 runOnUiThread {
                     if (catalogSession != session || isFinishing || isDestroyed) return@runOnUiThread
                     retryingKinds.remove(kind)
