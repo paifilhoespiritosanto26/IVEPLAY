@@ -965,7 +965,6 @@ class MainActivity : Activity() {
         val search = field("Buscar por nome ou categoria")
         val searchRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
         root.removeView(search)
-        searchRow.addView(categoryBackButton(),LinearLayout.LayoutParams(dp(42),dp(38)))
         searchRow.addView(text(page, 18f, true), LinearLayout.LayoutParams(0, dp(34), 1f))
         search.textSize = 12f
         search.setPadding(dp(10), 0, dp(10), 0)
