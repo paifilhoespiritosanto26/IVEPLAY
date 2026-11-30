@@ -86,7 +86,7 @@ class MainActivity : Activity() {
         }
         root.setBackgroundColor(Color.TRANSPARENT)
         val backdrop = FrameLayout(this).apply { setBackgroundColor(bg) }
-        val backdropId = resources.getIdentifier("premium_background","drawable",packageName)
+        val backdropId = if (page == "Início") R.drawable.premium_background else 0
         if (backdropId != 0) backdrop.addView(ImageView(this).apply {
             setImageResource(backdropId)
             scaleType = ImageView.ScaleType.CENTER_CROP
@@ -1103,7 +1103,7 @@ class MainActivity : Activity() {
 
     private fun addSideNavigation(parent: LinearLayout, page: String) {
         parent.addView(ImageView(this).apply {
-            setImageResource(R.drawable.ive_launcher)
+            setImageResource(R.drawable.premium_icon)
             scaleType = ImageView.ScaleType.FIT_CENTER
             contentDescription = "Início"
             isFocusable = true
