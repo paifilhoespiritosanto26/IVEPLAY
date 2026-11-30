@@ -86,7 +86,7 @@ class MainActivity : Activity() {
         }
         root.setBackgroundColor(Color.TRANSPARENT)
         val backdrop = FrameLayout(this).apply { setBackgroundColor(bg) }
-        if (page == "Login" || page == "Início") {
+        if (page.isNotBlank()) {
             backdrop.background = GradientDrawable(GradientDrawable.Orientation.TL_BR,intArrayOf(Color.rgb(35,9,26),Color.rgb(7,7,13),Color.rgb(32,10,48),Color.rgb(56,15,5)))
         } else backdrop.addView(ImageView(this).apply {
             setImageResource(R.drawable.pro_background)
@@ -126,9 +126,9 @@ class MainActivity : Activity() {
 
     private fun header(page: String) {
         val bar = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
-        bar.addView(ImageView(this).apply { setImageResource(R.drawable.pro_brand); scaleType = ImageView.ScaleType.FIT_CENTER; contentDescription = "CRONOSPLAY — Início"; isFocusable = true; setOnClickListener { home() } },LinearLayout.LayoutParams(dp(76),dp(38)))
+        bar.addView(ImageView(this).apply { setImageResource(R.drawable.cronos_header_logo); scaleType = ImageView.ScaleType.FIT_CENTER; contentDescription = "CRONOSPLAY — Início"; isFocusable = true; setOnClickListener { home() } },LinearLayout.LayoutParams(dp(76),dp(38)))
         listOf("INÍCIO" to "Início","AO VIVO" to "TV ao Vivo","FILMES" to "Filmes","SÉRIES" to "Séries","ESPORTES" to "Esportes","KIDS" to "Infantil").forEach { (label,destination) ->
-            val tile = proTile(label,if(page == destination) orange else Color.rgb(43,55,59)) { if(page != destination) navigate(destination) }
+            val tile = proTile(label,if(page == destination) orange else Color.rgb(54,40,66)) { if(page != destination) navigate(destination) }
             tile.textSize = 11f
             if(page == destination) tile.setTextColor(orange)
             bar.addView(tile,LinearLayout.LayoutParams(0,dp(34),1f).apply { leftMargin = dp(3) })
@@ -142,7 +142,7 @@ class MainActivity : Activity() {
     private fun button(title: String, color: Int = orange, action: () -> Unit) {
         val view = text(title, 15f, true).apply {
             gravity = Gravity.CENTER
-            background = android.graphics.drawable.StateListDrawable().apply { addState(intArrayOf(android.R.attr.state_focused), shape(Color.rgb(38, 95, 30), 14, Color.WHITE)); addState(intArrayOf(), shape(color, 14, orange)) }
+            background = android.graphics.drawable.StateListDrawable().apply { addState(intArrayOf(android.R.attr.state_focused), shape(Color.rgb(100,35,55), 14, Color.WHITE)); addState(intArrayOf(), shape(color, 14, orange)) }
             isFocusable = true
             setOnClickListener { action() }
         }
@@ -201,7 +201,7 @@ class MainActivity : Activity() {
         text(label, 13f, true).apply {
             gravity = Gravity.CENTER
             background = android.graphics.drawable.StateListDrawable().apply {
-                addState(intArrayOf(android.R.attr.state_focused), shape(Color.rgb(35,50,38),12,Color.WHITE))
+                addState(intArrayOf(android.R.attr.state_focused), shape(Color.rgb(75,25,55),12,Color.WHITE))
                 addState(intArrayOf(),shape(Color.rgb(10,17,24),12,color))
             }
             isFocusable = true
@@ -1159,14 +1159,14 @@ class MainActivity : Activity() {
 
     private fun addSideNavigation(parent: LinearLayout, page: String) {
         parent.addView(ImageView(this).apply {
-            setImageResource(R.drawable.ive_launcher)
+            setImageResource(R.drawable.cronos_icon)
             scaleType = ImageView.ScaleType.FIT_CENTER
             contentDescription = "Início"
             isFocusable = true
             setOnClickListener { navigate("Início") }
         },LinearLayout.LayoutParams(-1,dp(42)))
         listOf("INÍCIO" to "Início","AO VIVO" to "TV ao Vivo","FILMES" to "Filmes","SÉRIES" to "Séries","ESPORTES" to "Esportes","KIDS" to "Infantil","JOGOS" to "Jogos","AJUSTES" to "Configurações").forEach { (label,destination) ->
-            val tile = proTile(label,if(page == destination) orange else Color.rgb(43,55,59)) {
+            val tile = proTile(label,if(page == destination) orange else Color.rgb(54,40,66)) {
                 if(page != destination) navigate(destination)
             }
             tile.textSize = 11f
@@ -1189,13 +1189,14 @@ class MainActivity : Activity() {
         val search = field("Buscar por nome ou categoria")
         val searchRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
         root.removeView(search)
-        searchRow.addView(text(page, 18f, true), LinearLayout.LayoutParams(0, dp(34), 1f))
+        searchRow.addView(ImageView(this).apply { setImageResource(R.drawable.cronos_header_logo); scaleType=ImageView.ScaleType.FIT_CENTER; setOnClickListener { home() }; contentDescription="CRONOSPLAY — Início" },LinearLayout.LayoutParams(dp(104),dp(42)))
+        searchRow.addView(text(page, 16f, true), LinearLayout.LayoutParams(0, dp(34), 1f))
         search.textSize = 12f
         search.setPadding(dp(10), 0, dp(10), 0)
         search.minHeight = 0
         searchRow.addView(search, LinearLayout.LayoutParams(0, dp(32), 1.6f))
         if(page == "Esportes") searchRow.addView(proTile("PROGRAMAÇÃO",orange) { sportsGuide() },LinearLayout.LayoutParams(dp(105),dp(32)))
-        root.addView(searchRow, LinearLayout.LayoutParams(-1, dp(36)).apply { bottomMargin = dp(4) })
+        root.addView(searchRow, LinearLayout.LayoutParams(-1, dp(44)).apply { bottomMargin = dp(4) })
         val columns = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         root.addView(columns, LinearLayout.LayoutParams(-1, 0, 1f))
         fun pane(weight: Float): LinearLayout {
@@ -1207,14 +1208,15 @@ class MainActivity : Activity() {
                 isScrollbarFadingEnabled = false
                 overScrollMode = View.OVER_SCROLL_IF_CONTENT_SCROLLS
             }
-            columns.addView(scroll, LinearLayout.LayoutParams(0,-1,weight))
+            scroll.background = shape(Color.rgb(13,12,22),12,Color.rgb(65,34,75))
+            columns.addView(scroll, LinearLayout.LayoutParams(0,-1,weight).apply { rightMargin=dp(4) })
             return content
         }
         val gridMode = page in listOf("Filmes","Séries","Infantil")
-        val navigation = pane(0.72f)
+        val navigation = pane(0.78f)
         addSideNavigation(navigation,page)
-        val groups = pane(if(gridMode) 1.05f else 1.15f)
-        val titles = pane(if(gridMode) 3.7f else 1.5f)
+        val groups = pane(if(gridMode) 1.05f else 1.18f)
+        val titles = pane(if(gridMode) 4.2f else 1.45f)
         val preview = if(gridMode) LinearLayout(this).apply { orientation = LinearLayout.VERTICAL } else pane(2.5f)
         fun revealPreview() {
             if(gridMode && preview.parent == null) {
@@ -1229,13 +1231,13 @@ class MainActivity : Activity() {
         var filterVersion = 0
         var selected: String? = null
         var request = 0
-        var limit = 8
+        var limit = if(gridMode) 10 else 12
         var groupLimit = 16
         var renderedCount = 0
         fun cell(parent: LinearLayout, label: String, active: Boolean = false, action: () -> Unit) {
             parent.addView(text(label,14f,true).apply {
                 setPadding(dp(10),dp(9),dp(10),dp(9))
-                background = android.graphics.drawable.StateListDrawable().apply { addState(intArrayOf(android.R.attr.state_focused), shape(Color.rgb(38, 95, 30),8,Color.WHITE)); addState(intArrayOf(),shape(if(active) orange else panel,8,orange)) }
+                background = android.graphics.drawable.StateListDrawable().apply { addState(intArrayOf(android.R.attr.state_focused), shape(Color.rgb(100,35,55),8,Color.WHITE)); addState(intArrayOf(),shape(if(active) Color.rgb(170,55,18) else Color.rgb(18,15,26),8,if(active) orange else Color.rgb(67,39,81))) }
                 isFocusable = true
                 setOnClickListener { action() }
             }, LinearLayout.LayoutParams(-1,-2).apply { bottomMargin = dp(6) })
@@ -1325,25 +1327,25 @@ class MainActivity : Activity() {
                     orientation = LinearLayout.VERTICAL
                     setPadding(dp(7),dp(6),dp(7),dp(6))
                     background = android.graphics.drawable.StateListDrawable().apply {
-                        addState(intArrayOf(android.R.attr.state_focused),shape(Color.rgb(22,65,27),10,orange))
-                        addState(intArrayOf(),shape(panel,10,Color.rgb(43,61,49)))
+                        addState(intArrayOf(android.R.attr.state_focused),shape(Color.rgb(90,26,55),10,orange))
+                        addState(intArrayOf(),shape(panel,10,Color.rgb(77,40,95)))
                     }
                     isFocusable = true
                     setOnClickListener { choose(entry) }
                 }
-                if (validUrl(entry.artwork)) artwork(entry,banner,if(gridMode) 120 else 42)
+                if (validUrl(entry.artwork)) artwork(entry,banner,if(gridMode) 112 else 40)
                 else if(gridMode) banner.addView(text("▶",28f,true,orange).apply { gravity = Gravity.CENTER },LinearLayout.LayoutParams(-1,dp(120)))
                 banner.addView(text(entry.name,13f,true).apply { maxLines = 2; setPadding(0,dp(4),0,dp(4)) })
                 if(gridMode) {
-                    if(i % 4 == 0) {
-                        gridRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; weightSum = 4f }
+                    if(i % 5 == 0) {
+                        gridRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; weightSum = 5f }
                         titles.addView(gridRow,LinearLayout.LayoutParams(-1,-2))
                     }
-                    gridRow?.addView(banner,LinearLayout.LayoutParams(0,dp(160),1f).apply { rightMargin = dp(4); bottomMargin = dp(4) })
+                    gridRow?.addView(banner,LinearLayout.LayoutParams(0,dp(148),1f).apply { rightMargin = dp(4); bottomMargin = dp(4) })
                 } else titles.addView(banner,LinearLayout.LayoutParams(-1,-2).apply { bottomMargin = dp(6) })
             }
             renderedCount = minOf(visibleLimit, results.size)
-            if(results.size > visibleLimit) cell(titles,"Mostrar mais") { limit += 16; renderTitles(true) }
+            if(results.size > visibleLimit) cell(titles,"Mostrar mais") { limit += if(gridMode) 20 else 24; renderTitles(true) }
             }
             if (group == null && q.isBlank()) showResults(source)
             else {
@@ -1357,18 +1359,22 @@ class MainActivity : Activity() {
         fun renderGroups() {
             groups.removeAllViews()
             groups.addView(text("Categorias",16f,true,orange))
-            cell(groups,"Todos",selected == null) { selected = null; limit = 8; renderGroups(); renderTitles() }
+            cell(groups,"Todos",selected == null) { selected = null; limit = if(gridMode) 10 else 12; renderGroups(); renderTitles() }
             if(page == "Infantil") groups.addView(text("Conteúdo infantil identificado pelas categorias da fonte. Confira a classificação indicativa.",11f,false,muted))
             groupNames.take(groupLimit).forEach { group ->
                 val label = if (group.isNotBlank() && group.all(Char::isDigit)) "Categoria $group" else group.ifBlank { "Outros" }
-                cell(groups,label,selected == group) { selected = group; limit = 8; renderGroups(); renderTitles() }
+                cell(groups,label,selected == group) { selected = group; limit = if(gridMode) 10 else 12; renderGroups(); renderTitles() }
             }
             if(groupNames.size > groupLimit) cell(groups,"Mais categorias") { groupLimit += 32; renderGroups() }
         }
-        preview.addView(text("Selecione um título para assistir",16f,true,muted))
+        if(!gridMode) {
+            preview.addView(text("REPRODUÇÃO AO VIVO",14f,true,orange))
+            preview.addView(text("▶",36f,true,muted).apply { gravity=Gravity.CENTER; background=shape(Color.BLACK,10,orange) },LinearLayout.LayoutParams(-1,dp(112)))
+            preview.addView(text("Selecione um canal para assistir",13f,false,muted))
+        }
         search.addTextChangedListener(object : TextWatcher {
             override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
-            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) { limit = 8; renderTitles() }
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) { limit = if(gridMode) 10 else 12; renderTitles() }
             override fun afterTextChanged(s: Editable?) {}
         })
         if (waiting) return
