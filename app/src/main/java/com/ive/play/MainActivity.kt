@@ -129,20 +129,26 @@ class MainActivity : Activity() {
         return super.dispatchKeyEvent(event)
     }
 
-    private fun categoryBackButton(): TextView = text("←", 20f, true, Color.WHITE).apply {
+    private fun categoryBackButton(): TextView = text("←", 26f, true, Color.WHITE).apply {
         gravity = Gravity.CENTER
         contentDescription = "Voltar para o início"
         background = android.graphics.drawable.StateListDrawable().apply {
+            addState(intArrayOf(android.R.attr.state_pressed), shape(Color.rgb(100,35,55), 6, Color.WHITE))
             addState(intArrayOf(android.R.attr.state_focused), shape(Color.rgb(100,35,55), 6, Color.WHITE))
             addState(intArrayOf(), shape(Color.rgb(25,18,35), 6, orange))
         }
+        isEnabled = true
+        isClickable = true
         isFocusable = true
-        setOnClickListener { home() }
+        setOnClickListener {
+            (getSystemService(INPUT_METHOD_SERVICE) as? android.view.inputmethod.InputMethodManager)?.hideSoftInputFromWindow(windowToken,0)
+            navigate("Início")
+        }
     }
 
     private fun header(page: String) {
         val bar = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
-        if (page != "Início") bar.addView(categoryBackButton(), LinearLayout.LayoutParams(dp(30),dp(30)).apply { rightMargin=dp(4) })
+        if (page != "Início") bar.addView(categoryBackButton(), LinearLayout.LayoutParams(dp(42),dp(38)).apply { rightMargin=dp(4) })
         bar.addView(ImageView(this).apply { setImageResource(R.drawable.cronos_header_logo); scaleType = ImageView.ScaleType.FIT_CENTER; contentDescription = "CRONOSPLAY — Início"; isFocusable = true; setOnClickListener { home() } },LinearLayout.LayoutParams(dp(76),dp(38)))
         listOf("INÍCIO" to "Início","AO VIVO" to "TV ao Vivo","FILMES" to "Filmes","SÉRIES" to "Séries","ESPORTES" to "Esportes","KIDS" to "Infantil").forEach { (label,destination) ->
             val tile = proTile(label,if(page == destination) orange else Color.rgb(54,40,66)) { if(page != destination) navigate(destination) }
@@ -1206,7 +1212,7 @@ class MainActivity : Activity() {
         val search = field("Buscar por nome ou categoria")
         val searchRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
         root.removeView(search)
-        searchRow.addView(categoryBackButton(), LinearLayout.LayoutParams(dp(28),dp(28)).apply { rightMargin=dp(4) })
+        searchRow.addView(categoryBackButton(), LinearLayout.LayoutParams(dp(42),dp(38)).apply { rightMargin=dp(4) })
         searchRow.addView(ImageView(this).apply { setImageResource(R.drawable.cronos_header_logo); scaleType=ImageView.ScaleType.FIT_CENTER; setOnClickListener { home() }; contentDescription="CRONOSPLAY — Início" },LinearLayout.LayoutParams(dp(90),dp(29)))
         searchRow.addView(text(page, 12f, true), LinearLayout.LayoutParams(0, dp(28), 1f))
         search.textSize = 10f
@@ -1214,7 +1220,7 @@ class MainActivity : Activity() {
         search.minHeight = 0
         searchRow.addView(search, LinearLayout.LayoutParams(0, dp(26), 1.6f))
         if(page == "Esportes") searchRow.addView(proTile("PROGRAMAÇÃO",orange) { sportsGuide() },LinearLayout.LayoutParams(dp(105),dp(32)))
-        root.addView(searchRow, LinearLayout.LayoutParams(-1, dp(32)).apply { bottomMargin = dp(2) })
+        root.addView(searchRow, LinearLayout.LayoutParams(-1, dp(40)).apply { bottomMargin = dp(2) })
         val columns = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         root.addView(columns, LinearLayout.LayoutParams(-1, 0, 1f))
         fun pane(weight: Float): LinearLayout {
