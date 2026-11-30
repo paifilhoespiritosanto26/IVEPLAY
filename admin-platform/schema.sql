@@ -55,3 +55,34 @@ CREATE TABLE IF NOT EXISTS config (
 );
 CREATE INDEX IF NOT EXISTS accounts_parent ON accounts(parent_id);
 CREATE INDEX IF NOT EXISTS installations_owner ON installations(owner_id);
+
+CREATE TABLE IF NOT EXISTS credit_wallets (
+ account_id TEXT PRIMARY KEY REFERENCES accounts(id),
+ balance INTEGER NOT NULL DEFAULT 0 CHECK(balance>=0),
+ unlimited_until INTEGER
+);
+CREATE TABLE IF NOT EXISTS credit_events (
+ id TEXT PRIMARY KEY,
+ actor_id TEXT NOT NULL REFERENCES accounts(id),
+ source_id TEXT REFERENCES accounts(id),
+ destination_id TEXT REFERENCES accounts(id),
+ installation_id TEXT REFERENCES installations(id),
+ quantity INTEGER NOT NULL CHECK(quantity>0),
+ action TEXT NOT NULL CHECK(action IN ('transfer','activation','adjustment')),
+ created_at INTEGER NOT NULL,
+ UNIQUE(actor_id,id)
+);
+CREATE TABLE IF NOT EXISTS reseller_subscriptions (
+ account_id TEXT PRIMARY KEY REFERENCES accounts(id),
+ seller_id TEXT NOT NULL REFERENCES accounts(id),
+ monthly_price_cents INTEGER NOT NULL CHECK(monthly_price_cents>=0),
+ paid_until INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS activation_sales (
+ event_id TEXT PRIMARY KEY REFERENCES credit_events(id),
+ seller_id TEXT NOT NULL REFERENCES accounts(id),
+ installation_id TEXT NOT NULL REFERENCES installations(id),
+ sale_cents INTEGER NOT NULL CHECK(sale_cents>=0),
+ cost_cents INTEGER NOT NULL CHECK(cost_cents>=0),
+ created_at INTEGER NOT NULL
+);
