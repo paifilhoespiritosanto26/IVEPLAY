@@ -112,4 +112,19 @@ class ActivationTests(unittest.TestCase):
         self.assertEqual(self.client.put("/api/admin/apps/testapp",headers=self.admin,json={**data,"published":False}).status_code,200)
         self.assertEqual(self.client.get("/api/apps").json,[])
         self.assertEqual(self.client.post("/api/device/register",json={"app":"cronosplay","device_key":"c"*64}).status_code,400)
+    def test_portal_configuration(self):
+        from unittest.mock import patch
+        self.assertEqual(self.panel(self.admin,"portal_seller","master_revenda").status_code,201)
+        seller=self.login("portal_seller","test-password-123")
+        with patch.dict(os.environ,{"IVEPLAY_PORTAL_URL":"","RENDER_EXTERNAL_URL":"https://example.onrender.com/"}):
+            self.assertEqual(self.client.get("/api/config").json["portal_url"],"https://example.onrender.com")
+            self.assertEqual(self.client.get("/api/config",headers={"Host":"untrusted.example"}).json["portal_url"],"https://example.onrender.com")
+            data={"portal_url":"https://activation.example.com/"}
+            self.assertEqual(self.client.put("/api/admin/config",json=data).status_code,401)
+            self.assertEqual(self.client.put("/api/admin/config",headers=seller,json=data).status_code,403)
+            for invalid in ["http://example.com","javascript:alert(1)","https://user:pass@example.com","https://example.com/?q=1","https://example.com/#fragment","https://example.com:8080"]:
+                self.assertEqual(self.client.put("/api/admin/config",headers=self.admin,json={"portal_url":invalid}).status_code,400)
+            self.assertEqual(self.client.put("/api/admin/config",headers=self.admin,json=data).status_code,200)
+            self.assertEqual(self.client.get("/api/config").json["portal_url"],"https://activation.example.com")
+            self.assertEqual(self.client.get("/api/config").headers["Cache-Control"],"no-store")
 if __name__=="__main__": unittest.main()
