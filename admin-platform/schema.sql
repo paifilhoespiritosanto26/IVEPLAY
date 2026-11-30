@@ -1,0 +1,57 @@
+PRAGMA foreign_keys = ON;
+CREATE TABLE IF NOT EXISTS accounts (
+ id TEXT PRIMARY KEY,
+ parent_id TEXT REFERENCES accounts(id),
+ username TEXT NOT NULL UNIQUE COLLATE NOCASE,
+ password_hash TEXT NOT NULL,
+ role TEXT NOT NULL CHECK(role IN ('super_admin','ultra_master','master_revenda')),
+ status TEXT NOT NULL DEFAULT 'active' CHECK(status IN ('active','blocked')),
+ expires_at INTEGER,
+ created_at INTEGER NOT NULL,
+ CHECK((role='super_admin' AND parent_id IS NULL AND expires_at IS NULL) OR (role!='super_admin' AND parent_id IS NOT NULL))
+);
+CREATE UNIQUE INDEX IF NOT EXISTS one_super_admin ON accounts(role) WHERE role='super_admin';
+CREATE TABLE IF NOT EXISTS installations (
+ id TEXT PRIMARY KEY,
+ app TEXT NOT NULL CHECK(app IN ('original','premium','pro','ultra_hd','cronosplay')),
+ mac TEXT NOT NULL,
+ key_hash TEXT NOT NULL,
+ owner_id TEXT REFERENCES accounts(id),
+ created_at INTEGER NOT NULL,
+ trial_started_at INTEGER,
+ expires_at INTEGER,
+ blocked INTEGER NOT NULL DEFAULT 0 CHECK(blocked IN (0,1)),
+ UNIQUE(app,mac)
+);
+CREATE TABLE IF NOT EXISTS plans (
+ id TEXT PRIMARY KEY,
+ app TEXT NOT NULL,
+ label TEXT NOT NULL,
+ duration_days INTEGER NOT NULL CHECK(duration_days>0),
+ price_cents INTEGER NOT NULL CHECK(price_cents>0),
+ enabled INTEGER NOT NULL DEFAULT 1
+);
+CREATE TABLE IF NOT EXISTS payments (
+ id TEXT PRIMARY KEY,
+ installation_id TEXT NOT NULL REFERENCES installations(id),
+ plan_id TEXT NOT NULL REFERENCES plans(id),
+ amount_cents INTEGER NOT NULL CHECK(amount_cents>0),
+ duration_days INTEGER NOT NULL CHECK(duration_days>0),
+ provider_ref TEXT UNIQUE,
+ status TEXT NOT NULL DEFAULT 'pending' CHECK(status IN ('pending','paid','cancelled')),
+ created_at INTEGER NOT NULL,
+ confirmed_at INTEGER
+);
+CREATE TABLE IF NOT EXISTS audit_events (
+ id INTEGER PRIMARY KEY,
+ actor_id TEXT REFERENCES accounts(id),
+ action TEXT NOT NULL,
+ target_id TEXT NOT NULL,
+ created_at INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS config (
+ key TEXT PRIMARY KEY,
+ value TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS accounts_parent ON accounts(parent_id);
+CREATE INDEX IF NOT EXISTS installations_owner ON installations(owner_id);
