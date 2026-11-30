@@ -1539,7 +1539,119 @@ class MainActivity : Activity() {
         }
     }
 
+    private data class MatchCard(val home:String,val away:String,val league:String,val time:Long,val channel:String,val homeLogo:String="",val awayLogo:String="")
     private fun sportsGuide() {
+        begin("Agenda esportiva",false)
+        root.setPadding(dp(12),dp(5),dp(12),dp(8))
+        val bar=LinearLayout(this).apply { orientation=LinearLayout.HORIZONTAL; gravity=Gravity.CENTER_VERTICAL }
+        bar.addView(proTile("← Início",orange) { home() },LinearLayout.LayoutParams(dp(76),dp(30)))
+        val date=text("",19f,true).apply { gravity=Gravity.CENTER }
+        bar.addView(date,LinearLayout.LayoutParams(0,dp(32),1f))
+        bar.addView(proTile("Canais",orange) { splitCatalog("Esportes") },LinearLayout.LayoutParams(dp(82),dp(30)))
+        root.addView(bar)
+        val controls=LinearLayout(this).apply { orientation=LinearLayout.HORIZONTAL }
+        root.addView(controls)
+        val status=text("",11f,false,muted).apply { gravity=Gravity.CENTER }
+        root.addView(status)
+        val board=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL }
+        root.addView(board)
+        val screen=root
+        val session=catalogSession
+        var day=0
+        var pageIndex=0
+        var version=0
+        var matches=emptyList<MatchCard>()
+        val zone=java.util.TimeZone.getTimeZone("America/Sao_Paulo")
+        fun render() {
+            board.removeAllViews()
+            val visible=matches.drop(pageIndex*8).take(8)
+            if(visible.isEmpty()) {
+                board.addView(premiumLineIcon("⚽"),LinearLayout.LayoutParams(-1,dp(80)))
+                board.addView(text("Nenhum confronto disponível",16f,true).apply { gravity=Gravity.CENTER })
+                board.addView(text("A programação depende dos dados da fonte. Consulte os canais esportivos.",12f,false,muted).apply { gravity=Gravity.CENTER })
+            }
+            visible.chunked(4).forEach { batch ->
+                val row=LinearLayout(this).apply { orientation=LinearLayout.HORIZONTAL }
+                batch.forEach { match ->
+                    val card=LinearLayout(this).apply {
+                        orientation=LinearLayout.VERTICAL; gravity=Gravity.CENTER
+                        setPadding(dp(4),dp(5),dp(4),dp(5))
+                        background=GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,intArrayOf(0xFF176E9A.toInt(),0xFF123F7D.toInt(),0xFF102A52.toInt())).apply { cornerRadius=dp(10).toFloat(); setStroke(dp(1),0xFF4296BD.toInt()) }
+                    }
+                    val teams=LinearLayout(this).apply { orientation=LinearLayout.HORIZONTAL; gravity=Gravity.CENTER_VERTICAL }
+                    fun team(name:String,logo:String):LinearLayout=LinearLayout(this).apply {
+                        orientation=LinearLayout.VERTICAL; gravity=Gravity.CENTER
+                        if(logo.startsWith("https://")) artwork(MediaEntry(name,"","","TV ao Vivo",artwork=logo),this,42)
+                        else addView(text("⚽",24f,true).apply { gravity=Gravity.CENTER },LinearLayout.LayoutParams(-1,dp(42)))
+                        addView(text(name,10f,true).apply { gravity=Gravity.CENTER; maxLines=2 })
+                    }
+                    teams.addView(team(match.home,match.homeLogo),LinearLayout.LayoutParams(0,-2,1f))
+                    teams.addView(text("X",13f,true),LinearLayout.LayoutParams(dp(15),-2))
+                    teams.addView(team(match.away,match.awayLogo),LinearLayout.LayoutParams(0,-2,1f))
+                    card.addView(teams)
+                    card.addView(text(match.league.ifBlank { "Futebol" },10f,false).apply { gravity=Gravity.CENTER; maxLines=1 })
+                    val hour=java.text.SimpleDateFormat("HH:mm",java.util.Locale("pt","BR")).apply { timeZone=zone }.format(java.util.Date(match.time*1000))
+                    card.addView(text(hour,23f,true).apply { gravity=Gravity.CENTER })
+                    card.addView(text(match.channel.ifBlank { "Transmissão não informada" },9f,false).apply { gravity=Gravity.CENTER; maxLines=2 })
+                    row.addView(card,LinearLayout.LayoutParams(0,dp(132),1f).apply { setMargins(dp(3),dp(3),dp(3),dp(3)) })
+                }
+                repeat(4-batch.size) { row.addView(View(this),LinearLayout.LayoutParams(0,1,1f)) }
+                board.addView(row)
+            }
+            if(matches.size>8) {
+                val pager=LinearLayout(this).apply { gravity=Gravity.CENTER; orientation=LinearLayout.HORIZONTAL }
+                pager.addView(proTile("Anterior",orange) { if(pageIndex>0) { pageIndex--; render() } },LinearLayout.LayoutParams(dp(95),dp(28)))
+                pager.addView(text("  ${pageIndex+1} / ${(matches.size+7)/8}  ",12f,true))
+                pager.addView(proTile("Próximo",orange) { if((pageIndex+1)*8<matches.size) { pageIndex++; render() } },LinearLayout.LayoutParams(dp(95),dp(28)))
+                board.addView(pager)
+            }
+        }
+        fun load() {
+            val token=++version
+            pageIndex=0; matches=emptyList(); board.removeAllViews()
+            val start=java.util.Calendar.getInstance(zone).apply { add(java.util.Calendar.DATE,day); set(java.util.Calendar.HOUR_OF_DAY,0); set(java.util.Calendar.MINUTE,0); set(java.util.Calendar.SECOND,0); set(java.util.Calendar.MILLISECOND,0) }
+            val from=start.timeInMillis/1000
+            val to=(start.clone() as java.util.Calendar).apply { add(java.util.Calendar.DATE,1) }.timeInMillis/1000
+            date.text=java.text.SimpleDateFormat("dd/MM/yyyy",java.util.Locale("pt","BR")).apply { timeZone=zone }.format(start.time)
+            status.text="Consultando confrontos • horário de Brasília"
+            val api=apiBase
+            val channels=filtered("Esportes").filter { !restricted(it) && it.streamId.isNotBlank() }.distinctBy { it.name.replace(Regex("(?i)\\s+(FHD|HD|SD|H265|4K)$"),"").lowercase() }.take(16)
+            bannerExecutor.execute {
+                val result=mutableListOf<MatchCard>()
+                val versus=Regex("(?i)\\s+(?:x|×|vs\\.?)\\s+")
+                if(api.isNotBlank()) for(channel in channels) {
+                    if(Thread.currentThread().isInterrupted) break
+                    try {
+                        val list=org.json.JSONObject(download("$api&action=get_short_epg&stream_id=${URLEncoder.encode(channel.streamId,"UTF-8")}&limit=40",3000,4000)).optJSONArray("epg_listings") ?: JSONArray()
+                        for(n in 0 until list.length()) {
+                            val event=list.optJSONObject(n) ?: continue
+                            val t=event.optString("start_timestamp").toLongOrNull() ?: continue
+                            if(t !in from until to) continue
+                            val raw=event.optString("title")
+                            val title=try { String(android.util.Base64.decode(raw,android.util.Base64.DEFAULT),Charsets.UTF_8).takeIf { it.isNotBlank() && !it.contains('�') && it.none { c->c.isISOControl() } } ?: raw } catch(_:Exception) { raw }
+                            if(adultLabelPattern.containsMatchIn(title.lowercase(java.util.Locale.ROOT))) continue
+                            val sides=title.split(versus,limit=2)
+                            if(sides.size==2 && sides.all { it.isNotBlank() && it.length<=100 }) result.add(MatchCard(sides[0].trim(),sides[1].trim(),"",t,channel.name))
+                        }
+                    } catch(_:Exception) {}
+                }
+                runOnUiThread {
+                    if(!isDestroyed && root===screen && session==catalogSession && token==version) {
+                        matches=result.sortedBy { it.time }.distinctBy { Triple(it.home.lowercase(),it.away.lowercase(),it.time) }
+                        status.text=if(matches.isEmpty()) "Fonte sem confrontos informados para esta data" else "Programação fornecida pelos canais • horário de Brasília"
+                        render()
+                    }
+                }
+            }
+        }
+        listOf("Ontem" to -1,"Hoje" to 0,"Amanhã" to 1).forEach { (label,value) ->
+            controls.addView(proTile(label,orange) { day=value; load() },LinearLayout.LayoutParams(0,dp(28),1f).apply { rightMargin=dp(3) })
+        }
+        controls.addView(proTile("Atualizar",orange) { load() },LinearLayout.LayoutParams(0,dp(28),1f))
+        load()
+    }
+
+    private fun sportsChannelGuide() {
         begin("Esportes")
         root.addView(text("AGENDA ESPORTIVA",22f,true,Color.WHITE))
         root.addView(text("Eventos e horários fornecidos pelos canais da sua lista.",13f,false,muted))
