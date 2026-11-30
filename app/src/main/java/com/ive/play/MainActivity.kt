@@ -1210,7 +1210,7 @@ class MainActivity : Activity() {
 
     private fun splitCatalog(page: String) {
         begin(page, menu = false, fixedPanel = true)
-        root.setPadding(dp(16), dp(6), dp(16), dp(8))
+        root.setPadding(dp(5), dp(2), dp(5), dp(3))
         val kind = if (page in listOf("Esportes", "Infantil")) "TV ao Vivo" else page
         val waiting = kind in pendingKinds && items.none { it.kind == kind }
         if (waiting) {
@@ -1223,18 +1223,18 @@ class MainActivity : Activity() {
         val searchRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
         root.removeView(search)
         premiumTopMenu(searchRow,page)
-        search.textSize = 12f
+        search.textSize = 10f
         search.setPadding(dp(10), 0, dp(10), 0)
         search.minHeight = 0
-        searchRow.addView(search, LinearLayout.LayoutParams(dp(135),dp(30)).apply { leftMargin=dp(8) })
+        searchRow.addView(search, LinearLayout.LayoutParams(dp(135),dp(26)).apply { leftMargin=dp(8) })
         val brandId=resources.getIdentifier("premium_logo","drawable",packageName)
-        if(brandId!=0) searchRow.addView(ImageView(this).apply { setImageResource(brandId); scaleType=ImageView.ScaleType.FIT_END; contentDescription="IVE PLAY PREMIUM" },LinearLayout.LayoutParams(dp(90),dp(34)))
+        if(brandId!=0) searchRow.addView(ImageView(this).apply { setImageResource(brandId); scaleType=ImageView.ScaleType.FIT_END; contentDescription="IVE PLAY PREMIUM" },LinearLayout.LayoutParams(dp(90),dp(29)))
         if(page == "Esportes") searchRow.addView(proTile("PROGRAMAÇÃO",orange) { sportsGuide() },LinearLayout.LayoutParams(dp(105),dp(32)))
-        root.addView(searchRow, LinearLayout.LayoutParams(-1, dp(36)).apply { bottomMargin = dp(4) })
+        root.addView(searchRow, LinearLayout.LayoutParams(-1, dp(30)).apply { bottomMargin = dp(2) })
         val columns = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         root.addView(columns, LinearLayout.LayoutParams(-1, 0, 1f))
         fun pane(weight: Float): LinearLayout {
-            val content = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(5),dp(5),dp(5),dp(5)) }
+            val content = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(3),dp(2),dp(3),dp(2)) }
             val scroll = ScrollView(this).apply {
                 addView(content, android.widget.FrameLayout.LayoutParams(-1, -2))
                 isFillViewport = true
@@ -1247,9 +1247,9 @@ class MainActivity : Activity() {
             return content
         }
         val gridMode = page in listOf("Filmes","Séries","Infantil")
-        val groups = pane(if(gridMode) 1.25f else 1.15f)
-        val titles = pane(if(gridMode) 3.75f else 1.35f)
-        val preview = if(gridMode) LinearLayout(this).apply { orientation = LinearLayout.VERTICAL } else pane(2.5f)
+        val groups = pane(if(gridMode) 1.05f else 0.95f)
+        val titles = pane(if(gridMode) 3.95f else 1.10f)
+        val preview = if(gridMode) LinearLayout(this).apply { orientation = LinearLayout.VERTICAL } else pane(2.95f)
         fun revealPreview() {
             if(gridMode && preview.parent == null) {
                 val scroll = ScrollView(this).apply { isFillViewport = true; addView(preview) }
@@ -1263,26 +1263,28 @@ class MainActivity : Activity() {
         var filterVersion = 0
         var selected: String? = null
         var request = 0
-        var limit = if(gridMode) 15 else 24
-        var groupLimit = 16
+        var limit = if(page=="Filmes") 24 else if(gridMode) 20 else 40
+        var groupLimit = 48
         var renderedCount = 0
         var groupCounts = emptyMap<String,Int>()
         fun cell(parent: LinearLayout, label: String, active: Boolean = false, action: () -> Unit) {
-            parent.addView(text(label,14f,true).apply {
-                setPadding(dp(10),dp(9),dp(10),dp(9))
-                background = android.graphics.drawable.StateListDrawable().apply { addState(intArrayOf(android.R.attr.state_focused), shape(Color.argb(160,90,20,25),5,Color.WHITE)); addState(intArrayOf(),shape(if(active) Color.argb(160,100,15,20) else Color.argb(48,80,80,85),5)) }
+            parent.addView(text(label,10.5f,false,if(active) orange else Color.WHITE).apply {
+                maxLines=1; ellipsize=android.text.TextUtils.TruncateAt.END
+                gravity=Gravity.CENTER_VERTICAL
+                setPadding(dp(5),dp(2),dp(5),dp(2))
+                background = android.graphics.drawable.StateListDrawable().apply { addState(intArrayOf(android.R.attr.state_focused), shape(Color.argb(160,90,20,25),5,Color.WHITE)); addState(intArrayOf(),shape(if(active) Color.argb(85,100,15,20) else Color.TRANSPARENT,3)) }
                 isFocusable = true
                 setOnClickListener { action() }
-            }, LinearLayout.LayoutParams(-1,-2).apply { bottomMargin = dp(6) })
+            }, LinearLayout.LayoutParams(-1,dp(24)).apply { bottomMargin = dp(1) })
         }
         fun start(entry: MediaEntry) {
             if(blocked(entry)) { toast("Conteúdo bloqueado pelo controle parental"); return }
             player?.release(); player = null
             preview.removeAllViews()
-            preview.addView(text(entry.name,18f,true,orange))
             val view = PlayerView(this).apply { useController = true; controllerShowTimeoutMs = 4000 }
             preview.addView(view, LinearLayout.LayoutParams(-1,dp(180)))
             view.post { if (view.isAttachedToWindow && view.width > 0) { view.layoutParams = view.layoutParams.apply { this.height = view.width * 9 / 16 } } }
+            preview.addView(text(entry.name,13f,true,Color.WHITE).apply { setPadding(0,dp(3),0,dp(3)) })
             try {
                 player = compatiblePlayer(view, entry)
                 history.remove(entry.url); history.add(0,entry.url)
@@ -1290,14 +1292,16 @@ class MainActivity : Activity() {
                 getPreferences(MODE_PRIVATE).edit().putString("history",history.joinToString("\n")).apply()
             } catch (_: Exception) { toast("Não foi possível reproduzir") }
             if (entry.description.isNotBlank()) preview.addView(text(entry.description,13f,false,muted))
-            cell(preview,"⛶ TELA CHEIA") { play(entry) }
-            channelGuide(entry,preview)
-            cell(preview,"ABRIR EM OUTRO PLAYER") { externalPlayer(entry) }
-            cell(preview,if(entry.url in favorites) "★ Remover favorito" else "☆ Favoritar") {
+            val controls=LinearLayout(this).apply { orientation=LinearLayout.HORIZONTAL }
+            preview.addView(controls)
+            controls.addView(proTile("Tela cheia",orange) { play(entry) }.apply { textSize=10f },LinearLayout.LayoutParams(0,dp(26),1f))
+            controls.addView(proTile("Player externo",orange) { externalPlayer(entry) }.apply { textSize=10f },LinearLayout.LayoutParams(0,dp(26),1f))
+            controls.addView(proTile(if(entry.url in favorites) "★ Favorito" else "☆ Favoritar",orange) {
                 if (!favorites.add(entry.url)) favorites.remove(entry.url)
                 getPreferences(MODE_PRIVATE).edit().putStringSet("favorites",favorites.toSet()).apply()
                 toast("Favoritos atualizados")
-            }
+            }.apply { textSize=10f },LinearLayout.LayoutParams(0,dp(26),1f))
+            channelGuide(entry,preview)
         }
         fun choose(entry: MediaEntry) {
             if(blocked(entry)) { toast("Conteúdo bloqueado pelo controle parental"); return }
@@ -1353,39 +1357,39 @@ class MainActivity : Activity() {
             if (!append) { titles.removeAllViews(); renderedCount = 0; (titles.parent as? ScrollView)?.scrollTo(0,0) }
             else if (titles.childCount > 0) titles.removeViewAt(titles.childCount - 1)
 
-            if (!append) titles.addView(text(if (page in listOf("TV ao Vivo", "Esportes")) "Canais (${results.size})" else "Títulos (${results.size})",16f,true,orange))
+            if (!append) titles.addView(text(if (page in listOf("TV ao Vivo", "Esportes")) "Canais (${results.size})" else "${selected ?: "Tudo"} (${results.size})",11f,false,Color.WHITE))
             var gridRow: LinearLayout? = null
             results.drop(renderedCount).take(visibleLimit - renderedCount).forEachIndexed { i, entry ->
                 val banner = LinearLayout(this).apply {
                     orientation = if(gridMode) LinearLayout.VERTICAL else LinearLayout.HORIZONTAL
                     gravity = Gravity.CENTER_VERTICAL
-                    setPadding(dp(5),dp(4),dp(5),dp(4))
+                    setPadding(dp(2),dp(1),dp(2),dp(1))
                     background = android.graphics.drawable.StateListDrawable().apply {
                         addState(intArrayOf(android.R.attr.state_focused),shape(Color.argb(175,90,20,25),5,orange))
-                        addState(intArrayOf(),shape(Color.argb(95,48,48,53),5))
+                        addState(intArrayOf(),shape(if(gridMode) Color.argb(160,38,36,39) else Color.TRANSPARENT,4))
                     }
                     isFocusable = true
                     setOnClickListener { choose(entry) }
                 }
                 if (validUrl(entry.artwork)) {
-                    if(gridMode) artwork(entry,banner,120) else {
+                    if(gridMode) artwork(entry,banner,if(page=="Filmes") 88 else 108) else {
                         val iconBox=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL; gravity=Gravity.CENTER }
-                        banner.addView(iconBox,LinearLayout.LayoutParams(dp(42),dp(40)).apply { rightMargin=dp(6) })
-                        artwork(entry,iconBox,40)
+                        banner.addView(iconBox,LinearLayout.LayoutParams(dp(25),dp(23)).apply { rightMargin=dp(3) })
+                        artwork(entry,iconBox,23)
                     }
                 }
-                else if(gridMode) banner.addView(text("▶",28f,true,orange).apply { gravity = Gravity.CENTER },LinearLayout.LayoutParams(-1,dp(120)))
-                banner.addView(text(entry.name,13f,true).apply { maxLines = 2; setPadding(0,dp(4),0,dp(4)) })
+                else if(gridMode) banner.addView(text("▶",28f,true,orange).apply { gravity = Gravity.CENTER },LinearLayout.LayoutParams(-1,dp(if(page=="Filmes") 88 else 108)))
+                banner.addView(text(entry.name,10f,false).apply { maxLines = 1; ellipsize=android.text.TextUtils.TruncateAt.END; setPadding(0,dp(1),0,dp(1)) })
                 if(gridMode) {
-                    if(i % 5 == 0) {
-                        gridRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; weightSum = 5f }
+                    if(i % (if(page=="Filmes") 8 else 5) == 0) {
+                        gridRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; weightSum = if(page=="Filmes") 8f else 5f }
                         titles.addView(gridRow,LinearLayout.LayoutParams(-1,-2))
                     }
-                    gridRow?.addView(banner,LinearLayout.LayoutParams(0,dp(160),1f).apply { rightMargin = dp(4); bottomMargin = dp(4) })
-                } else titles.addView(banner,LinearLayout.LayoutParams(-1,-2).apply { bottomMargin = dp(6) })
+                    gridRow?.addView(banner,LinearLayout.LayoutParams(0,dp(if(page=="Filmes") 108 else 128),1f).apply { rightMargin = dp(4); bottomMargin = dp(3) })
+                } else titles.addView(banner,LinearLayout.LayoutParams(-1,dp(25)).apply { bottomMargin = dp(1) })
             }
             renderedCount = minOf(visibleLimit, results.size)
-            if(results.size > visibleLimit) cell(titles,"Mostrar mais") { limit += if(gridMode) 20 else 24; renderTitles(true) }
+            if(results.size > visibleLimit) cell(titles,"Mostrar mais") { limit += if(page=="Filmes") 24 else if(page=="Filmes") 24 else if(gridMode) 20 else 40; renderTitles(true) }
             }
             if (group == null && q.isBlank()) showResults(source)
             else {
@@ -1398,22 +1402,23 @@ class MainActivity : Activity() {
         }
         fun renderGroups() {
             groups.removeAllViews()
-            groups.addView(text("Categorias",16f,true,orange))
-            cell(groups,"Todos (${source.size})",selected == null) { selected = null; limit = if(gridMode) 15 else 24; renderGroups(); renderTitles() }
+            if(gridMode) groups.addView(premiumLineIcon(if(page=="Filmes") "▤" else "▷"),LinearLayout.LayoutParams(-1,dp(52)))
+            groups.addView(text("Categorias",11f,false,Color.WHITE))
+            cell(groups,"Todos (${source.size})",selected == null) { selected = null; limit = if(page=="Filmes") 24 else if(gridMode) 20 else 40; renderGroups(); renderTitles() }
             if(page == "Infantil") groups.addView(text("Conteúdo infantil identificado pelas categorias da fonte. Confira a classificação indicativa.",11f,false,muted))
             groupNames.take(groupLimit).forEach { group ->
                 val label = if (group.isNotBlank() && group.all(Char::isDigit)) "Categoria $group" else group.ifBlank { "Outros" }
-                cell(groups,"$label (${groupCounts[group] ?: 0})",selected == group) { selected = group; limit = if(gridMode) 15 else 24; renderGroups(); renderTitles() }
+                cell(groups,"$label (${groupCounts[group] ?: 0})",selected == group) { selected = group; limit = if(page=="Filmes") 24 else if(gridMode) 20 else 40; renderGroups(); renderTitles() }
             }
             if(groupNames.size > groupLimit) cell(groups,"Mais categorias") { groupLimit += 32; renderGroups() }
         }
         if(!gridMode) {
-            preview.addView(text("▶",34f,true,muted).apply { gravity=Gravity.CENTER; background=shape(Color.BLACK,5) },LinearLayout.LayoutParams(-1,dp(130)))
+            preview.addView(text("▶",34f,true,muted).apply { gravity=Gravity.CENTER; background=shape(Color.BLACK,5) },LinearLayout.LayoutParams(-1,dp(160)))
             preview.addView(text("Selecione um canal",15f,true))
         }
         search.addTextChangedListener(object : TextWatcher {
             override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
-            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) { limit = if(gridMode) 15 else 24; renderTitles() }
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) { limit = if(page=="Filmes") 24 else if(gridMode) 20 else 40; renderTitles() }
             override fun afterTextChanged(s: Editable?) {}
         })
         if (waiting) return
