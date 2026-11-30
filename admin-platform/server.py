@@ -436,7 +436,16 @@ def update_app_catalog(ident):
 def config():
     with db() as c:
         row=c.execute("SELECT value FROM config WHERE key='portal_url'").fetchone()
-        response=jsonify(portal_url=row["value"] if row else os.environ.get("IVEPLAY_PORTAL_URL",""))
+        # Deployment metadata is trusted; never derive the public URL from request Host.
+        default_url=os.environ.get("IVEPLAY_PORTAL_URL") or os.environ.get("RENDER_EXTERNAL_URL","")
+        from urllib.parse import urlsplit
+        try:
+            parsed=urlsplit(default_url)
+            if parsed.scheme!="https" or not parsed.hostname or parsed.username or parsed.password or parsed.query or parsed.fragment or parsed.port not in (None,443):
+                default_url=""
+        except ValueError:
+            default_url=""
+        response=jsonify(portal_url=row["value"] if row else default_url.rstrip("/"))
         response.headers["Cache-Control"]="no-store"
         return response
 
