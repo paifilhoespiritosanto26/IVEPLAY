@@ -23,7 +23,7 @@ import kotlin.concurrent.thread
 class MainActivity : Activity() {
     private val bg = Color.rgb(9, 9, 12)
     private val panel = Color.rgb(25, 25, 29)
-    private val orange = Color.rgb(121, 245, 60)
+    private val orange = Color.rgb(255, 119, 0)
     private val muted = Color.rgb(175, 175, 185)
     private lateinit var root: LinearLayout
     private var player: ExoPlayer? = null
@@ -77,7 +77,7 @@ class MainActivity : Activity() {
         player = null
         previousPlayer?.pause()
         currentPage = page
-        val screenDirection = android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+        val screenDirection = if (page == "Login") android.content.pm.ActivityInfo.SCREEN_ORIENTATION_PORTRAIT else android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
         if (requestedOrientation != screenDirection) requestedOrientation = screenDirection
         root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -86,7 +86,9 @@ class MainActivity : Activity() {
         }
         root.setBackgroundColor(Color.TRANSPARENT)
         val backdrop = FrameLayout(this).apply { setBackgroundColor(bg) }
-        backdrop.addView(ImageView(this).apply {
+        if (page == "Login") {
+            backdrop.background = GradientDrawable(GradientDrawable.Orientation.TL_BR,intArrayOf(Color.rgb(35,9,26),Color.rgb(7,7,13),Color.rgb(32,10,48),Color.rgb(56,15,5)))
+        } else backdrop.addView(ImageView(this).apply {
             setImageResource(R.drawable.pro_background)
             scaleType = ImageView.ScaleType.CENTER_CROP
             alpha = if (page == "Início") 0.65f else 0.22f
@@ -124,7 +126,7 @@ class MainActivity : Activity() {
 
     private fun header(page: String) {
         val bar = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
-        bar.addView(ImageView(this).apply { setImageResource(R.drawable.pro_brand); scaleType = ImageView.ScaleType.FIT_CENTER; contentDescription = "IVEPLAY PRO — Início"; isFocusable = true; setOnClickListener { home() } },LinearLayout.LayoutParams(dp(76),dp(38)))
+        bar.addView(ImageView(this).apply { setImageResource(R.drawable.pro_brand); scaleType = ImageView.ScaleType.FIT_CENTER; contentDescription = "CRONOSPLAY — Início"; isFocusable = true; setOnClickListener { home() } },LinearLayout.LayoutParams(dp(76),dp(38)))
         listOf("INÍCIO" to "Início","AO VIVO" to "TV ao Vivo","FILMES" to "Filmes","SÉRIES" to "Séries","ESPORTES" to "Esportes","KIDS" to "Infantil").forEach { (label,destination) ->
             val tile = proTile(label,if(page == destination) orange else Color.rgb(43,55,59)) { if(page != destination) navigate(destination) }
             tile.textSize = 11f
@@ -156,8 +158,8 @@ class MainActivity : Activity() {
             setSingleLine(true)
             setPadding(dp(14), 0, dp(14), 0)
             background = android.graphics.drawable.StateListDrawable().apply {
-                addState(intArrayOf(android.R.attr.state_focused),shape(Color.rgb(30,55,34),10,Color.WHITE))
-                addState(intArrayOf(),shape(panel,10,orange))
+                addState(intArrayOf(android.R.attr.state_focused),shape(Color.rgb(49,20,34),14,Color.WHITE))
+                addState(intArrayOf(),shape(Color.rgb(12,12,19),14,orange))
             }
             if (password) inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD
         }
@@ -167,7 +169,7 @@ class MainActivity : Activity() {
 
     private fun showMenu() {
         begin("Menu", false)
-        root.addView(text("IVEPLAY PRO  •  MENU", 24f, true, orange))
+        root.addView(text("CRONOSPLAY  •  MENU", 24f, true, orange))
         gap(16)
         listOf("Início", "TV ao Vivo", "Filmes", "Séries", "Esportes", "Infantil", "Favoritos", "Histórico", "Buscar", "Configurações").forEach { page ->
             button(page, if (page == currentPage) orange else panel) { drawerOpen = false; navigate(page) }
@@ -209,7 +211,7 @@ class MainActivity : Activity() {
     private fun home() {
         begin("Início", false)
         val top = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
-        top.addView(ImageView(this).apply { setImageResource(R.drawable.pro_brand); scaleType = ImageView.ScaleType.FIT_START; contentDescription = "IVEPLAY PRO" },LinearLayout.LayoutParams(0,dp(38),1f))
+        top.addView(ImageView(this).apply { setImageResource(R.drawable.pro_brand); scaleType = ImageView.ScaleType.FIT_START; contentDescription = "CRONOSPLAY" },LinearLayout.LayoutParams(0,dp(38),1f))
         val clock = text(java.text.SimpleDateFormat("HH:mm  •  dd/MM/yyyy",java.util.Locale.getDefault()).format(java.util.Date()),12f,true)
         top.addView(clock)
         top.addView(proTile("⚙",orange) { settings() },LinearLayout.LayoutParams(dp(44),dp(36)).apply { leftMargin = dp(12) })
@@ -368,7 +370,7 @@ class MainActivity : Activity() {
     private fun settings() {
         begin("Configurações")
         val prefs = getPreferences(MODE_PRIVATE)
-        root.addView(text("PREFERÊNCIAS DO IVEPLAY PRO",20f,true,orange))
+        root.addView(text("PREFERÊNCIAS DO CRONOSPLAY",20f,true,orange))
         root.addView(text("Perfil: " + prefs.getString("profile_name","").orEmpty().ifBlank { "Padrão" } + "  •  Itens carregados: " + items.size,13f,false,muted))
         gap(8)
         val options = listOf(
@@ -575,20 +577,26 @@ class MainActivity : Activity() {
         val saved = savedLogin()
         if (auto && !m3u && saved?.optString(1) == "__M3U__") { xtreamLogin(true,true); return }
         begin("Login", false)
-        val brand = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER }
-        brand.addView(ImageView(this).apply { setImageResource(R.drawable.ive_launcher); scaleType = ImageView.ScaleType.FIT_CENTER },LinearLayout.LayoutParams(dp(64),dp(64)))
-        val brandText = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(10),0,0,0) }
-        brandText.addView(text("IVEPLAY PRO",28f,true,orange))
-        brandText.addView(text("Seu entretenimento em um só lugar",13f,false,muted))
-        brand.addView(brandText)
-        root.addView(brand)
-        gap(6)
+        val logoId = resources.getIdentifier("cronos_login_logo","drawable",packageName)
+        if (logoId != 0) root.addView(ImageView(this).apply { setImageResource(logoId); scaleType = ImageView.ScaleType.FIT_CENTER; contentDescription = "CRONOSPLAY — JEFF ENTRETENIMENTO" }, LinearLayout.LayoutParams(-1,dp(158)))
+        else {
+            root.addView(text("CRONOSPLAY",34f,true,orange).apply { gravity = Gravity.CENTER })
+            root.addView(text("JEFF ENTRETENIMENTO",15f,true,Color.WHITE).apply { gravity = Gravity.CENTER })
+        }
+        gap(10)
+        root.addView(text("Bem-vindo!",26f,true).apply { gravity = Gravity.CENTER })
+        root.addView(text("Conecte sua conta para acessar filmes, séries e canais.",13f,false,muted).apply { gravity = Gravity.CENTER })
+        gap(12)
         val tabs = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         tabs.addView(proTile(if (!m3u) "● XTREAM CODES" else "XTREAM CODES",if (!m3u) orange else muted) { if (m3u) xtreamLogin() },LinearLayout.LayoutParams(0,dp(38),1f).apply { rightMargin = dp(5) })
         tabs.addView(proTile(if (m3u) "● LISTA M3U" else "LISTA M3U",if (m3u) orange else muted) { if (!m3u) xtreamLogin(false,true) },LinearLayout.LayoutParams(0,dp(38),1f))
+        for (index in 0 until tabs.childCount) {
+            val active = (index == 1) == m3u
+            tabs.getChildAt(index).background = if (active) GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,intArrayOf(0xFFFFA000.toInt(),0xFFB52B00.toInt())).apply { cornerRadius = dp(14).toFloat(); setStroke(dp(1),0xFFFFD070.toInt()) } else shape(Color.rgb(13,13,20),14,orange)
+        }
         root.addView(tabs)
         gap(8)
-        val profile = field("Nome do perfil (opcional)")
+        val profile = field("Nome do perfil (opcional)").apply { visibility = View.GONE }
         val server = field(if (m3u) "URL da lista M3U" else "URL do servidor (HTTP ou HTTPS)")
         val user = field("Usuário")
         val pass = field("Senha",true)
@@ -698,6 +706,7 @@ class MainActivity : Activity() {
             }
         }
         val enter = root.getChildAt(root.childCount - 1)
+        enter.background = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,intArrayOf(0xFFFF9900.toInt(),0xFFE64100.toInt(),0xFFFF7800.toInt())).apply { cornerRadius = dp(20).toFloat(); setStroke(dp(2),0xFFFFC75A.toInt()) }
         if (items.isNotEmpty()) button("VOLTAR", panel) { settings() }
         root.addView(text("TV por aplicativo • Utilize somente listas autorizadas.",11f,false,muted).apply { gravity = Gravity.CENTER })
         if (auto && matching) enter.post { if (enter.isAttachedToWindow) enter.performClick() }
