@@ -39,6 +39,7 @@ async function refresh(){
  await catalog();
 }
 form("loginForm",async(d,f)=>{const out=await api("/api/login","POST",d);token=out.token;role=out.role;generation++;const logo={super_admin:"super-admin.png",ultra_master:"ultra-master.png",master_revenda:"master-revenda.png"}[role];if(logo){$("panelLogo").src="/static/logos/"+logo;$("panelLogo").hidden=false;}f.reset();$("roleTitle").textContent=titles[role]||"ADMIN";document.body.classList.toggle("master",role==="master_revenda");$("resellers").hidden=$("transfers").hidden=role==="master_revenda";$("subscriptions").hidden=$("appForm").hidden=role!=="super_admin";$("login").hidden=true;$("dashboard").hidden=false;await refresh();});
+form("claimForm",async(d,f)=>{await api("/api/clients/claim","POST",d);f.reset();await refresh();$("notice").textContent="Cliente vinculado com sucesso.";});
 form("panelForm",async(d,f)=>{await api("/api/panels","POST",{...d,days:Number(d.days)});f.reset();await refresh();});
 form("creditForm",async(d,f)=>{if(!confirm("Confirmar transferência?"))return;await api("/api/credits/transfer","POST",{...d,quantity:Number(d.quantity),request_id:requestId()});f.reset();await refresh();});
 form("subscriptionForm",async(d,f)=>{if(!confirm("Confirma recebimento da mensalidade?"))return;await api("/api/subscriptions/"+d.target,"POST",{monthly_price_cents:Number(d.monthly_price_cents),request_id:requestId()});f.reset();await refresh();});
