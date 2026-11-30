@@ -86,3 +86,19 @@ CREATE TABLE IF NOT EXISTS activation_sales (
  cost_cents INTEGER NOT NULL CHECK(cost_cents>=0),
  created_at INTEGER NOT NULL
 );
+
+CREATE TABLE IF NOT EXISTS app_catalog (
+ id TEXT PRIMARY KEY,
+ name TEXT NOT NULL,
+ version TEXT NOT NULL DEFAULT '',
+ download_url TEXT NOT NULL DEFAULT '',
+ downloader_code TEXT NOT NULL DEFAULT '',
+ published INTEGER NOT NULL DEFAULT 0 CHECK(published IN (0,1)),
+ updated_at INTEGER NOT NULL
+);
+INSERT OR IGNORE INTO app_catalog(id,name,updated_at) VALUES
+ ('original','IVEPLAY ORIGINAL',0),
+ ('premium','IVEPLAY PREMIUM',0),
+ ('pro','IVEPLAY PRO',0),
+ ('ultra_hd','IVEPLAY ULTRA HD',0),
+ ('cronosplay','CRONOSPLAY – JEFF ENTRETENIMENTO',0);
