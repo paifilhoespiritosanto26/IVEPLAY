@@ -114,6 +114,18 @@ class MainActivity : Activity() {
         }
     }
 
+    private fun settingsShortcut(): TextView = text("⚙ Ajustes",14f,true,Color.WHITE).apply {
+        gravity = Gravity.CENTER
+        contentDescription = "Configurações"
+        background = android.graphics.drawable.StateListDrawable().apply {
+            addState(intArrayOf(android.R.attr.state_focused), shape(Color.rgb(165,65,12),8,Color.WHITE))
+            addState(intArrayOf(), shape(panel,8,orange))
+        }
+        isFocusable = true
+        isClickable = true
+        setOnClickListener { drawerOpen=false; settings() }
+    }
+
     private fun header(page: String) {
         val compact = page in listOf("TV ao Vivo", "Filmes", "Séries", "Esportes", "Infantil")
         val barHeight = if (compact) 36 else 48
@@ -129,6 +141,7 @@ class MainActivity : Activity() {
             gravity = Gravity.CENTER
             setOnClickListener { catalog("Buscar") }
         }, LinearLayout.LayoutParams(dp(barHeight), dp(barHeight)))
+        if(page != "Configurações") bar.addView(settingsShortcut(),LinearLayout.LayoutParams(dp(104),dp(barHeight)).apply { leftMargin=dp(4) })
         root.addView(bar)
         if (page != "Início" && !compact) {
             root.addView(text(page, 24f, true).apply { setPadding(0, dp(10), 0, dp(12)) })
@@ -958,6 +971,7 @@ class MainActivity : Activity() {
         search.setPadding(dp(10), 0, dp(10), 0)
         search.minHeight = 0
         searchRow.addView(search, LinearLayout.LayoutParams(0, dp(32), 1.6f))
+        searchRow.addView(settingsShortcut(),LinearLayout.LayoutParams(dp(90),dp(36)).apply { leftMargin=dp(4) })
         root.addView(searchRow, LinearLayout.LayoutParams(-1, dp(40)).apply { bottomMargin = dp(4) })
         val columns = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         root.addView(columns, LinearLayout.LayoutParams(-1, 0, 1f))
