@@ -66,7 +66,8 @@ class MainActivity : Activity() {
     private fun toast(value: String) = Toast.makeText(this, value, Toast.LENGTH_LONG).show()
 
     private fun begin(page: String, menu: Boolean = true, fixedPanel: Boolean = false) {
-        if (fullScreenPlayback) {
+        if (fullscreenLayer != null) exitFullScreen()
+        else if (fullScreenPlayback) {
             fullScreenPlayback = false
             immersivePlayback(false)
         }
@@ -1192,9 +1193,22 @@ class MainActivity : Activity() {
     }
 
     override fun onDestroy() { epgExecutor.shutdownNow(); artExecutor.shutdownNow(); artCache.evictAll(); player?.release(); player = null; super.onDestroy() }
+    override fun dispatchKeyEvent(event: android.view.KeyEvent): Boolean {
+        if (event.keyCode == android.view.KeyEvent.KEYCODE_BACK && (fullscreenLayer != null || fullScreenPlayback)) {
+            if (event.action == android.view.KeyEvent.ACTION_UP && !event.isCanceled) onBackPressed()
+            return true
+        }
+        return super.dispatchKeyEvent(event)
+    }
+
     @Deprecated("Deprecated in Java")
     override fun onBackPressed() {
-        if(fullScreenPlayback && fullscreenLayer!=null) { exitFullScreen(); return }
+        if (fullscreenLayer != null) { exitFullScreen(); return }
+        if (fullScreenPlayback) {
+            fullScreenPlayback = false
+            immersivePlayback(false)
+            return
+        }
         if(currentPage!="Início") home() else super.onBackPressed()
     }
 }
