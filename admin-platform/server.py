@@ -185,6 +185,16 @@ def trial(ident):
         c.execute("UPDATE installations SET trial_started_at=?,expires_at=? WHERE id=?",(t,t+3*DAY,ident))
         return jsonify(license_state(c.execute("SELECT * FROM installations WHERE id=?",(ident,)).fetchone()))
 
+@app.post("/api/device/<ident>/claim-code")
+def make_claim_code(ident):
+    with db() as c:
+        r=device(c,ident)
+        if r["owner_id"] is not None or r["blocked"]: abort(409)
+        code=secrets.token_urlsafe(18)
+        expiry=now()+600
+        c.execute("INSERT INTO device_claim_codes VALUES(?,?,?) ON CONFLICT(installation_id) DO UPDATE SET code_hash=excluded.code_hash,expires_at=excluded.expires_at",(ident,digest(code),expiry))
+        return jsonify(claim_code=code,expires_at=expiry)
+
 @app.get("/api/clients")
 def clients():
     with db() as c:
@@ -198,10 +208,12 @@ def claim():
         a=actor(c)
         r=c.execute("SELECT * FROM installations WHERE app=? AND mac=?",(string(d,"app",32),string(d,"mac",17).upper())).fetchone()
         if not r: abort(404)
-        # Public MAC alone is not permission to take ownership.
-        proof=string(d,"device_key",128)
-        if not hmac.compare_digest(r["key_hash"],digest(proof)): abort(403)
-        if r["owner_id"] is not None and r["owner_id"]!=a["id"]: abort(409)
+        # A MAC is public; pairing requires a fresh, single-use code.
+        if r["owner_id"] is not None or r["blocked"]: abort(409)
+        proof=string(d,"claim_code",64)
+        pair=c.execute("SELECT * FROM device_claim_codes WHERE installation_id=?",(r["id"],)).fetchone()
+        if not pair or pair["expires_at"]<=now() or not hmac.compare_digest(pair["code_hash"],digest(proof)): abort(403)
+        c.execute("DELETE FROM device_claim_codes WHERE installation_id=?",(r["id"],))
         c.execute("UPDATE installations SET owner_id=? WHERE id=?",(a["id"],r["id"]))
         audit(c,a,"client.claim",r["id"])
         return jsonify(id=r["id"])
