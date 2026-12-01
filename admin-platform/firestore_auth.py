@@ -10,7 +10,7 @@ from werkzeug.security import generate_password_hash, check_password_hash
 class AuthError(Exception):
     pass
 
-from firestore_permissions import ROLES, can_create_panel, valid_parent, FOUNDER
+from firestore_permissions import ROLES, can_create_panel, valid_parent, FOUNDER, can_manage_panel
 SESSION_SECONDS = 8 * 3600
 
 def digest(value):
@@ -89,7 +89,7 @@ def login(client, username, password):
         account=account_chain(client,tx,ident,t)[ident]
         if not check_password_hash(account["password_hash"],password):
             raise AuthError("Invalid credentials")
-        tx.create(ref(client,"sessions",digest(token)),{"account_id":ident,"expires_at":t+SESSION_SECONDS})
+        tx.create(ref(client,"sessions",digest(token)),{"account_id":ident,"expires_at":t+SESSION_SECONDS,"session_epoch":account.get("session_epoch",0)})
         return {"token":token,"role":account["role"],"expires_in":SESSION_SECONDS}
     return apply(client.transaction())
 
@@ -100,7 +100,10 @@ def session_actor(client,tx,token,t):
     if not session or session.get("expires_at",0)<=t:
         raise AuthError("Expired session")
     ident=session["account_id"]
-    return ident,account_chain(client,tx,ident,t)[ident]
+    account=account_chain(client,tx,ident,t)[ident]
+    if session.get("session_epoch",0)!=account.get("session_epoch",0):
+        raise AuthError("Revoked session")
+    return ident,account
 
 def logout(client,token):
     if not isinstance(token,str) or not re.fullmatch(r"[A-Za-z0-9_-]{43}",token):
@@ -130,4 +133,50 @@ def create_panel(client, token, username, password, role, days):
         tx.create(ref(client,"accounts",ident),{"id":ident,"parent_id":actor_id,"username":username,"password_hash":password_hash,"role":role,"status":"active","expires_at":expiry,"created_at":t})
         tx.create(ref(client,"audit_events",uuid.uuid4().hex),{"actor_id":actor_id,"action":"panel.create","target_id":ident,"created_at":t})
         return {"id":ident,"expires_at":expiry}
+    return apply(client.transaction())
+
+def set_panel_status(client,token,target_id,status):
+    if not isinstance(target_id,str) or not re.fullmatch(r"[0-9a-f]{32}",target_id) or status not in ("active","blocked"):
+        raise AuthError("Invalid panel status")
+    t=int(time.time())
+    @firestore.transactional
+    def apply(tx):
+        actor_id,actor=session_actor(client,tx,token,t)
+        chain={}
+        key=target_id
+        child_role=None
+        while key:
+            if key in chain or len(chain)>=64:
+                raise AuthError("Invalid hierarchy")
+            row=ref(client,"accounts",key).get(transaction=tx).to_dict()
+            if not row or row.get("role") not in ROLES:
+                raise AuthError("Unknown panel")
+            if child_role is not None and not valid_parent(row["role"],child_role):
+                raise AuthError("Invalid hierarchy")
+            chain[key]=row
+            child_role=row["role"]
+            parent=row.get("parent_id")
+            if not parent:
+                if row["role"]!=FOUNDER:
+                    raise AuthError("Invalid root")
+                break
+            if row["role"]==FOUNDER:
+                raise AuthError("Invalid hierarchy")
+            key=parent
+        target=chain[target_id]
+        if not can_manage_panel(actor_id,actor["role"],target_id,target["role"],chain):
+            raise AuthError("Forbidden")
+        # Pending accounts must complete verification; blocking must not bypass it.
+        if target.get("status") not in ("active","blocked") or target.get("email_verified") is False:
+            raise AuthError("Pending verification")
+        # A subordinate may not undo a block imposed by its superior.
+        blocked_by=target.get("blocked_by")
+        if target.get("status")=="blocked" and blocked_by and blocked_by!=actor_id and actor["role"]!=FOUNDER:
+            if blocked_by not in chain or actor_id not in list(chain)[list(chain).index(blocked_by)+1:]:
+                raise AuthError("Block controlled by superior")
+        if target["status"]==status:
+            return {"ok":True,"status":status}
+        tx.update(ref(client,"accounts",target_id),{"status":status,"blocked_by":actor_id if status=="blocked" else None,"session_epoch":target.get("session_epoch",0)+1})
+        tx.create(ref(client,"audit_events",uuid.uuid4().hex),{"actor_id":actor_id,"action":"panel."+("block" if status=="blocked" else "unblock"),"target_id":target_id,"created_at":t})
+        return {"ok":True,"status":status}
     return apply(client.transaction())
