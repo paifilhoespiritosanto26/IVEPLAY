@@ -12,7 +12,7 @@ async function api(path,method="GET",data){
 }
 function previewTheme(){const hint=new URLSearchParams(location.search).get("panel");document.body.classList.toggle("master",hint==="master_revenda");document.body.classList.toggle("ultra",hint==="ultra_master");}
 previewTheme();
-function reset(){$("panelLogo").hidden=true;$("panelLogo").removeAttribute("src");generation++;token="";role="";$("dashboard").hidden=true;$("login").hidden=false;$("roleTitle").textContent="ADMIN";previewTheme();$("roleSubtitle").textContent="Central administrativa";}
+function reset(){if($("pixForm"))$("pixForm").reset();if($("pixStatus"))$("pixStatus").textContent="Consulte sua configuração de recebimento.";$("panelLogo").hidden=true;$("panelLogo").removeAttribute("src");generation++;token="";role="";$("dashboard").hidden=true;$("login").hidden=false;$("roleTitle").textContent="ADMIN";previewTheme();$("roleSubtitle").textContent="Central administrativa";}
 function element(tag,text,cls){const el=document.createElement(tag);if(text!==undefined)el.textContent=text;if(cls)el.className=cls;return el;}
 function action(label,fn){const b=element("button",label);b.type="button";b.addEventListener("click",()=>run(fn));return b;}
 async function run(fn){if(busy)return;busy=true;$("notice").textContent="";try{await fn();}catch(e){$("notice").textContent=e.message;}finally{busy=false;}}
@@ -46,6 +46,20 @@ async function showStoreQr(){
  d.addEventListener("close",()=>{URL.revokeObjectURL(objectUrl);d.remove();},{once:true});
  document.body.append(d);d.showModal();
 }
+async function loadPixSettings(){
+ const g=generation;
+ const f=$("pixForm");
+ if(!f)return;
+ f.reset();
+ try{
+  const p=await api("/api/storefront/pix-settings");
+  if(g!==generation)return;
+  if(p.key_type)f.elements.key_type.value=p.key_type;
+  f.elements.holder.value=p.holder||"";
+  f.elements.city.value=p.city||"";
+  $("pixStatus").textContent=p.configured?"Chave PIX de recebimento cadastrada.":"Nenhuma chave PIX de recebimento cadastrada.";
+ }catch(e){if(g===generation)$("pixStatus").textContent="Configuração de recebimento indisponível: "+e.message;}
+}
 async function loadStore(){
  const profile=await api("/api/storefront"), f=$("storeForm"), box=$("storeLink");
  f.reset();box.replaceChildren();
@@ -70,8 +84,15 @@ async function refresh(){
  $("portal").replaceChildren();if(config.portal_url&&config.portal_url.startsWith("https://")){const link=element("a",config.portal_url);link.href=config.portal_url;link.rel="noopener noreferrer";link.target="_blank";$("portal").append(link,action("Copiar",()=>copy(config.portal_url)));}else $("portal").textContent="Endereço ainda não configurado.";
  await catalog();
  await loadStore();
+ await loadPixSettings();
 }
 form("loginForm",async(d,f)=>{const out=await api("/api/login","POST",d);token=out.token;role=out.role;generation++;const logo={super_admin:"super-admin.png",chef_master:"super-admin.png",ultra_master:"ultra-master.png",master_revenda:"master-revenda.png"}[role];if(logo){$("panelLogo").src="/static/logos/"+logo;$("panelLogo").hidden=false;}f.reset();$("roleTitle").textContent=titles[role]||"ADMIN";document.body.classList.toggle("master",role==="master_revenda");document.body.classList.toggle("ultra",role==="ultra_master");$("roleSubtitle").textContent=role==="super_admin"?"Controle geral da plataforma":role==="chef_master"?"Administração da própria rede":role==="ultra_master"?"Painel de revenda":"Painel do revendedor";for(const a of document.querySelectorAll("[data-roles]"))a.hidden=!a.dataset.roles.split(" ").includes(role)&&!(role==="chef_master"&&["#resellers","#transfers"].includes(a.getAttribute("href")));$("resellers").hidden=$("transfers").hidden=role==="master_revenda";const roleSelect=$("panelForm").elements.role;roleSelect.replaceChildren();for(const key of (role==="super_admin"?["chef_master","ultra_master","master_revenda"]:role==="chef_master"?["ultra_master","master_revenda"]:role==="ultra_master"?["master_revenda"]:[])){const opt=element("option",titles[key]);opt.value=key;roleSelect.append(opt);}$("subscriptions").hidden=$("appForm").hidden=role!=="super_admin";$("login").hidden=true;$("dashboard").hidden=false;await refresh();});
+if($("pixForm"))form("pixForm",async(d,f)=>{
+ await api("/api/storefront/pix-settings","PUT",{key_type:d.key_type,key:d.key.trim(),holder:d.holder.trim(),city:d.city.trim()});
+ f.elements.key.value="";
+ await loadPixSettings();
+ $("notice").textContent="Chave PIX de recebimento salva.";
+});
 form("storeForm",async(d,f)=>{const cents=Math.round(Number(d.price)*100);if(!Number.isSafeInteger(cents)||cents<1)throw Error("Preço inválido.");await api("/api/storefront","PUT",{display_name:d.display_name,annual_price_cents:cents,enabled:f.elements.enabled.checked});await loadStore();$("notice").textContent="Configuração comercial salva.";});
 form("portalForm",async(d)=>{if(!confirm("Atualizar o endereço oficial de ativação para todos os painéis?"))return;await api("/api/admin/config","PUT",d);await refresh();$("notice").textContent="Endereço oficial atualizado.";});
 form("claimForm",async(d,f)=>{await api("/api/clients/claim","POST",d);f.reset();await refresh();$("notice").textContent="Cliente vinculado com sucesso.";});
