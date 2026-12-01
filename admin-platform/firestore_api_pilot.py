@@ -2,6 +2,8 @@
 import os
 import re
 import time
+import uuid
+from urllib.parse import urlsplit
 from flask import Flask, request, jsonify
 from google.cloud import firestore
 import firestore_auth as auth
@@ -203,6 +205,25 @@ def create_app(client):
             d=auth.ref(client,"config","portal_url").get(transaction=tx).to_dict() or {}
             return {"portal_url":d.get("value","")}
         return scoped_read(read)
+    @app.put("/api/admin/config")
+    def config_save():
+        session=token()
+        value=body().get("portal_url")
+        if not isinstance(value,str) or not value or len(value)>2048 or any(c.isspace() or ord(c)<32 for c in value):
+            raise ValueError("Invalid portal URL")
+        parsed=urlsplit(value)
+        if parsed.scheme!="https" or not parsed.hostname or parsed.username or parsed.password or parsed.fragment:
+            raise ValueError("HTTPS URL required")
+        t=int(time.time())
+        @firestore.transactional
+        def write(tx):
+            ident,actor=auth.session_actor(client,tx,session,t)
+            if actor["role"]!="super_admin":
+                raise auth.AuthError("Founder only")
+            tx.set(auth.ref(client,"config","portal_url"),{"value":value,"updated_at":t})
+            tx.create(auth.ref(client,"audit_events",uuid.uuid4().hex),{"actor_id":ident,"action":"portal.configure","target_id":"portal_url","created_at":t})
+            return {"portal_url":value}
+        return jsonify(write(client.transaction()))
     @app.get("/admin")
     def admin_page():
         return app.send_static_file("admin.html")
