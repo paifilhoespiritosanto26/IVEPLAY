@@ -75,9 +75,10 @@ class MainActivity : Activity() {
         }
         artworkGeneration++
         artExecutor.queue.clear()
+        saveResumeAndDetach()
         val previousPlayer = player
         player = null
-        previousPlayer?.pause()
+        previousPlayer?.release()
         currentPage = page
         val screenDirection = android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
         if (requestedOrientation != screenDirection) requestedOrientation = screenDirection
@@ -232,6 +233,116 @@ class MainActivity : Activity() {
             setOnClickListener { action() }
         }
 
+    private data class ResumeItem(val entry: MediaEntry, val position: Long, val duration: Long)
+    private val resumeHandler = android.os.Handler(android.os.Looper.getMainLooper())
+    private var resumeSave: (() -> Unit)? = null
+    private val resumeTick = object : Runnable {
+        override fun run() {
+            resumeSave?.invoke()
+            resumeHandler.postDelayed(this, 10000L)
+        }
+    }
+    private fun resumeScope(): String? {
+        val login = savedLogin() ?: return null
+        return java.security.MessageDigest.getInstance("SHA-256")
+            .digest(login.toString().toByteArray(Charsets.UTF_8))
+            .joinToString("") { "%02x".format(it.toInt() and 255) }
+    }
+    private fun resumeItems(scope: String): MutableList<ResumeItem> = try {
+        val prefs = getPreferences(MODE_PRIVATE)
+        val raw = android.util.Base64.decode(prefs.getString("resume_"+scope,"").orEmpty(),android.util.Base64.NO_WRAP)
+        val cipher = javax.crypto.Cipher.getInstance("AES/GCM/NoPadding")
+        cipher.init(javax.crypto.Cipher.DECRYPT_MODE,loginKey(),javax.crypto.spec.GCMParameterSpec(128,raw.copyOfRange(0,12)))
+        val array = JSONArray(String(cipher.doFinal(raw.copyOfRange(12,raw.size)),Charsets.UTF_8))
+        (0 until array.length()).map { i ->
+            val a = array.getJSONArray(i)
+            ResumeItem(MediaEntry(a.getString(0),a.getString(1),a.getString(2),a.getString(3),a.getString(4),a.getString(5),a.getString(6),a.getString(7)),a.getLong(8),a.getLong(9))
+        }.toMutableList()
+    } catch (_: Exception) { mutableListOf() }
+    private fun writeResume(scope: String, entries: List<ResumeItem>) {
+        try {
+            val array = JSONArray()
+            entries.take(40).forEach { item ->
+                val e = item.entry
+                array.put(JSONArray().put(e.name).put(e.url).put(e.group).put(e.kind).put(e.seriesId).put(e.streamId).put(e.artwork).put(e.description).put(item.position).put(item.duration))
+            }
+            val cipher = javax.crypto.Cipher.getInstance("AES/GCM/NoPadding")
+            cipher.init(javax.crypto.Cipher.ENCRYPT_MODE,loginKey())
+            val encrypted = cipher.iv + cipher.doFinal(array.toString().toByteArray(Charsets.UTF_8))
+            getPreferences(MODE_PRIVATE).edit().putString("resume_"+scope,android.util.Base64.encodeToString(encrypted,android.util.Base64.NO_WRAP)).apply()
+        } catch (_: Exception) {}
+    }
+    private fun saveResumeAndDetach() {
+        resumeSave?.invoke()
+        resumeSave = null
+        resumeHandler.removeCallbacks(resumeTick)
+    }
+    private fun attachResume(engine: ExoPlayer, entry: MediaEntry) {
+        if (entry.kind !in listOf("Filmes","Séries")) return
+        val scope = resumeScope() ?: return
+        val previous = resumeItems(scope).firstOrNull { it.entry.url == entry.url }
+        if (previous != null) engine.seekTo(previous.position)
+        var last = previous?.position ?: -1L
+        var finished = false
+        resumeSave = save@{
+            if (finished || player !== engine || engine.duration <= 0 || !engine.isCurrentMediaItemSeekable) return@save
+            val pos = engine.currentPosition
+            val total = engine.duration
+            val ended = engine.playbackState == androidx.media3.common.Player.STATE_ENDED || (pos >= total - 30000L && pos >= total * 95 / 100)
+            if (!ended && (pos < 5000L || pos == last)) return@save
+            val entries = resumeItems(scope)
+            entries.removeAll { it.entry.url == entry.url }
+            if (!ended) entries.add(0,ResumeItem(entry,pos,total))
+            writeResume(scope,entries)
+            last = pos
+            finished = ended
+        }
+        engine.addListener(object : androidx.media3.common.Player.Listener {
+            override fun onPlaybackStateChanged(state: Int) {
+                if (state == androidx.media3.common.Player.STATE_ENDED && player === engine) resumeSave?.invoke()
+            }
+            override fun onIsPlayingChanged(isPlaying: Boolean) {
+                if (!isPlaying && player === engine) resumeSave?.invoke()
+            }
+        })
+        resumeHandler.removeCallbacks(resumeTick)
+        resumeHandler.postDelayed(resumeTick,10000L)
+    }
+    private var resumeHomeSection: LinearLayout? = null
+    private fun resumeSection(parent: LinearLayout) {
+        val scope = resumeScope() ?: return
+        val entries = resumeItems(scope).filter { !blocked(it.entry) && !restricted(it.entry) }
+        if (entries.isEmpty()) return
+        parent.addView(text("Continuar assistindo",16f,true))
+        val line = LinearLayout(this).apply { orientation=LinearLayout.HORIZONTAL }
+        entries.forEach { saved ->
+            val entry = saved.entry
+            val tile = LinearLayout(this).apply {
+                orientation=LinearLayout.VERTICAL
+                background=shape(panel,10,orange)
+                setPadding(dp(5),dp(5),dp(5),dp(5))
+                isFocusable=true
+                setOnClickListener { play(entry) }
+                setOnLongClickListener {
+                    android.app.AlertDialog.Builder(this@MainActivity).setMessage("Remover da lista Continuar assistindo?")
+                        .setNegativeButton("Cancelar",null).setPositiveButton("Remover") { _,_ ->
+                            writeResume(scope,resumeItems(scope).filter { it.entry.url != entry.url }); home()
+                        }.show()
+                    true
+                }
+            }
+            artwork(entry,tile,76)
+            tile.addView(text(entry.name,12f,true).apply { maxLines=2 })
+            tile.addView(text(entry.kind+" • "+(saved.position/60000)+" min",11f,false,muted))
+            tile.addView(ProgressBar(this,null,android.R.attr.progressBarStyleHorizontal).apply {
+                max=100; progress=(saved.position*100/saved.duration.coerceAtLeast(1)).toInt().coerceIn(0,100)
+                progressTintList=ColorStateList.valueOf(orange)
+            })
+            line.addView(tile,LinearLayout.LayoutParams(dp(150),-2).apply { rightMargin=dp(6) })
+        }
+        parent.addView(HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled=false; addView(line) })
+    }
+
     private fun home() {
         begin("Início", false, true)
         val shell = root
@@ -305,6 +416,10 @@ class MainActivity : Activity() {
             shortcuts.addView(proTile(page,orange) { navigate(page) },LinearLayout.LayoutParams(0,dp(38),1f).apply { rightMargin=dp(4) })
         }
         root.addView(shortcuts)
+        val resumeArea = LinearLayout(this).apply { orientation=LinearLayout.VERTICAL }
+        resumeHomeSection = resumeArea
+        root.addView(resumeArea)
+        resumeSection(resumeArea)
         homeHighlights=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL }
         root.addView(homeHighlights)
         refreshHomeHighlights()
@@ -417,7 +532,7 @@ class MainActivity : Activity() {
                 if(pin.length !in 4..8 || !pin.all { it.isDigit() } || pin != confirmation.text.toString()) { toast("Informe e confirme um PIN de 4 a 8 dígitos"); return@setOnClickListener }
                 val salt = ByteArray(16).apply { java.security.SecureRandom().nextBytes(this) }
                 prefs.edit().putString("parental_salt",android.util.Base64.encodeToString(salt,android.util.Base64.NO_WRAP)).putString("parental_hash",pinHash(pin,salt)).apply()
-                preparedCatalogs.clear(); player?.release(); player = null
+                preparedCatalogs.clear(); saveResumeAndDetach(); player?.release(); player = null
                 dialog.dismiss(); settings(); toast("Controle parental ativado")
             }
             if(enabled) dialog.getButton(android.app.AlertDialog.BUTTON_NEUTRAL).setOnClickListener {
@@ -1402,7 +1517,7 @@ class MainActivity : Activity() {
         }
         fun start(entry: MediaEntry) {
             if(blocked(entry)) { toast("Conteúdo bloqueado pelo controle parental"); return }
-            player?.release(); player = null
+            saveResumeAndDetach(); player?.release(); player = null
             preview.removeAllViews()
             preview.addView(text(entry.name,18f,true,orange))
             val view = PlayerView(this).apply { useController = true; controllerShowTimeoutMs = 4000 }
@@ -1432,7 +1547,7 @@ class MainActivity : Activity() {
             revealPreview()
             val token = ++request
             if (entry.url.isNotBlank()) { start(entry); return }
-            player?.release(); player = null
+            saveResumeAndDetach(); player?.release(); player = null
             preview.removeAllViews()
             preview.addView(text("Carregando temporadas...",16f,true,orange))
             val api = apiBase
@@ -1462,7 +1577,7 @@ class MainActivity : Activity() {
                                         val eid=ep.optString("id")
                                         if(eid.isBlank()) return@mapNotNull null
                                         val ext=ep.optString("container_extension","mp4").ifBlank { "mp4" }
-                                        MediaEntry(ep.optString("title","Episódio ${i+1}"),"$host/series/$credentials/$eid.$ext",entry.group,"Séries")
+                                        MediaEntry(entry.name+" • T"+number+" • "+ep.optString("title","Episódio ${i+1}"),"$host/series/$credentials/$eid.$ext",entry.group,"Séries",seriesId=entry.seriesId,streamId=eid,artwork=entry.artwork)
                                     }
                                 }
                                 val queue=seasons.flatMap { seasonEntries(it) }
@@ -1753,6 +1868,7 @@ class MainActivity : Activity() {
             }
         })
         engine.setMediaItem(MediaItem.fromUri(entry.url))
+        attachResume(engine,entry)
         engine.prepare()
         engine.playWhenReady = prefs.getBoolean("player_autoplay",true)
         handler.postDelayed(checkVideo, 20000L)
@@ -1850,6 +1966,7 @@ class MainActivity : Activity() {
 
     private fun exitFullScreen() {
         val layer=fullscreenLayer ?: return
+        resumeSave?.invoke()
         val engine=player
         val view=fullscreenView
         val preview=fullscreenPreview
@@ -1857,6 +1974,7 @@ class MainActivity : Activity() {
             androidx.media3.ui.PlayerView.switchTargetView(engine,view,preview)
         } else {
             view?.player=null
+            saveResumeAndDetach()
             engine?.release()
             player=null
         }
@@ -1868,6 +1986,7 @@ class MainActivity : Activity() {
         fullscreenLayer=null; fullscreenView=null; fullscreenPreview=null
         fullscreenPreviousFocus?.let { if(it.isAttachedToWindow) it.requestFocus() }
         fullscreenPreviousFocus=null
+        if (currentPage == "Início" && preview == null) resumeHomeSection?.let { it.removeAllViews(); resumeSection(it) }
     }
 
     private fun play(entry: MediaEntry) {
@@ -1888,6 +2007,7 @@ class MainActivity : Activity() {
         fullscreenPreview = if(reuse) previewBefore else null
         if(!reuse) {
             previewBefore?.player = null
+            saveResumeAndDetach()
             engineBefore?.release()
             player = null
         }
@@ -1949,7 +2069,9 @@ class MainActivity : Activity() {
         } catch (e: Exception) { toast("Não foi possível iniciar a reprodução") }
     }
 
-    override fun onDestroy() { epgExecutor.shutdownNow(); artExecutor.shutdownNow(); artCache.evictAll(); player?.release(); player = null; super.onDestroy() }
+    override fun onPause() { resumeSave?.invoke(); super.onPause() }
+    override fun onStop() { resumeSave?.invoke(); super.onStop() }
+    override fun onDestroy() { epgExecutor.shutdownNow(); artExecutor.shutdownNow(); artCache.evictAll(); saveResumeAndDetach(); player?.release(); player = null; super.onDestroy() }
 
     @Deprecated("Deprecated in Java")
     override fun onBackPressed() {
