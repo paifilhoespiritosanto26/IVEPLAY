@@ -287,6 +287,21 @@ def create_app(client):
         response=jsonify(write(client.transaction()))
         response.headers["Cache-Control"]="no-store"
         return response
+    @app.get("/api/storefront/pix-preview")
+    def pix_preview():
+        # Authenticated format preview only. Never produce a payable code in the pilot.
+        from firestore_pix import build_pix
+        def read(tx,ident,actor):
+            row=auth.ref(client,"seller_profiles",ident).get(transaction=tx).to_dict() or {}
+            settings=auth.ref(client,"seller_pix_settings",ident).get(transaction=tx).to_dict() or {}
+            if not settings.get("key") or row.get("enabled") is not True:
+                raise ValueError("Configure PIX and publish the offer first")
+            # Validate actual stored configuration without returning the key or payload.
+            build_pix(settings["key"],settings["holder"],settings["city"],row["annual_price_cents"])
+            return {"format_valid":True,"amount_cents":row["annual_price_cents"],"payment_available":False,"mode":"preview"}
+        response=scoped_read(read)
+        response.headers["Cache-Control"]="no-store"
+        return response
     @app.get("/api/storefront/<public_id>")
     def storefront_public(public_id):
         if not re.fullmatch(r"[A-Za-z0-9_-]{24}",public_id):
