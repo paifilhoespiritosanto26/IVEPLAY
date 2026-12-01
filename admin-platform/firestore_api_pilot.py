@@ -3,6 +3,7 @@ import os
 import re
 import time
 import uuid
+import secrets
 from urllib.parse import urlsplit
 from flask import Flask, request, jsonify
 from google.cloud import firestore
@@ -224,6 +225,61 @@ def create_app(client):
             tx.create(auth.ref(client,"audit_events",uuid.uuid4().hex),{"actor_id":ident,"action":"portal.configure","target_id":"portal_url","created_at":t})
             return {"portal_url":value}
         return jsonify(write(client.transaction()))
+    @app.get("/api/storefront")
+    def storefront_self():
+        return scoped_read(lambda tx,ident,actor: auth.ref(client,"seller_profiles",ident).get(transaction=tx).to_dict())
+    @app.put("/api/storefront")
+    def storefront_save():
+        d=body()
+        name=d.get("display_name")
+        price=d.get("annual_price_cents")
+        enabled=d.get("enabled")
+        if not isinstance(name,str) or not 1<=len(name.strip())<=100 or type(price) is not int or not 1<=price<=10000000 or type(enabled) is not bool:
+            raise ValueError("Invalid storefront")
+        session=token()
+        t=int(time.time())
+        candidate=secrets.token_urlsafe(18)
+        @firestore.transactional
+        def write(tx):
+            ident,_=auth.session_actor(client,tx,session,t)
+            doc=auth.ref(client,"seller_profiles",ident)
+            old=doc.get(transaction=tx).to_dict() or {}
+            public_id=old.get("public_id") or candidate
+            index=auth.ref(client,"storefront_ids",public_id)
+            existing=index.get(transaction=tx).to_dict()
+            if existing and existing.get("seller_id")!=ident:
+                raise ValueError("Public identifier collision; retry")
+            row={"public_id":public_id,"display_name":name.strip(),"annual_price_cents":price,"enabled":enabled,"updated_at":t}
+            if not existing:
+                tx.create(index,{"seller_id":ident})
+            tx.set(doc,row)
+            tx.create(auth.ref(client,"audit_events",uuid.uuid4().hex),{"actor_id":ident,"action":"storefront.update","target_id":ident,"created_at":t})
+            return row
+        return jsonify(write(client.transaction()))
+    @app.get("/api/storefront/<public_id>")
+    def storefront_public(public_id):
+        if not re.fullmatch(r"[A-Za-z0-9_-]{24}",public_id):
+            raise ValueError("Invalid storefront")
+        @firestore.transactional
+        def read(tx):
+            index=auth.ref(client,"storefront_ids",public_id).get(transaction=tx).to_dict()
+            if not index:
+                return None
+            ident=index["seller_id"]
+            auth.account_chain(client,tx,ident,int(time.time()))
+            row=auth.ref(client,"seller_profiles",ident).get(transaction=tx).to_dict()
+            if not row or row.get("public_id")!=public_id or row.get("enabled") is not True:
+                return None
+            return {"display_name":row["display_name"],"annual_price_cents":row["annual_price_cents"],"duration_days":365,"payment_available":False}
+        result=read(client.transaction())
+        return (jsonify(result),200) if result else (jsonify(error="Offer unavailable"),404)
+    @app.get("/venda/<public_id>")
+    def storefront_page(public_id):
+        if not re.fullmatch(r"[A-Za-z0-9_-]{24}",public_id):
+            return jsonify(error="Offer unavailable"),404
+        response=app.send_static_file("storefront.html")
+        response.headers["Cache-Control"]="no-store"
+        return response
     @app.get("/admin")
     def admin_page():
         return app.send_static_file("admin.html")
