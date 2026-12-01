@@ -256,6 +256,37 @@ def create_app(client):
             tx.create(auth.ref(client,"audit_events",uuid.uuid4().hex),{"actor_id":ident,"action":"storefront.update","target_id":ident,"created_at":t})
             return row
         return jsonify(write(client.transaction()))
+    @app.get("/api/storefront/pix-settings")
+    def pix_settings():
+        def read(tx,ident,actor):
+            row=auth.ref(client,"seller_pix_settings",ident).get(transaction=tx).to_dict() or {}
+            return {"configured":bool(row.get("key")), "key_type":row.get("key_type",""), "holder":row.get("holder",""), "city":row.get("city","")}
+        response=scoped_read(read)
+        response.headers["Cache-Control"]="no-store"
+        return response
+    @app.put("/api/storefront/pix-settings")
+    def pix_settings_save():
+        session=token()
+        d=body()
+        kind=d.get("key_type")
+        key=d.get("key")
+        holder=d.get("holder")
+        city=d.get("city")
+        patterns={"cpf":r"[0-9]{11}","cnpj":r"[0-9]{14}","phone":r"\+55[0-9]{10,11}","email":r"[^\s@]+@[^\s@]+\.[^\s@]+","random":r"[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}"}
+        if not isinstance(kind,str) or kind not in patterns or not isinstance(key,str) or len(key)>77 or not re.fullmatch(patterns[kind],key):
+            raise ValueError("Invalid PIX key format")
+        if not all(isinstance(v,str) and 1<=len(v.strip())<=limit and not any(ord(ch)<32 for ch in v) for v,limit in ((holder,25),(city,15))):
+            raise ValueError("Invalid recipient")
+        t=int(time.time())
+        @firestore.transactional
+        def write(tx):
+            ident,_=auth.session_actor(client,tx,session,t)
+            tx.set(auth.ref(client,"seller_pix_settings",ident),{"key_type":kind,"key":key,"holder":holder.strip(),"city":city.strip(),"updated_at":t})
+            tx.create(auth.ref(client,"audit_events",uuid.uuid4().hex),{"actor_id":ident,"action":"storefront.pix_settings.update","target_id":ident,"created_at":t})
+            return {"configured":True,"key_type":kind,"holder":holder.strip(),"city":city.strip()}
+        response=jsonify(write(client.transaction()))
+        response.headers["Cache-Control"]="no-store"
+        return response
     @app.get("/api/storefront/<public_id>")
     def storefront_public(public_id):
         if not re.fullmatch(r"[A-Za-z0-9_-]{24}",public_id):
