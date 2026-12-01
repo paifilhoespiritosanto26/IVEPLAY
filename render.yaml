@@ -1,0 +1,22 @@
+services:
+  - type: web
+    name: iveplay-ativacao
+    runtime: docker
+    plan: starter
+    branch: iveplay-admin-master
+    rootDir: admin-platform
+    dockerfilePath: ./Dockerfile
+    dockerContext: .
+    healthCheckPath: /health
+    autoDeployTrigger: off
+    envVars:
+      - key: IVEPLAY_ADMIN_USER
+        value: admin
+      - key: IVEPLAY_ADMIN_PASSWORD
+        sync: false
+      - key: IVEPLAY_DB
+        value: /data/iveplay.sqlite
+    disk:
+      name: iveplay-data
+      mountPath: /data
+      sizeGB: 5
