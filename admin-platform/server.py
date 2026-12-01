@@ -2,7 +2,7 @@
 import os, time, sqlite3, secrets, hashlib, hmac, re, uuid
 from pathlib import Path
 from contextlib import contextmanager
-from flask import Flask, request, jsonify, abort
+from flask import Flask, request, jsonify, abort, Response
 from werkzeug.security import generate_password_hash, check_password_hash
 
 app = Flask(__name__)
@@ -403,6 +403,41 @@ def catalog_item(c,r):
     ]
     return item
 
+@app.get("/api/gallery/image/<ident>")
+def gallery_image(ident):
+    if not re.fullmatch(r"[0-9a-f]{32}",ident): abort(404)
+    with db() as c:
+        row=c.execute("SELECT image FROM gallery_images WHERE id=?",(ident,)).fetchone()
+        if not row: abort(404)
+        return Response(row["image"],mimetype="image/webp",headers={"Cache-Control":"public, max-age=31536000, immutable","X-Content-Type-Options":"nosniff"})
+
+@app.post("/api/admin/apps/<ident>/gallery/upload")
+def upload_gallery(ident):
+    from PIL import Image, ImageOps, UnidentifiedImageError
+    from io import BytesIO
+    request.max_content_length=8*1024*1024
+    with db() as c:
+        a=actor(c)
+        if a["role"]!="super_admin": abort(403)
+        if not c.execute("SELECT 1 FROM app_catalog WHERE id=?",(ident,)).fetchone(): abort(404)
+    f=request.files.get("image")
+    if not f: abort(400)
+    try:
+        with Image.open(f.stream) as im:
+            if im.format not in ("JPEG","PNG","WEBP") or im.width*im.height>16000000: abort(400)
+            im=ImageOps.exif_transpose(im).convert("RGB")
+            im.thumbnail((1920,1080))
+            out=BytesIO()
+            im.save(out,format="WEBP",quality=88)
+    except (OSError, ValueError, Image.DecompressionBombError): abort(400)
+    key=uid()
+    with db() as c:
+        a=actor(c)
+        if a["role"]!="super_admin": abort(403)
+        c.execute("INSERT INTO gallery_images VALUES(?,?,?)",(key,ident,out.getvalue()))
+        audit(c,a,"app.gallery.upload",ident)
+    return jsonify(url="/api/gallery/image/"+key),201
+
 @app.put("/api/admin/apps/<ident>/gallery")
 def update_gallery(ident):
     import json
@@ -421,7 +456,9 @@ def update_gallery(ident):
             label=string(item,"label",80)
             if any(ord(ch)<33 or ord(ch)==127 for ch in url) or chr(92) in url: abort(400)
             local=re.fullmatch(r"/static/screenshots/[a-z0-9_-]+/[a-z0-9_-]+[.](png|webp|jpg)",url)
-            if local:
+            if re.fullmatch(r"/api/gallery/image/[0-9a-f]{32}",url):
+                if not c.execute("SELECT 1 FROM gallery_images WHERE id=? AND app_id=?",(url.rsplit("/",1)[1],ident)).fetchone(): abort(400)
+            elif local:
                 if not Path(app.static_folder,url.removeprefix("/static/")).is_file(): abort(400)
             else:
                 try:
