@@ -117,3 +117,5 @@ CREATE TABLE IF NOT EXISTS seller_profiles (
  enabled INTEGER NOT NULL DEFAULT 0 CHECK(enabled IN (0,1)),
  updated_at INTEGER NOT NULL
 );
+
+CREATE TABLE IF NOT EXISTS gallery_images (id TEXT PRIMARY KEY, app_id TEXT NOT NULL REFERENCES app_catalog(id), image BLOB NOT NULL);
