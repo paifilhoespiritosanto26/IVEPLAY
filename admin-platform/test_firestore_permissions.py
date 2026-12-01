@@ -24,3 +24,15 @@ class PermissionTests(unittest.TestCase):
                 with self.assertRaises(PermissionError):
                     require_founder_capability(role,capability)
         self.assertFalse(has_founder_capability(FOUNDER,"unknown"))
+
+    def test_commercial_credit_and_visibility(self):
+        self.assertTrue(has_intrinsic_unlimited_credits(CHEF))
+        self.assertTrue(has_intrinsic_unlimited_credits(FOUNDER))
+        self.assertFalse(has_intrinsic_unlimited_credits(ULTRA))
+        self.assertTrue(can_issue_unlimited_to("chef",CHEF,"ultra",ULTRA,["chef","root"]))
+        self.assertFalse(can_issue_unlimited_to("chef",CHEF,"other",ULTRA,["otherchef","root"]))
+        for role in ROLES:
+            self.assertTrue(can_view_network("me",role,"me",[]))
+        self.assertTrue(can_view_network("chef",CHEF,"master",["ultra","chef","root"]))
+        self.assertFalse(can_view_network("chef",CHEF,"master",["otherchef","root"]))
+        self.assertFalse(can_view_network("master",MASTER,"other",["root"]))
