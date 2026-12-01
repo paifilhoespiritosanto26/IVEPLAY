@@ -106,6 +106,88 @@ def create_app(client):
         actor=account_id()
         d=body()
         return jsonify(activate_annual(client,actor,identifier(ident),d.get("request_id"),d.get("sale_cents",0),d.get("cost_cents",0)))
+    def scoped_read(fn):
+        session=token()
+        t=int(time.time())
+        @firestore.transactional
+        def read(tx):
+            ident,actor=auth.session_actor(client,tx,session,t)
+            return fn(tx,ident,actor)
+        return jsonify(read(client.transaction()))
+    def descendants(tx,ident,actor):
+        # Read only the caller's subtree; never expose password hashes.
+        found={}
+        queue=[ident] if actor["role"]!="master_revenda" else []
+        seen={ident}
+        while queue:
+            parent=queue.pop()
+            for doc in client.collection("accounts").where("parent_id","==",parent).stream(transaction=tx):
+                if doc.id in seen:
+                    raise auth.AuthError("Invalid hierarchy")
+                seen.add(doc.id)
+                row=doc.to_dict()
+                found[doc.id]={k:row.get(k) for k in ("parent_id","username","role","status","expires_at")}
+                found[doc.id]["id"]=doc.id
+                queue.append(doc.id)
+                if len(seen)>5000:
+                    raise ValueError("Panel scope exceeds pilot limit")
+        return found
+    @app.get("/api/panels")
+    def panels_list():
+        return scoped_read(lambda tx,ident,actor:list(descendants(tx,ident,actor).values()))
+    @app.get("/api/clients")
+    def clients_list():
+        def read(tx,ident,actor):
+            col=client.collection("installations")
+            if actor["role"]=="super_admin":
+                docs=col.limit(5001).stream(transaction=tx)
+            else:
+                owners=[ident]+list(descendants(tx,ident,actor))
+                docs=(doc for owner in owners for doc in col.where("owner_id","==",owner).limit(5001).stream(transaction=tx))
+            rows=[]
+            for doc in docs:
+                d=doc.to_dict()
+                rows.append({"id":doc.id,**{k:d.get(k) for k in ("app","mac","owner_id","expires_at","blocked")}})
+                if len(rows)>5000:
+                    raise ValueError("Client scope exceeds pilot limit")
+            return rows
+        return scoped_read(read)
+    @app.get("/api/credits/history")
+    def history():
+        def read(tx,ident,actor):
+            rows={}
+            for field in ("actor_id","source_id","destination_id"):
+                query=client.collection("credit_events").where(field,"==",ident).order_by("created_at",direction=firestore.Query.DESCENDING).limit(500)
+                for doc in query.stream(transaction=tx):
+                    d=doc.to_dict()
+                    rows[doc.id]={"id":doc.id,**{k:d.get(k) for k in ("actor_id","source_id","destination_id","installation_id","quantity","action","created_at")}}
+            return sorted(rows.values(),key=lambda d:d.get("created_at") or 0,reverse=True)[:500]
+        return scoped_read(read)
+    @app.get("/api/finance")
+    def finance():
+        def read(tx,ident,actor):
+            count=revenue=cost=0
+            for doc in client.collection("activation_sales").where("seller_id","==",ident).limit(5001).stream(transaction=tx):
+                d=doc.to_dict()
+                count+=1
+                if count>5000:
+                    raise ValueError("Finance scope exceeds pilot limit")
+                revenue+=d.get("sale_cents",0)
+                cost+=d.get("cost_cents",0)
+            return dict(activations=count,revenue_cents=revenue,cost_cents=cost,gross_margin_cents=revenue-cost,manual_values=True)
+        return scoped_read(read)
+    @app.get("/api/config")
+    def config():
+        def read(tx,ident,actor):
+            d=auth.ref(client,"config","portal_url").get(transaction=tx).to_dict() or {}
+            return {"portal_url":d.get("value","")}
+        return scoped_read(read)
+    @app.get("/admin")
+    def admin_page():
+        return app.send_static_file("admin.html")
+    @app.get("/")
+    def portal_page():
+        return app.send_static_file("portal.html")
     return app
 
 def emulator_app():
