@@ -127,4 +127,33 @@ class ActivationTests(unittest.TestCase):
             self.assertEqual(self.client.put("/api/admin/config",headers=self.admin,json=data).status_code,200)
             self.assertEqual(self.client.get("/api/config").json["portal_url"],"https://activation.example.com")
             self.assertEqual(self.client.get("/api/config").headers["Cache-Control"],"no-store")
+    def test_gallery_upload_and_permissions(self):
+        from io import BytesIO
+        from PIL import Image
+        self.assertEqual(self.panel(self.admin,"gallery_seller","master_revenda").status_code,201)
+        seller=self.login("gallery_seller","test-password-123")
+        endpoint="/api/admin/apps/original/gallery"
+        def photo():
+            b=BytesIO()
+            Image.new("RGB",(320,180),"orange").save(b,"PNG")
+            b.seek(0)
+            return {"image":(b,"test.png")}
+        self.assertEqual(self.client.post(endpoint+"/upload",headers=seller,data=photo()).status_code,403)
+        self.assertEqual(self.client.post(endpoint+"/upload",data=photo()).status_code,401)
+        self.assertEqual(self.client.post(endpoint+"/upload",headers=self.admin,data={"image":(BytesIO(b"not an image"),"bad.png")}).status_code,400)
+        result=self.client.post(endpoint+"/upload",headers=self.admin,data=photo())
+        self.assertEqual(result.status_code,201)
+        url=result.json["url"]
+        img=self.client.get(url)
+        self.assertEqual(img.status_code,200)
+        self.assertEqual(img.mimetype,"image/webp")
+        gallery={"gallery":[{"url":url,"label":"Tela inicial"}]}
+        self.assertEqual(self.client.put(endpoint,headers=seller,json=gallery).status_code,403)
+        self.assertEqual(self.client.put("/api/admin/apps/pro/gallery",headers=self.admin,json=gallery).status_code,400)
+        self.assertEqual(self.client.put(endpoint,headers=self.admin,json=gallery).status_code,200)
+        apps=self.client.get("/api/admin/apps",headers=self.admin).json
+        self.assertEqual(next(a for a in apps if a["id"]=="original")["gallery"],gallery["gallery"])
+        self.assertEqual(self.client.put(endpoint,headers=self.admin,json={"gallery":[]}).status_code,200)
+        apps=self.client.get("/api/admin/apps",headers=self.admin).json
+        self.assertEqual(next(a for a in apps if a["id"]=="original")["gallery"],[])
 if __name__=="__main__": unittest.main()
