@@ -92,3 +92,16 @@ class ApiTests(unittest.TestCase):
         self.assertEqual(self.call("GET","/api/me",fresh).status_code,200)
         self.assertEqual(self.call("PATCH","/api/panels/"+ultra,self.chef,{"status":"blocked"}).status_code,200)
         self.assertEqual(self.call("GET","/api/me",fresh).status_code,403)
+
+    def test_catalog_founder_publication(self):
+        _,mt=self.panel(self.chef,"seller","master_revenda")
+        payload={"name":"IVEPLAY TEST","version":"1","download_url":"https://example.com/app.apk","downloader_code":"1234567","published":False}
+        self.assertEqual(self.call("PUT","/api/admin/apps/test_app",mt,payload).status_code,403)
+        self.assertEqual(self.call("PUT","/api/admin/apps/test_app",self.chef,payload).status_code,200)
+        self.assertEqual(self.call("GET","/api/apps",mt).json,[])
+        self.assertEqual(self.call("GET","/api/admin/apps",mt).status_code,403)
+        self.assertEqual(self.call("PUT","/api/admin/apps/test_app",self.chef,{**payload,"published":True,"downloader_code":""}).status_code,400)
+        self.assertEqual(self.call("PUT","/api/admin/apps/test_app",self.chef,{**payload,"published":True}).status_code,200)
+        self.assertEqual(self.call("GET","/api/apps",mt).json[0]["downloader_code"],"1234567")
+        self.assertEqual(self.call("PUT","/api/admin/apps/test_app",self.chef,payload).status_code,200)
+        self.assertEqual(self.call("GET","/api/apps",mt).json,[])

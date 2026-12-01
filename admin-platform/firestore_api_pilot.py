@@ -5,6 +5,7 @@ import time
 from flask import Flask, request, jsonify
 from google.cloud import firestore
 import firestore_auth as auth
+from firestore_catalog import save_app, list_apps
 from firestore_permissions import has_intrinsic_unlimited_credits
 from firestore_registration import create_invite, register_invited
 import firestore_devices as devices
@@ -215,6 +216,15 @@ def create_app(client):
     def referral_lookup(code,product):
         result=resolve_referral(client,code,product)
         return jsonify(code=result["code"],app=result["app"])
+    @app.get("/api/apps")
+    def catalog():
+        return jsonify(list_apps(client,token()))
+    @app.get("/api/admin/apps")
+    def admin_catalog():
+        return jsonify(list_apps(client,token(),admin=True))
+    @app.put("/api/admin/apps/<ident>")
+    def catalog_save(ident):
+        return jsonify(save_app(client,token(),ident,body()))
     return app
 
 def emulator_app():
