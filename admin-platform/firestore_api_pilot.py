@@ -5,6 +5,7 @@ import time
 from flask import Flask, request, jsonify
 from google.cloud import firestore
 import firestore_auth as auth
+from firestore_registration import create_invite, register_invited
 import firestore_devices as devices
 from firestore_activation import activate_annual, ActivationError
 from firestore_credits import transfer_credits
@@ -50,6 +51,14 @@ def create_app(client):
     def panel():
         d=body()
         return jsonify(auth.create_panel(client,token(),d.get("username"),d.get("password"),d.get("role"),d.get("days"))),201
+    @app.post("/api/panel-invites")
+    def panel_invite():
+        d=body()
+        return jsonify(create_invite(client,token(),d.get("role"),d.get("mode"),d.get("days"))),201
+    @app.post("/api/register")
+    def register_panel():
+        d=body()
+        return jsonify(register_invited(client,d.get("code"),d.get("full_name"),d.get("email"),d.get("whatsapp"),d.get("username"),d.get("password"),d.get("confirm_password"))),201
     @app.post("/api/device/register")
     def register():
         d=body()
@@ -129,11 +138,16 @@ def create_app(client):
                 seen.add(doc.id)
                 row=doc.to_dict()
                 found[doc.id]={k:row.get(k) for k in ("parent_id","username","role","status","expires_at")}
+                if actor["role"]=="super_admin":
+                    found[doc.id].update({k:row.get(k) for k in ("full_name","email","whatsapp","email_verified","mode")})
                 found[doc.id]["id"]=doc.id
                 queue.append(doc.id)
                 if len(seen)>5000:
                     raise ValueError("Panel scope exceeds pilot limit")
         return found
+    @app.get("/api/me")
+    def profile():
+        return scoped_read(lambda tx,ident,actor:{"id":ident,**{k:actor.get(k) for k in ("username","full_name","email","whatsapp","email_verified","role","status","mode","expires_at")}})
     @app.get("/api/panels")
     def panels_list():
         return scoped_read(lambda tx,ident,actor:list(descendants(tx,ident,actor).values()))
