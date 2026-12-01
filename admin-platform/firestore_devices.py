@@ -1,0 +1,141 @@
+"""Firestore device registration, pairing and license control pilot."""
+import hashlib
+import hmac
+import re
+import secrets
+import time
+import uuid
+from google.cloud import firestore
+from firestore_auth import ref, session_actor, AuthError
+
+APPS={"original","premium","pro","ultra_hd"}
+
+class DeviceError(Exception):
+    pass
+
+def digest(s):
+    return hashlib.sha256(s.encode()).hexdigest()
+
+def validate_key(key):
+    if not isinstance(key,str) or not re.fullmatch(r"[0-9a-f]{64}",key):
+        raise DeviceError("Invalid device key")
+
+def state(row,t):
+    return dict(mac=row["mac"],app=row["app"],active=not row["blocked"] and (row.get("expires_at") or 0)>t,blocked=bool(row["blocked"]),expires_at=row.get("expires_at"),trial_available=row.get("trial_started_at") is None,server_time=t)
+
+def register(client,product,key):
+    if product not in APPS:
+        raise DeviceError("Invalid app")
+    validate_key(key)
+    ident=uuid.uuid4().hex
+    mac="02:"+":".join(f"{b:02X}" for b in secrets.token_bytes(5))
+    t=int(time.time())
+    key_hash=digest(key)
+    @firestore.transactional
+    def apply(tx):
+        index=ref(client,"device_keys",digest(product+":"+key_hash))
+        existing=index.get(transaction=tx).to_dict()
+        if existing:
+            row=ref(client,"installations",existing["id"]).get(transaction=tx).to_dict()
+            if not row:
+                raise DeviceError("Invalid device index")
+            return {"id":existing["id"],"mac":row["mac"]}
+        mi=ref(client,"device_macs",digest(product+":"+mac))
+        if mi.get(transaction=tx).exists:
+            raise DeviceError("Registration collision; retry")
+        tx.create(index,{"id":ident})
+        tx.create(mi,{"id":ident})
+        tx.create(ref(client,"installations",ident),dict(id=ident,app=product,mac=mac,key_hash=key_hash,owner_id=None,created_at=t,trial_started_at=None,expires_at=None,blocked=False))
+        return {"id":ident,"mac":mac}
+    return apply(client.transaction())
+
+def authenticated_device(client,tx,ident,key):
+    validate_key(key)
+    if not isinstance(ident,str) or not re.fullmatch(r"[0-9a-f]{32}",ident):
+        raise DeviceError("Invalid device")
+    doc=ref(client,"installations",ident)
+    row=doc.get(transaction=tx).to_dict()
+    if not row or not hmac.compare_digest(row["key_hash"],digest(key)):
+        raise DeviceError("Invalid device credentials")
+    return doc,row
+
+def status(client,ident,key):
+    @firestore.transactional
+    def apply(tx):
+        _,row=authenticated_device(client,tx,ident,key)
+        return state(row,int(time.time()))
+    return apply(client.transaction())
+
+def trial(client,ident,key):
+    t=int(time.time())
+    @firestore.transactional
+    def apply(tx):
+        doc,row=authenticated_device(client,tx,ident,key)
+        if row.get("trial_started_at") is not None or row["blocked"] or (row.get("expires_at") or 0)>t:
+            raise DeviceError("Trial unavailable")
+        update={"trial_started_at":t,"expires_at":t+3*86400}
+        tx.update(doc,update)
+        return state({**row,**update},t)
+    return apply(client.transaction())
+
+def claim_code(client,ident,key):
+    t=int(time.time())
+    code=secrets.token_urlsafe(18)
+    @firestore.transactional
+    def apply(tx):
+        _,row=authenticated_device(client,tx,ident,key)
+        if row.get("owner_id") is not None or row["blocked"]:
+            raise DeviceError("Pairing unavailable")
+        tx.set(ref(client,"device_claim_codes",ident),{"code_hash":digest(code),"expires_at":t+600})
+        return {"claim_code":code,"expires_at":t+600}
+    return apply(client.transaction())
+
+def claim(client,token,product,mac,code):
+    if product not in APPS or not isinstance(mac,str) or not re.fullmatch(r"02(?::[0-9A-Fa-f]{2}){5}",mac) or not isinstance(code,str) or not re.fullmatch(r"[A-Za-z0-9_-]{24}",code):
+        raise DeviceError("Invalid pairing data")
+    t=int(time.time())
+    @firestore.transactional
+    def apply(tx):
+        actor_id,_=session_actor(client,tx,token,t)
+        index=ref(client,"device_macs",digest(product+":"+mac.upper())).get(transaction=tx).to_dict()
+        if not index:
+            raise DeviceError("Unknown device")
+        ident=index["id"]
+        doc=ref(client,"installations",ident)
+        row=doc.get(transaction=tx).to_dict()
+        pair=ref(client,"device_claim_codes",ident)
+        proof=pair.get(transaction=tx).to_dict()
+        if not row or row.get("owner_id") is not None or row["blocked"] or not proof or proof["expires_at"]<=t or not hmac.compare_digest(proof["code_hash"],digest(code)):
+            raise DeviceError("Pairing denied")
+        tx.delete(pair)
+        tx.update(doc,{"owner_id":actor_id})
+        tx.create(ref(client,"audit_events",uuid.uuid4().hex),{"actor_id":actor_id,"action":"client.claim","target_id":ident,"created_at":t})
+        return {"id":ident}
+    return apply(client.transaction())
+
+def set_blocked(client,token,ident,blocked):
+    if type(blocked) is not bool or not isinstance(ident,str) or not re.fullmatch(r"[0-9a-f]{32}",ident):
+        raise DeviceError("Invalid parameters")
+    t=int(time.time())
+    @firestore.transactional
+    def apply(tx):
+        actor_id,actor=session_actor(client,tx,token,t)
+        doc=ref(client,"installations",ident)
+        row=doc.get(transaction=tx).to_dict()
+        if not row:
+            raise DeviceError("Unknown device")
+        if actor["role"]!="super_admin":
+            owner=row.get("owner_id")
+            seen=set()
+            while owner and owner!=actor_id:
+                if owner in seen or len(seen)>=64:
+                    raise DeviceError("Invalid hierarchy")
+                seen.add(owner)
+                account=ref(client,"accounts",owner).get(transaction=tx).to_dict()
+                owner=account.get("parent_id") if account else None
+            if owner!=actor_id:
+                raise AuthError("Forbidden")
+        tx.update(doc,{"blocked":blocked})
+        tx.create(ref(client,"audit_events",uuid.uuid4().hex),{"actor_id":actor_id,"action":"client.block" if blocked else "client.unblock","target_id":ident,"created_at":t})
+        return {"ok":True}
+    return apply(client.transaction())
