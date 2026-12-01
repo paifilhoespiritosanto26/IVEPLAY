@@ -7,6 +7,7 @@ from google.cloud import firestore
 from firestore_auth import bootstrap, login, create_panel
 from firestore_referrals import get_or_create_code, ReferralError
 from firestore_devices import register
+from firestore_api_pilot import create_app
 
 @unittest.skipUnless(os.environ.get("FIRESTORE_EMULATOR_HOST"),"Requires emulator")
 class ReferralTests(unittest.TestCase):
@@ -30,6 +31,42 @@ class ReferralTests(unittest.TestCase):
             self.assertEqual(c.collection("installations").document(third["id"]).get().to_dict()["owner_id"],b)
             with self.assertRaises(ReferralError):
                 register(c,"original",secrets.token_hex(32),"INVALID")
+        finally:
+            for col in c.collections():
+                for doc in col.list_documents():
+                    doc.delete()
+            c.close()
+
+    def test_storefront_redirect(self):
+        c=firestore.Client(project="demo-ref-"+uuid.uuid4().hex[:12])
+        try:
+            bootstrap(c,"founder","test-password-123456")
+            root=login(c,"founder","test-password-123456")["token"]
+            http=create_app(c).test_client()
+            sellers=[]
+            for name,price in (("sellerA",3000),("sellerB",5000)):
+                create_panel(c,root,name,"test-password-123456","master_revenda",365)
+                token=login(c,name,"test-password-123456")["token"]
+                headers={"Authorization":"Bearer "+token}
+                payload={"display_name":name,"annual_price_cents":price,"enabled":True}
+                response=http.put("/api/storefront",headers=headers,json=payload)
+                self.assertEqual(response.status_code,200)
+                public_id=response.json["public_id"]
+                code=get_or_create_code(c,token)["code"]
+                sellers.append((headers,payload,public_id,code))
+                response=http.get("/d/"+code+"/original")
+                self.assertEqual(response.status_code,302)
+                self.assertTrue(response.headers["Location"].startswith("/venda/"+public_id+"?"))
+                offer=http.get("/api/storefront/"+public_id)
+                self.assertEqual(offer.json["annual_price_cents"],price)
+                self.assertFalse(offer.json["payment_available"])
+            self.assertNotEqual(sellers[0][2],sellers[1][2])
+            headers,payload,public_id,code=sellers[0]
+            self.assertEqual(http.put("/api/storefront",headers=headers,json={**payload,"enabled":False}).status_code,200)
+            self.assertEqual(http.get("/d/"+code+"/original").status_code,404)
+            self.assertEqual(http.get("/api/storefront/"+public_id).status_code,404)
+            self.assertEqual(http.get("/d/"+sellers[1][3]+"/original").status_code,302)
+            self.assertEqual(http.get("/d/INVALID/original").status_code,400)
         finally:
             for col in c.collections():
                 for doc in col.list_documents():
