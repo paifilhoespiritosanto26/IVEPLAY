@@ -3,6 +3,8 @@ import os
 import unittest
 import uuid
 import secrets
+from io import BytesIO
+import qrcode
 from google.cloud import firestore
 from firestore_auth import bootstrap, login, create_panel
 from firestore_referrals import get_or_create_code, ReferralError
@@ -67,6 +69,40 @@ class ReferralTests(unittest.TestCase):
             self.assertEqual(http.get("/api/storefront/"+public_id).status_code,404)
             self.assertEqual(http.get("/d/"+sellers[1][3]+"/original").status_code,302)
             self.assertEqual(http.get("/d/INVALID/original").status_code,400)
+        finally:
+            for col in c.collections():
+                for doc in col.list_documents():
+                    doc.delete()
+            c.close()
+
+    def test_storefront_qr(self):
+        c=firestore.Client(project="demo-ref-"+uuid.uuid4().hex[:12])
+        try:
+            bootstrap(c,"founder","test-password-123456")
+            root=login(c,"founder","test-password-123456")["token"]
+            http=create_app(c).test_client()
+            root_headers={"Authorization":"Bearer "+root}
+            self.assertEqual(http.put("/api/admin/config",headers=root_headers,json={"portal_url":"https://example.com/"}).status_code,200)
+            self.assertEqual(http.get("/api/storefront/qr").status_code,403)
+            images=[]
+            for name in ("sellerA","sellerB"):
+                create_panel(c,root,name,"test-password-123456","master_revenda",365)
+                headers={"Authorization":"Bearer "+login(c,name,"test-password-123456")["token"]}
+                self.assertEqual(http.get("/api/storefront/qr",headers=headers).status_code,400)
+                payload={"display_name":name,"annual_price_cents":3000,"enabled":True}
+                saved=http.put("/api/storefront",headers=headers,json=payload)
+                self.assertEqual(saved.status_code,200)
+                result=http.get("/api/storefront/qr",headers=headers)
+                self.assertEqual(result.status_code,200)
+                self.assertEqual(result.mimetype,"image/png")
+                expected=BytesIO()
+                qrcode.make("https://example.com/venda/"+saved.json["public_id"]).save(expected,format="PNG")
+                self.assertEqual(result.data,expected.getvalue())
+                self.assertIn("no-store",result.headers["Cache-Control"])
+                images.append(result.data)
+                self.assertEqual(http.put("/api/storefront",headers=headers,json={**payload,"enabled":False}).status_code,200)
+                self.assertEqual(http.get("/api/storefront/qr",headers=headers).status_code,400)
+            self.assertNotEqual(images[0],images[1])
         finally:
             for col in c.collections():
                 for doc in col.list_documents():
