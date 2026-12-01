@@ -273,6 +273,32 @@ def create_app(client):
             return {"display_name":row["display_name"],"annual_price_cents":row["annual_price_cents"],"duration_days":365,"payment_available":False}
         result=read(client.transaction())
         return (jsonify(result),200) if result else (jsonify(error="Offer unavailable"),404)
+    @app.get("/api/storefront/qr")
+    def storefront_qr():
+        session=token()
+        @firestore.transactional
+        def read(tx):
+            ident,_=auth.session_actor(client,tx,session,int(time.time()))
+            row=auth.ref(client,"seller_profiles",ident).get(transaction=tx).to_dict() or {}
+            config=auth.ref(client,"config","portal_url").get(transaction=tx).to_dict() or {}
+            public_id=row.get("public_id","")
+            if row.get("enabled") is not True or not re.fullmatch(r"[A-Za-z0-9_-]{24}",public_id):
+                raise ValueError("Publish the offer first")
+            parsed=urlsplit(config.get("value",""))
+            if parsed.scheme!="https" or not parsed.hostname or parsed.username or parsed.password:
+                raise ValueError("Configure the official portal first")
+            return "https://"+parsed.netloc+"/venda/"+public_id
+        target=read(client.transaction())
+        import qrcode
+        from io import BytesIO
+        from flask import send_file
+        image=qrcode.make(target)
+        buf=BytesIO()
+        image.save(buf,format="PNG")
+        buf.seek(0)
+        response=send_file(buf,mimetype="image/png",download_name="iveplay-portal.png")
+        response.headers["Cache-Control"]="no-store"
+        return response
     @app.get("/venda/<public_id>")
     def storefront_page(public_id):
         if not re.fullmatch(r"[A-Za-z0-9_-]{24}",public_id):
