@@ -10,7 +10,9 @@ async function api(path,method="GET",data){
  if(!res.ok){if(res.status===401&&token) reset();throw Error("Operação não concluída (HTTP "+res.status+").");}
  return res.status===204?null:res.json();
 }
-function reset(){$("panelLogo").hidden=true;$("panelLogo").removeAttribute("src");generation++;token="";role="";$("dashboard").hidden=true;$("login").hidden=false;$("roleTitle").textContent="ADMIN";document.body.classList.remove("master","ultra");$("roleSubtitle").textContent="Central administrativa";}
+function previewTheme(){const hint=new URLSearchParams(location.search).get("panel");document.body.classList.toggle("master",hint==="master_revenda");document.body.classList.toggle("ultra",hint==="ultra_master");}
+previewTheme();
+function reset(){$("panelLogo").hidden=true;$("panelLogo").removeAttribute("src");generation++;token="";role="";$("dashboard").hidden=true;$("login").hidden=false;$("roleTitle").textContent="ADMIN";previewTheme();$("roleSubtitle").textContent="Central administrativa";}
 function element(tag,text,cls){const el=document.createElement(tag);if(text!==undefined)el.textContent=text;if(cls)el.className=cls;return el;}
 function action(label,fn){const b=element("button",label);b.type="button";b.addEventListener("click",()=>run(fn));return b;}
 async function run(fn){if(busy)return;busy=true;$("notice").textContent="";try{await fn();}catch(e){$("notice").textContent=e.message;}finally{busy=false;}}

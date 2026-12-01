@@ -14,3 +14,15 @@ label{display:block;margin-top:12px;color:#dedee4}input,select,button{font:inher
 #notice{white-space:pre-wrap;color:var(--accent);position:sticky;top:0;z-index:6;background:#101115;border-radius:8px}#notice:not(:empty){padding:10px;border:1px solid var(--edge)}[hidden]{display:none!important}
 @media(max-width:640px){main{padding:12px 10px 95px}#dashboard{grid-template-columns:1fr}#quickNav{grid-template-columns:repeat(2,minmax(0,1fr))}.grid{grid-template-columns:repeat(2,minmax(0,1fr))}section{padding:14px}#panelLogo{width:155px}.app-actions{width:100%}.app-actions>*{flex:1}.metric strong{font-size:20px}}
 @media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}}
+
+/* Official role-specific artwork, with contrast protection for controls. */
+body{--panel-art:url('/static/backgrounds/chef_fundo.png');background: #08090c;}
+body.master{--panel-art:url('/static/backgrounds/revenda_fundo.png');--accent:#55e4ff;--edge:#198cae;--glow:rgba(0,190,255,.19);--surface:#101d28}
+body.ultra{--panel-art:url('/static/backgrounds/ultra_fundo.png');--accent:#ff667e;--edge:#a52b44;--glow:rgba(210,0,45,.22);--surface:#201419}
+body::before{content:"";position:fixed;inset:0;background-image:linear-gradient(rgba(0,0,0,.14),rgba(0,0,0,.28)),var(--panel-art);background-size:cover;background-position:center;pointer-events:none;z-index:-1}
+body{isolation:isolate}
+header{background:rgba(8,9,12,.28);border-radius:12px}
+section{background:linear-gradient(145deg,rgba(255,255,255,.06),transparent 40%),color-mix(in srgb,var(--surface) 92%,transparent)}
+body.master button[type=submit],body.master form button:not([type]),body.master .download{background:linear-gradient(#8cecff,#139bd6);border-color:#7ae4ff;color:#06151e}
+body.ultra button[type=submit],body.ultra form button:not([type]),body.ultra .download{background:linear-gradient(#9e1534,#640d22);border-color:#ff748d;color:#fff}
+@media(min-aspect-ratio: 1/1){body::before{background-size:auto 100%;background-repeat:no-repeat;background-color:#08090c}}
