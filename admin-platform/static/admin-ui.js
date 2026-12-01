@@ -25,7 +25,7 @@ async function catalog(){
  row.classList.add("app-entry");const icon=element("div",a.id==="ultra_hd"?"4K":"▷","app-icon"),details=element("div",undefined,"app-details"),actions=element("div",undefined,"app-actions");details.append(element("strong",a.name),element("p",(a.version||"Versão não cadastrada")+" • "+(a.published?"Publicado":"Rascunho")),element("small","Código Downloader"),element("span",a.downloader_code||"A gerar","app-code"));row.append(icon,details,actions,window.iveGallery(a.gallery));
  if(a.download_url&&a.published){const link=element("a","Baixar APK");link.href=a.download_url;link.target="_blank";link.rel="noopener noreferrer";link.className="download";actions.append(link,action("Copiar link",()=>copy(a.download_url)),action("Enviar",()=>navigator.share?navigator.share({title:a.name,text:a.downloader_code?"Downloader: "+a.downloader_code:"",url:a.download_url}):copy(a.download_url)));}
  if(a.downloader_code&&a.published)actions.append(action("Copiar código",()=>copy(a.downloader_code)));
- if(role==="super_admin")actions.append(action("Editar galeria",async()=>{const items=[];for(let i=0;i<4;i++){const previous=(a.gallery||[])[i];const url=prompt("Imagem "+(i+1)+" — URL HTTPS ou caminho da pasta de imagens. Deixe vazio para remover.",previous?.url||"");if(url===null)return;if(!url.trim())continue;const label=prompt("Legenda da imagem",previous?.label||["Tela inicial","TV ao vivo","Filmes","Séries"][i]);if(label===null)return;if(!label.trim())throw Error("Informe a legenda.");items.push({url:url.trim(),label:label.trim()});}if(!confirm("Salvar galeria nos três painéis e portal?"))return;await api("/api/admin/apps/"+encodeURIComponent(a.id)+"/gallery","PUT",{gallery:items});await catalog();$("notice").textContent="Galeria atualizada.";}));
+ if(role==="super_admin")actions.append(action("Editar galeria",()=>openGalleryEditor(a)));
  if(role==="super_admin")actions.append(action("Editar",()=>{const f=$("appForm");for(const k of ["id","name","version","download_url","downloader_code"])f.elements[k].value=a[k];f.elements.published.checked=!!a.published;f.scrollIntoView({behavior:"smooth"});}));
  });
 }
@@ -66,3 +66,36 @@ $("refresh").onclick=()=>run(refresh);
 $("logout").onclick=()=>run(async()=>{try{await api("/api/logout","POST");}finally{reset();}});
 setInterval(()=>{if(token&&!busy&&!document.hidden)run(catalog);},15000);
 document.addEventListener("visibilitychange",()=>{if(token&&!busy&&!document.hidden)run(catalog);});
+
+function openGalleryEditor(app){
+ const d=element("dialog",undefined,"ive-gallery-modal");
+ const f=element("form");f.append(element("h2","Editar galeria — "+app.name));
+ const fields=[];
+ for(let i=0;i<4;i++){
+  const previous=(app.gallery||[])[i], group=element("fieldset");
+  group.append(element("legend","Imagem "+(i+1)));
+  const url=element("input");url.type="text";url.value=previous?.url||"";url.placeholder="URL HTTPS ou caminho existente";url.setAttribute("aria-label","Endereço da imagem "+(i+1));
+  const label=element("input");label.value=previous?.label||["Tela inicial","TV ao vivo","Filmes","Séries"][i];label.maxLength=80;label.setAttribute("aria-label","Legenda");
+  const file=element("input");file.type="file";file.accept="image/png,image/jpeg,image/webp";file.setAttribute("aria-label","Escolher foto");
+  const remove=element("button","Remover");remove.type="button";remove.onclick=()=>{url.value="";file.value="";};
+  group.append(label,url,file,remove);f.append(group);fields.push({url,label,file});
+ }
+ const status=element("p","Escolha até quatro fotos ou mantenha as atuais.");status.setAttribute("role","status");
+ const save=element("button","Salvar galeria");save.type="submit";
+ const close=element("button","Cancelar");close.type="button";close.onclick=()=>d.close();
+ f.append(status,save,close);d.append(f);document.body.append(d);d.addEventListener("close",()=>d.remove(),{once:true});
+ f.onsubmit=async e=>{
+  e.preventDefault();if(save.disabled)return;save.disabled=true;close.disabled=true;status.textContent="Salvando imagens...";
+  try{
+   const gallery=[];
+   for(const field of fields){
+    let url=field.url.value.trim();const file=field.file.files[0],label=field.label.value.trim();
+    if(!url&&!file)continue;if(!label)throw Error("Informe a legenda.");
+    if(file){if(file.size>7*1024*1024)throw Error("Escolha uma imagem de até 7 MB.");const data=new FormData();data.append("image",file);const res=await fetch("/api/admin/apps/"+encodeURIComponent(app.id)+"/gallery/upload",{method:"POST",headers:{Authorization:"Bearer "+token},body:data});if(!res.ok)throw Error("Falha ao enviar foto (HTTP "+res.status+").");url=(await res.json()).url;field.url.value=url;field.file.value="";}
+    gallery.push({url,label});
+   }
+   await api("/api/admin/apps/"+encodeURIComponent(app.id)+"/gallery","PUT",{gallery});d.close();await catalog();$("notice").textContent="Galeria atualizada.";
+  }catch(err){status.textContent=err.message;}finally{save.disabled=false;close.disabled=false;}
+ };
+ d.addEventListener("cancel",e=>{if(save.disabled)e.preventDefault();});d.showModal();
+}
