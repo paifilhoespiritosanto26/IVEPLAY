@@ -31,6 +31,21 @@ async function catalog(){
  if(role==="super_admin")actions.append(action("Editar",()=>{const f=$("appForm");for(const k of ["id","name","version","download_url","downloader_code"])f.elements[k].value=a[k];f.elements.published.checked=!!a.published;f.scrollIntoView({behavior:"smooth"});}));
  });
 }
+async function showStoreQr(){
+ const g=generation;
+ const response=await fetch("/api/storefront/qr",{cache:"no-store",headers:{Authorization:"Bearer "+token}});
+ if(!response.ok)throw Error("Não foi possível gerar o QR Code. Verifique se a oferta está publicada e se o portal oficial foi configurado.");
+ if(!(response.headers.get("Content-Type")||"").startsWith("image/png"))throw Error("Resposta de QR Code inválida.");
+ const blob=await response.blob();
+ if(g!==generation)return;
+ const objectUrl=URL.createObjectURL(blob);
+ const d=element("dialog"),img=element("img"),link=element("a","Salvar QR Code"),close=element("button","Fechar");
+ img.src=objectUrl;img.alt="QR Code do portal individual de ativação";img.style.cssText="display:block;width:260px;max-width:100%;margin:12px auto";
+ link.href=objectUrl;link.download="iveplay-portal.png";close.type="button";close.onclick=()=>d.close();
+ d.append(element("h2","QR Code de divulgação"),element("p","Este código abre seu portal de ativação. Não é um código de pagamento Pix."),img,link,close);
+ d.addEventListener("close",()=>{URL.revokeObjectURL(objectUrl);d.remove();},{once:true});
+ document.body.append(d);d.showModal();
+}
 async function loadStore(){
  const profile=await api("/api/storefront"), f=$("storeForm"), box=$("storeLink");
  f.reset();box.replaceChildren();
@@ -42,6 +57,7 @@ async function loadStore(){
  const link=element("a",url);link.href=url;link.target="_blank";link.rel="noopener noreferrer";
  box.append(element("p",profile.enabled?"Oferta publicada":"Oferta desativada"),link,action("Copiar link",()=>copy(url)));
  if(navigator.share)box.append(action("Compartilhar",()=>navigator.share({title:"IVEPLAY",url})));
+ if(profile.enabled)box.append(action("Visualizar / salvar QR Code",showStoreQr));
 }
 async function refresh(){
  const g=generation;const [credits,finance,panels,clients,history,config]=await Promise.all([api("/api/credits"),api("/api/finance"),api("/api/panels"),api("/api/clients"),api("/api/credits/history"),api("/api/config")]);if(g!==generation)return;
