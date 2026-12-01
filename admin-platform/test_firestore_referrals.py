@@ -108,3 +108,34 @@ class ReferralTests(unittest.TestCase):
                 for doc in col.list_documents():
                     doc.delete()
             c.close()
+
+    def test_pix_settings_isolation(self):
+        c=firestore.Client(project="demo-ref-"+uuid.uuid4().hex[:12])
+        try:
+            bootstrap(c,"founder","test-password-123456")
+            root=login(c,"founder","test-password-123456")["token"]
+            http=create_app(c).test_client()
+            endpoint="/api/storefront/pix-settings"
+            self.assertEqual(http.get(endpoint).status_code,403)
+            sellers=[]
+            for name in ("sellerA","sellerB"):
+                ident=create_panel(c,root,name,"test-password-123456","master_revenda",365)["id"]
+                headers={"Authorization":"Bearer "+login(c,name,"test-password-123456")["token"]}
+                self.assertFalse(http.get(endpoint,headers=headers).json["configured"])
+                payload={"key_type":"email","key":name+"@example.com","holder":name,"city":"Vitoria"}
+                self.assertEqual(http.put(endpoint,headers=headers,json=payload).status_code,200)
+                self.assertNotIn("key",http.get(endpoint,headers=headers).json)
+                sellers.append((ident,headers,payload))
+            ident,headers,payload=sellers[0]
+            self.assertEqual(http.put(endpoint,headers=headers,json={**payload,"key":"invalid"}).status_code,400)
+            self.assertEqual(http.get(endpoint,headers=headers).json["holder"],"sellerA")
+            self.assertEqual(http.get(endpoint,headers=sellers[1][1]).json["holder"],"sellerB")
+            self.assertEqual(http.put(endpoint,headers=headers,json={**payload,"holder":"Updated","seller_id":sellers[1][0]}).status_code,200)
+            self.assertEqual(http.get(endpoint,headers=sellers[1][1]).json["holder"],"sellerB")
+            self.assertFalse(http.get(endpoint,headers={"Authorization":"Bearer "+root}).json["configured"])
+            self.assertEqual(c.collection("seller_pix_settings").document(sellers[1][0]).get().to_dict()["key"],sellers[1][2]["key"])
+        finally:
+            for col in c.collections():
+                for doc in col.list_documents():
+                    doc.delete()
+            c.close()
