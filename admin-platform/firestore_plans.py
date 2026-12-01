@@ -1,0 +1,63 @@
+"""Manual confirmed monthly reseller plans. Server-side pilot; no payment processing."""
+import re
+import time
+from google.cloud import firestore
+from firestore_activation import ActivationError
+
+def grant_monthly_plan(client, seller_id, buyer_id, request_id, monthly_price_cents, timestamp=None):
+    if seller_id == buyer_id or not isinstance(request_id,str) or not re.fullmatch(r"[a-zA-Z0-9_-]{16,64}",request_id):
+        raise ActivationError("Invalid request")
+    if type(monthly_price_cents) is not int or not 0 <= monthly_price_cents <= 100000000:
+        raise ActivationError("Invalid price")
+    t=int(time.time()) if timestamp is None else timestamp
+    def ref(collection,key):
+        return client.collection(collection).document(key)
+    @firestore.transactional
+    def apply(tx):
+        chain={}
+        key=buyer_id
+        while key:
+            if key in chain:
+                raise ActivationError("Invalid hierarchy")
+            a=ref("accounts",key).get(transaction=tx).to_dict()
+            if not a or a.get("status")!="active" or (a.get("expires_at") is not None and a["expires_at"]<=t):
+                raise ActivationError("Inactive account")
+            if a.get("role") not in ("super_admin","ultra_master","master_revenda"):
+                raise ActivationError("Invalid role")
+            chain[key]=a
+            parent=a.get("parent_id")
+            if not parent:
+                if a["role"]!="super_admin":
+                    raise ActivationError("Invalid root")
+                break
+            if a["role"]=="super_admin":
+                raise ActivationError("Invalid hierarchy")
+            key=parent
+        buyer=chain[buyer_id]
+        seller=chain.get(seller_id)
+        if not seller or seller["role"] not in ("super_admin","ultra_master") or buyer["role"] not in ("ultra_master","master_revenda"):
+            raise ActivationError("Forbidden plan")
+        event=ref("credit_events",request_id)
+        expected={"actor_id":seller_id,"destination_id":buyer_id,"action":"adjustment","monthly_price_cents":monthly_price_cents,"plan_kind":"monthly_unlimited"}
+        old=event.get(transaction=tx).to_dict()
+        if old:
+            if any(old.get(k)!=v for k,v in expected.items()):
+                raise ActivationError("Request ID conflict")
+            return {"ok":True,"replayed":True,"unlimited_until":old["unlimited_until"]}
+        sw=ref("credit_wallets",seller_id).get(transaction=tx).to_dict() or {}
+        bwref=ref("credit_wallets",buyer_id)
+        bw=bwref.get(transaction=tx).to_dict() or {}
+        expiry=max(t,bw.get("unlimited_until") or 0)+30*86400
+        # A superior cannot sell unlimited access beyond its own entitlement.
+        if seller["role"]!="super_admin" and (sw.get("unlimited_until") or 0)<expiry:
+            raise ActivationError("Seller plan does not cover requested period")
+        for ident, account in chain.items():
+            if ident!=buyer_id and account.get("expires_at") is not None and account["expires_at"]<expiry:
+                raise ActivationError("Superior account expires before plan")
+        tx.set(bwref,{"account_id":buyer_id,"balance":bw.get("balance",0),"unlimited_until":expiry},merge=True)
+        tx.update(ref("accounts",buyer_id),{"expires_at":max(expiry,buyer.get("expires_at") or 0)})
+        tx.set(ref("reseller_subscriptions",buyer_id),{"account_id":buyer_id,"seller_id":seller_id,"monthly_price_cents":monthly_price_cents,"paid_until":expiry})
+        tx.create(event,{**expected,"source_id":None,"quantity":1,"created_at":t,"unlimited_until":expiry})
+        tx.create(ref("audit_events","plan_"+request_id),{"actor_id":seller_id,"action":"subscription.manual_grant","target_id":buyer_id,"created_at":t})
+        return {"ok":True,"unlimited_until":expiry}
+    return apply(client.transaction())
