@@ -1,9 +1,14 @@
 """Isolated Flask API for emulator integration tests; not production entrypoint."""
 import os
+import re
+import time
 from flask import Flask, request, jsonify
 from google.cloud import firestore
 import firestore_auth as auth
 import firestore_devices as devices
+from firestore_activation import activate_annual, ActivationError
+from firestore_credits import transfer_credits
+from firestore_plans import grant_monthly_plan
 
 def create_app(client):
     app=Flask(__name__)
@@ -21,6 +26,9 @@ def create_app(client):
     @app.errorhandler(auth.AuthError)
     def auth_error(error):
         return jsonify(error="Access denied"),403
+    @app.errorhandler(ActivationError)
+    def financial_error(error):
+        return jsonify(error="Financial operation denied"),409
     @app.errorhandler(devices.DeviceError)
     @app.errorhandler(ValueError)
     def device_error(error):
@@ -61,6 +69,43 @@ def create_app(client):
     def blocked(ident):
         d=body()
         return jsonify(devices.set_blocked(client,token(),ident,d.get("blocked")))
+    def account_id():
+        t=int(time.time())
+        session=token()
+        @firestore.transactional
+        def resolve(tx):
+            ident,_=auth.session_actor(client,tx,session,t)
+            return ident
+        return resolve(client.transaction())
+    def identifier(value):
+        if not isinstance(value,str) or not re.fullmatch(r"[0-9a-f]{32}",value):
+            raise ValueError("Invalid identifier")
+        return value
+    @app.get("/api/credits")
+    def credits():
+        t=int(time.time())
+        session=token()
+        @firestore.transactional
+        def read(tx):
+            ident,actor=auth.session_actor(client,tx,session,t)
+            w=auth.ref(client,"credit_wallets",ident).get(transaction=tx).to_dict() or {}
+            return dict(balance=w.get("balance",0),unlimited=actor["role"]=="super_admin" or (w.get("unlimited_until") or 0)>t,unlimited_until=w.get("unlimited_until"),activation_days=365)
+        return jsonify(read(client.transaction()))
+    @app.post("/api/credits/transfer")
+    def transfer():
+        actor=account_id()
+        d=body()
+        return jsonify(transfer_credits(client,actor,identifier(d.get("target_id")),d.get("quantity"),d.get("request_id")))
+    @app.post("/api/subscriptions/<ident>")
+    def subscription(ident):
+        actor=account_id()
+        d=body()
+        return jsonify(grant_monthly_plan(client,actor,identifier(ident),d.get("request_id"),d.get("monthly_price_cents",0)))
+    @app.post("/api/clients/<ident>/activate")
+    def activate(ident):
+        actor=account_id()
+        d=body()
+        return jsonify(activate_annual(client,actor,identifier(ident),d.get("request_id"),d.get("sale_cents",0),d.get("cost_cents",0)))
     return app
 
 def emulator_app():
