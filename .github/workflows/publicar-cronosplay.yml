@@ -1,0 +1,23 @@
+name: Publicar CRONOSPLAY continuar assistindo
+on:
+  push:
+    branches: [publicar-cronosplay-2026-12-01]
+    paths: ['.github/workflows/publicar-cronosplay.yml']
+permissions:
+  actions: read
+  contents: write
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Publicar APK compilado
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          gh run download 46613300388 --name CRONOSPLAY-APK --dir apk
+          mapfile -t files < <(find apk -type f -name '*.apk')
+          test "${#files[@]}" -eq 1
+          cp "${files[0]}" CRONOSPLAY.apk
+          unzip -t CRONOSPLAY.apk
+          gh release create cronosplay-2026-12-01 CRONOSPLAY.apk --target 3a1a3c4607499e152220c714b335b5f11d52d66e --title "CRONOSPLAY - Continuar assistindo" --notes "APK da compilacao 46613300388. Progresso de filmes e episodios salvo localmente. Testes em aparelho ainda pendentes." --latest=false
