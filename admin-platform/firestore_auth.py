@@ -124,15 +124,14 @@ def create_panel(client, token, username, password, role, days):
         actor_id,actor=session_actor(client,tx,token,t)
         if not can_create_panel(actor["role"],role):
             raise AuthError("Forbidden")
-        if actor.get("expires_at") is not None and expiry>actor["expires_at"]:
-            raise AuthError("Panel exceeds superior validity")
+        effective_expiry=min(expiry,actor["expires_at"]) if actor.get("expires_at") is not None else expiry
         index=ref(client,"usernames",key)
         if index.get(transaction=tx).exists:
             raise AuthError("Username unavailable")
         tx.create(index,{"account_id":ident})
-        tx.create(ref(client,"accounts",ident),{"id":ident,"parent_id":actor_id,"username":username,"password_hash":password_hash,"role":role,"status":"active","expires_at":expiry,"created_at":t})
+        tx.create(ref(client,"accounts",ident),{"id":ident,"parent_id":actor_id,"username":username,"password_hash":password_hash,"role":role,"status":"active","expires_at":effective_expiry,"created_at":t})
         tx.create(ref(client,"audit_events",uuid.uuid4().hex),{"actor_id":actor_id,"action":"panel.create","target_id":ident,"created_at":t})
-        return {"id":ident,"expires_at":expiry}
+        return {"id":ident,"expires_at":effective_expiry}
     return apply(client.transaction())
 
 def set_panel_status(client,token,target_id,status):
