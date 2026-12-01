@@ -1,0 +1,23 @@
+name: Publicar CRONOSPLAY atualizado
+on:
+  push:
+    branches: [publicar-cronosplay-2026-11-30]
+    paths: ['.github/workflows/publicar-cronosplay.yml']
+permissions:
+  actions: read
+  contents: write
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Recuperar APK da compilacao aprovada
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          gh run download 46482994478 --name CRONOSPLAY-APK --dir apk
+          mapfile -t files < <(find apk -type f -name '*.apk')
+          test "${#files[@]}" -eq 1
+          cp "${files[0]}" CRONOSPLAY.apk
+          unzip -t CRONOSPLAY.apk
+          gh release create cronosplay-2026-11-30-v2 CRONOSPLAY.apk --target f4e46db9bd5ebec120ff31cc9d03a732a5f94649 --title "CRONOSPLAY - Atualizacao 30/11/2026" --notes "APK da compilacao 46482994478. Atualizacao de navegacao e episodios." --latest=false
