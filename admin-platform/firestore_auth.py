@@ -10,7 +10,7 @@ from werkzeug.security import generate_password_hash, check_password_hash
 class AuthError(Exception):
     pass
 
-ROLES = {"super_admin", "ultra_master", "master_revenda"}
+from firestore_permissions import ROLES, can_create_panel, valid_parent, FOUNDER
 SESSION_SECONDS = 8 * 3600
 
 def digest(value):
@@ -30,12 +30,16 @@ def ref(client, collection, key):
 
 def account_chain(client, tx, account_id, t):
     chain = {}
+    child_role=None
     while account_id:
         if account_id in chain or len(chain)>=64:
             raise AuthError("Invalid hierarchy")
         row = ref(client,"accounts",account_id).get(transaction=tx).to_dict()
         if not row or row.get("role") not in ROLES or row.get("status")!="active":
             raise AuthError("Inactive account")
+        if child_role is not None and not valid_parent(row["role"],child_role):
+            raise AuthError("Invalid parent role")
+        child_role=row["role"]
         expiry=row.get("expires_at")
         if expiry is not None and expiry<=t:
             raise AuthError("Expired account")
@@ -115,7 +119,7 @@ def create_panel(client, token, username, password, role, days):
     @firestore.transactional
     def apply(tx):
         actor_id,actor=session_actor(client,tx,token,t)
-        if actor["role"] not in ("super_admin","ultra_master"):
+        if not can_create_panel(actor["role"],role):
             raise AuthError("Forbidden")
         if actor.get("expires_at") is not None and expiry>actor["expires_at"]:
             raise AuthError("Panel exceeds superior validity")

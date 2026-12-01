@@ -3,6 +3,8 @@ Run only against a dedicated emulator until migration and access tests pass.
 """
 import time
 from google.cloud import firestore
+from firestore_auth import account_chain, AuthError
+from firestore_permissions import has_intrinsic_unlimited_credits
 
 class ActivationError(Exception):
     pass
@@ -22,28 +24,11 @@ def activate_annual(client, actor_id, installation_id, request_id, sale_cents=0,
     sale=ref("activation_sales",request_id)
     @firestore.transactional
     def apply(tx):
-        a=account.get(transaction=tx).to_dict()
-        if not a:
-            raise ActivationError("Unknown actor")
-        seen=set()
-        current=a
-        current_id=actor_id
-        while True:
-            if current_id in seen or current.get("status")!="active" or (current.get("expires_at") is not None and current["expires_at"]<=t):
-                raise ActivationError("Inactive account")
-            seen.add(current_id)
-            parent=current.get("parent_id")
-            if not parent:
-                if current.get("role")!="super_admin":
-                    raise ActivationError("Invalid account hierarchy")
-                break
-            current_id=parent
-            current=ref("accounts",parent).get(transaction=tx).to_dict()
-            if not current:
-                raise ActivationError("Missing parent")
-        role=a.get("role")
-        if role not in ("super_admin","ultra_master","master_revenda"):
-            raise ActivationError("Invalid role")
+        try:
+            a=account_chain(client,tx,actor_id,t)[actor_id]
+        except AuthError as exc:
+            raise ActivationError("Inactive account") from exc
+        role=a["role"]
         d=device.get(transaction=tx).to_dict()
         if not d or (role!="super_admin" and d.get("owner_id")!=actor_id) or d.get("blocked"):
             raise ActivationError("Device unavailable")
@@ -53,7 +38,7 @@ def activate_annual(client, actor_id, installation_id, request_id, sale_cents=0,
                 raise ActivationError("Request ID conflict")
             return {"ok":True,"replayed":True,"expires_at":old["expires_at"]}
         w=wallet.get(transaction=tx).to_dict() or {}
-        unlimited=role=="super_admin" or (role in ("ultra_master","master_revenda") and (w.get("unlimited_until") or 0)>t)
+        unlimited=has_intrinsic_unlimited_credits(role) or (w.get("unlimited_until") or 0)>t
         balance=w.get("balance",0)
         if not unlimited and (type(balance) is not int or balance<1):
             raise ActivationError("Insufficient credits")

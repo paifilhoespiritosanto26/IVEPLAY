@@ -3,6 +3,8 @@ import re
 import time
 from google.cloud import firestore
 from firestore_activation import ActivationError
+from firestore_auth import account_chain, AuthError
+from firestore_permissions import has_intrinsic_unlimited_credits, can_manage_panel
 
 def transfer_credits(client, actor_id, target_id, quantity, request_id, timestamp=None):
     if type(quantity) is not int or not 1 <= quantity <= 1000000:
@@ -16,28 +18,12 @@ def transfer_credits(client, actor_id, target_id, quantity, request_id, timestam
         return client.collection(collection).document(key)
     @firestore.transactional
     def apply(tx):
-        def chain(key):
-            seen={}
-            while key:
-                if key in seen:
-                    raise ActivationError("Invalid hierarchy")
-                a=ref("accounts",key).get(transaction=tx).to_dict()
-                if not a or a.get("status")!="active" or (a.get("expires_at") is not None and a["expires_at"]<=t):
-                    raise ActivationError("Inactive account")
-                if a.get("role") not in ("super_admin","ultra_master","master_revenda"):
-                    raise ActivationError("Invalid role")
-                seen[key]=a
-                parent=a.get("parent_id")
-                if not parent:
-                    if a.get("role")!="super_admin":
-                        raise ActivationError("Invalid root")
-                    return seen
-                if a.get("role")=="super_admin":
-                    raise ActivationError("Invalid hierarchy")
-                key=parent
-            raise ActivationError("Invalid hierarchy")
-        a=chain(actor_id)[actor_id]
-        if a["role"] not in ("super_admin","ultra_master") or actor_id not in chain(target_id):
+        try:
+            a=account_chain(client,tx,actor_id,t)[actor_id]
+            targets=account_chain(client,tx,target_id,t)
+        except AuthError as exc:
+            raise ActivationError("Inactive account") from exc
+        if not can_manage_panel(actor_id,a["role"],target_id,targets[target_id]["role"],targets):
             raise ActivationError("Forbidden transfer")
         event=ref("credit_events",request_id)
         old=event.get(transaction=tx).to_dict()
@@ -54,7 +40,7 @@ def transfer_credits(client, actor_id, target_id, quantity, request_id, timestam
         tb=tw.get("balance",0)
         if any(type(v) is not int or v<0 for v in (sb,tb)):
             raise ActivationError("Invalid balance")
-        unlimited=a["role"]=="super_admin" or (a["role"]=="ultra_master" and (sw.get("unlimited_until") or 0)>t)
+        unlimited=has_intrinsic_unlimited_credits(a["role"]) or (a["role"]=="ultra_master" and (sw.get("unlimited_until") or 0)>t)
         if not unlimited and sb<quantity:
             raise ActivationError("Insufficient credits")
         if not unlimited:

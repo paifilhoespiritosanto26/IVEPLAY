@@ -7,12 +7,10 @@ from google.cloud import firestore
 from werkzeug.security import generate_password_hash
 from firestore_auth import AuthError, ref, digest, username_key, require_password, session_actor, account_chain
 
-# Commercial CHEF creation stays disabled until all financial and administrative
-# permission checks are migrated to distinguish founder from commercial CHEF.
-ALLOWED={"super_admin":{"ultra_master","master_revenda"},"ultra_master":{"master_revenda"}}
+from firestore_permissions import CHILD_ROLES as ALLOWED
 
 def create_invite(client,token,role,mode,days=None):
-    if role not in {"ultra_master","master_revenda"} or mode not in {"monthly","credits"}:
+    if role not in {"chef_master","ultra_master","master_revenda"} or mode not in {"monthly","credits"}:
         raise AuthError("Invalid invitation")
     if mode=="monthly" and (type(days) is not int or not 1<=days<=31):
         raise AuthError("Invalid monthly validity")

@@ -5,6 +5,7 @@ import time
 from flask import Flask, request, jsonify
 from google.cloud import firestore
 import firestore_auth as auth
+from firestore_permissions import has_intrinsic_unlimited_credits
 from firestore_registration import create_invite, register_invited
 import firestore_devices as devices
 from firestore_activation import activate_annual, ActivationError
@@ -100,7 +101,7 @@ def create_app(client):
         def read(tx):
             ident,actor=auth.session_actor(client,tx,session,t)
             w=auth.ref(client,"credit_wallets",ident).get(transaction=tx).to_dict() or {}
-            return dict(balance=w.get("balance",0),unlimited=actor["role"]=="super_admin" or (w.get("unlimited_until") or 0)>t,unlimited_until=w.get("unlimited_until"),activation_days=365)
+            return dict(balance=w.get("balance",0),unlimited=has_intrinsic_unlimited_credits(actor["role"]) or (w.get("unlimited_until") or 0)>t,unlimited_until=w.get("unlimited_until"),activation_days=365)
         return jsonify(read(client.transaction()))
     @app.post("/api/credits/transfer")
     def transfer():
@@ -138,7 +139,7 @@ def create_app(client):
                 seen.add(doc.id)
                 row=doc.to_dict()
                 found[doc.id]={k:row.get(k) for k in ("parent_id","username","role","status","expires_at")}
-                if actor["role"]=="super_admin":
+                if actor["role"] in ("super_admin","chef_master","ultra_master"):
                     found[doc.id].update({k:row.get(k) for k in ("full_name","email","whatsapp","email_verified","mode")})
                 found[doc.id]["id"]=doc.id
                 queue.append(doc.id)

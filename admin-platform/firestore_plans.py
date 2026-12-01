@@ -3,6 +3,8 @@ import re
 import time
 from google.cloud import firestore
 from firestore_activation import ActivationError
+from firestore_auth import account_chain, AuthError
+from firestore_permissions import can_manage_panel, has_intrinsic_unlimited_credits
 
 def grant_monthly_plan(client, seller_id, buyer_id, request_id, monthly_price_cents, timestamp=None):
     if seller_id == buyer_id or not isinstance(request_id,str) or not re.fullmatch(r"[a-zA-Z0-9_-]{16,64}",request_id):
@@ -14,28 +16,13 @@ def grant_monthly_plan(client, seller_id, buyer_id, request_id, monthly_price_ce
         return client.collection(collection).document(key)
     @firestore.transactional
     def apply(tx):
-        chain={}
-        key=buyer_id
-        while key:
-            if key in chain:
-                raise ActivationError("Invalid hierarchy")
-            a=ref("accounts",key).get(transaction=tx).to_dict()
-            if not a or a.get("status")!="active" or (a.get("expires_at") is not None and a["expires_at"]<=t):
-                raise ActivationError("Inactive account")
-            if a.get("role") not in ("super_admin","ultra_master","master_revenda"):
-                raise ActivationError("Invalid role")
-            chain[key]=a
-            parent=a.get("parent_id")
-            if not parent:
-                if a["role"]!="super_admin":
-                    raise ActivationError("Invalid root")
-                break
-            if a["role"]=="super_admin":
-                raise ActivationError("Invalid hierarchy")
-            key=parent
+        try:
+            chain=account_chain(client,tx,buyer_id,t)
+        except AuthError as exc:
+            raise ActivationError("Inactive account") from exc
         buyer=chain[buyer_id]
         seller=chain.get(seller_id)
-        if not seller or seller["role"] not in ("super_admin","ultra_master") or buyer["role"] not in ("ultra_master","master_revenda"):
+        if not seller or not can_manage_panel(seller_id,seller["role"],buyer_id,buyer["role"],chain):
             raise ActivationError("Forbidden plan")
         event=ref("credit_events",request_id)
         expected={"actor_id":seller_id,"destination_id":buyer_id,"action":"adjustment","monthly_price_cents":monthly_price_cents,"plan_kind":"monthly_unlimited"}
@@ -49,7 +36,7 @@ def grant_monthly_plan(client, seller_id, buyer_id, request_id, monthly_price_ce
         bw=bwref.get(transaction=tx).to_dict() or {}
         expiry=max(t,bw.get("unlimited_until") or 0)+30*86400
         # A superior cannot sell unlimited access beyond its own entitlement.
-        if seller["role"]!="super_admin" and (sw.get("unlimited_until") or 0)<expiry:
+        if not has_intrinsic_unlimited_credits(seller["role"]) and (sw.get("unlimited_until") or 0)<expiry:
             raise ActivationError("Seller plan does not cover requested period")
         for ident, account in chain.items():
             if ident!=buyer_id and account.get("expires_at") is not None and account["expires_at"]<expiry:
