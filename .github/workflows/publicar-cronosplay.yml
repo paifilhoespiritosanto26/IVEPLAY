@@ -1,0 +1,23 @@
+name: Publicar CRONOSPLAY corrigido
+on:
+  push:
+    branches: [publicar-cronosplay-2026-12-01-v2]
+    paths: ['.github/workflows/publicar-cronosplay.yml']
+permissions:
+  actions: read
+  contents: write
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Publicar APK compilado
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          gh run download 46614912552 --name CRONOSPLAY-APK --dir apk
+          mapfile -t files < <(find apk -type f -name '*.apk')
+          test "${#files[@]}" -eq 1
+          cp "${files[0]}" CRONOSPLAY.apk
+          unzip -t CRONOSPLAY.apk
+          gh release create cronosplay-2026-12-01-v2 CRONOSPLAY.apk --target a7fd7b14c4e0abe258b69e28a111f530ed39e0d8 --title "CRONOSPLAY - Navegacao e continuar assistindo" --notes "APK da compilacao 46614912552. Correcoes de navegacao e botao Continuar assistindo visivel. Testes em aparelho pendentes." --latest=false
