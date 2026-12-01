@@ -53,7 +53,7 @@ def activate_annual(client, actor_id, installation_id, request_id, sale_cents=0,
                 raise ActivationError("Request ID conflict")
             return {"ok":True,"replayed":True,"expires_at":old["expires_at"]}
         w=wallet.get(transaction=tx).to_dict() or {}
-        unlimited=role=="super_admin" or (role=="ultra_master" and (w.get("unlimited_until") or 0)>t)
+        unlimited=role=="super_admin" or (role in ("ultra_master","master_revenda") and (w.get("unlimited_until") or 0)>t)
         balance=w.get("balance",0)
         if not unlimited and (type(balance) is not int or balance<1):
             raise ActivationError("Insufficient credits")
