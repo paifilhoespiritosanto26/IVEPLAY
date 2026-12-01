@@ -4,8 +4,8 @@ import re
 import time
 import uuid
 import secrets
-from urllib.parse import urlsplit
-from flask import Flask, request, jsonify
+from urllib.parse import urlsplit, urlencode
+from flask import Flask, request, jsonify, redirect
 from google.cloud import firestore
 import firestore_auth as auth
 from firestore_catalog import save_app, list_apps
@@ -15,7 +15,7 @@ import firestore_devices as devices
 from firestore_activation import activate_annual, ActivationError
 from firestore_credits import transfer_credits
 from firestore_plans import grant_monthly_plan
-from firestore_referrals import get_or_create_code, resolve_referral, ReferralError
+from firestore_referrals import get_or_create_code, resolve_referral, resolve_in_transaction, ReferralError
 
 def create_app(client):
     app=Flask(__name__)
@@ -293,6 +293,28 @@ def create_app(client):
     def referral_lookup(code,product):
         result=resolve_referral(client,code,product)
         return jsonify(code=result["code"],app=result["app"])
+    @app.get("/d/<code>/<product>")
+    def referral_storefront(code,product):
+        @firestore.transactional
+        def read(tx):
+            result=resolve_in_transaction(client,tx,code,product,int(time.time()))
+            ident=result["seller_id"]
+            row=auth.ref(client,"seller_profiles",ident).get(transaction=tx).to_dict()
+            if not row or row.get("enabled") is not True:
+                return None
+            public_id=row.get("public_id","")
+            if not re.fullmatch(r"[A-Za-z0-9_-]{24}",public_id):
+                return None
+            index=auth.ref(client,"storefront_ids",public_id).get(transaction=tx).to_dict()
+            if not index or index.get("seller_id")!=ident:
+                return None
+            return public_id
+        public_id=read(client.transaction())
+        if not public_id:
+            return jsonify(error="Offer unavailable"),404
+        response=redirect("/venda/"+public_id+"?"+urlencode({"app":product,"ref":code}),code=302)
+        response.headers["Cache-Control"]="no-store"
+        return response
     @app.get("/api/apps")
     def catalog():
         return jsonify(list_apps(client,token()))
