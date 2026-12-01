@@ -9,6 +9,7 @@ import firestore_devices as devices
 from firestore_activation import activate_annual, ActivationError
 from firestore_credits import transfer_credits
 from firestore_plans import grant_monthly_plan
+from firestore_referrals import get_or_create_code, resolve_referral, ReferralError
 
 def create_app(client):
     app=Flask(__name__)
@@ -29,6 +30,7 @@ def create_app(client):
     @app.errorhandler(ActivationError)
     def financial_error(error):
         return jsonify(error="Financial operation denied"),409
+    @app.errorhandler(ReferralError)
     @app.errorhandler(devices.DeviceError)
     @app.errorhandler(ValueError)
     def device_error(error):
@@ -51,7 +53,7 @@ def create_app(client):
     @app.post("/api/device/register")
     def register():
         d=body()
-        return jsonify(devices.register(client,d.get("app"),d.get("device_key"))),201
+        return jsonify(devices.register(client,d.get("app"),d.get("device_key"),d.get("referral_code"))),201
     @app.get("/api/device/<ident>")
     def status(ident):
         return jsonify(devices.status(client,ident,token()))
@@ -188,6 +190,13 @@ def create_app(client):
     @app.get("/")
     def portal_page():
         return app.send_static_file("portal.html")
+    @app.post("/api/referrals")
+    def referrals():
+        return jsonify(get_or_create_code(client,token()))
+    @app.get("/api/referrals/<code>/<product>")
+    def referral_lookup(code,product):
+        result=resolve_referral(client,code,product)
+        return jsonify(code=result["code"],app=result["app"])
     return app
 
 def emulator_app():

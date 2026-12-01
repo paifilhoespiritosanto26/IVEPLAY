@@ -36,19 +36,22 @@ def get_or_create_code(client, token):
             return {"code":code,"apps":[{"id":app,"path":"/d/"+code+"/"+app} for app in APPS]}
     raise ReferralError("Could not allocate code; retry")
 
-def resolve_referral(client,code,app):
+def resolve_in_transaction(client,tx,code,app,t):
     if not isinstance(code,str) or not re.fullmatch(r"IVE-[A-F0-9]{16}",code) or app not in APPS:
         raise ReferralError("Invalid referral")
+    index=ref(client,"referral_codes",code).get(transaction=tx).to_dict()
+    if not index:
+        raise ReferralError("Unknown referral")
+    ident=index["seller_id"]
+    account_chain(client,tx,ident,t)
+    owner=ref(client,"seller_referrals",ident).get(transaction=tx).to_dict()
+    if not owner or owner.get("code")!=code:
+        raise ReferralError("Invalid referral index")
+    return {"seller_id":ident,"app":app,"code":code}
+
+def resolve_referral(client,code,app):
     t=int(time.time())
     @firestore.transactional
     def apply(tx):
-        index=ref(client,"referral_codes",code).get(transaction=tx).to_dict()
-        if not index:
-            raise ReferralError("Unknown referral")
-        ident=index["seller_id"]
-        account_chain(client,tx,ident,t)
-        owner=ref(client,"seller_referrals",ident).get(transaction=tx).to_dict()
-        if not owner or owner.get("code")!=code:
-            raise ReferralError("Invalid referral index")
-        return {"seller_id":ident,"app":app,"code":code}
+        return resolve_in_transaction(client,tx,code,app,t)
     return apply(client.transaction())

@@ -7,6 +7,7 @@ import time
 import uuid
 from google.cloud import firestore
 from firestore_auth import ref, session_actor, AuthError
+from firestore_referrals import resolve_in_transaction, ReferralError
 
 APPS={"original","premium","pro","ultra_hd"}
 
@@ -23,7 +24,7 @@ def validate_key(key):
 def state(row,t):
     return dict(mac=row["mac"],app=row["app"],active=not row["blocked"] and (row.get("expires_at") or 0)>t,blocked=bool(row["blocked"]),expires_at=row.get("expires_at"),trial_available=row.get("trial_started_at") is None,server_time=t)
 
-def register(client,product,key):
+def register(client,product,key,referral_code=None):
     if product not in APPS:
         raise DeviceError("Invalid app")
     validate_key(key)
@@ -39,14 +40,17 @@ def register(client,product,key):
             row=ref(client,"installations",existing["id"]).get(transaction=tx).to_dict()
             if not row:
                 raise DeviceError("Invalid device index")
-            return {"id":existing["id"],"mac":row["mac"]}
+            return {"id":existing["id"],"mac":row["mac"],"attributed":row.get("owner_id") is not None}
         mi=ref(client,"device_macs",digest(product+":"+mac))
         if mi.get(transaction=tx).exists:
             raise DeviceError("Registration collision; retry")
+        seller=resolve_in_transaction(client,tx,referral_code,product,t) if referral_code is not None else None
         tx.create(index,{"id":ident})
         tx.create(mi,{"id":ident})
-        tx.create(ref(client,"installations",ident),dict(id=ident,app=product,mac=mac,key_hash=key_hash,owner_id=None,created_at=t,trial_started_at=None,expires_at=None,blocked=False))
-        return {"id":ident,"mac":mac}
+        tx.create(ref(client,"installations",ident),dict(id=ident,app=product,mac=mac,key_hash=key_hash,owner_id=seller['seller_id'] if seller else None,referral_code=seller['code'] if seller else None,created_at=t,trial_started_at=None,expires_at=None,blocked=False))
+        if seller:
+            tx.create(ref(client,"audit_events",uuid.uuid4().hex),{"actor_id":seller["seller_id"],"action":"client.referral","target_id":ident,"created_at":t})
+        return {"id":ident,"mac":mac,"attributed":seller is not None}
     return apply(client.transaction())
 
 def authenticated_device(client,tx,ident,key):
