@@ -68,7 +68,7 @@ class MainActivity : Activity() {
     @Volatile private var artworkGeneration = 0
     private fun begin(page: String, menu: Boolean = true, fixedPanel: Boolean = false) {
         episodeQueue=emptyList(); episodeStarter=null
-        if (fullscreenLayer != null) exitFullScreen()
+        if (fullscreenLayer != null) exitFullScreen(false)
         else if (fullScreenPlayback) {
             fullScreenPlayback = false
             immersivePlayback(false)
@@ -78,7 +78,7 @@ class MainActivity : Activity() {
         saveResumeAndDetach()
         val previousPlayer = player
         player = null
-        previousPlayer?.release()
+        previewEntryUrl = ""
         currentPage = page
         val screenDirection = android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
         if (requestedOrientation != screenDirection) requestedOrientation = screenDirection
@@ -104,7 +104,7 @@ class MainActivity : Activity() {
         if (menu) header(page)
         val screen = root
         screen.post { if(root === screen && currentFocus == null) firstRemoteFocus(screen)?.requestFocus() }
-        if(previousPlayer != null) android.os.Handler(android.os.Looper.getMainLooper()).post { previousPlayer.release() }
+        if(previousPlayer != null) resumeHandler.post { previousPlayer.release() }
     }
 
     private fun firstRemoteFocus(view: View): View? {
@@ -151,7 +151,7 @@ class MainActivity : Activity() {
     private fun header(page: String) {
         val bar = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
         if (page != "Início") bar.addView(categoryBackButton(), LinearLayout.LayoutParams(dp(42),dp(38)).apply { rightMargin=dp(4) })
-        bar.addView(ImageView(this).apply { setImageResource(R.drawable.cronos_header_logo); scaleType = ImageView.ScaleType.FIT_CENTER; contentDescription = "CRONOSPLAY — Início"; isFocusable = true; setOnClickListener { home() } },LinearLayout.LayoutParams(dp(76),dp(38)))
+        bar.addView(ImageView(this).apply { setImageResource(R.drawable.cronos_header_logo); scaleType = ImageView.ScaleType.FIT_CENTER; contentDescription = "CRONOSPLAY — Início"; isFocusable = true; setOnClickListener { navigate("Início") } },LinearLayout.LayoutParams(dp(76),dp(38)))
         listOf("INÍCIO" to "Início","AO VIVO" to "TV ao Vivo","FILMES" to "Filmes","SÉRIES" to "Séries","ESPORTES" to "Esportes","KIDS" to "Infantil").forEach { (label,destination) ->
             val tile = proTile(label,if(page == destination) orange else Color.rgb(54,40,66)) { if(page != destination) navigate(destination) }
             tile.textSize = 11f
@@ -204,9 +204,9 @@ class MainActivity : Activity() {
     private var navigationRequest = 0
     private fun navigate(page: String) {
         val request = ++navigationRequest
-        val screen = root
-        screen.postOnAnimation {
-            if(request != navigationRequest || root !== screen || isDestroyed) return@postOnAnimation
+        resumeHandler.post {
+            if(request != navigationRequest || isDestroyed || isFinishing) return@post
+            if(page == currentPage && fullscreenLayer == null) return@post
             navigateNow(page)
         }
     }
@@ -216,6 +216,7 @@ class MainActivity : Activity() {
             "Início" -> home()
             "Configurações" -> settings()
             "Jogos" -> games()
+            "Continuar assistindo" -> showResumePage()
             else -> catalog(page)
         }
     }
@@ -243,12 +244,21 @@ class MainActivity : Activity() {
         }
     }
     private fun resumeScope(): String? {
+        val source = getPreferences(MODE_PRIVATE).getString("login_data",null)
+        if(source != null && source == scopeSource) return cachedScope
         val login = savedLogin() ?: return null
-        return java.security.MessageDigest.getInstance("SHA-256")
+        val scope = java.security.MessageDigest.getInstance("SHA-256")
             .digest(login.toString().toByteArray(Charsets.UTF_8))
             .joinToString("") { "%02x".format(it.toInt() and 255) }
+        scopeSource = source; cachedScope = scope
+        return scope
     }
-    private fun resumeItems(scope: String): MutableList<ResumeItem> = try {
+    private val resumeCache = mutableMapOf<String, List<ResumeItem>>()
+    private val resumeIo = java.util.concurrent.Executors.newSingleThreadExecutor()
+    private var scopeSource: String? = null
+    private var cachedScope: String? = null
+    private fun resumeItems(scope: String): MutableList<ResumeItem> = resumeCache.getOrPut(scope) { readResume(scope) }.toMutableList()
+    private fun readResume(scope: String): MutableList<ResumeItem> = try {
         val prefs = getPreferences(MODE_PRIVATE)
         val raw = android.util.Base64.decode(prefs.getString("resume_"+scope,"").orEmpty(),android.util.Base64.NO_WRAP)
         val cipher = javax.crypto.Cipher.getInstance("AES/GCM/NoPadding")
@@ -260,17 +270,20 @@ class MainActivity : Activity() {
         }.toMutableList()
     } catch (_: Exception) { mutableListOf() }
     private fun writeResume(scope: String, entries: List<ResumeItem>) {
-        try {
+        val snapshot = entries.take(40).toList()
+        resumeCache[scope] = snapshot
+        if(resumeIo.isShutdown) return
+        resumeIo.execute { try {
             val array = JSONArray()
-            entries.take(40).forEach { item ->
+            snapshot.forEach { item ->
                 val e = item.entry
                 array.put(JSONArray().put(e.name).put(e.url).put(e.group).put(e.kind).put(e.seriesId).put(e.streamId).put(e.artwork).put(e.description).put(item.position).put(item.duration))
             }
             val cipher = javax.crypto.Cipher.getInstance("AES/GCM/NoPadding")
             cipher.init(javax.crypto.Cipher.ENCRYPT_MODE,loginKey())
             val encrypted = cipher.iv + cipher.doFinal(array.toString().toByteArray(Charsets.UTF_8))
-            getPreferences(MODE_PRIVATE).edit().putString("resume_"+scope,android.util.Base64.encodeToString(encrypted,android.util.Base64.NO_WRAP)).apply()
-        } catch (_: Exception) {}
+            getPreferences(MODE_PRIVATE).edit().putString("resume_"+scope,android.util.Base64.encodeToString(encrypted,android.util.Base64.NO_WRAP)).commit()
+        } catch (_: Exception) {} }
     }
     private fun saveResumeAndDetach() {
         resumeSave?.invoke()
@@ -285,14 +298,14 @@ class MainActivity : Activity() {
         var last = previous?.position ?: -1L
         var finished = false
         resumeSave = save@{
-            if (finished || player !== engine || engine.duration <= 0 || !engine.isCurrentMediaItemSeekable) return@save
+            if (finished || player !== engine || engine.playbackState == androidx.media3.common.Player.STATE_IDLE) return@save
             val pos = engine.currentPosition
             val total = engine.duration
-            val ended = engine.playbackState == androidx.media3.common.Player.STATE_ENDED || (pos >= total - 30000L && pos >= total * 95 / 100)
-            if (!ended && (pos < 5000L || pos == last)) return@save
+            val ended = engine.playbackState == androidx.media3.common.Player.STATE_ENDED || (total > 60000L && pos >= total - 30000L && pos >= total * 95 / 100)
+            if (!ended && (pos < 1000L || pos == last)) return@save
             val entries = resumeItems(scope)
             entries.removeAll { it.entry.url == entry.url }
-            if (!ended) entries.add(0,ResumeItem(entry,pos,total))
+            if (!ended) entries.add(0,ResumeItem(entry,pos,total.coerceAtLeast(0L)))
             writeResume(scope,entries)
             last = pos
             finished = ended
@@ -309,11 +322,18 @@ class MainActivity : Activity() {
         resumeHandler.postDelayed(resumeTick,10000L)
     }
     private var resumeHomeSection: LinearLayout? = null
+    private fun showResumePage() {
+        begin("Continuar assistindo")
+        resumeSection(root)
+    }
     private fun resumeSection(parent: LinearLayout) {
-        val scope = resumeScope() ?: return
-        val entries = resumeItems(scope).filter { !blocked(it.entry) && !restricted(it.entry) }
-        if (entries.isEmpty()) return
-        parent.addView(text("Continuar assistindo",16f,true))
+        val scope = resumeScope()
+        val entries = if(scope == null) emptyList() else resumeItems(scope).filter { !blocked(it.entry) }
+        parent.addView(text("Continuar assistindo",16f,true,orange))
+        if (entries.isEmpty() || scope == null) {
+            parent.addView(text("Assista a um filme ou episódio para continuar de onde parou.",12f,false,muted))
+            return
+        }
         val line = LinearLayout(this).apply { orientation=LinearLayout.HORIZONTAL }
         entries.forEach { saved ->
             val entry = saved.entry
@@ -326,7 +346,7 @@ class MainActivity : Activity() {
                 setOnLongClickListener {
                     android.app.AlertDialog.Builder(this@MainActivity).setMessage("Remover da lista Continuar assistindo?")
                         .setNegativeButton("Cancelar",null).setPositiveButton("Remover") { _,_ ->
-                            writeResume(scope,resumeItems(scope).filter { it.entry.url != entry.url }); home()
+                            writeResume(scope,resumeItems(scope).filter { it.entry.url != entry.url }); if(currentPage == "Continuar assistindo") showResumePage() else home()
                         }.show()
                     true
                 }
@@ -335,7 +355,7 @@ class MainActivity : Activity() {
             tile.addView(text(entry.name,12f,true).apply { maxLines=2 })
             tile.addView(text(entry.kind+" • "+(saved.position/60000)+" min",11f,false,muted))
             tile.addView(ProgressBar(this,null,android.R.attr.progressBarStyleHorizontal).apply {
-                max=100; progress=(saved.position*100/saved.duration.coerceAtLeast(1)).toInt().coerceIn(0,100)
+                max=100; progress=if(saved.duration>0) (saved.position*100/saved.duration).toInt().coerceIn(0,100) else 0
                 progressTintList=ColorStateList.valueOf(orange)
             })
             line.addView(tile,LinearLayout.LayoutParams(dp(150),-2).apply { rightMargin=dp(6) })
@@ -368,6 +388,7 @@ class MainActivity : Activity() {
         top.addView(text(profileName+"  •  "+java.text.SimpleDateFormat("HH:mm",java.util.Locale.getDefault()).format(java.util.Date()),12f,true))
         top.addView(proTile("⌕",orange) { navigate("Buscar") },LinearLayout.LayoutParams(dp(42),dp(36)).apply { leftMargin=dp(8) })
         root.addView(top)
+        root.addView(proTile("▶ CONTINUAR ASSISTINDO",orange) { navigate("Continuar assistindo") },LinearLayout.LayoutParams(-1,dp(40)))
         gap(6)
         val hero = LinearLayout(this).apply {
             orientation=LinearLayout.HORIZONTAL
@@ -1436,7 +1457,7 @@ class MainActivity : Activity() {
             isFocusable = true
             setOnClickListener { navigate("Início") }
         },LinearLayout.LayoutParams(-1,dp(42)))
-        listOf("INÍCIO" to "Início","AO VIVO" to "TV ao Vivo","FILMES" to "Filmes","SÉRIES" to "Séries","ESPORTES" to "Esportes","KIDS" to "Infantil","JOGOS" to "Jogos","AJUSTES" to "Configurações").forEach { (label,destination) ->
+        listOf("INÍCIO" to "Início","AO VIVO" to "TV ao Vivo","FILMES" to "Filmes","SÉRIES" to "Séries","CONTINUAR" to "Continuar assistindo","ESPORTES" to "Esportes","KIDS" to "Infantil","JOGOS" to "Jogos","AJUSTES" to "Configurações").forEach { (label,destination) ->
             val tile = proTile(label,if(page == destination) orange else Color.rgb(54,40,66)) {
                 if(page != destination) navigate(destination)
             }
@@ -1461,7 +1482,7 @@ class MainActivity : Activity() {
         val searchRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
         root.removeView(search)
         searchRow.addView(categoryBackButton(), LinearLayout.LayoutParams(dp(42),dp(38)).apply { rightMargin=dp(4) })
-        searchRow.addView(ImageView(this).apply { setImageResource(R.drawable.cronos_header_logo); scaleType=ImageView.ScaleType.FIT_CENTER; setOnClickListener { home() }; contentDescription="CRONOSPLAY — Início" },LinearLayout.LayoutParams(dp(90),dp(29)))
+        searchRow.addView(ImageView(this).apply { setImageResource(R.drawable.cronos_header_logo); scaleType=ImageView.ScaleType.FIT_CENTER; setOnClickListener { navigate("Início") }; contentDescription="CRONOSPLAY — Início" },LinearLayout.LayoutParams(dp(90),dp(29)))
         searchRow.addView(text(page, 12f, true), LinearLayout.LayoutParams(0, dp(28), 1f))
         search.textSize = 10f
         search.setPadding(dp(10), 0, dp(10), 0)
@@ -1964,7 +1985,7 @@ class MainActivity : Activity() {
         return null
     }
 
-    private fun exitFullScreen() {
+    private fun exitFullScreen(refresh: Boolean = true) {
         val layer=fullscreenLayer ?: return
         resumeSave?.invoke()
         val engine=player
@@ -1975,8 +1996,8 @@ class MainActivity : Activity() {
         } else {
             view?.player=null
             saveResumeAndDetach()
-            engine?.release()
             player=null
+            if(engine != null) resumeHandler.post { engine.release() }
         }
         val host=layer.parent as? android.view.ViewGroup
         host?.removeView(layer)
@@ -1986,7 +2007,10 @@ class MainActivity : Activity() {
         fullscreenLayer=null; fullscreenView=null; fullscreenPreview=null
         fullscreenPreviousFocus?.let { if(it.isAttachedToWindow) it.requestFocus() }
         fullscreenPreviousFocus=null
-        if (currentPage == "Início" && preview == null) resumeHomeSection?.let { it.removeAllViews(); resumeSection(it) }
+        if (refresh && currentPage == "Início" && preview == null) resumeHomeSection?.let { area ->
+            area.post { if(currentPage == "Início" && area.isAttachedToWindow && fullscreenLayer == null) { area.removeAllViews(); resumeSection(area) } }
+        }
+        if(refresh && currentPage == "Continuar assistindo" && preview == null) resumeHandler.post { if(currentPage == "Continuar assistindo" && fullscreenLayer == null && !isDestroyed) showResumePage() }
     }
 
     private fun play(entry: MediaEntry) {
@@ -2071,12 +2095,12 @@ class MainActivity : Activity() {
 
     override fun onPause() { resumeSave?.invoke(); super.onPause() }
     override fun onStop() { resumeSave?.invoke(); super.onStop() }
-    override fun onDestroy() { epgExecutor.shutdownNow(); artExecutor.shutdownNow(); artCache.evictAll(); saveResumeAndDetach(); player?.release(); player = null; super.onDestroy() }
+    override fun onDestroy() { epgExecutor.shutdownNow(); artExecutor.shutdownNow(); artCache.evictAll(); saveResumeAndDetach(); player?.release(); player = null; resumeIo.shutdown(); super.onDestroy() }
 
     @Deprecated("Deprecated in Java")
     override fun onBackPressed() {
         if (fullscreenLayer != null) { exitFullScreen(); return }
         if (fullScreenPlayback) { fullScreenPlayback=false; immersivePlayback(false); return }
-        if(currentPage!="Início") home() else super.onBackPressed()
+        if(currentPage!="Início") navigate("Início") else super.onBackPressed()
     }
 }
