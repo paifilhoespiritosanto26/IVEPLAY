@@ -54,3 +54,25 @@ class ApiTests(unittest.TestCase):
         self.assertEqual(self.call("GET","/api/credits",mt).json["balance"],2)
         self.assertEqual(self.call("POST","/api/logout",mt).status_code,204)
         self.assertEqual(self.call("GET","/api/credits",mt).status_code,403)
+
+
+    def test_invited_registration(self):
+        invite={"role":"master_revenda","mode":"credits"}
+        self.assertEqual(self.call("POST","/api/panel-invites",data=invite).status_code,403)
+        self.assertEqual(self.call("POST","/api/panel-invites",self.chef,{"role":"super_admin","mode":"credits"}).status_code,403)
+        issued=self.call("POST","/api/panel-invites",self.chef,invite)
+        self.assertEqual(issued.status_code,201)
+        data=dict(code=issued.json["code"],full_name="Test Seller",email="seller@example.com",whatsapp="27999999999",username="invited",password="test-password-123456",confirm_password="test-password-123456")
+        reg=self.call("POST","/api/register",data=data)
+        self.assertEqual(reg.status_code,201)
+        self.assertEqual(reg.json["status"],"pending_email")
+        self.assertEqual(self.call("POST","/api/register",data=data).status_code,403)
+        self.assertEqual(self.call("POST","/api/login",data={"username":"invited","password":data["password"]}).status_code,403)
+        row=next(x for x in self.call("GET","/api/panels",self.chef).json if x["id"]==reg.json["id"])
+        self.assertEqual(row["email"],data["email"])
+        self.assertIsNone(row["expires_at"])
+        self.assertNotIn("password_hash",row)
+        _,mt=self.panel(self.chef,"other","master_revenda")
+        self.assertEqual(self.call("POST","/api/panel-invites",mt,invite).status_code,403)
+        self.assertEqual(self.call("GET","/api/panels",mt).json,[])
+        self.assertEqual(self.call("GET","/api/me",mt).json["username"],"other")
