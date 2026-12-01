@@ -392,17 +392,58 @@ def storefront_page(public_id):
     response.headers["Cache-Control"]="no-store"
     return response
 
+def catalog_item(c,r):
+    import json
+    item=dict(r)
+    saved=c.execute("SELECT value FROM config WHERE key=?",("gallery:"+r["id"],)).fetchone()
+    item["gallery"]=json.loads(saved["value"]) if saved else [
+        {"url":"/static/screenshots/"+r["id"]+"/"+f+".png","label":label}
+        for f,label in [("inicio","Tela inicial"),("ao-vivo","TV ao vivo"),("filmes","Filmes"),("series","Séries")]
+        if r["id"] in APPS and Path(app.static_folder,"screenshots",r["id"],f+".png").is_file()
+    ]
+    return item
+
+@app.put("/api/admin/apps/<ident>/gallery")
+def update_gallery(ident):
+    import json
+    from urllib.parse import urlsplit
+    d=body()
+    with db() as c:
+        a=actor(c)
+        if a["role"]!="super_admin": abort(403)
+        if not c.execute("SELECT 1 FROM app_catalog WHERE id=?",(ident,)).fetchone(): abort(404)
+        items=d.get("gallery")
+        if not isinstance(items,list) or len(items)>4: abort(400)
+        clean=[]
+        for item in items:
+            if not isinstance(item,dict): abort(400)
+            url=string(item,"url",2048)
+            label=string(item,"label",80)
+            if any(ord(ch)<33 or ord(ch)==127 for ch in url) or chr(92) in url: abort(400)
+            local=re.fullmatch(r"/static/screenshots/[a-z0-9_-]+/[a-z0-9_-]+[.](png|webp|jpg)",url)
+            if local:
+                if not Path(app.static_folder,url.removeprefix("/static/")).is_file(): abort(400)
+            else:
+                try:
+                    u=urlsplit(url)
+                    if u.scheme!="https" or not u.hostname or u.username or u.password or u.fragment or u.port not in (None,443): abort(400)
+                except ValueError: abort(400)
+            clean.append({"url":url,"label":label})
+        c.execute("INSERT INTO config(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",("gallery:"+ident,json.dumps(clean)))
+        audit(c,a,"app.gallery.update",ident)
+        return jsonify(ok=True)
+
 @app.get("/api/apps")
 def app_catalog():
     with db() as c:
-        return jsonify([dict(r) for r in c.execute("SELECT * FROM app_catalog WHERE published=1 ORDER BY name")])
+        return jsonify([catalog_item(c,r) for r in c.execute("SELECT * FROM app_catalog WHERE published=1 ORDER BY name")])
 
 @app.get("/api/admin/apps")
 def admin_app_catalog():
     with db() as c:
         a=actor(c)
         if a["role"]!="super_admin": abort(403)
-        return jsonify([dict(r) for r in c.execute("SELECT * FROM app_catalog ORDER BY name")])
+        return jsonify([catalog_item(c,r) for r in c.execute("SELECT * FROM app_catalog ORDER BY name")])
 
 @app.put("/api/admin/apps/<ident>")
 def update_app_catalog(ident):
