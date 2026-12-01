@@ -15,3 +15,12 @@ class PermissionTests(unittest.TestCase):
         self.assertFalse(can_manage_panel("chef",CHEF,"chef2",CHEF,["root"]))
         self.assertFalse(can_manage_panel("root",FOUNDER,"root",FOUNDER,[]))
         self.assertFalse(can_manage_panel("master",MASTER,"other",MASTER,["master"]))
+
+    def test_founder_only_capabilities(self):
+        for capability in FOUNDER_ONLY:
+            self.assertTrue(has_founder_capability(FOUNDER,capability))
+            for role in (CHEF,ULTRA,MASTER,"unknown",None):
+                self.assertFalse(has_founder_capability(role,capability))
+                with self.assertRaises(PermissionError):
+                    require_founder_capability(role,capability)
+        self.assertFalse(has_founder_capability(FOUNDER,"unknown"))
