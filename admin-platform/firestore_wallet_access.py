@@ -18,3 +18,23 @@ def wallet_summary(client, token):
                 "currency": "BRL", "mode": "simulation",
                 "real_withdrawals_enabled": False}
     return read(client.transaction())
+
+def wallet_history(client, token):
+    _guard(client)
+    @firestore.transactional
+    def read(tx):
+        ident, actor = auth.session_actor(client, tx, token, int(time.time()))
+        founder = actor["role"] == FOUNDER
+        wallet = auth.ref(client, "sim_wallets", FEE_WALLET if founder else ident)
+        query = wallet.collection("fee_entries" if founder else "withdrawals").order_by(
+            "created_at", direction=firestore.Query.DESCENDING).limit(100)
+        entries = []
+        for doc in query.stream(transaction=tx):
+            row = doc.to_dict()
+            if founder:
+                entries.append({"kind":"fee", "amount_cents":row["amount"], "created_at":row["created_at"]})
+            else:
+                entries.append({"kind":"withdrawal", "gross_cents":row["gross"], "net_cents":row["net"],
+                                "fee_cents":row["fee"], "status":row["status"], "created_at":row["created_at"]})
+        return {"mode":"simulation", "entries":entries}
+    return read(client.transaction())
