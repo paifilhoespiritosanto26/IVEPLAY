@@ -4,6 +4,7 @@ from google.cloud import firestore
 import firestore_auth as auth
 from firestore_devices import authenticated_device
 from firestore_permissions import ROLES
+from firestore_iptv_trial_state import trial_projection
 
 def save_offer(client, token, enabled, monthly_price_cents=None):
     if type(enabled) is not bool:
@@ -44,6 +45,8 @@ def device_offer(client, ident, key):
         row = auth.ref(client,"iptv_offers",owner).get(transaction=tx).to_dict() or {}
         if not row.get("enabled"):
             return hidden
+        trial = auth.ref(client,"iptv_trials",ident).get(transaction=tx).to_dict()
         return {"enabled":True,"monthly_price_cents":row["monthly_price_cents"],"duration_days":30,
+                "trial":trial_projection(trial,device,int(time.time())),
                 "trial_available":False,"subscription_available":False}
     return apply(client.transaction())
