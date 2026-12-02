@@ -28,3 +28,17 @@ jobs:
         run: |
           cd admin-platform
           firebase emulators:exec --only firestore --project demo-iveplay --config firebase.json "python -m unittest -v"
+      - name: Build Firestore test container
+        run: docker build -f admin-platform/Dockerfile.firestore-test -t iveplay-firestore-test admin-platform
+      - name: Verify container refuses non-emulator startup
+        run: |
+          set -eu
+          if docker run --rm iveplay-firestore-test python -c 'from firestore_api_pilot import emulator_app; emulator_app()' > startup.log 2>&1; then
+            echo "Unexpected startup without emulator"
+            exit 1
+          fi
+          grep -F 'Emulator required; production deployment disabled' startup.log
+      - name: Verify container health against disposable emulator
+        run: |
+          cd admin-platform
+          firebase emulators:exec --only firestore --project demo-iveplay --config firebase.json 'set -eu; trap "docker rm -f iveplay-smoke >/dev/null 2>&1 || true" EXIT; docker run -d --name iveplay-smoke --network host -e FIRESTORE_EMULATOR_HOST=127.0.0.1:8080 -e GOOGLE_CLOUD_PROJECT=demo-iveplay iveplay-firestore-test; curl --fail --retry 15 --retry-connrefused --retry-delay 1 http://127.0.0.1:8000/health | python -c "import json,sys; d=json.load(sys.stdin); assert d == dict(ok=True,mode=\"emulator\")"'
