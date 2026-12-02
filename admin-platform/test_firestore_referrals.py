@@ -139,3 +139,36 @@ class ReferralTests(unittest.TestCase):
                 for doc in col.list_documents():
                     doc.delete()
             c.close()
+
+    def test_pix_preview_isolation(self):
+        c=firestore.Client(project="demo-ref-"+uuid.uuid4().hex[:12])
+        try:
+            bootstrap(c,"founder","test-password-123456")
+            root=login(c,"founder","test-password-123456")["token"]
+            http=create_app(c).test_client()
+            endpoint="/api/storefront/pix-preview"
+            self.assertEqual(http.get(endpoint).status_code,403)
+            sellers=[]
+            for name,price in (("sellerA",3000),("sellerB",5000)):
+                create_panel(c,root,name,"test-password-123456","master_revenda",365)
+                headers={"Authorization":"Bearer "+login(c,name,"test-password-123456")["token"]}
+                self.assertEqual(http.get(endpoint,headers=headers).status_code,400)
+                offer={"display_name":name,"annual_price_cents":price,"enabled":True}
+                self.assertEqual(http.put("/api/storefront",headers=headers,json=offer).status_code,200)
+                self.assertEqual(http.get(endpoint,headers=headers).status_code,400)
+                settings={"key_type":"email","key":name+"@example.com","holder":name,"city":"Vitoria"}
+                self.assertEqual(http.put("/api/storefront/pix-settings",headers=headers,json=settings).status_code,200)
+                response=http.get(endpoint,headers=headers)
+                self.assertEqual(response.status_code,200)
+                self.assertEqual(response.json,{"format_valid":True,"amount_cents":price,"payment_available":False,"mode":"preview"})
+                self.assertIn("no-store",response.headers["Cache-Control"])
+                sellers.append((headers,offer))
+            headers,offer=sellers[0]
+            self.assertEqual(http.put("/api/storefront",headers=headers,json={**offer,"enabled":False}).status_code,200)
+            self.assertEqual(http.get(endpoint,headers=headers).status_code,400)
+            self.assertEqual(http.get(endpoint,headers=sellers[1][0]).json["amount_cents"],5000)
+        finally:
+            for col in c.collections():
+                for doc in col.list_documents():
+                    doc.delete()
+            c.close()
