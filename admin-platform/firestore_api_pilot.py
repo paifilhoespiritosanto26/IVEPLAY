@@ -102,6 +102,12 @@ def create_app(client):
     def claim():
         d=body()
         return jsonify(devices.claim(client,token(),d.get("app"),d.get("mac"),d.get("claim_code")))
+    @app.post("/api/clients/<ident>/transfer-license")
+    def transfer_license(ident):
+        d=body()
+        response=jsonify(devices.transfer_license(client,token(),ident,d.get("target_mac"),d.get("claim_code")))
+        response.headers["Cache-Control"]="no-store"
+        return response
     @app.patch("/api/clients/<ident>")
     def blocked(ident):
         d=body()
