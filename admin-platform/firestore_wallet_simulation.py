@@ -25,9 +25,9 @@ def _key(value):
 def reserve_in_transaction(client, tx, seller, request_id, cents):
     _guard(client)
     seller, request_id = _key(seller), _key(request_id)
-    if seller == FOUNDER:
-        raise ValueError("Founder withdrawals not included in this simulation")
     net, fee = split_withdrawal(cents)
+    if seller == FOUNDER:
+        net, fee = cents, 0
     wallet = client.collection("sim_wallets").document(seller)
     operation = wallet.collection("withdrawals").document(request_id)
     old = operation.get(transaction=tx).to_dict()
@@ -53,7 +53,7 @@ def reserve(client, seller, request_id, cents):
 def settle(client, seller, request_id, success):
     _guard(client)
     seller, request_id = _key(seller), _key(request_id)
-    if seller == FOUNDER or type(success) is not bool:
+    if type(success) is not bool:
         raise ValueError("Invalid settlement")
     wallet = client.collection("sim_wallets").document(seller)
     founder = client.collection("sim_wallets").document(FOUNDER)
@@ -73,13 +73,13 @@ def settle(client, seller, request_id, success):
             raise ValueError("Invalid reservation")
         owner = founder.get(transaction=tx).to_dict() or {}
         changes = dict(reserved=balance["reserved"]-row["gross"])
-        if success:
+        if success and seller != FOUNDER:
             tx.set(founder, {"available":owner.get("available",0)+row["fee"]}, merge=True)
             if row["fee"]:
                 fee_id = hashlib.sha256((seller+":"+request_id).encode()).hexdigest()
                 tx.create(founder.collection("fee_entries").document(fee_id),
                           {"amount":row["fee"], "created_at":int(time.time())})
-        else:
+        elif not success:
             changes["available"] = balance["available"]+row["gross"]
         tx.update(wallet, changes)
         tx.update(operation, {"status":target})
