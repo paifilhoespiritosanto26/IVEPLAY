@@ -380,6 +380,11 @@ def create_app(client):
         response=scoped_read(read)
         response.headers["Cache-Control"]="no-store"
         return response
+    @app.get("/api/device/portal-config")
+    def device_portal_config():
+        # Expose only the founder-configured public activation URL.
+        row=auth.ref(client,"config","portal_url").get().to_dict() or {}
+        return jsonify(portal_url=row.get("value",""))
     @app.get("/api/config")
     def config():
         def read(tx,ident,actor):
