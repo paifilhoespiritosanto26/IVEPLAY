@@ -169,3 +169,22 @@ class ApiTests(unittest.TestCase):
         for row in own.json:
             self.assertEqual(set(row),{"created_at","action"})
             self.assertEqual(row["action"],"session.login")
+
+    def test_support_direct_superior_and_private_ticket(self):
+        _,seller=self.panel(self.chef,"seller","master_revenda")
+        _,other=self.panel(self.chef,"other","master_revenda")
+        path="/api/support"
+        payload={"subject":"Teste de suporte","message":"Solicitação de teste"}
+        self.assertEqual(self.call("POST",path,self.chef,payload).status_code,403)
+        created=self.call("POST",path,seller,payload)
+        self.assertEqual(created.status_code,201)
+        ticket=created.json["id"]
+        self.assertEqual(self.call("GET",path,other).json,[])
+        self.assertEqual(self.call("GET",path,seller).json[0]["id"],ticket)
+        self.assertEqual(self.call("GET",path,self.chef).json[0]["id"],ticket)
+        reply={"reply":"Resposta de teste","status":"closed"}
+        self.assertEqual(self.call("PATCH",path+"/"+ticket,other,reply).status_code,403)
+        self.assertEqual(self.call("PATCH",path+"/"+ticket,seller,reply).status_code,403)
+        self.assertEqual(self.call("PATCH",path+"/"+ticket,self.chef,reply).status_code,200)
+        self.assertEqual(self.call("GET",path,seller).json[0]["status"],"closed")
+        self.assertEqual(self.call("PATCH",path+"/"+ticket,self.chef,reply).status_code,400)
