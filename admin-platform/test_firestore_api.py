@@ -220,3 +220,26 @@ class ApiTests(unittest.TestCase):
         self.assertIsNone(previous["expires_at"])
         self.assertEqual(self.call("GET","/api/credits",mt).json["balance"],balance)
         self.assertEqual(self.call("POST",path,mt,data).status_code,400)
+
+    def test_activation_receipts_are_private_and_not_bank_confirmation(self):
+        master,mt=self.panel(self.chef,"seller","master_revenda")
+        _,other=self.panel(self.chef,"other","master_revenda")
+        self.assertEqual(self.call("POST","/api/credits/transfer",self.chef,{"target_id":master,"quantity":3,"request_id":uuid.uuid4().hex}).status_code,200)
+        key=secrets.token_hex(32)
+        device=self.call("POST","/api/device/register",data={"app":"original","device_key":key}).json
+        ident=device["id"]
+        code=self.call("POST","/api/device/"+ident+"/claim-code",key).json["claim_code"]
+        self.assertEqual(self.call("POST","/api/clients/claim",mt,{"app":"original","mac":device["mac"],"claim_code":code}).status_code,200)
+        self.assertEqual(self.call("POST","/api/clients/"+ident+"/activate",mt,{"request_id":uuid.uuid4().hex}).status_code,200)
+        path="/api/finance/receipts"
+        self.assertEqual(self.call("GET",path).status_code,403)
+        self.assertEqual(self.call("GET",path,other).json,[])
+        self.assertEqual(self.call("GET",path,self.chef).json,[])
+        result=self.call("GET",path,mt)
+        self.assertEqual(result.status_code,200)
+        self.assertEqual(len(result.json),1)
+        receipt=result.json[0]
+        self.assertEqual(receipt["installation_id"],ident)
+        self.assertEqual(receipt["added_days"],365)
+        self.assertFalse(receipt["bank_payment_verified"])
+        self.assertEqual(receipt["expires_at"],self.db.collection("installations").document(ident).get().to_dict()["expires_at"])
