@@ -96,7 +96,7 @@ class IveActivationPanel(context: Context, private val accent: Int,
     }
     init {
         orientation = HORIZONTAL
-        baselineAligned = false
+        setBaselineAligned(false)
         setPadding(dp(6),dp(6),dp(6),dp(6))
         val left = LinearLayout(context).apply {
             orientation=VERTICAL; background=surface(); setPadding(dp(10),dp(10),dp(10),dp(10))
