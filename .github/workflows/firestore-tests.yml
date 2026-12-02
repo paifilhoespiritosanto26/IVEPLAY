@@ -26,5 +26,5 @@ jobs:
       - run: npm install -g firebase-tools@14
       - name: Run isolated emulator tests
         run: |
-          printf '%s\n' '{"emulators":{"firestore":{"host":"127.0.0.1","port":8080},"ui":{"enabled":false}}}' > firebase-test.json
-          firebase emulators:exec --only firestore --project demo-iveplay --config firebase-test.json "cd admin-platform && python -m unittest -v"
+          cd admin-platform
+          firebase emulators:exec --only firestore --project demo-iveplay --config firebase.json "python -m unittest -v"
