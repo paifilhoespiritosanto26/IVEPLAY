@@ -308,3 +308,21 @@ class ApiTests(unittest.TestCase):
         self.assertEqual(self.call("PUT",offer,seller,{"enabled":False}).status_code,200)
         self.assertFalse(self.call("GET",base+"/iptv-offer",key).json["enabled"])
         self.assertEqual(self.call("GET",offer,other).json["monthly_price_cents"],3500)
+
+    def test_iptv_supplier_draft_isolation(self):
+        _,seller=self.panel(self.chef,"supplierone","master_revenda")
+        _,other=self.panel(self.chef,"suppliertwo","master_revenda")
+        path="/api/iptv/supplier-draft"
+        self.assertEqual(self.call("GET",path).status_code,403)
+        self.assertEqual(self.call("GET",path,seller).json["status"],"not_configured")
+        first=self.call("PUT",path,seller,{"name":"Fornecedor A"})
+        self.assertEqual(first.status_code,200)
+        self.assertEqual(first.json["status"],"pending_validation")
+        self.assertEqual(self.call("PUT",path,other,{"name":"Fornecedor B"}).status_code,200)
+        second=self.call("PUT",path,seller,{"name":"Fornecedor C"})
+        self.assertEqual(second.status_code,200)
+        self.assertNotEqual(first.json["revision"],second.json["revision"])
+        self.assertEqual(self.call("GET",path,other).json["name"],"Fornecedor B")
+        self.assertEqual(self.call("GET",path,seller).json["name"],"Fornecedor C")
+        self.assertEqual(self.call("PUT",path,seller,{"name":"X","status":"active"}).status_code,400)
+        self.assertEqual(self.call("PUT",path,seller,{"name":""}).status_code,400)
