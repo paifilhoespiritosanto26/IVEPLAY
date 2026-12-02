@@ -194,3 +194,41 @@ class PanelSaleTests(unittest.TestCase):
         self.assertEqual(api.post(url,json=other_registration).status_code,201)
         self.assertEqual(api.post(offers+"/"+second+"/deactivate",json={},headers=headers(st)).status_code,200)
         self.assertEqual(api.post(charge_url,json=pending).status_code,403)
+
+        # Reuse the same wallet for a second panel sale and a confirmed MAC fixture.
+        from firestore_activation import activate_annual
+        from firestore_mac_sale_wallet import credit_fixture_mac_sale
+        installation=uuid.uuid4().hex
+        db.collection("installations").document(installation).set({"owner_id":seller,"blocked":False,"expires_at":0})
+        db.collection("credit_wallets").document(seller).set({"balance":2},merge=True)
+        activation=uuid.uuid4().hex
+        activate_annual(db,seller,installation,activation,3000,500)
+        self.assertEqual(api.get("/api/wallet",headers=headers(st)).json["available_cents"],0)
+        with self.assertRaises(AuthError):
+            credit_fixture_mac_sale(db,activation,"fixture_mac",2999,"BRL")
+        mac_credit=credit_fixture_mac_sale(db,activation,"fixture_mac",3000,"BRL")
+        self.assertEqual(mac_credit,credit_fixture_mac_sale(db,activation,"fixture_mac",3000,"BRL"))
+        with self.assertRaises(AuthError):
+            credit_fixture_mac_sale(db,activation,"fixture_mac_duplicate",3000,"BRL")
+        self.assertEqual(api.get("/api/wallet",headers=headers(st)).json["available_cents"],3000)
+        third=api.post(offers,json=payload,headers=headers(st)).json["offer_id"]
+        purchase={"offer_id":third,"request_id":uuid.uuid4().hex}
+        third_order=api.post(order_url,json=purchase).json["order_id"]
+        self.assertEqual(api.post(url,json={**registration,**purchase,"username":"thirdbuyer","email":"third@example.invalid"}).status_code,201)
+        third_charge=api.post(charge_url,json=purchase).json["charge_id"]
+        confirm_fixture_payment(db,third_charge,15000,"BRL","fixture_third")
+        fulfill_fixture_order(db,third_order,"fixture_third")
+        credit_fixture_sale(db,third_order,"fixture_third")
+        self.assertEqual(api.get("/api/wallet",headers=headers(st)).json["available_cents"],18000)
+        entries=api.get("/api/wallet/history",headers=headers(st)).json["entries"]
+        self.assertEqual(sum(x["amount_cents"] for x in entries if x["kind"]=="mac_sale"),3000)
+        self.assertEqual(sum(x["amount_cents"] for x in entries if x["kind"]=="panel_sale"),30000)
+        self.assertEqual(api.get("/api/wallet/history",headers=headers(mt)).json["entries"],[])
+        combined=api.post("/api/wallet/withdrawals",json={"request_id":"combined-withdrawal","amount_cents":18000},headers=headers(st))
+        self.assertEqual(combined.status_code,200)
+        self.assertEqual((combined.json["gross"],combined.json["net"],combined.json["fee"]),(18000,17460,540))
+        self.assertEqual(wallet.document("founder").get().to_dict()["available"],450)
+        settle(db,seller,"combined-withdrawal",True)
+        settle(db,seller,"combined-withdrawal",True)
+        self.assertEqual(wallet.document("founder").get().to_dict()["available"],990)
+        self.assertEqual(wallet.document(seller).get().to_dict(),{"available":0,"reserved":0})
