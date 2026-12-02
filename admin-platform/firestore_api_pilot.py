@@ -590,6 +590,13 @@ def create_app(client):
         response=scoped_read(read)
         response.headers["Cache-Control"]="no-store"
         return response
+    @app.get("/api/wallet")
+    def wallet():
+        from firestore_wallet_access import wallet_summary
+        response = jsonify(wallet_summary(client, token()))
+        response.headers["Cache-Control"] = "no-store"
+        return response
+
     @app.get("/api/apps")
     def catalog():
         return jsonify(list_apps(client,token()))
