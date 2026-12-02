@@ -5,7 +5,7 @@ from google.cloud import firestore
 FOUNDER = "founder"
 MAX_CENTS = 100_000_000
 def split_withdrawal(cents):
-    if type(cents) is not int or not 34 <= cents <= MAX_CENTS:
+    if type(cents) is not int or not 1 <= cents <= MAX_CENTS:
         raise ValueError("Invalid withdrawal amount")
     fee = (cents * 3 + 50) // 100
     return cents - fee, fee
