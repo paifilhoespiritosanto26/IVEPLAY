@@ -57,7 +57,7 @@ class IveActivationController(
                     else -> "Ativação necessária"
                 }
                 if (!blocked) try {
-                    val offer = client.iptvOffer()
+                    val offer = client.streamingOffer()
                     if (offer.optBoolean("enabled",false) && offer.optInt("duration_days",0)==30) {
                         priceCents = offer.optInt("monthly_price_cents",0).takeIf { it in 1..10000000 }
                         listTrialState = offer.optJSONObject("trial")?.optString("state")
