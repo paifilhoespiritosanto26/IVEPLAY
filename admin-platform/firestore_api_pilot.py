@@ -619,6 +619,28 @@ def create_app(client):
         response.headers["Cache-Control"] = "no-store"
         return response
 
+    @app.post("/api/panel-sale/orders")
+    def panel_sale_order_create():
+        from firestore_panel_sale_order import create_order
+        d = body()
+        if set(d) != {"offer_id", "request_id"}:
+            raise ValueError("Invalid order fields")
+        response = jsonify(create_order(client, d["offer_id"], d["request_id"]))
+        response.headers["Cache-Control"] = "no-store"
+        return response, 201
+
+    @app.post("/api/panel-sale/registrations")
+    def panel_sale_registration_stage():
+        from firestore_panel_sale_registration import stage_registration
+        d = body()
+        fields = ("offer_id", "request_id", "full_name", "email", "whatsapp",
+                  "username", "password", "confirm_password")
+        if set(d) != set(fields):
+            raise ValueError("Invalid registration fields")
+        response = jsonify(stage_registration(client, *(d[k] for k in fields)))
+        response.headers["Cache-Control"] = "no-store"
+        return response, 201
+
     @app.get("/api/wallet")
     def wallet():
         from firestore_wallet_access import wallet_summary
