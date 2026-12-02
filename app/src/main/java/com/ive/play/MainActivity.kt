@@ -21,6 +21,7 @@ import java.net.URLEncoder
 import kotlin.concurrent.thread
 
 class MainActivity : Activity() {
+    private var activationController: IveActivationController? = null
     private val bg = Color.rgb(9, 9, 12)
     private val panel = Color.argb(195, 25, 21, 18)
     private val orange = Color.rgb(245, 180, 55)
@@ -67,6 +68,7 @@ class MainActivity : Activity() {
 
     @Volatile private var artworkGeneration = 0
     private fun begin(page: String, menu: Boolean = true, fixedPanel: Boolean = false) {
+        activationController?.close(); activationController=null
         if (fullScreenPlayback) {
             fullScreenPlayback = false
             immersivePlayback(false)
@@ -544,7 +546,7 @@ class MainActivity : Activity() {
         }
     } catch (_: Exception) { forgetLogin(); null }
 
-    private fun xtreamLogin(auto: Boolean = false, m3u: Boolean = false) {
+    private fun xtreamLogin(auto: Boolean = false, m3u: Boolean = false, showEntry: Boolean = true) {
         val saved = savedLogin()
         if (auto && !m3u && saved?.optString(1) == "__M3U__") { xtreamLogin(true,true); return }
         begin("Login", false)
@@ -556,9 +558,20 @@ class MainActivity : Activity() {
         brand.addView(brandText)
         root.addView(brand)
         gap(6)
+        if (BuildConfig.DEBUG && BuildConfig.LICENSE_PILOT_URL.isNotEmpty() && !auto && !m3u && showEntry) {
+            val controller = IveActivationController(this,
+                IveLicenseClient(this, BuildConfig.LICENSE_PILOT_URL, "ultra_hd"), orange) {
+                // Pilot status only; playback enforcement not enabled.
+            }
+            activationController = controller
+            root.addView(controller.panel, LinearLayout.LayoutParams(-1,-2))
+            controller.panel.addEntryAction("ADICIONAR LISTA") { xtreamLogin(showEntry=false) }
+            controller.refresh()
+            return
+        }
         val tabs = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        tabs.addView(proTile(if (!m3u) "● XTREAM CODES" else "XTREAM CODES",if (!m3u) orange else muted) { if (m3u) xtreamLogin() },LinearLayout.LayoutParams(0,dp(38),1f).apply { rightMargin = dp(5) })
-        tabs.addView(proTile(if (m3u) "● LISTA M3U" else "LISTA M3U",if (m3u) orange else muted) { if (!m3u) xtreamLogin(false,true) },LinearLayout.LayoutParams(0,dp(38),1f))
+        tabs.addView(proTile(if (!m3u) "● XTREAM CODES" else "XTREAM CODES",if (!m3u) orange else muted) { if (m3u) xtreamLogin(showEntry=false) },LinearLayout.LayoutParams(0,dp(38),1f).apply { rightMargin = dp(5) })
+        tabs.addView(proTile(if (m3u) "● LISTA M3U" else "LISTA M3U",if (m3u) orange else muted) { if (!m3u) xtreamLogin(false,true,showEntry=false) },LinearLayout.LayoutParams(0,dp(38),1f))
         root.addView(tabs)
         gap(8)
         val profile = field("Nome do perfil (opcional)")
@@ -1592,7 +1605,7 @@ class MainActivity : Activity() {
         } catch (e: Exception) { toast("Não foi possível iniciar a reprodução") }
     }
 
-    override fun onDestroy() { epgExecutor.shutdownNow(); artExecutor.shutdownNow(); artCache.evictAll(); player?.release(); player = null; super.onDestroy() }
+    override fun onDestroy() { activationController?.close(); activationController=null; epgExecutor.shutdownNow(); artExecutor.shutdownNow(); artCache.evictAll(); player?.release(); player = null; super.onDestroy() }
     @Deprecated("Deprecated in Java")
     override fun onBackPressed() { if (fullScreenPlayback || player != null) home() else if (currentPage != "Início") home() else super.onBackPressed() }
 }
