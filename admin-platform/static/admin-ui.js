@@ -251,14 +251,16 @@ async function showWalletHistory(){
  if(data.mode!=="simulation"||!Array.isArray(data.entries))throw Error("Extrato indisponível.");
  const dialog=element("dialog"),list=element("div");
  dialog.dataset.walletPreview="true";
- dialog.append(element("h2",role==="super_admin"?"Extrato de taxas do FUNDADOR":"Meu extrato de saques"),element("p","Últimos 100 registros simulados. Não representam dinheiro real."));
+ dialog.append(element("h2",role==="super_admin"?"Extrato financeiro do FUNDADOR":"Meu extrato financeiro"),element("p","Últimos 100 registros simulados. Não representam dinheiro real."));
  if(!data.entries.length)list.append(element("p","Nenhuma movimentação registrada."));
  const states={pending:"Pendente",settled:"Concluído",failed:"Falhou — saldo devolvido"};
  for(const row of data.entries){
   const entry=element("div",undefined,"entry");
   if(row.kind==="fee"&&role==="super_admin"){
    entry.append(element("strong","Taxa recebida: "+money(row.amount_cents)));
-  }else if(row.kind==="withdrawal"&&role!=="super_admin"){
+  }else if(row.kind==="panel_sale"){
+   entry.append(element("strong","Venda de painel: "+money(row.amount_cents)),element("p","Crédito simulado"));
+  }else if(row.kind==="withdrawal"){
    entry.append(element("strong","Saque: "+money(row.gross_cents)),element("p","Taxa: "+money(row.fee_cents)+" • Líquido: "+money(row.net_cents)),element("p",states[row.status]||"Estado desconhecido"));
   }else continue;
   entry.append(element("small",new Date(row.created_at*1000).toLocaleString("pt-BR")));list.append(entry);
