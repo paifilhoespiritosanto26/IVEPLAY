@@ -143,3 +143,35 @@ def set_blocked(client,token,ident,blocked):
         tx.create(ref(client,"audit_events",uuid.uuid4().hex),{"actor_id":actor_id,"action":"client.block" if blocked else "client.unblock","target_id":ident,"created_at":t})
         return {"ok":True}
     return apply(client.transaction())
+
+def transfer_license(client,token,source_id,target_mac,code):
+    """Move a license to a fresh, paired installation of the same application."""
+    if not isinstance(source_id,str) or not re.fullmatch(r"[0-9a-f]{32}",source_id) or not isinstance(target_mac,str) or not re.fullmatch(r"02(?::[0-9A-Fa-f]{2}){5}",target_mac) or not isinstance(code,str) or not re.fullmatch(r"[A-Za-z0-9_-]{24}",code):
+        raise DeviceError("Invalid transfer parameters")
+    t=int(time.time())
+    @firestore.transactional
+    def apply(tx):
+        actor_id,_=session_actor(client,tx,token,t)
+        source_doc=ref(client,"installations",source_id)
+        source=source_doc.get(transaction=tx).to_dict()
+        if not source or source.get("owner_id")!=actor_id:
+            raise AuthError("Forbidden")
+        if source.get("blocked") or (source.get("expires_at") or 0)<=t:
+            raise DeviceError("Source license unavailable")
+        index=ref(client,"device_macs",digest(source["app"]+":"+target_mac.upper())).get(transaction=tx).to_dict()
+        if not index or index["id"]==source_id:
+            raise DeviceError("Invalid target")
+        target_id=index["id"]
+        target_doc=ref(client,"installations",target_id)
+        target=target_doc.get(transaction=tx).to_dict()
+        proof_doc=ref(client,"device_claim_codes",target_id)
+        proof=proof_doc.get(transaction=tx).to_dict()
+        if not target or target["app"]!=source["app"] or target.get("owner_id") is not None or target.get("blocked") or target.get("trial_started_at") is not None or (target.get("expires_at") or 0)>t or not proof or proof["expires_at"]<=t or not hmac.compare_digest(proof["code_hash"],digest(code)):
+            raise DeviceError("Target unavailable")
+        expiry=source["expires_at"]
+        tx.update(source_doc,{"expires_at":None,"blocked":True,"trial_started_at":source.get("trial_started_at") or t})
+        tx.update(target_doc,{"owner_id":actor_id,"expires_at":expiry,"trial_started_at":source.get("trial_started_at") or t})
+        tx.delete(proof_doc)
+        tx.create(ref(client,"audit_events",uuid.uuid4().hex),{"actor_id":actor_id,"action":"client.license_transfer","target_id":target_id,"source_id":source_id,"created_at":t})
+        return {"ok":True,"expires_at":expiry,"target_id":target_id}
+    return apply(client.transaction())
