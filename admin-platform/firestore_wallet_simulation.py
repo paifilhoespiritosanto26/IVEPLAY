@@ -1,0 +1,78 @@
+"""Simulation only. No bank calls, real funds, or public API routes."""
+import re
+from google.cloud import firestore
+
+FOUNDER = "founder"
+MAX_CENTS = 100_000_000
+def split_withdrawal(cents):
+    if type(cents) is not int or not 34 <= cents <= MAX_CENTS:
+        raise ValueError("Invalid withdrawal amount")
+    fee = (cents * 3 + 50) // 100
+    return cents - fee, fee
+
+def _guard(client):
+    import os
+    if not os.environ.get("FIRESTORE_EMULATOR_HOST") or not client.project.startswith("demo-"):
+        raise RuntimeError("Wallet simulation requires disposable emulator")
+
+def _key(value):
+    if not isinstance(value, str) or not re.fullmatch(r"[a-zA-Z0-9_-]{1,80}", value):
+        raise ValueError("Invalid identifier")
+    return value
+
+def reserve(client, seller, request_id, cents):
+    _guard(client)
+    seller, request_id = _key(seller), _key(request_id)
+    if seller == FOUNDER:
+        raise ValueError("Founder withdrawals not included in this simulation")
+    net, fee = split_withdrawal(cents)
+    wallet = client.collection("sim_wallets").document(seller)
+    operation = wallet.collection("withdrawals").document(request_id)
+    @firestore.transactional
+    def apply(tx):
+        old = operation.get(transaction=tx).to_dict()
+        if old is not None:
+            if old["gross"] != cents:
+                raise ValueError("Conflicting request")
+            return old
+        row = wallet.get(transaction=tx).to_dict() or {}
+        available, reserved = row.get("available", 0), row.get("reserved", 0)
+        if available < cents:
+            raise ValueError("Insufficient simulated balance")
+        result = dict(gross=cents, net=net, fee=fee, status="pending")
+        tx.update(wallet, dict(available=available-cents, reserved=reserved+cents))
+        tx.create(operation, result)
+        return result
+    return apply(client.transaction())
+
+def settle(client, seller, request_id, success):
+    _guard(client)
+    seller, request_id = _key(seller), _key(request_id)
+    if seller == FOUNDER or type(success) is not bool:
+        raise ValueError("Invalid settlement")
+    wallet = client.collection("sim_wallets").document(seller)
+    founder = client.collection("sim_wallets").document(FOUNDER)
+    operation = wallet.collection("withdrawals").document(request_id)
+    target = "settled" if success else "failed"
+    @firestore.transactional
+    def apply(tx):
+        row = operation.get(transaction=tx).to_dict()
+        if not row:
+            raise ValueError("Unknown withdrawal")
+        if row["status"] == target:
+            return row
+        if row["status"] != "pending":
+            raise ValueError("Conflicting settlement")
+        balance = wallet.get(transaction=tx).to_dict()
+        if not balance or balance["reserved"] < row["gross"]:
+            raise ValueError("Invalid reservation")
+        owner = founder.get(transaction=tx).to_dict() or {}
+        changes = dict(reserved=balance["reserved"]-row["gross"])
+        if success:
+            tx.set(founder, {"available":owner.get("available",0)+row["fee"]}, merge=True)
+        else:
+            changes["available"] = balance["available"]+row["gross"]
+        tx.update(wallet, changes)
+        tx.update(operation, {"status":target})
+        return {**row,"status":target}
+    return apply(client.transaction())
