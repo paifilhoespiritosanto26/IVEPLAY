@@ -257,6 +257,30 @@ async function showLoginHistory(){
  dialog.addEventListener("close",()=>dialog.remove(),{once:true});dialog.showModal();
 }
 $("revokeForm").parentElement.append(action("Histórico de acessos",showLoginHistory));
+function showChangePassword(){
+ const g=generation,dialog=element("dialog"),frm=element("form"),fields={};
+ frm.append(element("h2","Alterar senha"),element("p","A nova senha deve ter pelo menos 16 caracteres. Todos os acessos serão encerrados após a alteração."));
+ for(const [key,label,autocomplete] of [["current_password","Senha atual","current-password"],["new_password","Nova senha","new-password"],["confirm_password","Confirme a nova senha","new-password"]]){
+  const wrapper=element("label",label),input=element("input");
+  input.type="password";input.required=true;input.autocomplete=autocomplete;input.maxLength=512;
+  if(key!=="current_password")input.minLength=16;
+  wrapper.append(input);frm.append(wrapper);fields[key]=input;
+ }
+ const status=element("p",""),save=element("button","Alterar senha"),cancel=element("button","Cancelar");
+ status.setAttribute("role","status");save.type="submit";cancel.type="button";cancel.onclick=()=>dialog.close();
+ frm.append(status,save,cancel);dialog.append(frm);document.body.append(dialog);
+ dialog.addEventListener("close",()=>{frm.reset();dialog.remove();},{once:true});
+ dialog.addEventListener("cancel",e=>{if(save.disabled)e.preventDefault();});
+ frm.onsubmit=async e=>{
+  e.preventDefault();if(g!==generation||save.disabled)return;
+  if(fields.new_password.value!==fields.confirm_password.value){status.textContent="As novas senhas não coincidem.";return;}
+  save.disabled=true;cancel.disabled=true;
+  try{await api("/api/session/change-password","POST",Object.fromEntries(Object.entries(fields).map(([key,input])=>[key,input.value])));dialog.close();if(g===generation){reset();$("notice").textContent="Senha alterada. Entre novamente.";}}
+  catch(e){status.textContent=e.message;}finally{frm.reset();save.disabled=false;cancel.disabled=false;}
+ };
+ dialog.showModal();
+}
+$("revokeForm").parentElement.append(action("Alterar senha",showChangePassword));
 form("revokeForm",async(d,f)=>{
  if(!confirm("Encerrar todas as sessões desta conta?"))return;
  try{await api("/api/session/revoke-all","POST",{password:d.password});reset();$("notice").textContent="Sessões encerradas. Entre novamente.";}finally{f.reset();}
