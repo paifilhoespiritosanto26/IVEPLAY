@@ -105,3 +105,38 @@ class ApiTests(unittest.TestCase):
         self.assertEqual(self.call("GET","/api/apps",mt).json[0]["downloader_code"],"1234567")
         self.assertEqual(self.call("PUT","/api/admin/apps/test_app",self.chef,payload).status_code,200)
         self.assertEqual(self.call("GET","/api/apps",mt).json,[])
+
+    def test_operations_founder_only(self):
+        _,mt=self.panel(self.chef,"seller","master_revenda")
+        _,ut=self.panel(self.chef,"ultra","ultra_master")
+        path="/api/admin/operations/original"
+        data={"maintenance":True,"message":"Teste de manutenção","minimum_version":"2.0.0"}
+        for token in (None,mt,ut):
+            self.assertEqual(self.call("PUT",path,token,data).status_code,403)
+        self.assertEqual(self.call("GET","/api/operations").status_code,403)
+        self.assertEqual(self.call("PUT",path,self.chef,data).status_code,200)
+        for token in (mt,ut,self.chef):
+            result=self.call("GET","/api/operations",token)
+            self.assertEqual(result.status_code,200)
+            self.assertFalse(result.json["enforcement_enabled"])
+            self.assertEqual(result.json["settings"][0]["message"],data["message"])
+        self.assertEqual(self.call("PUT","/api/admin/operations/cronosplay",self.chef,data).status_code,400)
+        self.assertEqual(self.call("PUT",path,self.chef,{**data,"minimum_version":"invalid"}).status_code,400)
+        self.assertEqual(self.call("PUT",path,self.chef,{**data,"maintenance":"true"}).status_code,400)
+        self.assertEqual(self.call("PUT","/api/admin/operations/panels",self.chef,data).status_code,400)
+        self.assertEqual(self.call("PUT",path,self.chef,{**data,"maintenance":False}).status_code,200)
+        self.assertFalse(self.call("GET","/api/operations",mt).json["settings"][0]["maintenance"])
+
+    def test_revoke_all_sessions(self):
+        _,mt=self.panel(self.chef,"seller","master_revenda")
+        second=self.login("seller","test-password-123456")
+        path="/api/session/revoke-all"
+        self.assertEqual(self.call("POST",path,data={"password":"test-password-123456"}).status_code,403)
+        self.assertEqual(self.call("POST",path,mt,{"password":"incorrect"}).status_code,403)
+        self.assertEqual(self.call("GET","/api/me",second).status_code,200)
+        self.assertEqual(self.call("POST",path,mt,{"password":"test-password-123456"}).status_code,200)
+        for token in (mt,second):
+            self.assertEqual(self.call("GET","/api/me",token).status_code,403)
+        self.assertEqual(self.call("GET","/api/me",self.chef).status_code,200)
+        fresh=self.login("seller","test-password-123456")
+        self.assertEqual(self.call("GET","/api/me",fresh).status_code,200)
