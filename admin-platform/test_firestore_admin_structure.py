@@ -1,0 +1,64 @@
+"""Static admin structure regression checks; not browser tests."""
+import re
+import unittest
+from collections import Counter
+from html.parser import HTMLParser
+from pathlib import Path
+from firestore_permissions import CHILD_ROLES, ROLES, FOUNDER
+
+class AdminMarkup(HTMLParser):
+    def __init__(self):
+        super().__init__()
+        self.ids=[]
+        self.elements={}
+        self.nav=[]
+        self.in_nav=False
+    def handle_starttag(self,tag,attrs):
+        a=dict(attrs)
+        if "id" in a:
+            self.ids.append(a["id"])
+            self.elements[a["id"]]=a
+        if tag=="nav" and a.get("id")=="quickNav":
+            self.in_nav=True
+        if tag=="a" and self.in_nav:
+            self.nav.append(a)
+    def handle_endtag(self,tag):
+        if tag=="nav":
+            self.in_nav=False
+
+class AdminStructureTests(unittest.TestCase):
+    def setUp(self):
+        static=Path(__file__).resolve().parent/"static"
+        self.markup=AdminMarkup()
+        self.markup.feed((static/"admin.html").read_text(encoding="utf-8"))
+        self.js=(static/"admin-ui.js").read_text(encoding="utf-8")
+    def test_unique_ids_and_primary_navigation(self):
+        self.assertEqual([k for k,v in Counter(self.markup.ids).items() if v>1],[])
+        targets=[a["href"] for a in self.markup.nav]
+        self.assertEqual(len(targets),len(set(targets)))
+        for target in targets:
+            self.assertTrue(target.startswith("#"))
+            self.assertIn(target[1:],self.markup.ids)
+        self.assertNotIn("#walletSection",targets)
+        self.assertNotIn("#panelSalesSection",targets)
+        self.assertIn("#financeSection",targets)
+        self.assertIn("#salesSection",targets)
+        self.assertIn("#settingsSection",targets)
+    def test_menu_roles_match_sections(self):
+        sellers={r for r in ROLES if CHILD_ROLES[r]}
+        for target,expected in (("resellers",sellers),("transfers",sellers),("subscriptions",{FOUNDER})):
+            nav=next(a for a in self.markup.nav if a["href"]=="#"+target)
+            self.assertEqual(set(nav["data-roles"].split()),expected)
+            self.assertEqual(set(self.markup.elements[target]["data-roles"].split()),expected)
+        self.assertEqual(self.markup.elements["operationsSection"]["data-roles"],FOUNDER)
+    def test_creation_map_matches_server(self):
+        match=re.search(r"const panelSaleRoles=\{([^}]+)\};",self.js)
+        self.assertIsNotNone(match)
+        mapping={k:set(re.findall(r'"([^"]+)"',v)) for k,v in re.findall(r"(\w+):\[([^\]]*)\]",match.group(1))}
+        self.assertEqual(mapping,CHILD_ROLES)
+    def test_unique_top_level_function_names(self):
+        names=re.findall(r"^(?:async )?function (\w+)\(",self.js,re.M)
+        self.assertEqual([k for k,v in Counter(names).items() if v>1],[])
+    def test_literal_dom_references_exist(self):
+        refs=set(re.findall(r'\$\("([^"]+)"\)',self.js))
+        self.assertEqual(refs-set(self.markup.ids),set())
