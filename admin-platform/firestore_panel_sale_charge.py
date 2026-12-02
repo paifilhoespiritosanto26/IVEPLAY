@@ -54,3 +54,27 @@ def prepare_charge(client, offer_id, request_id):
         tx.update(order_ref,{"status":"charge_prepared_simulation","charge_id":charge_id})
         return public(row)
     return apply(client.transaction())
+
+def charge_status(client, offer_id, request_id):
+    """Read only, using the buyer's random request secret, never a public charge ID."""
+    _guard(client)
+    if not isinstance(offer_id,str) or not re.fullmatch(r"[A-Za-z0-9_-]{32}",offer_id):
+        raise ValueError("Invalid offer")
+    if not isinstance(request_id,str) or not re.fullmatch(r"[a-f0-9]{32}",request_id):
+        raise ValueError("Invalid request")
+    order_id=digest("panel-sale:"+offer_id+":"+request_id)
+    charge_id=digest("sim-panel-charge:"+order_id)
+    @firestore.transactional
+    def read(tx):
+        order=ref(client,"sim_panel_sale_orders",order_id).get(transaction=tx).to_dict()
+        charge=ref(client,"sim_panel_sale_charges",charge_id).get(transaction=tx).to_dict()
+        if not order or not charge or order.get("offer_id")!=offer_id or order.get("charge_id")!=charge_id or charge.get("order_id")!=order_id or order.get("seller_id")!=charge.get("seller_id") or order.get("price_cents")!=charge.get("amount_cents") or order.get("currency")!="BRL" or charge.get("currency")!="BRL" or order.get("payment_enabled") is not False or charge.get("payment_enabled") is not False:
+            raise AuthError("Charge unavailable")
+        if charge.get("status")=="paid_simulation" and order.get("status")=="paid_simulation":
+            status="pending_email_simulation" if order.get("fulfillment_status")=="pending_email" else "paid_simulation"
+        elif charge.get("status")=="unpaid_simulation" and order.get("status")=="charge_prepared_simulation":
+            status="expired_simulation" if min(order["expires_at"],charge["expires_at"])<=int(time.time()) else "unpaid_simulation"
+        else:
+            raise AuthError("Charge unavailable")
+        return {"charge_id":charge_id,"order_id":order_id,"amount_cents":charge["amount_cents"],"currency":"BRL","status":status,"payment_enabled":False}
+    return read(client.transaction())
