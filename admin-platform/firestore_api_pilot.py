@@ -597,6 +597,13 @@ def create_app(client):
         response.headers["Cache-Control"] = "no-store"
         return response
 
+    @app.get("/api/wallet/history")
+    def wallet_history():
+        from firestore_wallet_access import wallet_history as read_history
+        response = jsonify(read_history(client, token()))
+        response.headers["Cache-Control"] = "no-store"
+        return response
+
     @app.get("/api/apps")
     def catalog():
         return jsonify(list_apps(client,token()))
