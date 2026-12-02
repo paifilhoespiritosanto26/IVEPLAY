@@ -240,6 +240,23 @@ form("operationsForm",async(d,f)=>{
  await loadOperations();
  $("notice").textContent="Configuração operacional salva.";
 });
+async function showLoginHistory(){
+ const g=generation;
+ const records=await api("/api/session/history");
+ if(g!==generation)return;
+ const dialog=element("dialog"),list=element("div");
+ dialog.append(element("h2","Histórico de acessos"),element("p","Últimos 100 logins bem-sucedidos desta conta."));
+ if(!records.length)list.append(element("p","Nenhum acesso registrado."));
+ for(const r of records){
+  const row=element("div",undefined,"entry");
+  row.append(element("strong","Acesso autorizado"),element("p",new Date(r.created_at*1000).toLocaleString("pt-BR")));
+  list.append(row);
+ }
+ const close=element("button","Fechar");close.type="button";close.onclick=()=>dialog.close();
+ dialog.append(list,close);document.body.append(dialog);
+ dialog.addEventListener("close",()=>dialog.remove(),{once:true});dialog.showModal();
+}
+$("revokeForm").parentElement.append(action("Histórico de acessos",showLoginHistory));
 form("revokeForm",async(d,f)=>{
  if(!confirm("Encerrar todas as sessões desta conta?"))return;
  try{await api("/api/session/revoke-all","POST",{password:d.password});reset();$("notice").textContent="Sessões encerradas. Entre novamente.";}finally{f.reset();}
