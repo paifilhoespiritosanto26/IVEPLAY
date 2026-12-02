@@ -151,3 +151,46 @@ class PanelSaleTests(unittest.TestCase):
         self.assertEqual(api.post(offers,json=payload,headers=headers(bt)).status_code,403)
         self.assertEqual(api.get("/api/wallet",headers=headers(bt)).json["available_cents"],0)
         self.assertEqual(api.get("/api/wallet/history",headers=headers(bt)).json["entries"],[])
+
+        # The seller can manage only their own offers and orders.
+        listings=api.get(offers,headers=headers(st))
+        self.assertEqual(listings.status_code,200)
+        self.assertEqual([x["offer_id"] for x in listings.json["offers"]],[oid])
+        self.assertEqual(api.get(offers,headers=headers(root)).json["offers"],[])
+        self.assertEqual(api.get(offers,headers=headers(mt)).status_code,403)
+        self.assertEqual(api.get(offers).status_code,403)
+        orders=api.get(order_url,headers=headers(st))
+        self.assertEqual(orders.status_code,200)
+        self.assertEqual(len(orders.json["orders"]),1)
+        sold=orders.json["orders"][0]
+        self.assertEqual(sold["order_id"],order_id)
+        self.assertEqual(sold["status"],"active_simulation")
+        self.assertTrue(sold["wallet_credited"])
+        self.assertEqual(sold["amount_cents"],15000)
+        self.assertNotIn("seller_id",sold)
+        self.assertNotIn("email",sold)
+        self.assertNotIn("password_hash",sold)
+        self.assertEqual(api.get(order_url,headers=headers(root)).json["orders"],[])
+        self.assertEqual(api.get(order_url,headers=headers(mt)).json["orders"],[])
+        self.assertEqual(api.get(order_url).status_code,403)
+        deactivate=offers+"/"+oid+"/deactivate"
+        for other in (root,mt,bt):
+            self.assertEqual(api.post(deactivate,json={},headers=headers(other)).status_code,403)
+        self.assertEqual(api.post(deactivate,json={"active":True},headers=headers(st)).status_code,400)
+        self.assertEqual(api.get(offers+"/"+oid).status_code,200)
+        self.assertEqual(api.post(deactivate,json={},headers=headers(st)).status_code,200)
+        self.assertFalse(api.post(deactivate,json={},headers=headers(st)).json["active"])
+        self.assertFalse(api.get(offers,headers=headers(st)).json["offers"][0]["active"])
+        self.assertEqual(api.get(offers+"/"+oid).status_code,403)
+        self.assertEqual(api.post(order_url,json={"offer_id":oid,"request_id":uuid.uuid4().hex}).status_code,403)
+        self.assertEqual(api.get(order_url,headers=headers(st)).json["orders"],orders.json["orders"])
+        self.assertEqual(api.get("/api/wallet/history",headers=headers(st)).status_code,200)
+        self.assertEqual(api.post("/api/login",json={"username":"buyer","password":pw}).status_code,200)
+        # A different offer with an unfinished registration cannot generate a charge after revocation.
+        second=api.post(offers,json=payload,headers=headers(st)).json["offer_id"]
+        pending={"offer_id":second,"request_id":uuid.uuid4().hex}
+        self.assertEqual(api.post(order_url,json=pending).status_code,201)
+        other_registration={**registration,**pending,"email":"second@example.invalid","username":"secondbuyer"}
+        self.assertEqual(api.post(url,json=other_registration).status_code,201)
+        self.assertEqual(api.post(offers+"/"+second+"/deactivate",json={},headers=headers(st)).status_code,200)
+        self.assertEqual(api.post(charge_url,json=pending).status_code,403)
