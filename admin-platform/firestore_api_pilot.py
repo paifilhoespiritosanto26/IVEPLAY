@@ -56,6 +56,12 @@ def create_app(client):
     @app.post("/api/login")
     def login():
         d=body()
+        from firestore_login_limit import reserve_login_attempt
+        allowed,retry=reserve_login_attempt(client,d.get("username"),request.remote_addr)
+        if not allowed:
+            response=jsonify(error="Too many login attempts")
+            response.headers["Retry-After"]=str(retry)
+            return response,429
         return jsonify(auth.login(client,d.get("username"),d.get("password")))
     @app.post("/api/logout")
     def logout():
