@@ -18,3 +18,9 @@
 - Assinatura automática somente com API autorizada de contratação/renovação do fornecedor e provedor de pagamento habilitado. Confirmar PIX por evento autenticado, validar valor e vendedor, provisionar exatamente uma vez, reconciliar falhas e notificar vendedor. Nunca cobrar novamente por falha de provisionamento.
 - Se integração indisponível, encaminhar pedido ao vendedor responsável com consentimento do cliente; não anunciar ativação automática indisponível.
 - Não habilitar cobranças reais, renovação recorrente ou emissão real nesta etapa; validar custos, permissões e direitos de distribuição.
+
+## Troca de painel fornecedor IPTV
+- Cada vendedor pode preparar uma nova configuração de fornecedor no menu existente. A configuração nova é um rascunho até validação autorizada; não substituir automaticamente o fornecedor ativo.
+- Manter versões imutáveis de configuração vinculadas às emissões e pedidos existentes; novos pedidos usam a versão ativa no momento da reserva. Troca não altera MAC, licença do aplicativo, listas particulares, preço registrado em pedidos anteriores ou validade emitida.
+- Credenciais por vendedor e versão ficam em armazenamento seguro exclusivamente no servidor. Nunca retornar segredos à interface; aceitar somente adaptadores aprovados, com destinos HTTPS permitidos e proteção contra SSRF. Não aceitar URLs arbitrárias para chamadas de rede.
+- Se não houver API autorizada ou a validação falhar, impedir ativação do novo fornecedor e preservar o anterior. Não prometer migração automática de assinaturas entre fornecedores.
