@@ -308,6 +308,7 @@ async function refresh(){
  await loadPixSettings();
  await loadOperations();
  await loadIptvOffer();
+ await loadIptvSupplier();
  await loadWallet();
  setupPanelSale();
  await loadPanelOrders();
@@ -512,6 +513,7 @@ form("panelSaleForm",async(d)=>{
 function syncIptvOffer(){
  const f=$("iptvOfferForm"), enabled=f.elements.enabled.checked;
  $("iptvOfferFields").hidden=!enabled;
+ $("iptvSupplierFields").hidden=!enabled;
  f.elements.monthly_price.disabled=!enabled;
  f.elements.monthly_price.required=enabled;
  if(!enabled)f.elements.monthly_price.value="";
@@ -519,6 +521,8 @@ function syncIptvOffer(){
 function clearIptvOffer(){
  $("iptvOfferForm").reset();syncIptvOffer();
  $("iptvOfferStatus").textContent="";
+ $("iptvSupplierForm").reset();
+ $("iptvSupplierStatus").textContent="";
 }
 async function loadIptvOffer(){
  const g=generation, out=await api("/api/iptv/offer");
@@ -537,4 +541,19 @@ form("iptvOfferForm",async(d,f)=>{
  await api("/api/iptv/offer","PUT",{enabled,monthly_price_cents:cents});
  await loadIptvOffer();
  $("notice").textContent="Configuração de listas salva.";
+});
+
+async function loadIptvSupplier(){
+ const g=generation, out=await api("/api/iptv/supplier-draft");
+ if(g!==generation)return;
+ $("iptvSupplierForm").elements.name.value=out.name||"";
+ $("iptvSupplierStatus").textContent=out.status==="pending_validation"?"Cadastro preliminar salvo. Aguardando validação da integração.":"Nenhum fornecedor cadastrado.";
+}
+form("iptvSupplierForm",async(d)=>{
+ const g=generation;
+ if(!$("iptvOfferForm").elements.enabled.checked)throw Error("Habilite a venda de listas IPTV.");
+ await api("/api/iptv/supplier-draft","PUT",{name:d.name.trim()});
+ if(g!==generation)return;
+ await loadIptvSupplier();
+ $("notice").textContent="Cadastro preliminar do fornecedor salvo.";
 });
