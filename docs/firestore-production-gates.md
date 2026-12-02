@@ -20,3 +20,12 @@
 
 ## Restrição
 Orçamento adicional autorizado: R$ 0,00. Este documento não autoriza publicação, migração de dados reais, alteração de faturamento ou retirada das proteções do piloto.
+
+## Escopo de integração Android confirmado
+- Somente IVEPLAY ORIGINAL, PRO, ULTRA HD e PREMIUM. CRONOSPLAY permanece independente, sem alterações.
+- API de licenciamento dos quatro produtos aprovada no emulador: execução 46972083773. Carteira combinada e taxa de saque simulada: execução 46971406118.
+- [ ] Validar APK individual, vinheta e ícone oficiais, tela de entrada horizontal, quadros separados de teste e lista, MAC virtual, QR e endereço de ativação.
+- [ ] Preservar sessão, cache, navegação e player aprovados; reutilizar controles de episódio existentes, sem duplicação.
+- [ ] Séries: controles compactos sobre o vídeo, anterior/próximo, sem reduzir a imagem, ocultação automática em aproximadamente 3 segundos, reexibição por toque ou controle remoto, manter fullscreen durante troca e voltar à lista de episódios.
+- [ ] Verificar índices compostos de ofertas e pedidos antes de habilitar consultas no Firestore real.
+- [ ] Não considerar o teste do servidor equivalente à compilação e validação dos APKs.
