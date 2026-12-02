@@ -597,6 +597,14 @@ def create_app(client):
         response.headers["Cache-Control"] = "no-store"
         return response
 
+    @app.post("/api/wallet/withdrawals")
+    def wallet_withdrawal():
+        from firestore_wallet_access import request_withdrawal
+        data = body()
+        response = jsonify(request_withdrawal(client, token(), data.get("request_id"), data.get("amount_cents")))
+        response.headers["Cache-Control"] = "no-store"
+        return response
+
     @app.get("/api/wallet/history")
     def wallet_history():
         from firestore_wallet_access import wallet_history as read_history
