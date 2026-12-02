@@ -483,7 +483,7 @@ $("panelOrderFilter").addEventListener("change",renderPanelOrders);
 const panelSaleRoles={super_admin:["chef_master","ultra_master","master_revenda"],chef_master:["ultra_master","master_revenda"],ultra_master:["master_revenda"],master_revenda:[]};
 function clearPanelSale(){
  const section=$("panelSalesSection");if(!section)return;
- section.hidden=true;$("panelOffersList").replaceChildren();$("panelOffersStatus").textContent="";$("panelSalesNav").hidden=true;panelOrders=[];$("panelOrdersList").replaceChildren();$("panelOrdersSummary").replaceChildren();$("panelOrdersStatus").textContent="";$("panelOrderFilter").value="all";$("panelSaleForm").reset();$("panelSaleRole").replaceChildren();$("panelSaleResult").replaceChildren();
+ section.hidden=true;$("panelOffersList").replaceChildren();$("panelOffersStatus").textContent="";panelOrders=[];$("panelOrdersList").replaceChildren();$("panelOrdersSummary").replaceChildren();$("panelOrdersStatus").textContent="";$("panelOrderFilter").value="all";$("panelSaleForm").reset();$("panelSaleRole").replaceChildren();$("panelSaleResult").replaceChildren();
 }
 function setupPanelSale(){
  const section=$("panelSalesSection"), allowed=panelSaleRoles[role]||[];
@@ -491,7 +491,6 @@ function setupPanelSale(){
  const select=$("panelSaleRole"), previous=select.value;select.replaceChildren();
  for(const r of allowed){const option=element("option",titles[r]);option.value=r;select.append(option);}
  if(allowed.includes(previous))select.value=previous;
- $("panelSalesNav").hidden=false;
  section.hidden=false;
 }
 form("panelSaleForm",async(d)=>{
@@ -503,8 +502,7 @@ form("panelSaleForm",async(d)=>{
  const out=await api("/api/panel-sale/offers","POST",{role:d.role,mode:d.mode,days:d.mode==="monthly"?Number(d.days):null,price_cents:cents});
  if(g!==generation)return;
  if(out.payment_enabled!==false||out.mode!=="simulation"||!/^[A-Za-z0-9_-]{32}$/.test(out.offer_id))throw Error("Oferta não reconhecida.");
- const url=new URL("/panel-sale/"+out.offer_id,location.origin).href;
  const result=$("panelSaleResult");
- result.replaceChildren(element("p","Oferta de teste criada: "+titles[d.role]+" — "+money(cents)),element("p","Link da página de demonstração (sem cobrança):"),element("p",url),action("Copiar link de teste",()=>{if(g===generation)return copy(url);}),action("Compartilhar teste",()=>{if(g===generation)return navigator.share?navigator.share({title:"Oferta de painel — simulação",url}):copy(url);}));
+ result.replaceChildren(element("p","Oferta de teste criada: "+titles[d.role]+" — "+money(cents)+". Use Meus links de venda para copiar ou compartilhar."));
  await loadPanelOffers();
 });
