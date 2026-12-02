@@ -22,7 +22,7 @@ def _key(value):
         raise ValueError("Invalid identifier")
     return value
 
-def reserve(client, seller, request_id, cents):
+def reserve_in_transaction(client, tx, seller, request_id, cents):
     _guard(client)
     seller, request_id = _key(seller), _key(request_id)
     if seller == FOUNDER:
@@ -30,21 +30,24 @@ def reserve(client, seller, request_id, cents):
     net, fee = split_withdrawal(cents)
     wallet = client.collection("sim_wallets").document(seller)
     operation = wallet.collection("withdrawals").document(request_id)
+    old = operation.get(transaction=tx).to_dict()
+    if old is not None:
+        if old["gross"] != cents:
+            raise ValueError("Conflicting request")
+        return old
+    row = wallet.get(transaction=tx).to_dict() or {}
+    available, reserved = row.get("available", 0), row.get("reserved", 0)
+    if available < cents:
+        raise ValueError("Insufficient simulated balance")
+    result = dict(gross=cents, net=net, fee=fee, status="pending", created_at=int(time.time()))
+    tx.update(wallet, dict(available=available-cents, reserved=reserved+cents))
+    tx.create(operation, result)
+    return result
+
+def reserve(client, seller, request_id, cents):
     @firestore.transactional
     def apply(tx):
-        old = operation.get(transaction=tx).to_dict()
-        if old is not None:
-            if old["gross"] != cents:
-                raise ValueError("Conflicting request")
-            return old
-        row = wallet.get(transaction=tx).to_dict() or {}
-        available, reserved = row.get("available", 0), row.get("reserved", 0)
-        if available < cents:
-            raise ValueError("Insufficient simulated balance")
-        result = dict(gross=cents, net=net, fee=fee, status="pending", created_at=int(time.time()))
-        tx.update(wallet, dict(available=available-cents, reserved=reserved+cents))
-        tx.create(operation, result)
-        return result
+        return reserve_in_transaction(client, tx, seller, request_id, cents)
     return apply(client.transaction())
 
 def settle(client, seller, request_id, success):
