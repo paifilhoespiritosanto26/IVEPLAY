@@ -600,6 +600,18 @@ def create_app(client):
         response.headers["Cache-Control"] = "no-store"
         return response, 201
 
+    @app.get("/panel-sale/<offer_id>")
+    def panel_sale_page(offer_id):
+        if not re.fullmatch(r"[A-Za-z0-9_-]{32}", offer_id):
+            return "", 404
+        from firestore_wallet_simulation import _guard
+        _guard(client)
+        response = app.send_static_file("panel-sale.html")
+        response.headers["Cache-Control"] = "no-store"
+        response.headers["Referrer-Policy"] = "no-referrer"
+        response.headers["Content-Security-Policy"] = "default-src 'self'; frame-ancestors 'none'; form-action 'none'; base-uri 'none'"
+        return response
+
     @app.get("/api/panel-sale/offers/<offer_id>")
     def panel_sale_offer_public(offer_id):
         from firestore_panel_sale_offer import public_offer
