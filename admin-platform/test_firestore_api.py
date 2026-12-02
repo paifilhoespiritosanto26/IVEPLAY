@@ -271,3 +271,13 @@ class ApiTests(unittest.TestCase):
                 self.assertEqual(self.call("PATCH","/api/clients/"+ident,mt,{"blocked":False}).status_code,200)
                 self.assertTrue(self.call("GET",path,key).json["active"])
         self.assertEqual(self.call("GET","/api/credits",mt).json["balance"],0)
+
+    def test_sensitive_response_headers(self):
+        responses=[self.call("GET","/admin"),self.call("GET","/api/me",self.chef),self.call("GET","/api/me"),self.call("POST","/api/login",data={"username":"chef","password":"test-password-123456"}),self.call("POST","/api/login",data={"username":"chef","password":"wrong"})]
+        self.assertEqual([r.status_code for r in responses],[200,200,403,200,403])
+        for response in responses:
+            self.assertEqual(response.headers["Cache-Control"],"no-store")
+            self.assertEqual(response.headers["X-Content-Type-Options"],"nosniff")
+            self.assertEqual(response.headers["X-Frame-Options"],"DENY")
+            self.assertEqual(response.headers["Referrer-Policy"],"no-referrer")
+            self.assertIn("geolocation=()",response.headers["Permissions-Policy"])
