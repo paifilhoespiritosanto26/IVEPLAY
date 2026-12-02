@@ -64,6 +64,8 @@ class IveActivationPanel(context: Context, private val accent: Int,
         orientation = VERTICAL
         visibility = View.GONE
     }
+    private val subscribeButton = action("CRIAR ASSINATURA") {}.apply { isEnabled=false; alpha=0.55f }
+    private val channelTrialButton = action("TESTAR LISTA DE CANAIS") {}.apply { isEnabled=false; alpha=0.55f }
     private val listPrice = label("", 14f)
     private val listAvailability = label("", 12f)
     // No purchase or trial action until the corresponding backend is implemented.
@@ -117,9 +119,12 @@ class IveActivationPanel(context: Context, private val accent: Int,
         tile(left,stateLabel)
         tile(left,refreshButton)
         listOffer.addView(label("Lista de canais",15f).apply { setTextColor(accent) })
+        listOffer.addView(subscribeButton)
+        listOffer.addView(channelTrialButton)
         listOffer.addView(listPrice)
         listOffer.addView(listAvailability)
         tile(right,listOffer)
+        tile(right,action("SUPORTE WHATSAPP") {}.apply { isEnabled=false; alpha=0.55f })
         portalButton.isEnabled = false
         trialButton.isEnabled = false
     }
