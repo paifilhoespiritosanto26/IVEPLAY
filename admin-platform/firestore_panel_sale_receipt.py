@@ -27,6 +27,6 @@ def purchase_receipt(client, offer_id, request_id):
         return {"receipt_id":digest("sim-panel-receipt:"+order_id),"order_id":order_id,
                 "role":order["role"],"mode":order["mode"],"days":order["days"],
                 "amount_cents":order["price_cents"],"currency":"BRL","paid_at":charge["paid_at"],
-                "status":"pending_email_simulation","payment_enabled":False,
+                "status":"active_simulation" if fulfillment.get("status")=="active_simulation" else "pending_email_simulation","payment_enabled":False,
                 "notice":"DEMONSTRAÇÃO — sem valor bancário ou fiscal. Nenhum pagamento real."}
     return read(client.transaction())
