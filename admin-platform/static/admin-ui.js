@@ -199,7 +199,33 @@ async function showSupport(){
  dialog.append(list,status,close);document.body.append(dialog);
  dialog.addEventListener("close",()=>dialog.remove(),{once:true});dialog.showModal();
 }
+function showWalletPreview(w){
+ const g=generation,dialog=element("dialog"),f=element("form");
+ const input=element("input");input.type="number";input.min="0.34";input.max="1000000";input.step="0.01";input.required=true;
+ const label=element("label","Valor do saque simulado (R$)");label.append(input);
+ const result=element("p","Informe o valor para calcular."),status=element("p","");
+ result.setAttribute("aria-live","polite");status.setAttribute("role","status");
+ const calculate=element("button","Calcular saque");calculate.type="submit";
+ const close=element("button","Fechar");close.type="button";close.onclick=()=>dialog.close();
+ const feeRate=w.withdrawal_fee_basis_points;
+ f.append(element("h2","Simular saque via PIX"),element("p","Prévia sem movimentação financeira. Nenhum saque será efetuado."),label,result,status,calculate,close);
+ input.oninput=()=>{result.textContent="Informe o valor para calcular.";status.textContent="";};
+ f.onsubmit=e=>{
+  e.preventDefault();if(g!==generation||!token){dialog.close();return;}
+  const raw=input.value;
+  if(!/^\d+(?:\.\d{1,2})?$/.test(raw)){status.textContent="Valor inválido.";return;}
+  const parts=raw.split("."),cents=Number(parts[0])*100+Number((parts[1]||"").padEnd(2,"0"));
+  if(!Number.isSafeInteger(cents)||cents<34||cents>100000000||![0,300].includes(feeRate)){status.textContent="Valor inválido.";return;}
+  const fee=Math.floor((cents*feeRate+5000)/10000);
+  result.replaceChildren(element("strong","Valor solicitado: "+money(cents)),element("p","Taxa da plataforma: "+money(fee)),element("strong","Valor líquido: "+money(cents-fee)));
+  if(feeRate===300)result.append(element("p","3% de taxa destinado a melhoria do projeto"));
+  status.textContent=cents>w.available_cents?"Saldo simulado insuficiente. Esta é apenas uma prévia.":"Prévia calculada. Nenhum saque realizado.";
+ };
+ dialog.append(f);document.body.append(dialog);
+ dialog.addEventListener("close",()=>dialog.remove(),{once:true});dialog.dataset.walletPreview="true";dialog.showModal();
+}
 function clearWallet(){
+ for(const dialog of document.querySelectorAll("dialog[data-wallet-preview]"))dialog.close();
  const section=$("walletSection");
  if(section){section.hidden=true;$("walletMetrics").replaceChildren();$("walletStatus").textContent="";}
 }
@@ -215,6 +241,7 @@ async function loadWallet(){
   $("walletTitle").textContent=role==="super_admin"?"Carteira CHEF FUNDADOR":"Minha carteira digital";
   $("walletMetrics").replaceChildren(metric("Saldo disponível (simulado)",money(w.available_cents),"R$"),metric("Saldo reservado (simulado)",money(w.reserved_cents),"◷"));
   $("walletStatus").textContent="Ambiente de simulação. Nenhum valor representa dinheiro real. Saques indisponíveis.";
+  $("walletMetrics").append(action("Simular saque",()=>showWalletPreview(w)));
   section.hidden=false;
  }catch(e){if(g===generation){$("walletStatus").textContent="Carteira indisponível neste ambiente.";section.hidden=false;}}
 }
