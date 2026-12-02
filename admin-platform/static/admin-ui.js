@@ -237,10 +237,9 @@ function showWalletPreview(w){
   const fee=Math.floor((cents*feeRate+5000)/10000);
   result.replaceChildren(element("strong","Valor solicitado: "+money(cents)),element("p","Taxa da plataforma: "+money(fee)),element("strong","Valor líquido: "+money(cents-fee)));
   if(feeRate===300)result.append(element("p","3% de taxa destinado a melhoria do projeto"));
-  quote=(feeRate===300&&cents<=w.available_cents)?{id:requestId(),cents}:null;
+  quote=([0,300].includes(feeRate)&&cents<=w.available_cents)?{id:requestId(),cents}:null;
   confirmButton.disabled=!quote;
   status.textContent=cents>w.available_cents?"Saldo simulado insuficiente. Esta é apenas uma prévia.":"Prévia calculada. Nenhum saque realizado.";
-  if(feeRate===0)status.textContent="Saque do FUNDADOR ainda indisponível nesta simulação.";
  };
  dialog.append(f);document.body.append(dialog);
  dialog.addEventListener("close",()=>dialog.remove(),{once:true});dialog.dataset.walletPreview="true";dialog.showModal();
