@@ -1,0 +1,68 @@
+package com.ive.play
+
+import android.content.Context
+import android.graphics.Color
+import android.graphics.drawable.GradientDrawable
+import android.view.View
+import android.widget.Button
+import android.widget.LinearLayout
+import android.widget.TextView
+import java.net.URI
+
+/** Presentation only. Host must dispatch network actions on a worker and enforce license state. */
+class IveActivationPanel(context: Context, private val accent: Int,
+    onRefresh: () -> Unit, onTrial: () -> Unit, onPortal: (String) -> Unit
+) : LinearLayout(context) {
+    private fun dp(n: Int) = (n * resources.displayMetrics.density).toInt()
+    private fun label(value: String, size: Float) = TextView(context).apply {
+        text = value; textSize = size; setTextColor(Color.WHITE)
+    }
+    private fun action(value: String, callback: () -> Unit) = Button(context).apply {
+        text = value; isAllCaps = false; isFocusable = true
+        setOnClickListener { callback() }
+    }
+    private val macLabel = label("MAC: aguardando identificação", 14f)
+    private val stateLabel = label("Aguardando servidor de ativação", 13f)
+    private val urlLabel = label("Endereço ainda indisponível", 12f)
+    private var portalUrl: String? = null
+    private val portalButton = action("Abrir portal de ativação") { portalUrl?.let(onPortal) }
+    private val trialButton = action("Iniciar teste de 3 dias", onTrial)
+    private val refreshButton = action("Consultar ativação", onRefresh)
+    init {
+        orientation = VERTICAL
+        setPadding(dp(12),dp(8),dp(12),dp(8))
+        background = GradientDrawable().apply {
+            setColor(Color.rgb(20,20,24))
+            cornerRadius = dp(10).toFloat()
+            setStroke(dp(1),accent)
+        }
+        addView(label("Ativação do aplicativo",17f).apply { setTextColor(accent) })
+        addView(macLabel)
+        addView(stateLabel)
+        addView(urlLabel)
+        addView(portalButton)
+        addView(View(context).apply { setBackgroundColor(accent) }, LayoutParams(-1,dp(1)))
+        addView(label("Teste gratuito",15f))
+        addView(trialButton)
+        addView(refreshButton)
+        portalButton.isEnabled = false
+        trialButton.isEnabled = false
+    }
+    /** Called on the main thread with verified status; never enable trial on network error. */
+    fun render(mac: String?, state: String, address: String?, trialAvailable: Boolean, busy: Boolean) {
+        val validMac = mac?.takeIf { it.matches(Regex("02(?::[0-9A-F]{2}){5}")) }
+        macLabel.text = "MAC: " + (validMac ?: "aguardando identificação")
+        stateLabel.text = state
+        portalUrl = address?.takeIf {
+            try {
+                val uri = URI(it)
+                it.length <= 2048 && uri.scheme == "https" && !uri.host.isNullOrBlank() &&
+                    uri.userInfo == null && uri.fragment == null
+            } catch (_: Exception) { false }
+        }
+        urlLabel.text = portalUrl ?: "Endereço ainda indisponível"
+        portalButton.isEnabled = !busy && portalUrl != null
+        trialButton.isEnabled = !busy && validMac != null && trialAvailable
+        refreshButton.isEnabled = !busy
+    }
+}
