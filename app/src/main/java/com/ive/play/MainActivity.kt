@@ -21,6 +21,7 @@ import java.net.URLEncoder
 import kotlin.concurrent.thread
 
 class MainActivity : Activity() {
+    private var activationController: IveActivationController? = null
     private val bg = Color.rgb(9, 9, 12)
     private val panel = Color.rgb(25, 25, 29)
     private val orange = Color.rgb(236, 24, 36)
@@ -67,6 +68,7 @@ class MainActivity : Activity() {
 
     @Volatile private var artworkGeneration = 0
     private fun begin(page: String, menu: Boolean = true, fixedPanel: Boolean = false) {
+        activationController?.close(); activationController=null
         episodeQueue=emptyList(); episodeStarter=null
         if (fullscreenLayer != null) exitFullScreen()
         else if (fullScreenPlayback) {
@@ -906,10 +908,24 @@ class MainActivity : Activity() {
         }
     }
 
-    private fun xtreamLogin(auto: Boolean = false, m3u: Boolean = false) {
+    private fun xtreamLogin(auto: Boolean = false, m3u: Boolean = false, showEntry: Boolean = true) {
         val saved = savedLogin()
         if (auto && !m3u && saved?.optString(1) == "__M3U__") { xtreamLogin(true,true); return }
         begin("Login", false)
+        if (BuildConfig.DEBUG && BuildConfig.LICENSE_PILOT_URL.isNotEmpty() && !auto && !m3u && !addingList && showEntry) {
+            val logoId=resources.getIdentifier("premium_logo","drawable",packageName)
+            if(logoId!=0) root.addView(ImageView(this).apply { setImageResource(logoId); scaleType=ImageView.ScaleType.FIT_CENTER; contentDescription="IVE PLAY PREMIUM" },LinearLayout.LayoutParams(-1,dp(100)))
+            else root.addView(text("IVE PLAY PREMIUM",30f,true,Color.WHITE).apply { gravity=Gravity.CENTER })
+            val controller = IveActivationController(this,
+                IveLicenseClient(this, BuildConfig.LICENSE_PILOT_URL, "premium"), orange) {
+                // Pilot status only; playback enforcement not enabled.
+            }
+            activationController = controller
+            root.addView(controller.panel, LinearLayout.LayoutParams(-1,-2))
+            controller.panel.addEntryAction("ADICIONAR LISTA") { xtreamLogin(showEntry=false) }
+            controller.refresh()
+            return
+        }
         val outer = root
         val row = LinearLayout(this).apply { orientation=LinearLayout.HORIZONTAL; gravity=Gravity.CENTER; setPadding(dp(20),dp(8),dp(20),dp(8)) }
         outer.addView(row,LinearLayout.LayoutParams(-1,-2))
@@ -922,8 +938,8 @@ class MainActivity : Activity() {
         row.addView(root,LinearLayout.LayoutParams(0,-2,1.2f))
         root.addView(text("DADOS DE ACESSO",22f,true).apply { gravity=Gravity.CENTER },LinearLayout.LayoutParams(-1,dp(36)))
         val tabs = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        tabs.addView(proTile(if (!m3u) "● XTREAM CODES" else "XTREAM CODES",if (!m3u) orange else muted) { if (m3u) xtreamLogin() },LinearLayout.LayoutParams(0,dp(38),1f).apply { rightMargin = dp(5) })
-        tabs.addView(proTile(if (m3u) "● LISTA M3U" else "LISTA M3U",if (m3u) orange else muted) { if (!m3u) xtreamLogin(false,true) },LinearLayout.LayoutParams(0,dp(38),1f))
+        tabs.addView(proTile(if (!m3u) "● XTREAM CODES" else "XTREAM CODES",if (!m3u) orange else muted) { if (m3u) xtreamLogin(showEntry=false) },LinearLayout.LayoutParams(0,dp(38),1f).apply { rightMargin = dp(5) })
+        tabs.addView(proTile(if (m3u) "● LISTA M3U" else "LISTA M3U",if (m3u) orange else muted) { if (!m3u) xtreamLogin(false,true,showEntry=false) },LinearLayout.LayoutParams(0,dp(38),1f))
         tabs.visibility = View.GONE
         root.addView(tabs)
         gap(4)
@@ -2203,7 +2219,7 @@ class MainActivity : Activity() {
         } catch (e: Exception) { toast("Não foi possível iniciar a reprodução") }
     }
 
-    override fun onDestroy() { bannerExecutor.shutdownNow(); epgExecutor.shutdownNow(); artExecutor.shutdownNow(); artCache.evictAll(); player?.release(); player = null; super.onDestroy() }
+    override fun onDestroy() { activationController?.close(); activationController=null; bannerExecutor.shutdownNow(); epgExecutor.shutdownNow(); artExecutor.shutdownNow(); artCache.evictAll(); player?.release(); player = null; super.onDestroy() }
     @Deprecated("Deprecated in Java")
     override fun onBackPressed() {
         if(fullscreenLayer!=null) { exitFullScreen(); return }
