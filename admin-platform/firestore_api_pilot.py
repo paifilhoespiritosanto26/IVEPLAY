@@ -405,6 +405,44 @@ def create_app(client):
         response=redirect("/venda/"+public_id+"?"+urlencode({"app":product,"ref":code}),code=302)
         response.headers["Cache-Control"]="no-store"
         return response
+    # Operational settings are stored separately from catalog metadata.
+    # Pilot only: maintenance and minimum version are advisory until clients enforce them.
+    @app.put("/api/admin/operations/<target>")
+    def operations_save(target):
+        if target not in ("panels","original","pro","ultra_hd","premium"):
+            raise ValueError("Invalid target")
+        data=body()
+        maintenance=data.get("maintenance",False)
+        message=data.get("message","")
+        version=data.get("minimum_version","")
+        if type(maintenance) is not bool or not isinstance(message,str) or len(message)>1000 or not isinstance(version,str) or (version and not re.fullmatch(r"[0-9]+(?:\.[0-9]+){0,3}",version)) or len(version)>40:
+            raise ValueError("Invalid settings")
+        if target=="panels" and version:
+            raise ValueError("Panel version unsupported")
+        session=token()
+        t=int(time.time())
+        @firestore.transactional
+        def write(tx):
+            ident,actor=auth.session_actor(client,tx,session,t)
+            if actor["role"]!="super_admin":
+                raise auth.AuthError("Founder only")
+            row={"target":target,"maintenance":maintenance,"message":message.strip(),"minimum_version":version,"updated_at":t}
+            tx.set(auth.ref(client,"operational_settings",target),row)
+            tx.create(auth.ref(client,"audit_events",uuid.uuid4().hex),{"actor_id":ident,"action":"operations.configure","target_id":target,"created_at":t})
+            return row
+        return jsonify(write(client.transaction()))
+    @app.get("/api/operations")
+    def operations_read():
+        def read(tx,ident,actor):
+            rows=[]
+            for target in ("panels","original","pro","ultra_hd","premium"):
+                row=auth.ref(client,"operational_settings",target).get(transaction=tx).to_dict()
+                if row:
+                    rows.append({k:row[k] for k in ("target","maintenance","message","minimum_version","updated_at")})
+            return {"settings":rows,"enforcement_enabled":False}
+        response=scoped_read(read)
+        response.headers["Cache-Control"]="no-store"
+        return response
     @app.get("/api/apps")
     def catalog():
         return jsonify(list_apps(client,token()))
