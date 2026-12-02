@@ -21,6 +21,7 @@ import java.net.URLEncoder
 import kotlin.concurrent.thread
 
 class MainActivity : Activity() {
+    private var activationController: IveActivationController? = null
     private val bg = Color.rgb(9, 9, 12)
     private val panel = Color.rgb(25, 25, 29)
     private val orange = Color.rgb(121, 245, 60)
@@ -67,6 +68,7 @@ class MainActivity : Activity() {
 
     @Volatile private var artworkGeneration = 0
     private fun begin(page: String, menu: Boolean = true, fixedPanel: Boolean = false) {
+        activationController?.close(); activationController=null
         if (fullScreenPlayback) {
             fullScreenPlayback = false
             immersivePlayback(false)
@@ -583,6 +585,18 @@ class MainActivity : Activity() {
         brand.addView(brandText)
         root.addView(brand)
         gap(6)
+        if (BuildConfig.DEBUG && BuildConfig.LICENSE_PILOT_URL.isNotEmpty()) {
+            val controller = IveActivationController(this,
+                IveLicenseClient(this, BuildConfig.LICENSE_PILOT_URL, "pro"), orange) {
+                // Experimental status only; no playback enforcement.
+            }
+            activationController = controller
+            root.addView(controller.panel, LinearLayout.LayoutParams(-1,-2))
+            gap(8)
+            root.addView(View(this).apply { setBackgroundColor(orange) }, LinearLayout.LayoutParams(-1,dp(1)))
+            root.addView(text("Adicionar lista",18f,true,orange))
+            controller.refresh()
+        }
         val tabs = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         tabs.addView(proTile(if (!m3u) "● XTREAM CODES" else "XTREAM CODES",if (!m3u) orange else muted) { if (m3u) xtreamLogin() },LinearLayout.LayoutParams(0,dp(38),1f).apply { rightMargin = dp(5) })
         tabs.addView(proTile(if (m3u) "● LISTA M3U" else "LISTA M3U",if (m3u) orange else muted) { if (!m3u) xtreamLogin(false,true) },LinearLayout.LayoutParams(0,dp(38),1f))
@@ -1613,7 +1627,7 @@ class MainActivity : Activity() {
         } catch (e: Exception) { toast("Não foi possível iniciar a reprodução") }
     }
 
-    override fun onDestroy() { epgExecutor.shutdownNow(); artExecutor.shutdownNow(); artCache.evictAll(); player?.release(); player = null; super.onDestroy() }
+    override fun onDestroy() { activationController?.close(); activationController=null; epgExecutor.shutdownNow(); artExecutor.shutdownNow(); artCache.evictAll(); player?.release(); player = null; super.onDestroy() }
     @Deprecated("Deprecated in Java")
     override fun onBackPressed() { if (fullScreenPlayback || player != null) home() else if (currentPage != "Início") home() else super.onBackPressed() }
 }
