@@ -90,6 +90,7 @@ def login(client, username, password):
         if not check_password_hash(account["password_hash"],password):
             raise AuthError("Invalid credentials")
         tx.create(ref(client,"sessions",digest(token)),{"account_id":ident,"expires_at":t+SESSION_SECONDS,"session_epoch":account.get("session_epoch",0)})
+        tx.create(ref(client,"audit_events",uuid.uuid4().hex),{"actor_id":ident,"action":"session.login","target_id":ident,"created_at":t})
         return {"token":token,"role":account["role"],"expires_in":SESSION_SECONDS}
     return apply(client.transaction())
 
