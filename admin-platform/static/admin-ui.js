@@ -308,6 +308,7 @@ async function refresh(){
  await loadOperations();
  await loadWallet();
  setupPanelSale();
+ await loadPanelOrders();
 }
 let operationalRows=[];
 async function loadOperations(){
@@ -431,10 +432,33 @@ function openGalleryEditor(app){
  d.addEventListener("cancel",e=>{if(save.disabled)e.preventDefault();});d.showModal();
 }
 
+let panelOrders=[];
+const panelOrderStates={awaiting_payment_simulation:"Pedido iniciado",registration_staged_simulation:"Cadastro recebido",charge_prepared_simulation:"Aguardando pagamento",paid_simulation:"Pagamento confirmado",pending_email_simulation:"E-mail pendente",active_simulation:"Painel liberado",expired_simulation:"Vencido"};
+const panelPaid=new Set(["paid_simulation","pending_email_simulation","active_simulation"]);
+const panelPending=new Set(["awaiting_payment_simulation","registration_staged_simulation","charge_prepared_simulation"]);
+function renderPanelOrders(){
+ const filter=$("panelOrderFilter").value;
+ const selected=panelOrders.filter(r=>filter==="all"||(filter==="pending"?panelPending.has(r.status):filter==="paid"?panelPaid.has(r.status):r.status===filter));
+ $("panelOrdersSummary").replaceChildren(metric("Pedidos consultados",panelOrders.length),metric("Pendentes",panelOrders.filter(r=>panelPending.has(r.status)).length),metric("Pagamentos simulados",money(panelOrders.filter(r=>panelPaid.has(r.status)).reduce((n,r)=>n+r.amount_cents,0)),"R$"),metric("Painéis liberados",panelOrders.filter(r=>r.status==="active_simulation").length));
+ rows("panelOrdersList",selected,(box,r)=>{box.append(element("strong",(titles[r.role]||r.role)+" • "+money(r.amount_cents)),element("p",panelOrderStates[r.status]+" • "+date(r.created_at)),element("p",r.plan==="monthly"?"Mensal — "+r.days+" dias":"Plano por créditos"),element("small","Crédito na carteira: "+(r.wallet_credited?"registrado":"não registrado")+" • Pedido "+r.order_id.slice(0,12)));});
+}
+async function loadPanelOrders(){
+ if(!(panelSaleRoles[role]||[]).length)return;
+ const g=generation;
+ try{
+  const out=await api("/api/panel-sale/orders");
+  if(g!==generation||!token)return;
+  if(out.mode!=="simulation"||out.payment_enabled!==false||!Array.isArray(out.orders)||out.orders.length>100||out.orders.some(r=>!Object.hasOwn(panelOrderStates,r.status)||!Object.hasOwn(titles,r.role)||!Number.isSafeInteger(r.amount_cents)||r.amount_cents<1||r.currency!=="BRL"||typeof r.order_id!=="string"))throw Error("Lista de vendas inválida.");
+  panelOrders=out.orders;renderPanelOrders();
+  $("panelOrdersStatus").textContent=(out.truncated?"Exibindo os 100 pedidos mais recentes. ":"")+"Somente suas vendas simuladas. Não representam dinheiro real.";
+ }catch(e){if(g===generation){panelOrders=[];$("panelOrdersSummary").replaceChildren();$("panelOrdersList").replaceChildren();$("panelOrdersStatus").textContent="Consulta de vendas indisponível.";}}
+}
+$("refreshPanelOrders").addEventListener("click",()=>run(loadPanelOrders));
+$("panelOrderFilter").addEventListener("change",renderPanelOrders);
 const panelSaleRoles={super_admin:["chef_master","ultra_master","master_revenda"],chef_master:["ultra_master","master_revenda"],ultra_master:["master_revenda"],master_revenda:[]};
 function clearPanelSale(){
  const section=$("panelSalesSection");if(!section)return;
- section.hidden=true;$("panelSaleForm").reset();$("panelSaleRole").replaceChildren();$("panelSaleResult").replaceChildren();
+ section.hidden=true;$("panelSalesNav").hidden=true;panelOrders=[];$("panelOrdersList").replaceChildren();$("panelOrdersSummary").replaceChildren();$("panelOrdersStatus").textContent="";$("panelOrderFilter").value="all";$("panelSaleForm").reset();$("panelSaleRole").replaceChildren();$("panelSaleResult").replaceChildren();
 }
 function setupPanelSale(){
  const section=$("panelSalesSection"), allowed=panelSaleRoles[role]||[];
@@ -442,6 +466,7 @@ function setupPanelSale(){
  const select=$("panelSaleRole"), previous=select.value;select.replaceChildren();
  for(const r of allowed){const option=element("option",titles[r]);option.value=r;select.append(option);}
  if(allowed.includes(previous))select.value=previous;
+ $("panelSalesNav").hidden=false;
  section.hidden=false;
 }
 form("panelSaleForm",async(d)=>{
