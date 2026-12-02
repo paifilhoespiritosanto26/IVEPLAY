@@ -49,6 +49,10 @@ class IveLicenseClient(context: Context, private val base: String, private val p
             c.init(Cipher.DECRYPT_MODE, key(), GCMParameterSpec(128, raw.copyOfRange(0,12)))
             return c.doFinal(raw.copyOfRange(12,raw.size)).toString(Charsets.UTF_8)
         }
+        // Never silently replace an established installation identity.
+        check(!prefs.contains("id") && !prefs.contains("mac")) {
+            "Stored licensing identity needs recovery"
+        }
         val bytes = ByteArray(32).also { SecureRandom().nextBytes(it) }
         val secret = bytes.joinToString("") { "%02x".format(it.toInt() and 255) }
         val c = Cipher.getInstance("AES/GCM/NoPadding")
@@ -96,8 +100,16 @@ class IveLicenseClient(context: Context, private val base: String, private val p
     @Synchronized fun register(): JSONObject {
         val result = call("/api/device/register","POST",JSONObject().put("app",product).put("device_key",deviceKey()),false)
         val id = result.getString("id")
+        val mac = result.getString("mac")
         require(id.matches(Regex("[a-f0-9]{32}")))
-        check(prefs.edit().putString("id",id).putString("mac",result.getString("mac")).commit())
+        require(mac.matches(Regex("02(?::[0-9A-F]{2}){5}")))
+        check(prefs.getString("id", null)?.let { it == id } ?: true) {
+            "Server returned a different installation identity"
+        }
+        check(prefs.getString("mac", null)?.let { it == mac } ?: true) {
+            "Server returned a different MAC"
+        }
+        check(prefs.edit().putString("id",id).putString("mac",mac).commit())
         return result
     }
     private fun id(): String = prefs.getString("id",null)?.takeIf { it.matches(Regex("[a-f0-9]{32}")) } ?: register().getString("id")
