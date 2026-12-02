@@ -6,6 +6,11 @@ import android.security.keystore.KeyProperties
 import android.util.Base64
 import org.json.JSONObject
 import java.net.URL
+import java.io.IOException
+import java.net.SocketTimeoutException
+import java.net.ConnectException
+import java.net.UnknownHostException
+import android.os.Looper
 import javax.net.ssl.HttpsURLConnection
 import java.security.KeyStore
 import java.security.SecureRandom
@@ -13,6 +18,10 @@ import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
+
+/** Transport failures are not evidence of an expired or blocked license. */
+class LicenseUnavailableException : IOException("Licensing service temporarily unavailable")
+class LicenseHttpException(val status: Int) : IOException("Licensing HTTP " + status)
 
 /** Integration module: call network methods off the UI thread. No playback changes. */
 class IveLicenseClient(context: Context, private val base: String, private val product: String) {
@@ -48,6 +57,23 @@ class IveLicenseClient(context: Context, private val base: String, private val p
         return secret
     }
     private fun call(path: String, method: String = "GET", data: JSONObject? = null, authenticated: Boolean = true): JSONObject {
+        check(Looper.myLooper() != Looper.getMainLooper()) { "Licensing must run off the UI thread" }
+        // Retry only read-only requests; never replay trial or pairing mutations.
+        val attempts = if (method == "GET") 3 else 1
+        for (attempt in 0 until attempts) {
+            try {
+                return callOnce(path, method, data, authenticated)
+            } catch (e: IOException) {
+                val temporary = e is LicenseUnavailableException || e is SocketTimeoutException ||
+                    e is ConnectException || e is UnknownHostException
+                if (!temporary) throw e
+                if (attempt == attempts - 1) throw LicenseUnavailableException()
+                Thread.sleep(if (attempt == 0) 2000L else 5000L)
+            }
+        }
+        throw LicenseUnavailableException()
+    }
+    private fun callOnce(path: String, method: String, data: JSONObject?, authenticated: Boolean): JSONObject {
         val connection = URL(base.trimEnd('/') + path).openConnection() as HttpsURLConnection
         try {
             connection.instanceFollowRedirects = false
@@ -62,7 +88,8 @@ class IveLicenseClient(context: Context, private val base: String, private val p
                 connection.outputStream.use { it.write(data.toString().toByteArray(Charsets.UTF_8)) }
             }
             val status = connection.responseCode
-            check(status in 200..299) { "Licensing HTTP " + status }
+            if (status in listOf(408, 429, 502, 503, 504)) throw LicenseUnavailableException()
+            if (status !in 200..299) throw LicenseHttpException(status)
             return JSONObject(connection.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() })
         } finally { connection.disconnect() }
     }
