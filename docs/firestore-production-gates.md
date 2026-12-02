@@ -1,0 +1,22 @@
+# Firestore — checklist de publicação segura
+
+## Estado verificado em 2026-12-02
+- CI do piloto aprovado no commit `3ae4de14d1ccfd0413f78ca2d5d2fe51d9bc6853`, execução `46786893814`.
+- `firestore_api_pilot.emulator_app()` exige emulador e projeto demo. Preservar essa proteção.
+- `render.yaml` ainda aponta para `iveplay-admin-master`, SQLite, plano starter e disco persistente. Não aplicar esse manifesto para a migração.
+- PIX é apenas prévia de formato; manutenção e versão mínima são apenas informativas no piloto.
+
+## Portões obrigatórios antes de publicar
+- [ ] Confirmar projeto Firebase/Firestore real e limites de uso gratuito; não ativar faturamento sem autorização.
+- [ ] Criar entrada de produção separada, com identidade de serviço de menor privilégio, sem credenciais no repositório, projeto explícito e recusa de emulador.
+- [ ] Separar health check de liveness e readiness; validar conectividade sem expor dados.
+- [ ] Validar autenticação, limites de tentativas, expiração/revogação de sessões, HTTPS, cabeçalhos e ausência de segredos nos logs.
+- [ ] Validar isolamento entre os quatro níveis, catálogo, créditos, ativações, bloqueios e auditoria no ambiente de homologação.
+- [ ] Inventariar dados existentes, preparar migração idempotente, reconciliação e plano de rollback antes de qualquer escrita real.
+- [ ] Integrar os clientes à API real e verificar manutenção, versão mínima e ativação. Não anunciar funções ainda informativas como operacionais.
+- [ ] PIX automático somente após integração com provedor autorizado, webhook autenticado, conferência de valor e idempotência; manter pagamento indisponível até lá.
+- [ ] Preparar manifesto separado sem disco SQLite nem plano pago; confirmar disponibilidade e limites da hospedagem gratuita antes de criar serviço.
+- [ ] Executar testes de ponta a ponta e registrar evidências antes da liberação.
+
+## Restrição
+Orçamento adicional autorizado: R$ 0,00. Este documento não autoriza publicação, migração de dados reais, alteração de faturamento ou retirada das proteções do piloto.
