@@ -28,7 +28,7 @@ class LoginLimitTests(unittest.TestCase):
         password="test-password-123456"
         bootstrap(self.db,"founder",password)
         api=create_app(self.db).test_client()
-        with patch("firestore_login_limit.time.time",return_value=600):
+        with patch("firestore_login_limit.time", new=__import__("types").SimpleNamespace(time=lambda:600)):
             for i in range(ACCOUNT_LIMIT):
                 result=api.post("/api/login",json={"username":"founder","password":"wrong"},headers={"X-Forwarded-For":"192.0.2."+str(i+1)})
                 self.assertEqual(result.status_code,403)
@@ -36,5 +36,5 @@ class LoginLimitTests(unittest.TestCase):
             self.assertEqual(result.status_code,429)
             self.assertEqual(result.headers["Retry-After"],str(WINDOW))
             self.assertEqual(result.headers["Cache-Control"],"no-store")
-        with patch("firestore_login_limit.time.time",return_value=900):
+        with patch("firestore_login_limit.time", new=__import__("types").SimpleNamespace(time=lambda:900)):
             self.assertEqual(api.post("/api/login",json={"username":"founder","password":password}).status_code,200)
