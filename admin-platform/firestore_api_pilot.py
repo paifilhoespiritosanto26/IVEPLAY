@@ -330,6 +330,18 @@ def create_app(client):
             tx.create(auth.ref(client,"audit_events",uuid.uuid4().hex),{"actor_id":ident,"action":"support.reply","target_id":ticket_id,"created_at":t})
             return {"id":ticket_id,"status":status}
         return jsonify(write(client.transaction()))
+    @app.get("/api/session/history")
+    def session_history():
+        def read(tx,ident,actor):
+            rows=[]
+            query=client.collection("audit_events").where("actor_id","==",ident).where("action","==","session.login").order_by("created_at",direction=firestore.Query.DESCENDING).limit(100)
+            for doc in query.stream(transaction=tx):
+                row=doc.to_dict()
+                rows.append({"created_at":row["created_at"],"action":"session.login"})
+            return rows
+        response=scoped_read(read)
+        response.headers["Cache-Control"]="no-store"
+        return response
     @app.get("/api/config")
     def config():
         def read(tx,ident,actor):
