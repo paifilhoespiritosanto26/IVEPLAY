@@ -21,8 +21,12 @@ class IveActivationPanel(context: Context, private val accent: Int,
     private fun label(value: String, size: Float) = TextView(context).apply {
         text = value; textSize = size; setTextColor(Color.WHITE)
     }
+    private fun surface() = GradientDrawable().apply {
+        setColor(Color.rgb(12,18,16)); cornerRadius=dp(14).toFloat(); setStroke(dp(2),accent)
+    }
     private fun action(value: String, callback: () -> Unit) = Button(context).apply {
-        text = value; isAllCaps = false; isFocusable = true
+        text = value; isAllCaps = false; isFocusable = true; setTextColor(Color.WHITE)
+        background=surface(); minHeight=dp(44); setPadding(dp(8),dp(6),dp(8),dp(6))
         setOnClickListener { callback() }
     }
     private val macLabel = label("MAC: aguardando identificação", 14f)
@@ -53,8 +57,8 @@ class IveActivationPanel(context: Context, private val accent: Int,
             // The validated text address and portal button remain available.
         }
     }
-    private val portalButton = action("Abrir portal de ativação") { portalUrl?.let(onPortal) }
-    private val trialButton = action("Iniciar teste de 3 dias", onTrial)
+    private val portalButton = action("Acessar") { portalUrl?.let(onPortal) }
+    private val trialButton = action("Teste gratuito por 3 dias", onTrial)
     private val refreshButton = action("Consultar ativação", onRefresh)
     private val listOffer = LinearLayout(context).apply {
         orientation = VERTICAL
@@ -79,28 +83,43 @@ class IveActivationPanel(context: Context, private val accent: Int,
             listAvailability.text = ""
         }
     }
+    private val right = LinearLayout(context).apply {
+        orientation=VERTICAL; background=surface(); setPadding(dp(10),dp(10),dp(10),dp(10))
+    }
+    private fun tile(parent: LinearLayout, child: View) {
+        parent.addView(child, LayoutParams(-1,-2).apply { bottomMargin=dp(8) })
+    }
+    fun addEntryAction(title: String, callback: () -> Unit) {
+        tile(right, action(title,callback))
+    }
     init {
-        orientation = VERTICAL
-        setPadding(dp(12),dp(8),dp(12),dp(8))
-        background = GradientDrawable().apply {
-            setColor(Color.rgb(20,20,24))
-            cornerRadius = dp(10).toFloat()
-            setStroke(dp(1),accent)
+        orientation = HORIZONTAL
+        baselineAligned = false
+        setPadding(dp(6),dp(6),dp(6),dp(6))
+        val left = LinearLayout(context).apply {
+            orientation=VERTICAL; background=surface(); setPadding(dp(10),dp(10),dp(10),dp(10))
         }
-        addView(label("Ativação do aplicativo",17f).apply { setTextColor(accent) })
-        addView(macLabel)
-        addView(stateLabel)
-        addView(urlLabel)
-        addView(qrView, LayoutParams(dp(144), dp(144)).apply { gravity = android.view.Gravity.CENTER_HORIZONTAL })
-        addView(portalButton)
-        addView(View(context).apply { setBackgroundColor(accent) }, LayoutParams(-1,dp(1)))
-        addView(label("Teste gratuito",15f))
-        addView(trialButton)
-        addView(refreshButton)
+        addView(left, LayoutParams(0,-2,1f).apply { rightMargin=dp(6) })
+        addView(right, LayoutParams(0,-2,1f).apply { leftMargin=dp(6) })
+        tile(left,label("Ativação do aplicativo",17f).apply { setTextColor(accent) })
+        tile(left,label("Identificação do cliente",13f))
+        tile(left,macLabel)
+        val qrRow=LinearLayout(context).apply { orientation=HORIZONTAL; gravity=android.view.Gravity.CENTER_VERTICAL }
+        qrRow.addView(qrView, LayoutParams(dp(96),dp(96)))
+        qrRow.addView(label("Escaneie o QR Code para ativar",12f), LayoutParams(0,-2,1f).apply { leftMargin=dp(8) })
+        tile(left,qrRow)
+        tile(left,label("Portal de ativação",13f))
+        tile(left,urlLabel)
+        urlLabel.setOnClickListener { if(portalButton.isEnabled) portalUrl?.let(onPortal) }
+        urlLabel.isFocusable=true
+        tile(left,portalButton)
+        tile(left,trialButton)
+        tile(left,stateLabel)
+        tile(left,refreshButton)
         listOffer.addView(label("Lista de canais",15f).apply { setTextColor(accent) })
         listOffer.addView(listPrice)
         listOffer.addView(listAvailability)
-        addView(listOffer)
+        tile(right,listOffer)
         portalButton.isEnabled = false
         trialButton.isEnabled = false
     }
