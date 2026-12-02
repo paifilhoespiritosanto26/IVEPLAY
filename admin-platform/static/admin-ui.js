@@ -213,7 +213,7 @@ async function loadWallet(){
   if(g!==generation)return;
   if(w.mode!=="simulation"||w.real_withdrawals_enabled!==false)throw Error("Modo de carteira não reconhecido");
   $("walletTitle").textContent=role==="super_admin"?"Carteira CHEF FUNDADOR":"Minha carteira digital";
-  $("walletMetrics").replaceChildren(metric("Saldo disponível (simulado)",money(w.available_cents),"R$"),metric("Saldo reservado (simulado)",money(w.reserved_cents),"◷"),metric("Taxa da plataforma",(w.withdrawal_fee_basis_points/100).toLocaleString("pt-BR")+"%","%"));
+  $("walletMetrics").replaceChildren(metric("Saldo disponível (simulado)",money(w.available_cents),"R$"),metric("Saldo reservado (simulado)",money(w.reserved_cents),"◷"));
   $("walletStatus").textContent="Ambiente de simulação. Nenhum valor representa dinheiro real. Saques indisponíveis.";
   section.hidden=false;
  }catch(e){if(g===generation){$("walletStatus").textContent="Carteira indisponível neste ambiente.";section.hidden=false;}}
