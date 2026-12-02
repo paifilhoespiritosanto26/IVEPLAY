@@ -35,9 +35,9 @@ def wallet_history(client, token):
                 if name == "fee_entries":
                     entries.append({"kind":"fee","amount_cents":row["amount"],"created_at":row["created_at"]})
                 elif name == "sale_entries":
-                    if row.get("seller_id") != ident or row.get("kind") != "panel_sale" or row.get("mode") != "simulation":
+                    if row.get("seller_id") != ident or row.get("kind") not in ("panel_sale", "mac_sale") or row.get("mode") != "simulation":
                         continue
-                    entries.append({"kind":"panel_sale","amount_cents":row["amount"],"created_at":row["created_at"]})
+                    entries.append({"kind":row["kind"],"amount_cents":row["amount"],"created_at":row["created_at"]})
                 else:
                     entries.append({"kind":"withdrawal","gross_cents":row["gross"],"net_cents":row["net"],
                                     "fee_cents":row["fee"],"status":row["status"],"created_at":row["created_at"]})
