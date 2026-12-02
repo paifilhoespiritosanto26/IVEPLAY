@@ -20,6 +20,15 @@ from firestore_referrals import get_or_create_code, resolve_referral, resolve_in
 def create_app(client):
     app=Flask(__name__)
     app.config["MAX_CONTENT_LENGTH"]=32768
+    @app.after_request
+    def security_headers(response):
+        response.headers.setdefault("X-Content-Type-Options","nosniff")
+        response.headers.setdefault("X-Frame-Options","DENY")
+        response.headers.setdefault("Referrer-Policy","no-referrer")
+        response.headers.setdefault("Permissions-Policy","camera=(), microphone=(), geolocation=()")
+        if request.path.startswith("/api/") or request.path=="/admin":
+            response.headers["Cache-Control"]="no-store"
+        return response
     def body():
         data=request.get_json(silent=True)
         if not isinstance(data,dict):
