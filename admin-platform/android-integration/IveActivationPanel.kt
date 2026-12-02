@@ -2,6 +2,10 @@ package com.ive.play
 
 import android.content.Context
 import android.graphics.Color
+import android.graphics.Bitmap
+import android.widget.ImageView
+import com.google.zxing.BarcodeFormat
+import com.google.zxing.qrcode.QRCodeWriter
 import android.graphics.drawable.GradientDrawable
 import android.view.View
 import android.widget.Button
@@ -25,6 +29,30 @@ class IveActivationPanel(context: Context, private val accent: Int,
     private val stateLabel = label("Aguardando servidor de ativação", 13f)
     private val urlLabel = label("Endereço ainda indisponível", 12f)
     private var portalUrl: String? = null
+    private var qrAddress: String? = null
+    private val qrView = ImageView(context).apply {
+        contentDescription = "QR Code do portal de ativação"
+        scaleType = ImageView.ScaleType.FIT_CENTER
+        visibility = View.GONE
+    }
+    private fun updateQr(address: String?) {
+        if (address == qrAddress && (address == null || qrView.drawable != null)) return
+        qrAddress = address
+        qrView.setImageDrawable(null)
+        qrView.visibility = View.GONE
+        if (address == null) return
+        try {
+            val matrix = QRCodeWriter().encode(address, BarcodeFormat.QR_CODE, 512, 512)
+            val pixels = IntArray(matrix.width * matrix.height) { i ->
+                if (matrix[i % matrix.width, i / matrix.width]) Color.BLACK else Color.WHITE
+            }
+            val bitmap = Bitmap.createBitmap(pixels, matrix.width, matrix.height, Bitmap.Config.ARGB_8888)
+            qrView.setImageBitmap(bitmap)
+            qrView.visibility = View.VISIBLE
+        } catch (_: Exception) {
+            // The validated text address and portal button remain available.
+        }
+    }
     private val portalButton = action("Abrir portal de ativação") { portalUrl?.let(onPortal) }
     private val trialButton = action("Iniciar teste de 3 dias", onTrial)
     private val refreshButton = action("Consultar ativação", onRefresh)
@@ -40,6 +68,7 @@ class IveActivationPanel(context: Context, private val accent: Int,
         addView(macLabel)
         addView(stateLabel)
         addView(urlLabel)
+        addView(qrView, LayoutParams(dp(144), dp(144)).apply { gravity = android.view.Gravity.CENTER_HORIZONTAL })
         addView(portalButton)
         addView(View(context).apply { setBackgroundColor(accent) }, LayoutParams(-1,dp(1)))
         addView(label("Teste gratuito",15f))
@@ -61,6 +90,7 @@ class IveActivationPanel(context: Context, private val accent: Int,
             } catch (_: Exception) { false }
         }
         urlLabel.text = portalUrl ?: "Endereço ainda indisponível"
+        updateQr(portalUrl)
         portalButton.isEnabled = !busy && portalUrl != null
         trialButton.isEnabled = !busy && validMac != null && trialAvailable
         refreshButton.isEnabled = !busy
