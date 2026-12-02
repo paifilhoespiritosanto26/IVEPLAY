@@ -42,6 +42,27 @@
     let stopped=false, timer, failures=0, attempts=0;
     const stop=()=>{stopped=true;clearTimeout(timer);};
     window.addEventListener("pagehide",stop,{once:true});
+    const retry=document.getElementById("retryReceipt");
+    const receiptStatus=document.getElementById("receiptStatus");
+    const showReceipt=async()=>{
+     retry.disabled=true;
+     try{
+      const res=await fetch("/api/panel-sale/receipt",{method:"POST",cache:"no-store",credentials:"omit",headers:{"Content-Type":"application/json"},body:JSON.stringify(request),signal:AbortSignal.timeout(10000)});
+      if(!res.ok)throw Error();
+      const r=await res.json();
+      if(r.payment_enabled!==false||r.order_id!==order.order_id||r.amount_cents!==charge.amount_cents||r.currency!=="BRL"||r.role!==o.role||r.mode!==o.mode||r.days!==o.days||r.status!=="pending_email_simulation"||!/^[a-f0-9]{64}$/.test(r.receipt_id)||!Number.isSafeInteger(r.paid_at)||r.paid_at<=0)throw Error();
+      const text=["IVEPLAY — COMPROVANTE DE DEMONSTRAÇÃO","Sem valor bancário ou fiscal. Nenhum pagamento real.","Painel: "+names[r.role],"Plano: "+(r.mode==="monthly"?r.days+" dias":"Créditos"),"Valor simulado: "+(r.amount_cents/100).toLocaleString("pt-BR",{style:"currency",currency:"BRL"}),"Data: "+new Date(r.paid_at*1000).toLocaleString("pt-BR"),"Referência: "+r.receipt_id,"Cadastro de teste: verificação de e-mail pendente."].join("\n");
+      document.getElementById("receiptText").textContent=text;
+      document.getElementById("receiptSection").hidden=false;
+      retry.hidden=true;
+      const copy=async()=>{try{await navigator.clipboard.writeText(text);receiptStatus.textContent="Comprovante copiado.";}catch(e){receiptStatus.textContent="Selecione o texto do comprovante para copiar."; }};
+      document.getElementById("copyReceipt").onclick=copy;
+      document.getElementById("shareReceipt").onclick=async()=>{if(!navigator.share)return copy();try{await navigator.share({title:"IVEPLAY — Demonstração",text});}catch(e){if(e.name!=="AbortError")receiptStatus.textContent="Compartilhamento indisponível. Use a opção copiar.";}};
+      document.getElementById("printReceipt").onclick=()=>window.print();
+     }catch(e){retry.hidden=false;status.textContent="Cadastro simulado confirmado. Comprovante temporariamente indisponível.";}
+     finally{retry.disabled=false;}
+    };
+    retry.onclick=showReceipt;
     const poll=async()=>{
      if(stopped)return;
      if(++attempts>180||Date.now()>charge.expires_at*1000+60000){
@@ -58,7 +79,8 @@
       document.getElementById("chargeState").textContent=labels[state.status];
       status.textContent=labels[state.status]+" Nenhum pagamento real.";
       failures=0;
-      if(["pending_email_simulation","expired_simulation"].includes(state.status)){stop();return;}
+      if(state.status==="pending_email_simulation"){stop();await showReceipt();return;}
+      if(state.status==="expired_simulation"){stop();return;}
      }catch(e){
       if(stopped)return;
       failures++;
