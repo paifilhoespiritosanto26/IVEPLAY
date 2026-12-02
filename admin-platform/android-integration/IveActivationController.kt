@@ -35,9 +35,11 @@ class IveActivationController(
         busy = true
         onVerifiedAccess(false)
         panel.render(mac, "Consultando ativação...", address, false, true)
+        panel.renderListOffer(null)
         worker.execute {
             var foundMac: String? = null
             var foundAddress: String? = null
+            var priceCents: Int? = null
             var allowed = false
             var trialAvailable = false
             var message = "Não foi possível verificar a ativação. Consulte novamente."
@@ -53,6 +55,12 @@ class IveActivationController(
                     allowed -> "Licença ativa"
                     else -> "Ativação necessária"
                 }
+                if (!blocked) try {
+                    val offer = client.iptvOffer()
+                    if (offer.optBoolean("enabled",false) && offer.optInt("duration_days",0)==30) {
+                        priceCents = offer.optInt("monthly_price_cents",0).takeIf { it in 1..10000000 }
+                    }
+                } catch (_: Exception) { /* Hide unverified commercial information. */ }
                 try { foundAddress = client.portalConfig().optString("portal_url").takeIf { it.isNotBlank() } }
                 catch (_: Exception) { /* Status remains authoritative; portal may be unavailable. */ }
             } catch (_: LicenseUnavailableException) {
@@ -69,6 +77,7 @@ class IveActivationController(
                 mac = foundMac ?: mac
                 address = foundAddress
                 panel.render(mac, message, address, trialAvailable, false)
+                panel.renderListOffer(priceCents)
                 onVerifiedAccess(allowed)
             }
         }
