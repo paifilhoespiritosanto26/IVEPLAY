@@ -573,7 +573,7 @@ class MainActivity : Activity() {
         }
     } catch (_: Exception) { forgetLogin(); null }
 
-    private fun xtreamLogin(auto: Boolean = false, m3u: Boolean = false) {
+    private fun xtreamLogin(auto: Boolean = false, m3u: Boolean = false, showEntry: Boolean = true) {
         val saved = savedLogin()
         if (auto && !m3u && saved?.optString(1) == "__M3U__") { xtreamLogin(true,true); return }
         begin("Login", false)
@@ -585,21 +585,20 @@ class MainActivity : Activity() {
         brand.addView(brandText)
         root.addView(brand)
         gap(6)
-        if (BuildConfig.DEBUG && BuildConfig.LICENSE_PILOT_URL.isNotEmpty()) {
+        if (BuildConfig.DEBUG && BuildConfig.LICENSE_PILOT_URL.isNotEmpty() && !auto && !m3u && showEntry) {
             val controller = IveActivationController(this,
                 IveLicenseClient(this, BuildConfig.LICENSE_PILOT_URL, "pro"), orange) {
                 // Experimental status only; no playback enforcement.
             }
             activationController = controller
             root.addView(controller.panel, LinearLayout.LayoutParams(-1,-2))
-            gap(8)
-            root.addView(View(this).apply { setBackgroundColor(orange) }, LinearLayout.LayoutParams(-1,dp(1)))
-            root.addView(text("Adicionar lista",18f,true,orange))
+            controller.panel.addEntryAction("ADICIONAR LISTA") { xtreamLogin(showEntry=false) }
             controller.refresh()
+            return
         }
         val tabs = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        tabs.addView(proTile(if (!m3u) "● XTREAM CODES" else "XTREAM CODES",if (!m3u) orange else muted) { if (m3u) xtreamLogin() },LinearLayout.LayoutParams(0,dp(38),1f).apply { rightMargin = dp(5) })
-        tabs.addView(proTile(if (m3u) "● LISTA M3U" else "LISTA M3U",if (m3u) orange else muted) { if (!m3u) xtreamLogin(false,true) },LinearLayout.LayoutParams(0,dp(38),1f))
+        tabs.addView(proTile(if (!m3u) "● XTREAM CODES" else "XTREAM CODES",if (!m3u) orange else muted) { if (m3u) xtreamLogin(showEntry=false) },LinearLayout.LayoutParams(0,dp(38),1f).apply { rightMargin = dp(5) })
+        tabs.addView(proTile(if (m3u) "● LISTA M3U" else "LISTA M3U",if (m3u) orange else muted) { if (!m3u) xtreamLogin(false,true,showEntry=false) },LinearLayout.LayoutParams(0,dp(38),1f))
         root.addView(tabs)
         gap(8)
         val profile = field("Nome do perfil (opcional)")
