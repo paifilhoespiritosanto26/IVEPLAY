@@ -281,3 +281,30 @@ class ApiTests(unittest.TestCase):
             self.assertEqual(response.headers["X-Frame-Options"],"DENY")
             self.assertEqual(response.headers["Referrer-Policy"],"no-referrer")
             self.assertIn("geolocation=()",response.headers["Permissions-Policy"])
+
+    def test_optional_iptv_offer_isolation(self):
+        _,seller=self.panel(self.chef,"iptvseller","master_revenda")
+        _,other=self.panel(self.chef,"iptvother","master_revenda")
+        offer="/api/iptv/offer"
+        self.assertFalse(self.call("GET",offer,seller).json["enabled"])
+        self.assertEqual(self.call("PUT",offer,seller,{"enabled":True,"monthly_price_cents":2500}).status_code,200)
+        self.assertEqual(self.call("PUT",offer,other,{"enabled":True,"monthly_price_cents":3500}).status_code,200)
+        self.assertEqual(self.call("GET",offer,seller).json["monthly_price_cents"],2500)
+        self.assertEqual(self.call("GET",offer,other).json["monthly_price_cents"],3500)
+        self.assertEqual(self.call("PUT",offer,seller,{"enabled":True,"monthly_price_cents":None}).status_code,400)
+        self.assertEqual(self.call("GET",offer).status_code,403)
+        key=secrets.token_hex(32)
+        device=self.call("POST","/api/device/register",data={"app":"original","device_key":key}).json
+        base="/api/device/"+device["id"]
+        self.assertFalse(self.call("GET",base+"/iptv-offer",key).json["enabled"])
+        code=self.call("POST",base+"/claim-code",key).json["claim_code"]
+        self.assertEqual(self.call("POST","/api/clients/claim",seller,{"app":"original","mac":device["mac"],"claim_code":code}).status_code,200)
+        result=self.call("GET",base+"/iptv-offer",key).json
+        self.assertTrue(result["enabled"])
+        self.assertEqual(result["monthly_price_cents"],2500)
+        self.assertFalse(result["trial_available"])
+        self.assertFalse(result["subscription_available"])
+        self.assertEqual(self.call("GET",base+"/iptv-offer",secrets.token_hex(32)).status_code,400)
+        self.assertEqual(self.call("PUT",offer,seller,{"enabled":False}).status_code,200)
+        self.assertFalse(self.call("GET",base+"/iptv-offer",key).json["enabled"])
+        self.assertEqual(self.call("GET",offer,other).json["monthly_price_cents"],3500)
