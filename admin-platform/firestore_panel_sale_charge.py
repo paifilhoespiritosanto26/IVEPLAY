@@ -72,6 +72,16 @@ def charge_status(client, offer_id, request_id):
             raise AuthError("Charge unavailable")
         if charge.get("status")=="paid_simulation" and order.get("status")=="paid_simulation":
             status="pending_email_simulation" if order.get("fulfillment_status")=="pending_email" else "paid_simulation"
+            if order.get("fulfillment_status")=="active_simulation":
+                account=ref(client,"accounts",order["account_id"]).get(transaction=tx).to_dict()
+                if account and account.get("source")=="panel_sale_simulation" and account.get("email_verified") is True and account.get("parent_id")==order["seller_id"] and account.get("role")==order["role"]:
+                    try:
+                        account_chain(client,tx,order["account_id"],int(time.time()))
+                        status="active_simulation"
+                    except AuthError:
+                        status="access_unavailable_simulation"
+                else:
+                    status="access_unavailable_simulation"
         elif charge.get("status")=="unpaid_simulation" and order.get("status")=="charge_prepared_simulation":
             status="expired_simulation" if min(order["expires_at"],charge["expires_at"])<=int(time.time()) else "unpaid_simulation"
         else:
