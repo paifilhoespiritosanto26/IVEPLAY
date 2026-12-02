@@ -1,0 +1,10 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // All application access must go through the authenticated server API.
+    // Server SDK access is controlled separately through IAM.
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}
