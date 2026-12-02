@@ -49,3 +49,45 @@ def welcome_preview(role):
     return {"subject":"Bem-vindo ao IVEPLAY — "+names[role],
             "message":"Seu painel de demonstração é "+names[role]+". A liberação depende da confirmação de e-mail e das permissões da sua conta.",
             "delivery":"disabled","mode":"simulation"}
+
+def verify_fixture_email(client, account_id, code):
+    """Internal test only. No public route and no actual proof of email delivery."""
+    _guard(client)
+    if not isinstance(account_id,str) or not re.fullmatch(r"[a-f0-9]{32}",account_id):
+        raise ValueError("Invalid account")
+    if not isinstance(code,str) or not re.fullmatch(r"[A-Za-z0-9_-]{43}",code):
+        raise ValueError("Invalid code")
+    @firestore.transactional
+    def apply(tx):
+        now=int(time.time())
+        vref=ref(client,"sim_panel_sale_email_verifications",account_id)
+        v=vref.get(transaction=tx).to_dict()
+        if not v or v.get("account_id")!=account_id or v.get("mode")!="simulation" or v.get("used") is not False or v.get("expires_at",0)<=now or not secrets.compare_digest(v.get("token_hash",""),digest(code)):
+            raise AuthError("Verification unavailable")
+        aref=ref(client,"accounts",account_id)
+        account=aref.get(transaction=tx).to_dict()
+        if not account or account.get("source")!="panel_sale_simulation" or account.get("status")!="pending_email" or account.get("email_verified") is not False or not isinstance(account.get("email"),str) or not account["email"].endswith("@example.invalid") or digest(account["email"])!=v.get("email_hash"):
+            raise AuthError("Verification unavailable")
+        if account.get("expires_at") is not None and account["expires_at"]<=now:
+            raise AuthError("Account expired")
+        oid=v["order_id"]
+        oref=ref(client,"sim_panel_sale_orders",oid)
+        order=oref.get(transaction=tx).to_dict()
+        fref=ref(client,"sim_panel_sale_fulfillments",oid)
+        receipt=fref.get(transaction=tx).to_dict()
+        if not order or not receipt or order.get("status")!="paid_simulation" or order.get("payment_enabled") is not False or receipt.get("payment_enabled") is not False or receipt.get("order_id")!=oid or order.get("account_id")!=account_id or receipt.get("account_id")!=account_id or order.get("seller_id")!=account.get("parent_id") or order.get("role")!=account.get("role"):
+            raise AuthError("Payment unavailable")
+        charge=ref(client,"sim_panel_sale_charges",order["charge_id"]).get(transaction=tx).to_dict()
+        event=ref(client,"sim_panel_sale_payment_events",receipt["event_id_hash"]).get(transaction=tx).to_dict()
+        if not charge or not event or charge.get("status")!="paid_simulation" or charge.get("payment_enabled") is not False or charge.get("order_id")!=oid or charge.get("seller_id")!=order["seller_id"] or charge.get("amount_cents")!=order["price_cents"] or charge.get("currency")!="BRL" or event.get("source")!="synthetic_fixture" or event.get("order_id")!=oid or event.get("charge_id")!=order["charge_id"] or event.get("amount_cents")!=order["price_cents"] or event.get("currency")!="BRL":
+            raise AuthError("Payment unavailable")
+        chain=account_chain(client,tx,order["seller_id"],now)
+        if not can_create_panel(chain[order["seller_id"]]["role"],account["role"]):
+            raise AuthError("Forbidden")
+        tx.update(aref,{"status":"active","email_verified":True,"email_verified_at":now})
+        tx.update(vref,{"used":True,"used_at":now,"token_hash":firestore.DELETE_FIELD})
+        tx.update(oref,{"fulfillment_status":"active_simulation"})
+        tx.update(fref,{"status":"active_simulation"})
+        tx.create(ref(client,"audit_events",digest("panel-email-verified:"+oid)),{"actor_id":account_id,"target_id":account_id,"action":"panel.email_verified_simulation","created_at":now})
+        return {"account_id":account_id,"status":"active_simulation","mode":"simulation","delivery":"disabled"}
+    return apply(client.transaction())
