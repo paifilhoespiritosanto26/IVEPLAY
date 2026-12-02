@@ -201,7 +201,7 @@ async function showSupport(){
 }
 function showWalletPreview(w){
  const g=generation,dialog=element("dialog"),f=element("form");
- const input=element("input");input.type="number";input.min="0.34";input.max="1000000";input.step="0.01";input.required=true;
+ const input=element("input");input.type="number";input.min="0.01";input.max="1000000";input.step="0.01";input.required=true;
  const label=element("label","Valor do saque simulado (R$)");label.append(input);
  const result=element("p","Informe o valor para calcular."),status=element("p","");
  result.setAttribute("aria-live","polite");status.setAttribute("role","status");
@@ -215,7 +215,7 @@ function showWalletPreview(w){
   const raw=input.value;
   if(!/^\d+(?:\.\d{1,2})?$/.test(raw)){status.textContent="Valor inválido.";return;}
   const parts=raw.split("."),cents=Number(parts[0])*100+Number((parts[1]||"").padEnd(2,"0"));
-  if(!Number.isSafeInteger(cents)||cents<34||cents>100000000||![0,300].includes(feeRate)){status.textContent="Valor inválido.";return;}
+  if(!Number.isSafeInteger(cents)||cents<1||cents>100000000||![0,300].includes(feeRate)){status.textContent="Valor inválido.";return;}
   const fee=Math.floor((cents*feeRate+5000)/10000);
   result.replaceChildren(element("strong","Valor solicitado: "+money(cents)),element("p","Taxa da plataforma: "+money(fee)),element("strong","Valor líquido: "+money(cents-fee)));
   if(feeRate===300)result.append(element("p","3% de taxa destinado a melhoria do projeto"));
