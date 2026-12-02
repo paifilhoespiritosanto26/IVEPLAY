@@ -641,6 +641,16 @@ def create_app(client):
         response.headers["Cache-Control"] = "no-store"
         return response, 201
 
+    @app.post("/api/panel-sale/charges")
+    def panel_sale_charge_prepare():
+        from firestore_panel_sale_charge import prepare_charge
+        d = body()
+        if set(d) != {"offer_id", "request_id"}:
+            raise ValueError("Invalid charge fields")
+        response = jsonify(prepare_charge(client, d["offer_id"], d["request_id"]))
+        response.headers["Cache-Control"] = "no-store"
+        return response, 201
+
     @app.get("/api/wallet")
     def wallet():
         from firestore_wallet_access import wallet_summary
