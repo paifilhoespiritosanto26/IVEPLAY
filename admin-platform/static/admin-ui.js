@@ -12,7 +12,7 @@ async function api(path,method="GET",data){
 }
 function previewTheme(){const hint=new URLSearchParams(location.search).get("panel");document.body.classList.toggle("master",hint==="master_revenda");document.body.classList.toggle("ultra",hint==="ultra_master");}
 previewTheme();
-function reset(){operationalRows=[];if($("operationsForm"))$("operationsForm").reset();if($("revokeForm"))$("revokeForm").reset();if($("pixForm"))$("pixForm").reset();if($("pixStatus"))$("pixStatus").textContent="Consulte sua configuração de recebimento.";$("panelLogo").hidden=true;$("panelLogo").removeAttribute("src");generation++;token="";role="";$("dashboard").hidden=true;$("login").hidden=false;$("roleTitle").textContent="ADMIN";previewTheme();$("roleSubtitle").textContent="Central administrativa";}
+function reset(){clearWallet();operationalRows=[];if($("operationsForm"))$("operationsForm").reset();if($("revokeForm"))$("revokeForm").reset();if($("pixForm"))$("pixForm").reset();if($("pixStatus"))$("pixStatus").textContent="Consulte sua configuração de recebimento.";$("panelLogo").hidden=true;$("panelLogo").removeAttribute("src");generation++;token="";role="";$("dashboard").hidden=true;$("login").hidden=false;$("roleTitle").textContent="ADMIN";previewTheme();$("roleSubtitle").textContent="Central administrativa";}
 function element(tag,text,cls){const el=document.createElement(tag);if(text!==undefined)el.textContent=text;if(cls)el.className=cls;return el;}
 function action(label,fn){const b=element("button",label);b.type="button";b.addEventListener("click",()=>run(fn));return b;}
 async function run(fn){if(busy)return;busy=true;$("notice").textContent="";try{await fn();}catch(e){$("notice").textContent=e.message;}finally{busy=false;}}
@@ -199,6 +199,25 @@ async function showSupport(){
  dialog.append(list,status,close);document.body.append(dialog);
  dialog.addEventListener("close",()=>dialog.remove(),{once:true});dialog.showModal();
 }
+function clearWallet(){
+ const section=$("walletSection");
+ if(section){section.hidden=true;$("walletMetrics").replaceChildren();$("walletStatus").textContent="";}
+}
+async function loadWallet(){
+ const section=$("walletSection");
+ if(!section||!token)return;
+ const g=generation;
+ clearWallet();
+ try{
+  const w=await api("/api/wallet");
+  if(g!==generation)return;
+  if(w.mode!=="simulation"||w.real_withdrawals_enabled!==false)throw Error("Modo de carteira não reconhecido");
+  $("walletTitle").textContent=role==="super_admin"?"Carteira CHEF FUNDADOR":"Minha carteira digital";
+  $("walletMetrics").replaceChildren(metric("Saldo disponível (simulado)",money(w.available_cents),"R$"),metric("Saldo reservado (simulado)",money(w.reserved_cents),"◷"),metric("Taxa da plataforma",(w.withdrawal_fee_basis_points/100).toLocaleString("pt-BR")+"%","%"));
+  $("walletStatus").textContent="Ambiente de simulação. Nenhum valor representa dinheiro real. Saques indisponíveis.";
+  section.hidden=false;
+ }catch(e){if(g===generation){$("walletStatus").textContent="Carteira indisponível neste ambiente.";section.hidden=false;}}
+}
 async function refresh(){
  const g=generation;const [credits,finance,panels,clients,history,config,me]=await Promise.all([api("/api/credits"),api("/api/finance"),api("/api/panels"),api("/api/clients"),api("/api/credits/history"),api("/api/config"),api("/api/me")]);if(g!==generation)return;
  $("metrics").replaceChildren(metric("Créditos",credits.unlimited?"∞ Ilimitados":credits.balance,"∞"),...(role==="super_admin"?[metric("Ultra Masters",panels.filter(p=>p.role==="ultra_master").length,"♛")]:[]),...(role!=="master_revenda"?[metric("Master Revendas",panels.filter(p=>p.role==="master_revenda").length,"▣")]:[]),metric("MACs ativos",clients.filter(c=>!c.blocked&&c.expires_at>Date.now()/1000).length,"▣"),metric("Vencem em 7 dias",clients.filter(c=>!c.blocked&&c.expires_at>Date.now()/1000&&c.expires_at<=Date.now()/1000+7*86400).length,"◷"),metric("Licenças vencidas",clients.filter(c=>!c.blocked&&c.expires_at&&c.expires_at<=Date.now()/1000).length,"!"),metric("Ativações",finance.activations,"↗"),metric("Faturamento registrado",money(finance.revenue_cents),"▥"),metric("Margem bruta registrada",money(finance.gross_margin_cents),"◇"));
@@ -215,6 +234,7 @@ async function refresh(){
  await loadStore();
  await loadPixSettings();
  await loadOperations();
+ await loadWallet();
 }
 let operationalRows=[];
 async function loadOperations(){
