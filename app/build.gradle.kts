@@ -7,6 +7,17 @@ plugins {
 android {
     namespace = "com.ive.play"
     compileSdk = 35
+    buildFeatures { buildConfig = true }
+    val pilotUrl = providers.gradleProperty("iveLicensePilotUrl").orElse("").get()
+    require(pilotUrl.isEmpty() || Regex("https://[A-Za-z0-9.-]+(:[0-9]+)?").matches(pilotUrl))
+    buildTypes {
+        debug { buildConfigField("String", "LICENSE_PILOT_URL", "\"" + pilotUrl + "\"") }
+        release { buildConfigField("String", "LICENSE_PILOT_URL", "\"\"") }
+    }
+
+    // Compile the shared licensing client without enabling a production endpoint.
+    sourceSets.getByName("main").java.srcDir("../admin-platform/android-integration")
+
 
     defaultConfig {
         applicationId = "com.ive.play.premium"
@@ -27,6 +38,7 @@ android {
 }
 
 dependencies {
+    implementation("com.google.zxing:core:3.5.3")
     implementation("androidx.media3:media3-exoplayer-dash:1.4.1")
     implementation("androidx.media3:media3-exoplayer-hls:1.4.1")
     implementation("androidx.media3:media3-exoplayer:1.4.1")
