@@ -22,7 +22,9 @@ Estado: piloto Firestore; não autorizado para produção. Não remover a prote�
 ## Evidências já observadas
 - Testes de alteração de senha e rotação de sessões, histórico individual, suporte e transferência de licença aprovados no emulador.
 - Execuções GitHub Actions: 46784239478, 46784519971, 46784867992, 46785007751.
-- Teste de comprovantes ainda não confirmado nesta revisão.
+- Teste de comprovantes aprovado no emulador: execução 46785401269.
+- Arquivos firestore.rules, firestore.indexes.json e firebase.json versionados; execução com a configuração real ainda pendente nesta revisão: 46786204286.
+- O render.yaml existente aponta para a branch iveplay-admin-master, SQLite e plano starter com disco. Não usar esse blueprint para publicar a migração Firestore. Preparar e revisar configuração separada, custos e credenciais antes de autorizar qualquer implantação.
 - Render: consulta do workspace retornou lista vazia; produção não verificada.
 
 Percentuais subjetivos não substituem os critérios de liberação. Sem aprovação, não tem conclusão.
