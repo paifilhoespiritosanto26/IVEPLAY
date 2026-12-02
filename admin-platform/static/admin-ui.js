@@ -206,12 +206,30 @@ function showWalletPreview(w){
  const result=element("p","Informe o valor para calcular."),status=element("p","");
  result.setAttribute("aria-live","polite");status.setAttribute("role","status");
  const calculate=element("button","Calcular saque");calculate.type="submit";
- const close=element("button","Fechar");close.type="button";close.onclick=()=>dialog.close();
+ const close=element("button","Fechar");close.type="button";close.onclick=()=>{if(attempted&&quote){status.textContent="Repita a mesma solicitação para confirmar o resultado antes de fechar.";return;}dialog.close();};
  const feeRate=w.withdrawal_fee_basis_points;
- f.append(element("h2","Simular saque via PIX"),element("p","Prévia sem movimentação financeira. Nenhum saque será efetuado."),label,result,status,calculate,close);
- input.oninput=()=>{result.textContent="Informe o valor para calcular.";status.textContent="";};
+ let quote=null, pending=false, attempted=false;
+ const confirmButton=element("button","Confirmar solicitação simulada");confirmButton.type="button";confirmButton.disabled=true;
+ confirmButton.onclick=async()=>{
+  if(!quote||pending||g!==generation||!token)return;
+  pending=true;attempted=true;input.disabled=true;calculate.disabled=true;close.disabled=true;confirmButton.disabled=true;
+  try{
+   const out=await api("/api/wallet/withdrawals","POST",{request_id:quote.id,amount_cents:quote.cents});
+   if(g!==generation)return;
+   if(out.mode!=="simulation"||out.real_withdrawals_enabled!==false)throw Error("Resposta inválida.");
+   result.replaceChildren(element("strong","Comprovante de solicitação simulada"),element("p","Identificador: "+out.request_id),element("p","Valor reservado: "+money(out.gross)),element("p","Taxa prevista: "+money(out.fee)),element("p","Valor líquido previsto: "+money(out.net)));
+   status.textContent="Solicitação registrada. Nenhuma transferência bancária realizada.";
+   quote=null;
+   close.onclick=()=>{dialog.close();run(loadWallet);};
+  }catch(e){if(g===generation){status.textContent="Não foi possível confirmar a resposta. Repita a mesma solicitação para evitar duplicidade.";confirmButton.disabled=false;}}
+  finally{pending=false;close.disabled=false;}
+ };
+ dialog.addEventListener("cancel",e=>{if(pending||attempted&&quote)e.preventDefault();});
+ f.append(element("h2","Simular saque via PIX"),element("p","Prévia sem movimentação financeira. Nenhum saque será efetuado."),label,result,status,calculate,confirmButton,close);
+ input.oninput=()=>{quote=null;confirmButton.disabled=true;result.textContent="Informe o valor para calcular.";status.textContent="";};
  f.onsubmit=e=>{
   e.preventDefault();if(g!==generation||!token){dialog.close();return;}
+  if(attempted)return;
   const raw=input.value;
   if(!/^\d+(?:\.\d{1,2})?$/.test(raw)){status.textContent="Valor inválido.";return;}
   const parts=raw.split("."),cents=Number(parts[0])*100+Number((parts[1]||"").padEnd(2,"0"));
@@ -219,7 +237,10 @@ function showWalletPreview(w){
   const fee=Math.floor((cents*feeRate+5000)/10000);
   result.replaceChildren(element("strong","Valor solicitado: "+money(cents)),element("p","Taxa da plataforma: "+money(fee)),element("strong","Valor líquido: "+money(cents-fee)));
   if(feeRate===300)result.append(element("p","3% de taxa destinado a melhoria do projeto"));
+  quote=(feeRate===300&&cents<=w.available_cents)?{id:requestId(),cents}:null;
+  confirmButton.disabled=!quote;
   status.textContent=cents>w.available_cents?"Saldo simulado insuficiente. Esta é apenas uma prévia.":"Prévia calculada. Nenhum saque realizado.";
+  if(feeRate===0)status.textContent="Saque do FUNDADOR ainda indisponível nesta simulação.";
  };
  dialog.append(f);document.body.append(dialog);
  dialog.addEventListener("close",()=>dialog.remove(),{once:true});dialog.dataset.walletPreview="true";dialog.showModal();
