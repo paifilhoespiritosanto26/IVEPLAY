@@ -1346,13 +1346,14 @@ class MainActivity : Activity() {
         immersivePlayback(true)
         val view = PlayerView(this).apply {
             useController = true
-            controllerShowTimeoutMs = 4000
+            controllerShowTimeoutMs = 3000
             controllerHideOnTouch = true
             // Fullscreen reference: preserve the entire source image and its aspect ratio.
             resizeMode = androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_FIT
             setBackgroundColor(Color.BLACK)
         }
         overlay.addView(view, FrameLayout.LayoutParams(-1,-1))
+        var episodeControls: LinearLayout? = null
         val backButton = text("←",24f,true,Color.WHITE).apply {
             gravity=Gravity.CENTER
             background=shape(Color.argb(190,20,15,30),12,orange)
@@ -1368,7 +1369,7 @@ class MainActivity : Activity() {
                 val controls=LinearLayout(this).apply { orientation=LinearLayout.HORIZONTAL; gravity=Gravity.CENTER_VERTICAL }
                 fun episodeButton(label: String, offset: Int) {
                     val target=episodeQueue.getOrNull(index+offset)
-                    val control=text(label,13f,true,Color.WHITE).apply {
+                    val control=text(label,11f,true,Color.WHITE).apply {
                         gravity=Gravity.CENTER; background=shape(Color.argb(200,20,15,30),8,orange)
                         isEnabled=target!=null; isFocusable=target!=null; alpha=if(target!=null) 1f else 0.4f
                         if(target!=null) setOnClickListener {
@@ -1377,12 +1378,17 @@ class MainActivity : Activity() {
                             if(previewEntryUrl==target.url && player!=null) play(target)
                         }
                     }
-                    controls.addView(control,LinearLayout.LayoutParams(dp(132),dp(44)).apply { leftMargin=dp(6) })
+                    controls.addView(control,LinearLayout.LayoutParams(dp(84),dp(36)).apply { leftMargin=dp(6) })
                 }
                 episodeButton("⏮ Anterior",-1); episodeButton("Próximo ⏭",1)
+                episodeControls = controls
                 overlay.addView(controls,FrameLayout.LayoutParams(-2,-2,Gravity.TOP or Gravity.END).apply { topMargin=dp(12); rightMargin=dp(12) })
             }
         }
+        view.setControllerVisibilityListener(PlayerView.ControllerVisibilityListener { visibility ->
+            backButton.visibility = visibility
+            episodeControls?.visibility = visibility
+        })
         host.addView(overlay, FrameLayout.LayoutParams(-1,-1))
         fullscreenView = view
         for(n in 0 until host.childCount-1) host.getChildAt(n).importantForAccessibility=View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
