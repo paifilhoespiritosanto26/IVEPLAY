@@ -63,12 +63,17 @@ class IveActivationPanel(context: Context, private val accent: Int,
     private val listPrice = label("", 14f)
     private val listAvailability = label("", 12f)
     // No purchase or trial action until the corresponding backend is implemented.
-    fun renderListOffer(priceCents: Int?) {
+    fun renderListOffer(priceCents: Int?, trialState: String? = null) {
         listOffer.visibility = if (priceCents != null && priceCents in 1..10000000) View.VISIBLE else View.GONE
         if (listOffer.visibility == View.VISIBLE && priceCents != null) {
             val currency = java.text.NumberFormat.getCurrencyInstance(java.util.Locale("pt","BR"))
             listPrice.text = "Plano de 30 dias: " + currency.format(java.math.BigDecimal.valueOf(priceCents.toLong(),2))
-            listAvailability.text = "Teste e assinatura ainda indisponíveis. Consulte seu revendedor."
+            listAvailability.text = when (trialState) {
+                "expired" -> "Seu teste venceu. Consulte seu revendedor para assinar."
+                "active" -> "Teste da lista de canais ativo."
+                "unavailable" -> "Não foi possível verificar o teste da lista."
+                else -> "Teste e assinatura ainda indisponíveis. Consulte seu revendedor."
+            }
         } else {
             listPrice.text = ""
             listAvailability.text = ""
