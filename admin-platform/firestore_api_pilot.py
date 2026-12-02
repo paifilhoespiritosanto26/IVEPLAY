@@ -671,6 +671,13 @@ def create_app(client):
         response.headers["Cache-Control"] = "no-store"
         return response
 
+    @app.get("/api/panel-sale/orders")
+    def panel_sale_orders_list():
+        from firestore_panel_sale_management import list_seller_orders
+        response = jsonify(list_seller_orders(client, token()))
+        response.headers["Cache-Control"] = "no-store"
+        return response
+
     @app.get("/api/wallet")
     def wallet():
         from firestore_wallet_access import wallet_summary
