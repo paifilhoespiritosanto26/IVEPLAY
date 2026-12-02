@@ -158,6 +158,47 @@ async function transferClientLicense(c){
  await refresh();
  $("notice").textContent="Licença transferida. Validade preservada.";
 }
+async function showSupport(){
+ const g=generation;
+ const [tickets,me]=await Promise.all([api("/api/support"),api("/api/me")]);
+ if(g!==generation)return;
+ const dialog=element("dialog"),list=element("div"),status=element("p","");
+ status.setAttribute("role","status");
+ dialog.append(element("h2","Central de suporte"),element("p","Comunicação com o responsável direto pelo painel."));
+ if(role!=="super_admin"){
+  const create=element("form"),subject=element("input"),message=element("textarea"),send=element("button","Abrir chamado");
+  subject.required=true;subject.maxLength=120;subject.placeholder="Assunto";subject.setAttribute("aria-label","Assunto");
+  message.required=true;message.maxLength=2000;message.placeholder="Descreva sua solicitação";message.setAttribute("aria-label","Mensagem");
+  send.type="submit";create.append(subject,message,send);dialog.append(create);
+  create.onsubmit=async e=>{
+   e.preventDefault();if(g!==generation||send.disabled)return;
+   send.disabled=true;
+   try{await api("/api/support","POST",{subject:subject.value,message:message.value});dialog.close();if(g===generation)await showSupport();}
+   catch(e){status.textContent=e.message;}finally{send.disabled=false;}
+  };
+ }
+ if(!tickets.length)list.append(element("p","Nenhum chamado."));
+ for(const t of tickets){
+  const row=element("div",undefined,"entry");
+  row.append(element("strong",t.subject),element("p",({open:"Aberto",answered:"Respondido",closed:"Encerrado"})[t.status]||t.status),element("p",t.message));
+  if(t.reply)row.append(element("p","Resposta: "+t.reply));
+  if(t.recipient_id===me.id&&t.status==="open"){
+   const answer=element("form"),reply=element("textarea"),choice=element("select"),send=element("button","Enviar resposta");
+   reply.required=true;reply.maxLength=2000;reply.setAttribute("aria-label","Resposta");
+   for(const [value,label] of [["answered","Responder"],["closed","Responder e encerrar"]]){const o=element("option",label);o.value=value;choice.append(o);}
+   choice.setAttribute("aria-label","Situação");send.type="submit";answer.append(reply,choice,send);row.append(answer);
+   answer.onsubmit=async e=>{
+    e.preventDefault();if(g!==generation||send.disabled)return;send.disabled=true;
+    try{await api("/api/support/"+encodeURIComponent(t.id),"PATCH",{reply:reply.value,status:choice.value});dialog.close();if(g===generation)await showSupport();}
+    catch(e){status.textContent=e.message;}finally{send.disabled=false;}
+   };
+  }
+  list.append(row);
+ }
+ const close=element("button","Fechar");close.type="button";close.onclick=()=>dialog.close();
+ dialog.append(list,status,close);document.body.append(dialog);
+ dialog.addEventListener("close",()=>dialog.remove(),{once:true});dialog.showModal();
+}
 async function refresh(){
  const g=generation;const [credits,finance,panels,clients,history,config,me]=await Promise.all([api("/api/credits"),api("/api/finance"),api("/api/panels"),api("/api/clients"),api("/api/credits/history"),api("/api/config"),api("/api/me")]);if(g!==generation)return;
  $("metrics").replaceChildren(metric("Créditos",credits.unlimited?"∞ Ilimitados":credits.balance,"∞"),...(role==="super_admin"?[metric("Ultra Masters",panels.filter(p=>p.role==="ultra_master").length,"♛")]:[]),...(role!=="master_revenda"?[metric("Master Revendas",panels.filter(p=>p.role==="master_revenda").length,"▣")]:[]),metric("MACs ativos",clients.filter(c=>!c.blocked&&c.expires_at>Date.now()/1000).length,"▣"),metric("Vencem em 7 dias",clients.filter(c=>!c.blocked&&c.expires_at>Date.now()/1000&&c.expires_at<=Date.now()/1000+7*86400).length,"◷"),metric("Licenças vencidas",clients.filter(c=>!c.blocked&&c.expires_at&&c.expires_at<=Date.now()/1000).length,"!"),metric("Ativações",finance.activations,"↗"),metric("Faturamento registrado",money(finance.revenue_cents),"▥"),metric("Margem bruta registrada",money(finance.gross_margin_cents),"◇"));
@@ -166,6 +207,7 @@ async function refresh(){
  rows("clients",clients,(row,c)=>{row.append(element("strong",c.mac+" • "+c.app),element("p",licenseNotice(c)+" • Validade: "+date(c.expires_at)),action("Ativar / renovar 365 dias",async()=>{if(!confirm("Consumir um crédito e acrescentar 365 dias?"))return;const sale=prompt("Valor recebido em centavos (ex.: 3000 = R$ 30,00)","0");if(sale===null)return;const cost=prompt("Custo do crédito em centavos","0");if(cost===null)return;if(!/^\d+$/.test(sale)||!/^\d+$/.test(cost))throw Error("Informe valores inteiros em centavos.");await api("/api/clients/"+c.id+"/activate","POST",{request_id:requestId(),sale_cents:Number(sale),cost_cents:Number(cost)});await refresh();}),action(c.blocked?"Desbloquear":"Bloquear",async()=>{if(!confirm("Alterar situação deste MAC?"))return;await api("/api/clients/"+c.id,"PATCH",{blocked:!c.blocked});await refresh();}));if(c.owner_id===me.id)row.append(action("Contato e anotações",()=>editClientContact(c)));if(c.owner_id===me.id&&!c.blocked&&c.expires_at>Date.now()/1000)row.append(action("Transferir licença / MAC",()=>transferClientLicense(c)));});
  $("clients").prepend(action("Exportar relatório CSV",exportClientReport));
  $("clients").prepend(action("Comprovantes de ativação",showActivationReceipts));
+ $("clients").prepend(action("Central de suporte",showSupport));
  rows("history",history,(row,h)=>row.append(element("strong",h.action+" • "+h.quantity),element("p",date(h.created_at))));
  $("portalForm").hidden=role!=="super_admin";$("portalForm").elements.portal_url.value=config.portal_url||"";
  $("portal").replaceChildren();if(config.portal_url&&config.portal_url.startsWith("https://")){const link=element("a",config.portal_url);link.href=config.portal_url;link.rel="noopener noreferrer";link.target="_blank";$("portal").append(link,action("Copiar",()=>copy(config.portal_url)));}else $("portal").textContent="Endereço ainda não configurado.";
