@@ -39,7 +39,7 @@
     document.getElementById("chargeExpiry").textContent="Validade: "+new Date(charge.expires_at*1000).toLocaleString("pt-BR");
     document.getElementById("chargePreview").hidden=false;
     status.textContent="Aguardando confirmação simulada.";
-    let stopped=false, timer, failures=0, attempts=0;
+    let stopped=false, timer, failures=0, attempts=0, receiptShown=false;
     const stop=()=>{stopped=true;clearTimeout(timer);};
     window.addEventListener("pagehide",stop,{once:true});
     const retry=document.getElementById("retryReceipt");
@@ -50,8 +50,8 @@
       const res=await fetch("/api/panel-sale/receipt",{method:"POST",cache:"no-store",credentials:"omit",headers:{"Content-Type":"application/json"},body:JSON.stringify(request),signal:AbortSignal.timeout(10000)});
       if(!res.ok)throw Error();
       const r=await res.json();
-      if(r.payment_enabled!==false||r.order_id!==order.order_id||r.amount_cents!==charge.amount_cents||r.currency!=="BRL"||r.role!==o.role||r.mode!==o.mode||r.days!==o.days||r.status!=="pending_email_simulation"||!/^[a-f0-9]{64}$/.test(r.receipt_id)||!Number.isSafeInteger(r.paid_at)||r.paid_at<=0)throw Error();
-      const text=["IVEPLAY — COMPROVANTE DE DEMONSTRAÇÃO","Sem valor bancário ou fiscal. Nenhum pagamento real.","Painel: "+names[r.role],"Plano: "+(r.mode==="monthly"?r.days+" dias":"Créditos"),"Valor simulado: "+(r.amount_cents/100).toLocaleString("pt-BR",{style:"currency",currency:"BRL"}),"Data: "+new Date(r.paid_at*1000).toLocaleString("pt-BR"),"Referência: "+r.receipt_id,"Cadastro de teste: verificação de e-mail pendente."].join("\n");
+      if(r.payment_enabled!==false||r.order_id!==order.order_id||r.amount_cents!==charge.amount_cents||r.currency!=="BRL"||r.role!==o.role||r.mode!==o.mode||r.days!==o.days||!["pending_email_simulation","active_simulation"].includes(r.status)||!/^[a-f0-9]{64}$/.test(r.receipt_id)||!Number.isSafeInteger(r.paid_at)||r.paid_at<=0)throw Error();
+      const text=["IVEPLAY — COMPROVANTE DE DEMONSTRAÇÃO","Sem valor bancário ou fiscal. Nenhum pagamento real.","Painel: "+names[r.role],"Plano: "+(r.mode==="monthly"?r.days+" dias":"Créditos"),"Valor simulado: "+(r.amount_cents/100).toLocaleString("pt-BR",{style:"currency",currency:"BRL"}),"Data: "+new Date(r.paid_at*1000).toLocaleString("pt-BR"),"Referência: "+r.receipt_id,"Cadastro de teste: "+(r.status==="active_simulation"?"e-mail verificado.":"verificação de e-mail pendente.")].join("\n");
       document.getElementById("receiptText").textContent=text;
       document.getElementById("receiptSection").hidden=false;
       retry.hidden=true;
@@ -74,12 +74,14 @@
       const state=await response.json();
       if(stopped)return;
       if(state.payment_enabled!==false||state.order_id!==order.order_id||state.charge_id!==charge.charge_id||state.amount_cents!==charge.amount_cents||state.currency!=="BRL")throw Error("Resposta divergente");
-      const labels={unpaid_simulation:"Aguardando pagamento simulado.",paid_simulation:"Pagamento simulado confirmado. Preparando cadastro.",pending_email_simulation:"Cadastro de teste criado. Verificação de e-mail pendente.",expired_simulation:"Cobrança de demonstração vencida."};
+      const labels={unpaid_simulation:"Aguardando pagamento simulado.",paid_simulation:"Pagamento simulado confirmado. Preparando cadastro.",pending_email_simulation:"Cadastro de teste criado. Verificação de e-mail pendente.",expired_simulation:"Cobrança de demonstração vencida.",active_simulation:"Painel de teste liberado.",access_unavailable_simulation:"Acesso ao painel de teste indisponível."};
       if(!Object.hasOwn(labels,state.status))throw Error("Estado desconhecido");
       document.getElementById("chargeState").textContent=labels[state.status];
       status.textContent=labels[state.status]+" Nenhum pagamento real.";
       failures=0;
-      if(state.status==="pending_email_simulation"){stop();await showReceipt();return;}
+      if(state.status==="pending_email_simulation"&&!receiptShown){receiptShown=true;await showReceipt();}
+      if(state.status==="active_simulation"){document.getElementById("panelAccess").hidden=false;stop();if(!receiptShown)await showReceipt();return;}
+      if(state.status==="access_unavailable_simulation"){stop();return;}
       if(state.status==="expired_simulation"){stop();return;}
      }catch(e){
       if(stopped)return;
