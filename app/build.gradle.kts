@@ -8,6 +8,10 @@ android {
     namespace = "com.ive.play"
     compileSdk = 35
 
+    // Compile the shared licensing client without enabling a production endpoint.
+    sourceSets.getByName("main").java.srcDir("../admin-platform/android-integration")
+
+
     defaultConfig {
         applicationId = "com.ive.play"
         minSdk = 23
