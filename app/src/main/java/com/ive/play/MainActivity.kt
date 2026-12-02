@@ -510,24 +510,22 @@ class MainActivity : Activity() {
         }
     }
 
-    private fun xtreamLogin(auto: Boolean = false) {
+    private fun xtreamLogin(auto: Boolean = false, showEntry: Boolean = true) {
         begin("Xtream Codes", false)
         root.addView(ImageView(this).apply { setImageResource(R.drawable.ive_logo); scaleType = ImageView.ScaleType.FIT_CENTER }, LinearLayout.LayoutParams(-1, dp(100)))
         root.addView(text("♛ IVEPLAY", 30f, true, orange).apply { gravity = Gravity.CENTER })
         root.addView(text("Seu entretenimento em um só lugar", 16f, false, muted).apply { gravity = Gravity.CENTER })
         gap(18)
-        if (BuildConfig.DEBUG && BuildConfig.LICENSE_PILOT_URL.isNotEmpty() && !addingList) {
+        if (BuildConfig.DEBUG && BuildConfig.LICENSE_PILOT_URL.isNotEmpty() && !addingList && !auto && showEntry) {
             val controller = IveActivationController(this,
                 IveLicenseClient(this, BuildConfig.LICENSE_PILOT_URL, "original"), orange) {
                 // Pilot observes licensing only; playback enforcement is not enabled.
             }
             activationController = controller
             root.addView(controller.panel, LinearLayout.LayoutParams(-1,-2))
-            gap(12)
-            root.addView(View(this).apply { setBackgroundColor(orange) }, LinearLayout.LayoutParams(-1,dp(1)))
-            gap(8)
-            root.addView(text("Adicionar lista",18f,true,orange))
+            controller.panel.addEntryAction("ADICIONAR LISTA") { xtreamLogin(showEntry=false) }
             controller.refresh()
+            return
         }
         val server = field("URL / Ex.: http://exemplo.com:8080")
         val user = field("Usuário")
