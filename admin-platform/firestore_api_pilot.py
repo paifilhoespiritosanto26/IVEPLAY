@@ -250,6 +250,23 @@ def create_app(client):
                 cost+=d.get("cost_cents",0)
             return dict(activations=count,revenue_cents=revenue,cost_cents=cost,gross_margin_cents=revenue-cost,manual_values=True)
         return scoped_read(read)
+    @app.get("/api/finance/receipts")
+    def activation_receipts():
+        def read(tx,ident,actor):
+            rows=[]
+            query=client.collection("activation_sales").where("seller_id","==",ident).limit(5001)
+            for doc in query.stream(transaction=tx):
+                if len(rows)>=5000:
+                    raise ValueError("Receipt scope exceeds pilot limit")
+                sale=doc.to_dict()
+                event=auth.ref(client,"credit_events",doc.id).get(transaction=tx).to_dict()
+                if not event or event.get("actor_id")!=ident or event.get("action")!="activation" or event.get("installation_id")!=sale.get("installation_id"):
+                    raise ValueError("Invalid activation record")
+                rows.append({"receipt_id":doc.id,"installation_id":event["installation_id"],"issued_at":event["created_at"],"expires_at":event["expires_at"],"added_days":365,"recorded_amount_cents":sale["sale_cents"],"bank_payment_verified":False})
+            return sorted(rows,key=lambda row:(row["issued_at"],row["receipt_id"]),reverse=True)
+        response=scoped_read(read)
+        response.headers["Cache-Control"]="no-store"
+        return response
     @app.get("/api/config")
     def config():
         def read(tx,ident,actor):
