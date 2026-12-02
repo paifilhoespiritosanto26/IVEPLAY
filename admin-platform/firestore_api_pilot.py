@@ -590,6 +590,23 @@ def create_app(client):
         response=scoped_read(read)
         response.headers["Cache-Control"]="no-store"
         return response
+    @app.post("/api/panel-sale/offers")
+    def panel_sale_offer_create():
+        from firestore_panel_sale_offer import create_offer
+        d = body()
+        out = create_offer(client, token(), d.get("role"), d.get("mode"),
+                           d.get("days"), d.get("price_cents"))
+        response = jsonify(out)
+        response.headers["Cache-Control"] = "no-store"
+        return response, 201
+
+    @app.get("/api/panel-sale/offers/<offer_id>")
+    def panel_sale_offer_public(offer_id):
+        from firestore_panel_sale_offer import public_offer
+        response = jsonify(public_offer(client, offer_id))
+        response.headers["Cache-Control"] = "no-store"
+        return response
+
     @app.get("/api/wallet")
     def wallet():
         from firestore_wallet_access import wallet_summary
