@@ -43,6 +43,8 @@ class PanelSaleTests(unittest.TestCase):
         row=db.collection("sim_panel_sale_orders").document(order_id).get().to_dict()
         self.assertEqual(row["seller_id"],seller)
         self.assertFalse(row["payment_enabled"])
+        charge_url="/api/panel-sale/charges"
+        self.assertEqual(api.post(charge_url,json=request).status_code,403)
         registration={**request,"full_name":"Test Buyer","email":"buyer@example.invalid","whatsapp":"27900000000","username":"buyer","password":pw,"confirm_password":pw}
         url="/api/panel-sale/registrations"
         self.assertEqual(api.post(url,json={**registration,"status":"paid"}).status_code,400)
@@ -59,3 +61,14 @@ class PanelSaleTests(unittest.TestCase):
         self.assertNotEqual(staged["password_hash"],pw)
         self.assertNotIn("password",staged)
         self.assertEqual(staged["status"],"pending_payment_simulation")
+        self.assertEqual(api.post(charge_url,json={**request,"amount_cents":1}).status_code,400)
+        self.assertEqual(api.post(charge_url,json={**request,"status":"paid"}).status_code,400)
+        charge=api.post(charge_url,json=request)
+        self.assertEqual(charge.status_code,201)
+        self.assertEqual(charge.json["amount_cents"],15000)
+        self.assertEqual(charge.json["status"],"unpaid_simulation")
+        self.assertFalse(charge.json["payment_enabled"])
+        self.assertEqual(api.post(charge_url,json=request).json,charge.json)
+        self.assertEqual(len(list(db.collection("sim_panel_sale_charges").stream())),1)
+        self.assertFalse(db.collection("sim_wallets").document(seller).get().exists)
+        self.assertFalse(db.collection("usernames").document(username_key("buyer")).get().exists)
