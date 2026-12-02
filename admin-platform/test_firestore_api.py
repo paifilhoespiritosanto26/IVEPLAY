@@ -140,3 +140,17 @@ class ApiTests(unittest.TestCase):
         self.assertEqual(self.call("GET","/api/me",self.chef).status_code,200)
         fresh=self.login("seller","test-password-123456")
         self.assertEqual(self.call("GET","/api/me",fresh).status_code,200)
+
+    def test_change_password_session_rotation(self):
+        _,mt=self.panel(self.chef,"seller","master_revenda")
+        second=self.login("seller","test-password-123456")
+        path="/api/session/change-password"
+        new="test-replacement-password-123"
+        data={"current_password":"test-password-123456","new_password":new,"confirm_password":new}
+        self.assertEqual(self.call("POST",path,mt,{**data,"confirm_password":"mismatch"}).status_code,400)
+        self.assertEqual(self.call("POST",path,mt,data).status_code,200)
+        self.assertEqual(self.call("GET","/api/me",mt).status_code,403)
+        self.assertEqual(self.call("GET","/api/me",second).status_code,403)
+        self.assertEqual(self.call("GET","/api/me",self.chef).status_code,200)
+        fresh=self.login("seller",new)
+        self.assertEqual(self.call("GET","/api/me",fresh).status_code,200)
