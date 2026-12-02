@@ -12,7 +12,7 @@ async function api(path,method="GET",data){
 }
 function previewTheme(){const hint=new URLSearchParams(location.search).get("panel");document.body.classList.toggle("master",hint==="master_revenda");document.body.classList.toggle("ultra",hint==="ultra_master");}
 previewTheme();
-function reset(){clearIptvOffer();clearPanelSale();clearWallet();operationalRows=[];if($("operationsForm"))$("operationsForm").reset();if($("revokeForm"))$("revokeForm").reset();if($("pixForm"))$("pixForm").reset();if($("pixStatus"))$("pixStatus").textContent="Consulte sua configuração de recebimento.";$("panelLogo").hidden=true;$("panelLogo").removeAttribute("src");generation++;token="";role="";$("dashboard").hidden=true;$("login").hidden=false;$("roleTitle").textContent="ADMIN";previewTheme();$("roleSubtitle").textContent="Central administrativa";}
+function reset(){closePanelHelp();clearIptvOffer();clearPanelSale();clearWallet();operationalRows=[];if($("operationsForm"))$("operationsForm").reset();if($("revokeForm"))$("revokeForm").reset();if($("pixForm"))$("pixForm").reset();if($("pixStatus"))$("pixStatus").textContent="Consulte sua configuração de recebimento.";$("panelLogo").hidden=true;$("panelLogo").removeAttribute("src");generation++;token="";role="";$("dashboard").hidden=true;$("login").hidden=false;$("roleTitle").textContent="ADMIN";previewTheme();$("roleSubtitle").textContent="Central administrativa";}
 function element(tag,text,cls){const el=document.createElement(tag);if(text!==undefined)el.textContent=text;if(cls)el.className=cls;return el;}
 function action(label,fn){const b=element("button",label);b.type="button";b.addEventListener("click",()=>run(fn));return b;}
 async function run(fn){if(busy)return;busy=true;$("notice").textContent="";try{await fn();}catch(e){$("notice").textContent=e.message;}finally{busy=false;}}
@@ -383,7 +383,7 @@ form("revokeForm",async(d,f)=>{
  if(!confirm("Encerrar todas as sessões desta conta?"))return;
  try{await api("/api/session/revoke-all","POST",{password:d.password});reset();$("notice").textContent="Sessões encerradas. Entre novamente.";}finally{f.reset();}
 });
-form("loginForm",async(d,f)=>{const out=await api("/api/login","POST",d);token=out.token;role=out.role;generation++;const logo={super_admin:"super-admin.png",chef_master:"super-admin.png",ultra_master:"ultra-master.png",master_revenda:"master-revenda.png"}[role];if(logo){$("panelLogo").src="/static/logos/"+logo;$("panelLogo").hidden=false;}f.reset();$("roleTitle").textContent=titles[role]||"ADMIN";document.body.classList.toggle("master",role==="master_revenda");document.body.classList.toggle("ultra",role==="ultra_master");$("roleSubtitle").textContent=role==="super_admin"?"Controle geral da plataforma":role==="chef_master"?"Administração da própria rede":role==="ultra_master"?"Painel de revenda":"Painel do revendedor";for(const a of document.querySelectorAll("[data-roles]"))a.hidden=!a.dataset.roles.split(" ").includes(role);const roleSelect=$("panelForm").elements.role;roleSelect.replaceChildren();for(const key of (panelSaleRoles[role]||[])){const opt=element("option",titles[key]);opt.value=key;roleSelect.append(opt);}$("appForm").hidden=role!=="super_admin";$("login").hidden=true;$("dashboard").hidden=false;await refresh();});
+form("loginForm",async(d,f)=>{const out=await api("/api/login","POST",d);token=out.token;role=out.role;generation++;closePanelHelp();const logo={super_admin:"super-admin.png",chef_master:"super-admin.png",ultra_master:"ultra-master.png",master_revenda:"master-revenda.png"}[role];if(logo){$("panelLogo").src="/static/logos/"+logo;$("panelLogo").hidden=false;}f.reset();$("roleTitle").textContent=titles[role]||"ADMIN";document.body.classList.toggle("master",role==="master_revenda");document.body.classList.toggle("ultra",role==="ultra_master");$("roleSubtitle").textContent=role==="super_admin"?"Controle geral da plataforma":role==="chef_master"?"Administração da própria rede":role==="ultra_master"?"Painel de revenda":"Painel do revendedor";for(const a of document.querySelectorAll("[data-roles]"))a.hidden=!a.dataset.roles.split(" ").includes(role);const roleSelect=$("panelForm").elements.role;roleSelect.replaceChildren();for(const key of (panelSaleRoles[role]||[])){const opt=element("option",titles[key]);opt.value=key;roleSelect.append(opt);}$("appForm").hidden=role!=="super_admin";$("login").hidden=true;$("dashboard").hidden=false;await refresh();});
 if($("pixForm"))form("pixForm",async(d,f)=>{
  await api("/api/storefront/pix-settings","PUT",{key_type:d.key_type,key:d.key.trim(),holder:d.holder.trim(),city:d.city.trim()});
  f.elements.key.value="";
@@ -551,9 +551,45 @@ async function loadIptvSupplier(){
 }
 form("iptvSupplierForm",async(d)=>{
  const g=generation;
- if(!$("iptvOfferForm").elements.enabled.checked)throw Error("Habilite a venda de listas IPTV.");
+ if(!$("iptvOfferForm").elements.enabled.checked)throw Error("Habilite a venda de listas de streaming.");
  await api("/api/iptv/supplier-draft","PUT",{name:d.name.trim()});
  if(g!==generation)return;
  await loadIptvSupplier();
  $("notice").textContent="Cadastro preliminar do fornecedor salvo.";
 });
+
+const helpGuides=[
+ {label:"Vincular cliente / MAC",words:/mac|vincul|ativ|renov|venc|bloque/,answer:"Em Clientes / MAC, selecione o aplicativo, informe o MAC virtual e o código de vinculação do cliente e toque em Vincular cliente. Consulte os registros para verificar a validade e as ações disponíveis. Confirme o pagamento antes de ativar ou renovar."},
+ {label:"Baixar aplicativos",words:/baix|download|aplicativo|apk|instal/,answer:"Abra Central de aplicativos. Os aplicativos publicados pelo fundador exibem os links de download e os códigos Downloader quando cadastrados. Compartilhe somente esses links oficiais."},
+ {label:"Créditos",words:/cr[eé]dit|saldo/,answer:"Veja seu saldo na Visão geral e os registros no Histórico de créditos. Para adquirir créditos, procure seu revendedor responsável. As operações disponíveis dependem do seu tipo de painel."},
+ {label:"Vendas e PIX",words:/pix|pagamento|vend|pre[cç]o|assinatura/,answer:"Em Minha central de vendas, configure a oferta de ativação e a chave PIX de recebimento. A confirmação automática de pagamento ainda está indisponível; não trate registros simulados como dinheiro real."},
+ {label:"Listas de streaming",words:/lista|streaming|fornecedor|http|xtream/,answer:"Em Configurações, habilite a oferta de listas de streaming, informe o valor e cadastre o nome do fornecedor autorizado. A emissão automática ainda depende de integração validada. O cliente precisa de MAC ativo para usar as versões integradas."},
+ {label:"Criar revendedores",words:/revend|painel|ultra|master/,roles:["super_admin","chef_master","ultra_master"],answer:"Abra Revendedores para cadastrar um painel do nível permitido pela sua conta. Selecione o tipo, informe os dados e a validade e confirme. Cada revendedor administra somente a rede permitida."},
+ {label:"Senha e segurança",words:/senha|seguran|sess[aã]o|acesso/,answer:"Em Configurações, procure Segurança da conta. Use Alterar senha ou Encerrar todas as sessões quando necessário. Não compartilhe senhas, códigos ou chaves com terceiros."}
+];
+function closePanelHelp(){
+ const w=$("helpWindow");if(!w)return;
+ w.hidden=true;$("helpBubble").setAttribute("aria-expanded","false");
+ $("helpQuestion").value="";$("helpAnswer").textContent="";$("helpTopics").replaceChildren();
+}
+function permittedHelp(){return helpGuides.filter(g=>!g.roles||g.roles.includes(role));}
+function openPanelHelp(){
+ if(!token||!Object.hasOwn(titles,role))return;
+ const w=$("helpWindow");if(!w.hidden){closePanelHelp();return;}
+ for(const guide of permittedHelp()){
+  const b=element("button",guide.label);b.type="button";
+  b.onclick=()=>{$("helpAnswer").textContent=guide.answer;};
+  $("helpTopics").append(b);
+ }
+ w.hidden=false;$("helpBubble").setAttribute("aria-expanded","true");$("helpClose").focus();
+}
+$("helpBubble").addEventListener("click",openPanelHelp);
+$("helpClose").addEventListener("click",()=>{closePanelHelp();$("helpBubble").focus();});
+$("helpForm").addEventListener("submit",e=>{
+ e.preventDefault();if(!token)return;
+ const q=$("helpQuestion").value.trim();
+ const guide=permittedHelp().find(g=>g.words.test(q));
+ $("helpAnswer").textContent=guide?guide.answer:"Não encontrei uma orientação específica. Escolha um assunto acima ou fale com seu revendedor responsável.";
+ $("helpQuestion").value="";
+});
+document.addEventListener("keydown",e=>{if(e.key==="Escape"&&!$("helpWindow").hidden){closePanelHelp();$("helpBubble").focus();}});
