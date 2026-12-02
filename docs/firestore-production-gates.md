@@ -36,3 +36,9 @@ Orçamento adicional autorizado: R$ 0,00. Este documento não autoriza publicaç
 - Firestore: uma base gratuita por projeto, 1 GiB, 50 mil leituras/dia, 20 mil escritas/dia, 20 mil exclusões/dia e 10 GiB de saída/mês. TTL gerenciado, backup e restauração exigem faturamento. https://firebase.google.com/docs/firestore/quotas
 - Antes de publicar: verificar faturamento desabilitado ou controles efetivos de custo, identidade de serviço, quotas, limpeza limitada de registros de tentativas, tempo de retomada e comportamento seguro do Android em indisponibilidade.
 - Não publicar o emulador, não reutilizar o manifesto SQLite pago e não prometer disponibilidade comercial contínua no plano gratuito. PIX real, e-mail e publicação continuam bloqueados.
+
+## Preservação das versões aprovadas
+- Referências de código inspecionadas: iveplay-original-aprovado-compatibilidade-2026-11-29, iveplay-pro-aprovado-compatibilidade-2026-11-29, iveplay-ultra-hd-aprovado-compatibilidade-2026-11-29 e iveplay-premium. Não alterar essas branches diretamente durante a integração experimental.
+- MainActivity.kt dessas quatro referências não apresentou chamadas de licenciamento, QR ou textos de ativação na busca realizada. Isso não comprova ausência em outros arquivos ou APKs distribuídos.
+- Reutilizar o cliente de licenciamento e a geração local de QR já desenvolvidos; não substituir o design de entrada aprovado por nova prévia. Validar os quadros Lista de teste e Adicionar lista, separados, com MAC e portal, antes de liberar qualquer APK.
+- CRONOSPLAY excluído. Nenhuma publicação ou mudança de identidade visual autorizada por esta inspeção.
