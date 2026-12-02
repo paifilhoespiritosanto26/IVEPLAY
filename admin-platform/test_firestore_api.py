@@ -188,3 +188,35 @@ class ApiTests(unittest.TestCase):
         self.assertEqual(self.call("PATCH",path+"/"+ticket,self.chef,reply).status_code,200)
         self.assertEqual(self.call("GET",path,seller).json[0]["status"],"closed")
         self.assertEqual(self.call("PATCH",path+"/"+ticket,self.chef,reply).status_code,400)
+
+    def test_license_transfer_preserves_expiry_and_credits(self):
+        master,mt=self.panel(self.chef,"seller","master_revenda")
+        _,other=self.panel(self.chef,"other","master_revenda")
+        self.assertEqual(self.call("POST","/api/credits/transfer",self.chef,{"target_id":master,"quantity":3,"request_id":uuid.uuid4().hex}).status_code,200)
+        def device():
+            key=secrets.token_hex(32)
+            result=self.call("POST","/api/device/register",data={"app":"original","device_key":key})
+            self.assertEqual(result.status_code,201)
+            row=result.json
+            code=self.call("POST","/api/device/"+row["id"]+"/claim-code",key).json["claim_code"]
+            return row,code
+        source,proof=device()
+        self.assertEqual(self.call("POST","/api/clients/claim",mt,{"app":"original","mac":source["mac"],"claim_code":proof}).status_code,200)
+        self.assertEqual(self.call("POST","/api/clients/"+source["id"]+"/activate",mt,{"request_id":uuid.uuid4().hex}).status_code,200)
+        old=self.db.collection("installations").document(source["id"]).get().to_dict()
+        balance=self.call("GET","/api/credits",mt).json["balance"]
+        target,code=device()
+        path="/api/clients/"+source["id"]+"/transfer-license"
+        data={"target_mac":target["mac"],"claim_code":code}
+        self.assertEqual(self.call("POST",path,other,data).status_code,403)
+        result=self.call("POST",path,mt,data)
+        self.assertEqual(result.status_code,200)
+        self.assertEqual(result.json["expires_at"],old["expires_at"])
+        moved=self.db.collection("installations").document(target["id"]).get().to_dict()
+        previous=self.db.collection("installations").document(source["id"]).get().to_dict()
+        self.assertEqual(moved["owner_id"],master)
+        self.assertEqual(moved["expires_at"],old["expires_at"])
+        self.assertTrue(previous["blocked"])
+        self.assertIsNone(previous["expires_at"])
+        self.assertEqual(self.call("GET","/api/credits",mt).json["balance"],balance)
+        self.assertEqual(self.call("POST",path,mt,data).status_code,400)
