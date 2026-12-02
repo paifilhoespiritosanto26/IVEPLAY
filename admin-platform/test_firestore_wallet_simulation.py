@@ -9,8 +9,10 @@ class WalletFeeTests(unittest.TestCase):
         self.assertEqual(split_withdrawal(100000), (97000,3000))
         self.assertEqual(split_withdrawal(10000), (9700,300))
         self.assertEqual(split_withdrawal(50), (48,2))
+        self.assertEqual(split_withdrawal(1), (1,0))
+        self.assertEqual(split_withdrawal(33), (32,1))
     def test_invalid(self):
-        for amount in (0,-1,33,True,100.0,100000001):
+        for amount in (0,-1,True,100.0,100000001):
             with self.assertRaises(ValueError):
                 split_withdrawal(amount)
 
