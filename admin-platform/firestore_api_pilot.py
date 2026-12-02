@@ -661,6 +661,16 @@ def create_app(client):
         response.headers["Cache-Control"] = "no-store"
         return response
 
+    @app.post("/api/panel-sale/receipt")
+    def panel_sale_receipt():
+        from firestore_panel_sale_receipt import purchase_receipt
+        d = body()
+        if set(d) != {"offer_id", "request_id"}:
+            raise ValueError("Invalid receipt fields")
+        response = jsonify(purchase_receipt(client, d["offer_id"], d["request_id"]))
+        response.headers["Cache-Control"] = "no-store"
+        return response
+
     @app.get("/api/wallet")
     def wallet():
         from firestore_wallet_access import wallet_summary
