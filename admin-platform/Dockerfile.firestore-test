@@ -1,0 +1,11 @@
+FROM python:3.12-slim
+WORKDIR /app
+ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
+COPY requirements.txt .
+RUN pip install --no-cache-dir -r requirements.txt gunicorn==23.0.0 && useradd --uid 10001 --create-home iveplay
+COPY --chown=iveplay:iveplay . .
+USER iveplay
+EXPOSE 8000
+# This image requires an external disposable Firestore emulator.
+# The application factory refuses production startup.
+CMD ["gunicorn", "--bind", "0.0.0.0:8000", "--workers", "1", "--threads", "2", "--timeout", "30", "firestore_api_pilot:emulator_app()"]
