@@ -52,6 +52,29 @@ def create_app(client):
     def logout():
         auth.logout(client,token())
         return "",204
+    @app.post("/api/session/change-password")
+    def change_password():
+        session=token()
+        data=body()
+        current=data.get("current_password")
+        new=data.get("new_password")
+        auth.require_password(current,1)
+        auth.require_password(new,16)
+        if new!=data.get("confirm_password") or new==current:
+            raise ValueError("Invalid new password")
+        from werkzeug.security import check_password_hash, generate_password_hash
+        t=int(time.time())
+        @firestore.transactional
+        def change(tx):
+            ident,actor=auth.session_actor(client,tx,session,t)
+            if not check_password_hash(actor["password_hash"],current):
+                raise auth.AuthError("Invalid credentials")
+            tx.update(auth.ref(client,"accounts",ident),{"password_hash":generate_password_hash(new),"session_epoch":actor.get("session_epoch",0)+1})
+            tx.create(auth.ref(client,"audit_events",uuid.uuid4().hex),{"actor_id":ident,"action":"session.password_changed","target_id":ident,"created_at":t})
+            return {"ok":True,"reauthenticate":True}
+        response=jsonify(change(client.transaction()))
+        response.headers["Cache-Control"]="no-store"
+        return response
     @app.post("/api/session/revoke-all")
     def revoke_all_sessions():
         session=token()
