@@ -243,3 +243,31 @@ class ApiTests(unittest.TestCase):
         self.assertEqual(receipt["added_days"],365)
         self.assertFalse(receipt["bank_payment_verified"])
         self.assertEqual(receipt["expires_at"],self.db.collection("installations").document(ident).get().to_dict()["expires_at"])
+
+    def test_supported_apps_license_lifecycle(self):
+        master,mt=self.panel(self.chef,"licseller","master_revenda")
+        self.assertEqual(self.call("POST","/api/credits/transfer",self.chef,{"target_id":master,"quantity":4,"request_id":uuid.uuid4().hex}).status_code,200)
+        for app in ("original","premium","pro","ultra_hd"):
+            with self.subTest(app=app):
+                key=secrets.token_hex(32)
+                registered=self.call("POST","/api/device/register",data={"app":app,"device_key":key})
+                self.assertEqual(registered.status_code,201)
+                ident,mac=registered.json["id"],registered.json["mac"]
+                path="/api/device/"+ident
+                self.assertEqual(self.call("POST","/api/device/register",data={"app":app,"device_key":key}).json,registered.json)
+                self.assertEqual(self.call("GET",path,secrets.token_hex(32)).status_code,400)
+                trial=self.call("POST",path+"/trial",key)
+                self.assertEqual(trial.status_code,200)
+                self.assertEqual(trial.json["expires_at"]-trial.json["server_time"],3*86400)
+                self.assertEqual(self.call("POST",path+"/trial",key).status_code,400)
+                code=self.call("POST",path+"/claim-code",key).json["claim_code"]
+                self.assertEqual(self.call("POST","/api/clients/claim",mt,{"app":app,"mac":mac,"claim_code":code}).status_code,200)
+                activation=self.call("POST","/api/clients/"+ident+"/activate",mt,{"request_id":uuid.uuid4().hex})
+                self.assertEqual(activation.status_code,200)
+                self.assertEqual(activation.json["expires_at"],trial.json["expires_at"]+365*86400)
+                self.assertTrue(self.call("GET",path,key).json["active"])
+                self.assertEqual(self.call("PATCH","/api/clients/"+ident,mt,{"blocked":True}).status_code,200)
+                self.assertFalse(self.call("GET",path,key).json["active"])
+                self.assertEqual(self.call("PATCH","/api/clients/"+ident,mt,{"blocked":False}).status_code,200)
+                self.assertTrue(self.call("GET",path,key).json["active"])
+        self.assertEqual(self.call("GET","/api/credits",mt).json["balance"],0)
