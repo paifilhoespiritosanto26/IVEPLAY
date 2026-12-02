@@ -29,3 +29,10 @@ Orçamento adicional autorizado: R$ 0,00. Este documento não autoriza publicaç
 - [ ] Séries: controles compactos sobre o vídeo, anterior/próximo, sem reduzir a imagem, ocultação automática em aproximadamente 3 segundos, reexibição por toque ou controle remoto, manter fullscreen durante troca e voltar à lista de episódios.
 - [ ] Verificar índices compostos de ofertas e pedidos antes de habilitar consultas no Firestore real.
 - [ ] Não considerar o teste do servidor equivalente à compilação e validação dos APKs.
+
+## Hospedagem sem custos adicionais — verificação 2026-12-02
+- Consulta ao workspace Render conectado retornou lista vazia de serviços. Nenhuma criação ou alteração realizada.
+- Render Free: 750 horas mensais por workspace, suspensão após 15 minutos ociosos, retomada em cerca de um minuto, sistema de arquivos efêmero, limites de banda e build. Não é recomendado pelo fornecedor para produção. https://render.com/docs/free
+- Firestore: uma base gratuita por projeto, 1 GiB, 50 mil leituras/dia, 20 mil escritas/dia, 20 mil exclusões/dia e 10 GiB de saída/mês. TTL gerenciado, backup e restauração exigem faturamento. https://firebase.google.com/docs/firestore/quotas
+- Antes de publicar: verificar faturamento desabilitado ou controles efetivos de custo, identidade de serviço, quotas, limpeza limitada de registros de tentativas, tempo de retomada e comportamento seguro do Android em indisponibilidade.
+- Não publicar o emulador, não reutilizar o manifesto SQLite pago e não prometer disponibilidade comercial contínua no plano gratuito. PIX real, e-mail e publicação continuam bloqueados.
