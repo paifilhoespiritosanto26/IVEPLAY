@@ -26,17 +26,23 @@ def wallet_history(client, token):
         ident, actor = auth.session_actor(client, tx, token, int(time.time()))
         founder = actor["role"] == FOUNDER
         wallet = auth.ref(client, "sim_wallets", FEE_WALLET if founder else ident)
-        query = wallet.collection("fee_entries" if founder else "withdrawals").order_by(
-            "created_at", direction=firestore.Query.DESCENDING).limit(100)
         entries = []
-        for doc in query.stream(transaction=tx):
-            row = doc.to_dict()
-            if founder:
-                entries.append({"kind":"fee", "amount_cents":row["amount"], "created_at":row["created_at"]})
-            else:
-                entries.append({"kind":"withdrawal", "gross_cents":row["gross"], "net_cents":row["net"],
-                                "fee_cents":row["fee"], "status":row["status"], "created_at":row["created_at"]})
-        return {"mode":"simulation", "entries":entries}
+        collections = ["sale_entries", "withdrawals"] + (["fee_entries"] if founder else [])
+        for name in collections:
+            query = wallet.collection(name).order_by("created_at", direction=firestore.Query.DESCENDING).limit(100)
+            for doc in query.stream(transaction=tx):
+                row = doc.to_dict()
+                if name == "fee_entries":
+                    entries.append({"kind":"fee","amount_cents":row["amount"],"created_at":row["created_at"]})
+                elif name == "sale_entries":
+                    if row.get("seller_id") != ident or row.get("kind") != "panel_sale" or row.get("mode") != "simulation":
+                        continue
+                    entries.append({"kind":"panel_sale","amount_cents":row["amount"],"created_at":row["created_at"]})
+                else:
+                    entries.append({"kind":"withdrawal","gross_cents":row["gross"],"net_cents":row["net"],
+                                    "fee_cents":row["fee"],"status":row["status"],"created_at":row["created_at"]})
+        entries.sort(key=lambda row: row["created_at"], reverse=True)
+        return {"mode":"simulation","entries":entries[:100]}
     return read(client.transaction())
 
 def request_withdrawal(client, token, request_id, cents):
