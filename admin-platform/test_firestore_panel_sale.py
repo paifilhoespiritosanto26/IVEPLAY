@@ -119,3 +119,35 @@ class PanelSaleTests(unittest.TestCase):
         self.assertEqual(len(list(wallet.document(seller).collection("sale_entries").stream())),1)
         self.assertEqual({x["kind"] for x in api.get("/api/wallet/history",headers=headers(st)).json["entries"]},{"panel_sale","withdrawal"})
         self.assertEqual(api.get("/api/wallet/history",headers=headers(root)).json["entries"][0]["amount_cents"],450)
+
+        from firestore_panel_sale_email import issue_fixture_verification, verify_fixture_email
+        import time
+        account_id=receipt["account_id"]
+        verification=issue_fixture_verification(db,order_id)
+        code=verification["verification_code"]
+        vref=db.collection("sim_panel_sale_email_verifications").document(account_id)
+        self.assertEqual(verification["delivery"],"disabled")
+        self.assertEqual(vref.get().to_dict()["token_hash"],digest(code))
+        with self.assertRaises(AuthError):
+            issue_fixture_verification(db,order_id)
+        with self.assertRaises(AuthError):
+            verify_fixture_email(db,account_id,"A"*43 if code!="A"*43 else "B"*43)
+        vref.update({"expires_at":int(time.time())-1})
+        with self.assertRaises(AuthError):
+            verify_fixture_email(db,account_id,code)
+        fresh=issue_fixture_verification(db,order_id)["verification_code"]
+        with self.assertRaises(AuthError):
+            verify_fixture_email(db,account_id,code)
+        self.assertEqual(api.post("/api/login",json={"username":"buyer","password":pw}).status_code,403)
+        self.assertEqual(verify_fixture_email(db,account_id,fresh)["status"],"active_simulation")
+        with self.assertRaises(AuthError):
+            verify_fixture_email(db,account_id,fresh)
+        self.assertNotIn("token_hash",vref.get().to_dict())
+        self.assertTrue(vref.get().to_dict()["used"])
+        buyer=api.post("/api/login",json={"username":"buyer","password":pw})
+        self.assertEqual(buyer.status_code,200)
+        self.assertEqual(buyer.json["role"],"master_revenda")
+        bt=buyer.json["token"]
+        self.assertEqual(api.post(offers,json=payload,headers=headers(bt)).status_code,403)
+        self.assertEqual(api.get("/api/wallet",headers=headers(bt)).json["available_cents"],0)
+        self.assertEqual(api.get("/api/wallet/history",headers=headers(bt)).json["entries"],[])
