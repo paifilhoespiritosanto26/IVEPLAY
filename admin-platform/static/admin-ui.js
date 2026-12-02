@@ -451,7 +451,7 @@ form("panelSaleForm",async(d)=>{
  const out=await api("/api/panel-sale/offers","POST",{role:d.role,mode:d.mode,days:d.mode==="monthly"?Number(d.days):null,price_cents:cents});
  if(g!==generation)return;
  if(out.payment_enabled!==false||out.mode!=="simulation"||!/^[A-Za-z0-9_-]{32}$/.test(out.offer_id))throw Error("Oferta não reconhecida.");
- const url=new URL("/api/panel-sale/offers/"+out.offer_id,location.origin).href;
+ const url=new URL("/panel-sale/"+out.offer_id,location.origin).href;
  const result=$("panelSaleResult");
- result.replaceChildren(element("p","Oferta de teste criada: "+titles[d.role]+" — "+money(cents)),element("p","Link técnico de consulta (JSON; não é página de pagamento):"),element("p",url),action("Copiar link de teste",()=>{if(g===generation)return copy(url);}),action("Compartilhar teste",()=>{if(g===generation)return navigator.share?navigator.share({title:"Oferta de painel — simulação",url}):copy(url);}));
+ result.replaceChildren(element("p","Oferta de teste criada: "+titles[d.role]+" — "+money(cents)),element("p","Link da página de demonstração (sem cobrança):"),element("p",url),action("Copiar link de teste",()=>{if(g===generation)return copy(url);}),action("Compartilhar teste",()=>{if(g===generation)return navigator.share?navigator.share({title:"Oferta de painel — simulação",url}):copy(url);}));
 });
