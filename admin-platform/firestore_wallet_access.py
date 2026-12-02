@@ -46,9 +46,8 @@ def request_withdrawal(client, token, request_id, cents):
     @firestore.transactional
     def apply(tx):
         ident, actor = auth.session_actor(client, tx, token, int(time.time()))
-        if actor["role"] == FOUNDER:
-            raise ValueError("Founder withdrawal simulation not yet available")
-        result = reserve_in_transaction(client, tx, ident, request_id, cents)
+        wallet_id = FEE_WALLET if actor["role"] == FOUNDER else ident
+        result = reserve_in_transaction(client, tx, wallet_id, request_id, cents)
         return {"mode":"simulation", "request_id":request_id, **result,
                 "real_withdrawals_enabled":False}
     return apply(client.transaction())
