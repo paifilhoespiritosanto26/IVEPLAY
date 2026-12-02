@@ -1,5 +1,6 @@
 """Emulator-only collection copy. No deletes, no production migration."""
 import os
+import re
 from google.cloud import firestore
 
 COLLECTIONS = (
@@ -9,7 +10,7 @@ COLLECTIONS = (
 )
 
 def copy_streaming_records(client):
-    if not os.environ.get("FIRESTORE_EMULATOR_HOST") or client.project != "demo-iveplay":
+    if not os.environ.get("FIRESTORE_EMULATOR_HOST") or not re.fullmatch(r"demo-iveplay(?:-[a-f0-9]{12})?", client.project):
         raise RuntimeError("Disposable emulator required")
     report = {}
     for source, target in COLLECTIONS:
