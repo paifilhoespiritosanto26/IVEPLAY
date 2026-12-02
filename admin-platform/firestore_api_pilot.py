@@ -52,6 +52,24 @@ def create_app(client):
     def logout():
         auth.logout(client,token())
         return "",204
+    @app.post("/api/session/revoke-all")
+    def revoke_all_sessions():
+        session=token()
+        password=body().get("password")
+        auth.require_password(password,1)
+        from werkzeug.security import check_password_hash
+        t=int(time.time())
+        @firestore.transactional
+        def revoke(tx):
+            ident,actor=auth.session_actor(client,tx,session,t)
+            if not check_password_hash(actor["password_hash"],password):
+                raise auth.AuthError("Invalid credentials")
+            tx.update(auth.ref(client,"accounts",ident),{"session_epoch":actor.get("session_epoch",0)+1})
+            tx.create(auth.ref(client,"audit_events",uuid.uuid4().hex),{"actor_id":ident,"action":"session.revoke_all","target_id":ident,"created_at":t})
+            return {"ok":True,"reauthenticate":True}
+        response=jsonify(revoke(client.transaction()))
+        response.headers["Cache-Control"]="no-store"
+        return response
     @app.post("/api/panels")
     def panel():
         d=body()
