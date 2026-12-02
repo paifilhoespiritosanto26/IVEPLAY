@@ -116,5 +116,5 @@ class IveLicenseClient(context: Context, private val base: String, private val p
     fun status(): JSONObject = call("/api/device/" + id())
     fun startTrial(): JSONObject = call("/api/device/" + id() + "/trial","POST")
     fun claimCode(): JSONObject = call("/api/device/" + id() + "/claim-code","POST")
-    fun portalConfig(): JSONObject = call("/api/config",authenticated=false)
+    fun portalConfig(): JSONObject = call("/api/device/portal-config",authenticated=false)
 }
