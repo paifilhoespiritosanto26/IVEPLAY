@@ -273,6 +273,63 @@ def create_app(client):
         response=scoped_read(read)
         response.headers["Cache-Control"]="no-store"
         return response
+    @app.get("/api/support")
+    def support_list():
+        def read(tx,ident,actor):
+            rows={}
+            for field in ("requester_id","recipient_id"):
+                for doc in client.collection("support_tickets").where(field,"==",ident).limit(501).stream(transaction=tx):
+                    rows[doc.id]={"id":doc.id,**doc.to_dict()}
+            if len(rows)>500:
+                raise ValueError("Support scope exceeds pilot limit")
+            return sorted(rows.values(),key=lambda row:row["updated_at"],reverse=True)
+        response=scoped_read(read)
+        response.headers["Cache-Control"]="no-store"
+        return response
+    @app.post("/api/support")
+    def support_create():
+        data=body()
+        subject=data.get("subject")
+        message=data.get("message")
+        if not isinstance(subject,str) or not 1<=len(subject.strip())<=120 or not isinstance(message,str) or not 1<=len(message.strip())<=2000:
+            raise ValueError("Invalid ticket")
+        session=token()
+        t=int(time.time())
+        ticket_id=uuid.uuid4().hex
+        @firestore.transactional
+        def write(tx):
+            ident,actor=auth.session_actor(client,tx,session,t)
+            parent=actor.get("parent_id")
+            if not parent:
+                raise auth.AuthError("No superior support account")
+            row={"requester_id":ident,"recipient_id":parent,"subject":subject.strip(),"message":message.strip(),"reply":"","status":"open","created_at":t,"updated_at":t}
+            tx.create(auth.ref(client,"support_tickets",ticket_id),row)
+            tx.create(auth.ref(client,"audit_events",uuid.uuid4().hex),{"actor_id":ident,"action":"support.create","target_id":ticket_id,"created_at":t})
+            return {"id":ticket_id,"status":"open"}
+        return jsonify(write(client.transaction())),201
+    @app.patch("/api/support/<ticket_id>")
+    def support_reply(ticket_id):
+        identifier(ticket_id)
+        data=body()
+        reply=data.get("reply")
+        status=data.get("status")
+        if not isinstance(reply,str) or not 1<=len(reply.strip())<=2000 or status not in ("answered","closed"):
+            raise ValueError("Invalid reply")
+        session=token()
+        t=int(time.time())
+        @firestore.transactional
+        def write(tx):
+            ident,actor=auth.session_actor(client,tx,session,t)
+            doc=auth.ref(client,"support_tickets",ticket_id)
+            row=doc.get(transaction=tx).to_dict()
+            if not row or row.get("recipient_id")!=ident:
+                raise auth.AuthError("Forbidden")
+            if row.get("status")!="open":
+                raise ValueError("Ticket already answered")
+            tx.update(doc,{"reply":reply.strip(),"status":status,"updated_at":t})
+            tx.create(auth.ref(client,"audit_events",uuid.uuid4().hex),{"actor_id":ident,"action":"support.reply","target_id":ticket_id,"created_at":t})
+            return {"id":ticket_id,"status":status}
+        return jsonify(write(client.transaction()))
     @app.get("/api/config")
     def config():
         def read(tx,ident,actor):
