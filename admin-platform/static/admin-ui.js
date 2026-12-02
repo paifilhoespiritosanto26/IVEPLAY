@@ -12,7 +12,7 @@ async function api(path,method="GET",data){
 }
 function previewTheme(){const hint=new URLSearchParams(location.search).get("panel");document.body.classList.toggle("master",hint==="master_revenda");document.body.classList.toggle("ultra",hint==="ultra_master");}
 previewTheme();
-function reset(){clearPanelSale();clearWallet();operationalRows=[];if($("operationsForm"))$("operationsForm").reset();if($("revokeForm"))$("revokeForm").reset();if($("pixForm"))$("pixForm").reset();if($("pixStatus"))$("pixStatus").textContent="Consulte sua configuração de recebimento.";$("panelLogo").hidden=true;$("panelLogo").removeAttribute("src");generation++;token="";role="";$("dashboard").hidden=true;$("login").hidden=false;$("roleTitle").textContent="ADMIN";previewTheme();$("roleSubtitle").textContent="Central administrativa";}
+function reset(){clearIptvOffer();clearPanelSale();clearWallet();operationalRows=[];if($("operationsForm"))$("operationsForm").reset();if($("revokeForm"))$("revokeForm").reset();if($("pixForm"))$("pixForm").reset();if($("pixStatus"))$("pixStatus").textContent="Consulte sua configuração de recebimento.";$("panelLogo").hidden=true;$("panelLogo").removeAttribute("src");generation++;token="";role="";$("dashboard").hidden=true;$("login").hidden=false;$("roleTitle").textContent="ADMIN";previewTheme();$("roleSubtitle").textContent="Central administrativa";}
 function element(tag,text,cls){const el=document.createElement(tag);if(text!==undefined)el.textContent=text;if(cls)el.className=cls;return el;}
 function action(label,fn){const b=element("button",label);b.type="button";b.addEventListener("click",()=>run(fn));return b;}
 async function run(fn){if(busy)return;busy=true;$("notice").textContent="";try{await fn();}catch(e){$("notice").textContent=e.message;}finally{busy=false;}}
@@ -307,6 +307,7 @@ async function refresh(){
  await loadStore();
  await loadPixSettings();
  await loadOperations();
+ await loadIptvOffer();
  await loadWallet();
  setupPanelSale();
  await loadPanelOrders();
@@ -506,4 +507,34 @@ form("panelSaleForm",async(d)=>{
  const result=$("panelSaleResult");
  result.replaceChildren(element("p","Oferta de teste criada: "+titles[d.role]+" — "+money(cents)+". Use Meus links de venda para copiar ou compartilhar."));
  await loadPanelOffers();
+});
+
+function syncIptvOffer(){
+ const f=$("iptvOfferForm"), enabled=f.elements.enabled.checked;
+ $("iptvOfferFields").hidden=!enabled;
+ f.elements.monthly_price.disabled=!enabled;
+ f.elements.monthly_price.required=enabled;
+ if(!enabled)f.elements.monthly_price.value="";
+}
+function clearIptvOffer(){
+ $("iptvOfferForm").reset();syncIptvOffer();
+ $("iptvOfferStatus").textContent="";
+}
+async function loadIptvOffer(){
+ const g=generation, out=await api("/api/iptv/offer");
+ if(g!==generation)return;
+ const f=$("iptvOfferForm");
+ f.elements.enabled.checked=out.enabled===true;
+ syncIptvOffer();
+ if(out.enabled)f.elements.monthly_price.value=(out.monthly_price_cents/100).toFixed(2);
+ $("iptvOfferStatus").textContent=out.enabled?"Oferta registrada. Integração automática pendente.":"Venda de listas desativada.";
+}
+$("iptvOfferForm").elements.enabled.onchange=syncIptvOffer;
+form("iptvOfferForm",async(d,f)=>{
+ const enabled=f.elements.enabled.checked;
+ const cents=enabled?Math.round(Number(d.monthly_price)*100):null;
+ if(enabled&&(!Number.isSafeInteger(cents)||cents<1||cents>10000000))throw Error("Preço inválido.");
+ await api("/api/iptv/offer","PUT",{enabled,monthly_price_cents:cents});
+ await loadIptvOffer();
+ $("notice").textContent="Configuração de listas salva.";
 });
