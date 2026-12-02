@@ -600,6 +600,22 @@ def create_app(client):
         response.headers["Cache-Control"] = "no-store"
         return response, 201
 
+    @app.get("/api/panel-sale/offers")
+    def panel_sale_offers_list():
+        from firestore_panel_sale_offer import list_seller_offers
+        response = jsonify(list_seller_offers(client, token()))
+        response.headers["Cache-Control"] = "no-store"
+        return response
+
+    @app.post("/api/panel-sale/offers/<offer_id>/deactivate")
+    def panel_sale_offer_deactivate(offer_id):
+        from firestore_panel_sale_offer import deactivate_offer
+        if body() != {}:
+            raise ValueError("Invalid deactivation fields")
+        response = jsonify(deactivate_offer(client, token(), offer_id))
+        response.headers["Cache-Control"] = "no-store"
+        return response
+
     @app.get("/panel-sale/<offer_id>")
     def panel_sale_page(offer_id):
         if not re.fullmatch(r"[A-Za-z0-9_-]{32}", offer_id):
