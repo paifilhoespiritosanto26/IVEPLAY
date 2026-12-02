@@ -125,6 +125,24 @@ async function exportClientReport(){
  const url=URL.createObjectURL(blob),link=element("a");
  link.href=url;link.download="iveplay-clientes.csv";document.body.append(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);
 }
+async function showActivationReceipts(){
+ const g=generation;
+ const records=await api("/api/finance/receipts");
+ if(g!==generation)return;
+ const dialog=element("dialog"),list=element("div");
+ dialog.append(element("h2","Comprovantes de ativação"),element("p","Registros de licença; não comprovam pagamento bancário."));
+ if(!records.length)list.append(element("p","Nenhuma ativação registrada."));
+ for(const r of records){
+  const message=["IVEPLAY — Comprovante de ativação","Registro: "+r.receipt_id,"Instalação: "+r.installation_id,"Emissão: "+date(r.issued_at),"Validade concedida: "+date(r.expires_at),"Dias adicionados: "+r.added_days,"Valor registrado: "+money(r.recorded_amount_cents),"Registro de licença; pagamento bancário não verificado."].join("\n");
+  const row=element("div",undefined,"entry");
+  row.append(element("pre",message),action("Copiar comprovante",()=>{if(g===generation)return copy(message);}));
+  if(navigator.share)row.append(action("Compartilhar comprovante",()=>{if(g===generation)return navigator.share({title:"IVEPLAY — Comprovante de ativação",text:message});}));
+  list.append(row);
+ }
+ const close=element("button","Fechar");close.type="button";close.onclick=()=>dialog.close();
+ dialog.append(list,close);document.body.append(dialog);
+ dialog.addEventListener("close",()=>dialog.remove(),{once:true});dialog.showModal();
+}
 async function refresh(){
  const g=generation;const [credits,finance,panels,clients,history,config,me]=await Promise.all([api("/api/credits"),api("/api/finance"),api("/api/panels"),api("/api/clients"),api("/api/credits/history"),api("/api/config"),api("/api/me")]);if(g!==generation)return;
  $("metrics").replaceChildren(metric("Créditos",credits.unlimited?"∞ Ilimitados":credits.balance,"∞"),...(role==="super_admin"?[metric("Ultra Masters",panels.filter(p=>p.role==="ultra_master").length,"♛")]:[]),...(role!=="master_revenda"?[metric("Master Revendas",panels.filter(p=>p.role==="master_revenda").length,"▣")]:[]),metric("MACs ativos",clients.filter(c=>!c.blocked&&c.expires_at>Date.now()/1000).length,"▣"),metric("Vencem em 7 dias",clients.filter(c=>!c.blocked&&c.expires_at>Date.now()/1000&&c.expires_at<=Date.now()/1000+7*86400).length,"◷"),metric("Licenças vencidas",clients.filter(c=>!c.blocked&&c.expires_at&&c.expires_at<=Date.now()/1000).length,"!"),metric("Ativações",finance.activations,"↗"),metric("Faturamento registrado",money(finance.revenue_cents),"▥"),metric("Margem bruta registrada",money(finance.gross_margin_cents),"◇"));
@@ -132,6 +150,7 @@ async function refresh(){
  rows("panels",panels,(row,p)=>{row.append(element("strong",p.username+" • "+(titles[p.role]||p.role)),element("p",p.status+" • "+date(p.expires_at)),action(p.status==="blocked"?"Desbloquear":"Bloquear",async()=>{if(!confirm("Alterar situação deste painel?"))return;await api("/api/panels/"+p.id,"PATCH",{status:p.status==="blocked"?"active":"blocked"});await refresh();}));});
  rows("clients",clients,(row,c)=>{row.append(element("strong",c.mac+" • "+c.app),element("p",licenseNotice(c)+" • Validade: "+date(c.expires_at)),action("Ativar / renovar 365 dias",async()=>{if(!confirm("Consumir um crédito e acrescentar 365 dias?"))return;const sale=prompt("Valor recebido em centavos (ex.: 3000 = R$ 30,00)","0");if(sale===null)return;const cost=prompt("Custo do crédito em centavos","0");if(cost===null)return;if(!/^\d+$/.test(sale)||!/^\d+$/.test(cost))throw Error("Informe valores inteiros em centavos.");await api("/api/clients/"+c.id+"/activate","POST",{request_id:requestId(),sale_cents:Number(sale),cost_cents:Number(cost)});await refresh();}),action(c.blocked?"Desbloquear":"Bloquear",async()=>{if(!confirm("Alterar situação deste MAC?"))return;await api("/api/clients/"+c.id,"PATCH",{blocked:!c.blocked});await refresh();}));if(c.owner_id===me.id)row.append(action("Contato e anotações",()=>editClientContact(c)));});
  $("clients").prepend(action("Exportar relatório CSV",exportClientReport));
+ $("clients").prepend(action("Comprovantes de ativação",showActivationReceipts));
  rows("history",history,(row,h)=>row.append(element("strong",h.action+" • "+h.quantity),element("p",date(h.created_at))));
  $("portalForm").hidden=role!=="super_admin";$("portalForm").elements.portal_url.value=config.portal_url||"";
  $("portal").replaceChildren();if(config.portal_url&&config.portal_url.startsWith("https://")){const link=element("a",config.portal_url);link.href=config.portal_url;link.rel="noopener noreferrer";link.target="_blank";$("portal").append(link,action("Copiar",()=>copy(config.portal_url)));}else $("portal").textContent="Endereço ainda não configurado.";
