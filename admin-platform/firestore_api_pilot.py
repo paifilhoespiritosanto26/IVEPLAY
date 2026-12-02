@@ -380,6 +380,17 @@ def create_app(client):
         response=scoped_read(read)
         response.headers["Cache-Control"]="no-store"
         return response
+    @app.get("/api/iptv/supplier-draft")
+    def iptv_supplier_read():
+        from firestore_iptv_supplier import read_draft
+        return jsonify(read_draft(client,token()))
+    @app.put("/api/iptv/supplier-draft")
+    def iptv_supplier_write():
+        from firestore_iptv_supplier import save_draft
+        d=body()
+        if set(d)!={"name"}:
+            raise ValueError("Only supplier name is supported")
+        return jsonify(save_draft(client,token(),d.get("name")))
     @app.get("/api/iptv/offer")
     def iptv_offer_read():
         from firestore_iptv_offer import read_offer
