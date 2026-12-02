@@ -1,5 +1,7 @@
 """Simulation only. No bank calls, real funds, or public API routes."""
 import re
+import time
+import hashlib
 from google.cloud import firestore
 
 FOUNDER = "founder"
@@ -39,7 +41,7 @@ def reserve(client, seller, request_id, cents):
         available, reserved = row.get("available", 0), row.get("reserved", 0)
         if available < cents:
             raise ValueError("Insufficient simulated balance")
-        result = dict(gross=cents, net=net, fee=fee, status="pending")
+        result = dict(gross=cents, net=net, fee=fee, status="pending", created_at=int(time.time()))
         tx.update(wallet, dict(available=available-cents, reserved=reserved+cents))
         tx.create(operation, result)
         return result
@@ -70,6 +72,10 @@ def settle(client, seller, request_id, success):
         changes = dict(reserved=balance["reserved"]-row["gross"])
         if success:
             tx.set(founder, {"available":owner.get("available",0)+row["fee"]}, merge=True)
+            if row["fee"]:
+                fee_id = hashlib.sha256((seller+":"+request_id).encode()).hexdigest()
+                tx.create(founder.collection("fee_entries").document(fee_id),
+                          {"amount":row["fee"], "created_at":int(time.time())})
         else:
             changes["available"] = balance["available"]+row["gross"]
         tx.update(wallet, changes)
