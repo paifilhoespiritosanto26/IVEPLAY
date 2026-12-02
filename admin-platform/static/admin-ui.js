@@ -73,12 +73,40 @@ async function loadStore(){
  if(navigator.share)box.append(action("Compartilhar",()=>navigator.share({title:"IVEPLAY",url})));
  if(profile.enabled)box.append(action("Visualizar / salvar QR Code",showStoreQr));
 }
+async function editClientContact(c){
+ const g=generation;
+ const path="/api/clients/"+encodeURIComponent(c.id)+"/contact";
+ const current=await api(path);
+ if(g!==generation)return;
+ const dialog=element("dialog"),formEl=element("form");
+ formEl.append(element("h2","Contato e anotações"),element("p",c.mac));
+ const fields={};
+ for(const [key,label,limit] of [["name","Nome do cliente",120],["whatsapp","WhatsApp (DDD e número)",16],["notes","Anotações privadas",2000]]){
+  const wrapper=element("label",label),field=element(key==="notes"?"textarea":"input");
+  field.value=current[key]||"";field.maxLength=limit;
+  if(key==="whatsapp")field.type="tel";
+  wrapper.append(field);formEl.append(wrapper);fields[key]=field;
+ }
+ const status=element("p",""),save=element("button","Salvar"),cancel=element("button","Fechar");
+ status.setAttribute("role","status");save.type="submit";cancel.type="button";
+ cancel.onclick=()=>dialog.close();
+ formEl.append(status,save,cancel);dialog.append(formEl);document.body.append(dialog);
+ dialog.addEventListener("close",()=>dialog.remove(),{once:true});
+ formEl.onsubmit=async e=>{
+  e.preventDefault();if(save.disabled)return;
+  if(g!==generation){dialog.close();return;}
+  save.disabled=true;cancel.disabled=true;
+  try{await api(path,"PUT",{name:fields.name.value,whatsapp:fields.whatsapp.value.trim(),notes:fields.notes.value});if(g===generation)$("notice").textContent="Contato atualizado.";dialog.close();}
+  catch(e){status.textContent=e.message;}finally{save.disabled=false;cancel.disabled=false;}
+ };
+ dialog.addEventListener("cancel",e=>{if(save.disabled)e.preventDefault();});dialog.showModal();
+}
 async function refresh(){
- const g=generation;const [credits,finance,panels,clients,history,config]=await Promise.all([api("/api/credits"),api("/api/finance"),api("/api/panels"),api("/api/clients"),api("/api/credits/history"),api("/api/config")]);if(g!==generation)return;
+ const g=generation;const [credits,finance,panels,clients,history,config,me]=await Promise.all([api("/api/credits"),api("/api/finance"),api("/api/panels"),api("/api/clients"),api("/api/credits/history"),api("/api/config"),api("/api/me")]);if(g!==generation)return;
  $("metrics").replaceChildren(metric("Créditos",credits.unlimited?"∞ Ilimitados":credits.balance,"∞"),...(role==="super_admin"?[metric("Ultra Masters",panels.filter(p=>p.role==="ultra_master").length,"♛")]:[]),...(role!=="master_revenda"?[metric("Master Revendas",panels.filter(p=>p.role==="master_revenda").length,"▣")]:[]),metric("MACs ativos",clients.filter(c=>!c.blocked&&c.expires_at>Date.now()/1000).length,"▣"),metric("Ativações",finance.activations,"↗"),metric("Faturamento registrado",money(finance.revenue_cents),"▥"),metric("Margem bruta registrada",money(finance.gross_margin_cents),"◇"));
  options("targets",panels);options("ultras",panels.filter(p=>p.role==="ultra_master"));
  rows("panels",panels,(row,p)=>{row.append(element("strong",p.username+" • "+(titles[p.role]||p.role)),element("p",p.status+" • "+date(p.expires_at)),action(p.status==="blocked"?"Desbloquear":"Bloquear",async()=>{if(!confirm("Alterar situação deste painel?"))return;await api("/api/panels/"+p.id,"PATCH",{status:p.status==="blocked"?"active":"blocked"});await refresh();}));});
- rows("clients",clients,(row,c)=>{row.append(element("strong",c.mac+" • "+c.app),element("p",(c.blocked?"Bloqueado":"Validade: "+date(c.expires_at))),action("Ativar / renovar 365 dias",async()=>{if(!confirm("Consumir um crédito e acrescentar 365 dias?"))return;const sale=prompt("Valor recebido em centavos (ex.: 3000 = R$ 30,00)","0");if(sale===null)return;const cost=prompt("Custo do crédito em centavos","0");if(cost===null)return;if(!/^\d+$/.test(sale)||!/^\d+$/.test(cost))throw Error("Informe valores inteiros em centavos.");await api("/api/clients/"+c.id+"/activate","POST",{request_id:requestId(),sale_cents:Number(sale),cost_cents:Number(cost)});await refresh();}),action(c.blocked?"Desbloquear":"Bloquear",async()=>{if(!confirm("Alterar situação deste MAC?"))return;await api("/api/clients/"+c.id,"PATCH",{blocked:!c.blocked});await refresh();}));});
+ rows("clients",clients,(row,c)=>{row.append(element("strong",c.mac+" • "+c.app),element("p",(c.blocked?"Bloqueado":"Validade: "+date(c.expires_at))),action("Ativar / renovar 365 dias",async()=>{if(!confirm("Consumir um crédito e acrescentar 365 dias?"))return;const sale=prompt("Valor recebido em centavos (ex.: 3000 = R$ 30,00)","0");if(sale===null)return;const cost=prompt("Custo do crédito em centavos","0");if(cost===null)return;if(!/^\d+$/.test(sale)||!/^\d+$/.test(cost))throw Error("Informe valores inteiros em centavos.");await api("/api/clients/"+c.id+"/activate","POST",{request_id:requestId(),sale_cents:Number(sale),cost_cents:Number(cost)});await refresh();}),action(c.blocked?"Desbloquear":"Bloquear",async()=>{if(!confirm("Alterar situação deste MAC?"))return;await api("/api/clients/"+c.id,"PATCH",{blocked:!c.blocked});await refresh();}));if(c.owner_id===me.id)row.append(action("Contato e anotações",()=>editClientContact(c)));});
  rows("history",history,(row,h)=>row.append(element("strong",h.action+" • "+h.quantity),element("p",date(h.created_at))));
  $("portalForm").hidden=role!=="super_admin";$("portalForm").elements.portal_url.value=config.portal_url||"";
  $("portal").replaceChildren();if(config.portal_url&&config.portal_url.startsWith("https://")){const link=element("a",config.portal_url);link.href=config.portal_url;link.rel="noopener noreferrer";link.target="_blank";$("portal").append(link,action("Copiar",()=>copy(config.portal_url)));}else $("portal").textContent="Endereço ainda não configurado.";
