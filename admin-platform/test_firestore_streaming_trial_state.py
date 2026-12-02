@@ -1,5 +1,5 @@
 import unittest
-from firestore_iptv_trial_state import trial_projection
+from firestore_streaming_trial_state import trial_projection
 
 class TrialStateTests(unittest.TestCase):
     def test_supplier_durations(self):

@@ -382,27 +382,27 @@ def create_app(client):
         return response
     @app.get("/api/iptv/supplier-draft")
     def iptv_supplier_read():
-        from firestore_iptv_supplier import read_draft
+        from firestore_streaming_supplier import read_draft
         return jsonify(read_draft(client,token()))
     @app.put("/api/iptv/supplier-draft")
     def iptv_supplier_write():
-        from firestore_iptv_supplier import save_draft
+        from firestore_streaming_supplier import save_draft
         d=body()
         if set(d)!={"name"}:
             raise ValueError("Only supplier name is supported")
         return jsonify(save_draft(client,token(),d.get("name")))
     @app.get("/api/iptv/offer")
     def iptv_offer_read():
-        from firestore_iptv_offer import read_offer
+        from firestore_streaming_offer import read_offer
         return jsonify(read_offer(client,token()))
     @app.put("/api/iptv/offer")
     def iptv_offer_write():
-        from firestore_iptv_offer import save_offer
+        from firestore_streaming_offer import save_offer
         d=body()
         return jsonify(save_offer(client,token(),d.get("enabled"),d.get("monthly_price_cents")))
     @app.get("/api/device/<ident>/iptv-offer")
     def iptv_device_offer(ident):
-        from firestore_iptv_offer import device_offer
+        from firestore_streaming_offer import device_offer
         return jsonify(device_offer(client,ident,token()))
     @app.get("/api/device/portal-config")
     def device_portal_config():

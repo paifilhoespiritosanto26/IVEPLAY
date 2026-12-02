@@ -1,5 +1,5 @@
 import unittest
-from firestore_iptv_supplier_adapter import TrialResult, prepare_request, validate_result
+from firestore_streaming_supplier_adapter import TrialResult, prepare_request, validate_result
 
 class SupplierAdapterTests(unittest.TestCase):
     def setUp(self):

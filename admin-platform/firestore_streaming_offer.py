@@ -4,7 +4,7 @@ from google.cloud import firestore
 import firestore_auth as auth
 from firestore_devices import authenticated_device
 from firestore_permissions import ROLES
-from firestore_iptv_trial_state import trial_projection
+from firestore_streaming_trial_state import trial_projection
 
 def save_offer(client, token, enabled, monthly_price_cents=None):
     if type(enabled) is not bool:

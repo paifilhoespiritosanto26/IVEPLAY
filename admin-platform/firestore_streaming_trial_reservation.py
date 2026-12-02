@@ -4,7 +4,7 @@ import uuid
 from google.cloud import firestore
 import firestore_auth as auth
 from firestore_devices import authenticated_device
-from firestore_iptv_supplier_adapter import prepare_request
+from firestore_streaming_supplier_adapter import prepare_request
 
 def reserve_trial(client, ident, key):
     request_id = uuid.uuid4().hex
