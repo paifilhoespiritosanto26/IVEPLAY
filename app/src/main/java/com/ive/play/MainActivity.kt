@@ -35,6 +35,7 @@ class MainActivity : Activity() {
     private var apiBase = ""
     private var streamBase = ""
     private var streamCredentials = ""
+    private var activationController: IveActivationController? = null
 
     data class MediaEntry(val name: String, val url: String, val group: String, val kind: String = "TV ao Vivo", val seriesId: String = "", val streamId: String = "", val artwork: String = "", val description: String = "")
 
@@ -66,6 +67,7 @@ class MainActivity : Activity() {
     private fun toast(value: String) = Toast.makeText(this, value, Toast.LENGTH_LONG).show()
 
     private fun begin(page: String, menu: Boolean = true, fixedPanel: Boolean = false) {
+        activationController?.close(); activationController = null
         episodeQueue=emptyList(); episodeStarter=null
         if (fullscreenLayer != null) exitFullScreen()
         else if (fullScreenPlayback) {
@@ -514,6 +516,19 @@ class MainActivity : Activity() {
         root.addView(text("♛ IVEPLAY", 30f, true, orange).apply { gravity = Gravity.CENTER })
         root.addView(text("Seu entretenimento em um só lugar", 16f, false, muted).apply { gravity = Gravity.CENTER })
         gap(18)
+        if (BuildConfig.DEBUG && BuildConfig.LICENSE_PILOT_URL.isNotEmpty() && !addingList) {
+            val controller = IveActivationController(this,
+                IveLicenseClient(this, BuildConfig.LICENSE_PILOT_URL, "original"), orange) {
+                // Pilot observes licensing only; playback enforcement is not enabled.
+            }
+            activationController = controller
+            root.addView(controller.panel, LinearLayout.LayoutParams(-1,-2))
+            gap(12)
+            root.addView(View(this).apply { setBackgroundColor(orange) }, LinearLayout.LayoutParams(-1,dp(1)))
+            gap(8)
+            root.addView(text("Adicionar lista",18f,true,orange))
+            controller.refresh()
+        }
         val server = field("URL / Ex.: http://exemplo.com:8080")
         val user = field("Usuário")
         val pass = field("Senha", true)
@@ -1407,7 +1422,7 @@ class MainActivity : Activity() {
         } catch (e: Exception) { toast("Não foi possível iniciar a reprodução") }
     }
 
-    override fun onDestroy() { epgExecutor.shutdownNow(); artExecutor.shutdownNow(); artCache.evictAll(); player?.release(); player = null; super.onDestroy() }
+    override fun onDestroy() { activationController?.close(); activationController=null; epgExecutor.shutdownNow(); artExecutor.shutdownNow(); artCache.evictAll(); player?.release(); player = null; super.onDestroy() }
     override fun dispatchKeyEvent(event: android.view.KeyEvent): Boolean {
         if (event.keyCode == android.view.KeyEvent.KEYCODE_BACK && (fullscreenLayer != null || fullScreenPlayback)) {
             if (event.action == android.view.KeyEvent.ACTION_UP && !event.isCanceled) onBackPressed()
