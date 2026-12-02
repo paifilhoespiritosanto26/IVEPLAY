@@ -154,3 +154,18 @@ class ApiTests(unittest.TestCase):
         self.assertEqual(self.call("GET","/api/me",self.chef).status_code,200)
         fresh=self.login("seller",new)
         self.assertEqual(self.call("GET","/api/me",fresh).status_code,200)
+
+    def test_login_history_is_account_scoped(self):
+        _,seller=self.panel(self.chef,"seller","master_revenda")
+        self.login("seller","test-password-123456")
+        path="/api/session/history"
+        self.assertEqual(self.call("GET",path).status_code,403)
+        founder=self.call("GET",path,self.chef)
+        own=self.call("GET",path,seller)
+        self.assertEqual(founder.status_code,200)
+        self.assertEqual(own.status_code,200)
+        self.assertEqual(len(founder.json),1)
+        self.assertEqual(len(own.json),2)
+        for row in own.json:
+            self.assertEqual(set(row),{"created_at","action"})
+            self.assertEqual(row["action"],"session.login")
