@@ -12,7 +12,7 @@ async function api(path,method="GET",data){
 }
 function previewTheme(){const hint=new URLSearchParams(location.search).get("panel");document.body.classList.toggle("master",hint==="master_revenda");document.body.classList.toggle("ultra",hint==="ultra_master");}
 previewTheme();
-function reset(){clearWallet();operationalRows=[];if($("operationsForm"))$("operationsForm").reset();if($("revokeForm"))$("revokeForm").reset();if($("pixForm"))$("pixForm").reset();if($("pixStatus"))$("pixStatus").textContent="Consulte sua configuração de recebimento.";$("panelLogo").hidden=true;$("panelLogo").removeAttribute("src");generation++;token="";role="";$("dashboard").hidden=true;$("login").hidden=false;$("roleTitle").textContent="ADMIN";previewTheme();$("roleSubtitle").textContent="Central administrativa";}
+function reset(){clearPanelSale();clearWallet();operationalRows=[];if($("operationsForm"))$("operationsForm").reset();if($("revokeForm"))$("revokeForm").reset();if($("pixForm"))$("pixForm").reset();if($("pixStatus"))$("pixStatus").textContent="Consulte sua configuração de recebimento.";$("panelLogo").hidden=true;$("panelLogo").removeAttribute("src");generation++;token="";role="";$("dashboard").hidden=true;$("login").hidden=false;$("roleTitle").textContent="ADMIN";previewTheme();$("roleSubtitle").textContent="Central administrativa";}
 function element(tag,text,cls){const el=document.createElement(tag);if(text!==undefined)el.textContent=text;if(cls)el.className=cls;return el;}
 function action(label,fn){const b=element("button",label);b.type="button";b.addEventListener("click",()=>run(fn));return b;}
 async function run(fn){if(busy)return;busy=true;$("notice").textContent="";try{await fn();}catch(e){$("notice").textContent=e.message;}finally{busy=false;}}
@@ -305,6 +305,7 @@ async function refresh(){
  await loadPixSettings();
  await loadOperations();
  await loadWallet();
+ setupPanelSale();
 }
 let operationalRows=[];
 async function loadOperations(){
@@ -427,3 +428,30 @@ function openGalleryEditor(app){
  };
  d.addEventListener("cancel",e=>{if(save.disabled)e.preventDefault();});d.showModal();
 }
+
+const panelSaleRoles={super_admin:["chef_master","ultra_master","master_revenda"],chef_master:["ultra_master","master_revenda"],ultra_master:["master_revenda"],master_revenda:[]};
+function clearPanelSale(){
+ const section=$("panelSalesSection");if(!section)return;
+ section.hidden=true;$("panelSaleForm").reset();$("panelSaleRole").replaceChildren();$("panelSaleResult").replaceChildren();
+}
+function setupPanelSale(){
+ const section=$("panelSalesSection"), allowed=panelSaleRoles[role]||[];
+ if(!allowed.length){clearPanelSale();return;}
+ const select=$("panelSaleRole"), previous=select.value;select.replaceChildren();
+ for(const r of allowed){const option=element("option",titles[r]);option.value=r;select.append(option);}
+ if(allowed.includes(previous))select.value=previous;
+ section.hidden=false;
+}
+form("panelSaleForm",async(d)=>{
+ const g=generation;
+ if(!(panelSaleRoles[role]||[]).includes(d.role))throw Error("Painel não autorizado.");
+ if(!/^\d+(?:\.\d{1,2})?$/.test(d.price))throw Error("Informe um preço válido.");
+ const parts=d.price.split("."), cents=Number(parts[0])*100+Number((parts[1]||"").padEnd(2,"0"));
+ if(!Number.isSafeInteger(cents)||cents<1||cents>100000000)throw Error("Preço inválido.");
+ const out=await api("/api/panel-sale/offers","POST",{role:d.role,mode:d.mode,days:d.mode==="monthly"?Number(d.days):null,price_cents:cents});
+ if(g!==generation)return;
+ if(out.payment_enabled!==false||out.mode!=="simulation"||!/^[A-Za-z0-9_-]{32}$/.test(out.offer_id))throw Error("Oferta não reconhecida.");
+ const url=new URL("/api/panel-sale/offers/"+out.offer_id,location.origin).href;
+ const result=$("panelSaleResult");
+ result.replaceChildren(element("p","Oferta de teste criada: "+titles[d.role]+" — "+money(cents)),element("p","Link técnico de consulta (JSON; não é página de pagamento):"),element("p",url),action("Copiar link de teste",()=>{if(g===generation)return copy(url);}),action("Compartilhar teste",()=>{if(g===generation)return navigator.share?navigator.share({title:"Oferta de painel — simulação",url}):copy(url);}));
+});
