@@ -38,7 +38,36 @@
     document.getElementById("chargeReference").textContent="Referência de teste: "+charge.charge_id.slice(0,16);
     document.getElementById("chargeExpiry").textContent="Validade: "+new Date(charge.expires_at*1000).toLocaleString("pt-BR");
     document.getElementById("chargePreview").hidden=false;
-    status.textContent="Demonstração concluída. Nenhum painel ativo ou pagamento real.";
+    status.textContent="Aguardando confirmação simulada.";
+    let stopped=false, timer, failures=0, attempts=0;
+    const stop=()=>{stopped=true;clearTimeout(timer);};
+    window.addEventListener("pagehide",stop,{once:true});
+    const poll=async()=>{
+     if(stopped)return;
+     if(++attempts>180||Date.now()>charge.expires_at*1000+60000){
+      status.textContent="Acompanhamento encerrado. Nenhum pagamento real foi realizado.";stop();return;
+     }
+     try{
+      const response=await fetch("/api/panel-sale/charge-status",{method:"POST",cache:"no-store",credentials:"omit",headers:{"Content-Type":"application/json"},body:JSON.stringify(request),signal:AbortSignal.timeout(10000)});
+      if(!response.ok)throw Error("Consulta indisponível");
+      const state=await response.json();
+      if(stopped)return;
+      if(state.payment_enabled!==false||state.order_id!==order.order_id||state.charge_id!==charge.charge_id||state.amount_cents!==charge.amount_cents||state.currency!=="BRL")throw Error("Resposta divergente");
+      const labels={unpaid_simulation:"Aguardando pagamento simulado.",paid_simulation:"Pagamento simulado confirmado. Preparando cadastro.",pending_email_simulation:"Cadastro de teste criado. Verificação de e-mail pendente.",expired_simulation:"Cobrança de demonstração vencida."};
+      if(!Object.hasOwn(labels,state.status))throw Error("Estado desconhecido");
+      document.getElementById("chargeState").textContent=labels[state.status];
+      status.textContent=labels[state.status]+" Nenhum pagamento real.";
+      failures=0;
+      if(["pending_email_simulation","expired_simulation"].includes(state.status)){stop();return;}
+     }catch(e){
+      if(stopped)return;
+      failures++;
+      status.textContent="Consulta temporariamente indisponível. Nenhum pagamento real.";
+      if(failures>=3){stop();return;}
+     }
+     if(!stopped)timer=setTimeout(poll,10000);
+    };
+    timer=setTimeout(poll,10000);
    }catch(e){status.textContent="Não foi possível concluir a demonstração. Recarregue a página para iniciar outro teste.";}
   });
  }catch(e){title.textContent="Oferta indisponível";status.textContent="Solicite um novo link ao vendedor.";}
