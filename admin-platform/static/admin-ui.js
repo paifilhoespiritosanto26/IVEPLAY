@@ -224,6 +224,28 @@ function showWalletPreview(w){
  dialog.append(f);document.body.append(dialog);
  dialog.addEventListener("close",()=>dialog.remove(),{once:true});dialog.dataset.walletPreview="true";dialog.showModal();
 }
+async function showWalletHistory(){
+ const g=generation;
+ const data=await api("/api/wallet/history");
+ if(g!==generation||!token)return;
+ if(data.mode!=="simulation"||!Array.isArray(data.entries))throw Error("Extrato indisponível.");
+ const dialog=element("dialog"),list=element("div");
+ dialog.dataset.walletPreview="true";
+ dialog.append(element("h2",role==="super_admin"?"Extrato de taxas do FUNDADOR":"Meu extrato de saques"),element("p","Últimos 100 registros simulados. Não representam dinheiro real."));
+ if(!data.entries.length)list.append(element("p","Nenhuma movimentação registrada."));
+ const states={pending:"Pendente",settled:"Concluído",failed:"Falhou — saldo devolvido"};
+ for(const row of data.entries){
+  const entry=element("div",undefined,"entry");
+  if(row.kind==="fee"&&role==="super_admin"){
+   entry.append(element("strong","Taxa recebida: "+money(row.amount_cents)));
+  }else if(row.kind==="withdrawal"&&role!=="super_admin"){
+   entry.append(element("strong","Saque: "+money(row.gross_cents)),element("p","Taxa: "+money(row.fee_cents)+" • Líquido: "+money(row.net_cents)),element("p",states[row.status]||"Estado desconhecido"));
+  }else continue;
+  entry.append(element("small",new Date(row.created_at*1000).toLocaleString("pt-BR")));list.append(entry);
+ }
+ const close=element("button","Fechar");close.type="button";close.onclick=()=>dialog.close();
+ dialog.append(list,close);document.body.append(dialog);dialog.addEventListener("close",()=>dialog.remove(),{once:true});dialog.showModal();
+}
 function clearWallet(){
  for(const dialog of document.querySelectorAll("dialog[data-wallet-preview]"))dialog.close();
  const section=$("walletSection");
@@ -242,6 +264,7 @@ async function loadWallet(){
   $("walletMetrics").replaceChildren(metric("Saldo disponível (simulado)",money(w.available_cents),"R$"),metric("Saldo reservado (simulado)",money(w.reserved_cents),"◷"));
   $("walletStatus").textContent="Ambiente de simulação. Nenhum valor representa dinheiro real. Saques indisponíveis.";
   $("walletMetrics").append(action("Simular saque",()=>showWalletPreview(w)));
+  $("walletMetrics").append(action("Extrato financeiro",showWalletHistory));
   section.hidden=false;
  }catch(e){if(g===generation){$("walletStatus").textContent="Carteira indisponível neste ambiente.";section.hidden=false;}}
 }
