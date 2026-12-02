@@ -194,6 +194,38 @@ def create_app(client):
                     raise ValueError("Client scope exceeds pilot limit")
             return rows
         return scoped_read(read)
+    @app.route("/api/clients/<client_id>/contact",methods=["GET","PUT"])
+    def client_contact(client_id):
+        identifier(client_id)
+        session=token()
+        t=int(time.time())
+        payload=body() if request.method=="PUT" else None
+        if payload is not None:
+            name=payload.get("name","")
+            whatsapp=payload.get("whatsapp","")
+            notes=payload.get("notes","")
+            if not isinstance(name,str) or len(name)>120 or not isinstance(notes,str) or len(notes)>2000 or not isinstance(whatsapp,str) or (whatsapp and not re.fullmatch(r"\+?[0-9]{10,15}",whatsapp)):
+                raise ValueError("Invalid contact")
+        @firestore.transactional
+        def apply(tx):
+            ident,actor=auth.session_actor(client,tx,session,t)
+            device=auth.ref(client,"installations",client_id).get(transaction=tx).to_dict()
+            # Contact records are private to the current direct seller.
+            if not device or device.get("owner_id")!=ident:
+                raise auth.AuthError("Forbidden")
+            doc=auth.ref(client,"client_contacts",client_id)
+            if payload is None:
+                row=doc.get(transaction=tx).to_dict() or {}
+                if row.get("owner_id")!=ident:
+                    row={}
+                return {k:row.get(k,"") for k in ("name","whatsapp","notes")}
+            row={"owner_id":ident,"name":name.strip(),"whatsapp":whatsapp,"notes":notes.strip(),"updated_at":t}
+            tx.set(doc,row)
+            tx.create(auth.ref(client,"audit_events",uuid.uuid4().hex),{"actor_id":ident,"action":"client.contact.update","target_id":client_id,"created_at":t})
+            return {k:row[k] for k in ("name","whatsapp","notes")}
+        response=jsonify(apply(client.transaction()))
+        response.headers["Cache-Control"]="no-store"
+        return response
     @app.get("/api/credits/history")
     def history():
         def read(tx,ident,actor):
