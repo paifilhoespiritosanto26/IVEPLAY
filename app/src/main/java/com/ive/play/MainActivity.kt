@@ -1024,6 +1024,7 @@ class MainActivity : Activity() {
     private class RedirectFailure(message: String): java.io.IOException(message)
 
     private fun openCatalogConnection(link: String, connectMs: Int, readMs: Int, agent: String): HttpURLConnection {
+        check(licenseValid()) { "Activation required" }
         var current = URL(link)
         val visited = mutableSetOf<String>()
         repeat(6) {
@@ -1267,7 +1268,6 @@ class MainActivity : Activity() {
             if (entry.description.isNotBlank()) preview.addView(text(entry.description,13f,false,muted))
             cell(preview,"⛶ TELA CHEIA") { play(entry) }
             channelGuide(entry,preview)
-            cell(preview,"ABRIR EM OUTRO PLAYER") { externalPlayer(entry) }
             cell(preview,if(entry.url in favorites) "★ Remover favorito" else "☆ Favoritar") {
                 if (!favorites.add(entry.url)) favorites.remove(entry.url)
                 getPreferences(MODE_PRIVATE).edit().putStringSet("favorites",favorites.toSet()).apply()
@@ -1624,24 +1624,6 @@ class MainActivity : Activity() {
                 }
             } catch (_: Exception) { runOnUiThread { if(guide.isAttachedToWindow && session == catalogSession && !isDestroyed) guide.text = "Programação indisponível no momento." } }
         }
-    }
-
-    private fun externalPlayer(entry: MediaEntry) {
-        if(blocked(entry)) { toast("Conteúdo bloqueado pelo controle parental"); return }
-        if (!validUrl(entry.url)) { toast("Selecione um conteúdo reproduzível"); return }
-        android.app.AlertDialog.Builder(this)
-            .setTitle("Reprodutor externo")
-            .setMessage("O aplicativo escolhido receberá o endereço do vídeo, que pode conter dados de acesso. Continue apenas com um reprodutor de confiança.")
-            .setNegativeButton("Cancelar",null)
-            .setPositiveButton("Continuar") { _,_ ->
-                try {
-                    val intent = android.content.Intent(android.content.Intent.ACTION_VIEW).apply {
-                        setDataAndType(android.net.Uri.parse(entry.url),"video/*")
-                    }
-                    startActivity(android.content.Intent.createChooser(intent,"Escolha o reprodutor"))
-                    player?.pause()
-                } catch (_: Exception) { toast("Nenhum reprodutor externo compatível encontrado") }
-            }.show()
     }
 
     private var fullScreenPlayback = false
