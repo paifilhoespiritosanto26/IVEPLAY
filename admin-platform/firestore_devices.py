@@ -357,3 +357,43 @@ def bind_verified_list_subject(client,ident,key,provider,subject):
             tx.create(binding,expected)
         return {"ok":True}
     return apply(client.transaction())
+
+
+def recover_verified_list_subject(client,product,provider,subject,new_key):
+    """Internal adapter only, after fresh independent provider authorization.
+
+    Never expose this function as an endpoint accepting a client-asserted
+    subject. A trusted provider must prove the customer's recovery entitlement.
+    """
+    validate_key(new_key)
+    if product not in APPS or not isinstance(provider,str) or not re.fullmatch(r"[a-z0-9_-]{1,64}",provider) or not isinstance(subject,str) or not re.fullmatch(r"[A-Za-z0-9_-]{32,128}",subject):
+        raise DeviceError("Recovery unavailable")
+    new_hash=digest(new_key)
+    @firestore.transactional
+    def apply(tx):
+        binding=ref(client,"verified_list_bindings",digest("v1:"+product+":"+provider+":"+subject)).get(transaction=tx).to_dict()
+        if not binding or binding.get("app")!=product:
+            raise DeviceError("Recovery unavailable")
+        ident=binding["id"]
+        doc=ref(client,"installations",ident)
+        row=doc.get(transaction=tx).to_dict()
+        if not row or row.get("app")!=product or row.get("owner_id")!=binding.get("owner_id") or row.get("blocked") or row.get("retired"):
+            raise DeviceError("Recovery unavailable")
+        new_ref=ref(client,"device_keys",digest(product+":"+new_hash))
+        new_index=new_ref.get(transaction=tx).to_dict()
+        if row.get("key_hash")==new_hash and new_index=={"id":ident}:
+            return {"id":ident,"mac":row["mac"],"app":product}
+        if new_index is not None:
+            raise DeviceError("Recovery unavailable")
+        old_ref=ref(client,"device_keys",digest(product+":"+row["key_hash"]))
+        old_index=old_ref.get(transaction=tx).to_dict()
+        mac_index=ref(client,"device_macs",digest(product+":"+row["mac"])).get(transaction=tx).to_dict()
+        if old_index!={"id":ident} or mac_index!={"id":ident}:
+            raise DeviceError("Recovery unavailable")
+        tx.set(old_ref,{"id":ident,"revoked":True})
+        tx.create(new_ref,{"id":ident})
+        tx.update(doc,{"key_hash":new_hash,"recovery_secret_hash":firestore.DELETE_FIELD,"last_recovery_hash":firestore.DELETE_FIELD})
+        tx.delete(ref(client,"device_claim_codes",ident))
+        tx.create(ref(client,"audit_events",uuid.uuid4().hex),{"actor_id":ident,"action":"client.verified_provider_recovery","target_id":ident,"created_at":int(time.time())})
+        return {"id":ident,"mac":row["mac"],"app":product}
+    return apply(client.transaction())
