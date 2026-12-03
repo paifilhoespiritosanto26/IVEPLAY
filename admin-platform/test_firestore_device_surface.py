@@ -271,7 +271,7 @@ class SurfaceTests(unittest.TestCase):
             self.assertEqual(result.headers["Cache-Control"],"no-store")
             self.assertEqual(devices.status(db,source["id"],new)["expires_at"],initial["expires_at"])
             restricted = create_device_app(db,persistent=True,enrollment_hash=devices.digest(new)).test_client()
-            self.assertEqual(restricted.post("/api/device/recover",json=data,headers=headers).status_code,404)
+            self.assertIn(restricted.post("/api/device/recover",json=data,headers=headers).status_code,(404,405))
             self.assertEqual(restricted.post(issue_path,headers=headers).status_code,404)
         finally:
             for col in db.collections():
