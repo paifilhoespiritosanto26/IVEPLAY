@@ -72,6 +72,11 @@ jobs:
           umask 077
           printf '%s' "$KEYSTORE_B64" | base64 --decode > "$RUNNER_TEMP/iveplay-pro.jks"
           echo "BASE64 decoded successfully."
+          if ! printf '%s  %s\n' 'cf626f0ea35278869284a4b11cd63b4a7641d67642f3df0ace73e4fa37154a20' "$RUNNER_TEMP/iveplay-pro.jks" | sha256sum --check --status; then
+            echo "::error::Decoded keystore differs from the original Termux file. Correct KEYSTORE_BASE64."
+            exit 1
+          fi
+          echo "Original keystore checksum verified."
           if ! keytool -list -keystore "$RUNNER_TEMP/iveplay-pro.jks" -storepass:env STORE_PASSWORD >/dev/null 2>&1; then
             echo "::error::Keystore cannot be opened. Verify the encoded file and KEYSTORE_PASSWORD."
             exit 1
