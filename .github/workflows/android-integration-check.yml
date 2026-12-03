@@ -77,6 +77,23 @@ jobs:
             exit 1
           fi
           echo "Original keystore checksum verified."
+          # Validate the expected generated password format without logging any secret.
+          if [[ ! "$STORE_PASSWORD" =~ ^[0-9a-f]{48}$ ]]; then
+            echo "::error::KEYSTORE_PASSWORD does not match the expected 48 lowercase hexadecimal characters. Check clipboard selection."
+            exit 1
+          fi
+          if [[ "$STORE_PASSWORD" != "$KEY_PASSWORD" ]]; then
+            echo "::error::The two signing password secrets do not match."
+            exit 1
+          fi
+          echo "Password format and equality verified."
+          printf '%s\n' "$STORE_PASSWORD" > "$RUNNER_TEMP/iveplay-password.txt"
+          if ! keytool -list -storetype JKS -keystore "$RUNNER_TEMP/iveplay-pro.jks" -storepass:file "$RUNNER_TEMP/iveplay-password.txt" >/dev/null 2>&1; then
+            echo "::error::Correctly formatted password does not unlock the verified JKS using file authentication."
+            exit 1
+          fi
+          rm -f "$RUNNER_TEMP/iveplay-password.txt"
+          echo "File-based authentication verified."
           if ! keytool -list -keystore "$RUNNER_TEMP/iveplay-pro.jks" -storepass:env STORE_PASSWORD >/dev/null 2>&1; then
             echo "::error::Keystore cannot be opened. Verify the encoded file and KEYSTORE_PASSWORD."
             exit 1
