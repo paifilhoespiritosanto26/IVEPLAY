@@ -62,3 +62,25 @@ class AdminStructureTests(unittest.TestCase):
     def test_literal_dom_references_exist(self):
         refs=set(re.findall(r'\$\("([^"]+)"\)',self.js))
         self.assertEqual(refs-set(self.markup.ids),set())
+
+    def test_internal_help_message_structure(self):
+        for ident in ("helpBubble", "helpWindow", "helpMessages", "helpForm",
+                      "helpQuestion", "helpClose", "founderHelpOpen"):
+            self.assertIn(ident, self.markup.ids)
+        self.assertEqual(self.markup.elements["helpBubble"]["aria-controls"], "helpWindow")
+        self.assertEqual(self.markup.elements["helpBubble"]["aria-expanded"], "false")
+        self.assertIn("hidden", self.markup.elements["helpWindow"])
+        self.assertEqual(self.markup.elements["helpMessages"]["role"], "log")
+        self.assertEqual(self.markup.elements["foguetinhoSection"]["data-roles"], FOUNDER)
+        self.assertNotIn("data-roles", self.markup.elements["helpBubble"])
+        html=(Path(__file__).resolve().parent/"static"/"admin.html").read_text(encoding="utf-8")
+        self.assertNotIn("chatgpt.com", html.lower())
+
+    def test_help_session_lifecycle_wiring(self):
+        # Static checks; actual interaction still requires browser testing.
+        self.assertIn("function reset(){closePanelHelp();", self.js)
+        self.assertIn("role=out.role;generation++;closePanelHelp();", self.js)
+        self.assertIn('$("helpMessages").replaceChildren()', self.js)
+        self.assertIn('else hidePanelHelp();', self.js)
+        self.assertIn('if(!token||!Object.hasOwn(titles,role)', self.js)
+        self.assertIn('helpGuides.filter(g=>!g.roles||g.roles.includes(role))', self.js)
