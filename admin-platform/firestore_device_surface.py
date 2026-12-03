@@ -1,0 +1,70 @@
+"""Restricted device-only HTTP surface for homologation design.
+
+Currently usable only with a disposable local emulator. No administrative,
+payment, referral, or production startup routes are exposed.
+"""
+import os
+from flask import Flask, request, jsonify
+from google.cloud import firestore
+import firestore_devices as devices
+from firestore_streaming_offer import device_offer
+
+def create_device_app(client):
+    if not os.environ.get("FIRESTORE_EMULATOR_HOST") or not client.project.startswith("demo-"):
+        raise RuntimeError("Disposable emulator required")
+    app = Flask(__name__, static_folder=None)
+    app.config["MAX_CONTENT_LENGTH"] = 4096
+
+    @app.after_request
+    def headers(response):
+        response.headers["Cache-Control"] = "no-store"
+        response.headers["X-Content-Type-Options"] = "nosniff"
+        response.headers["Referrer-Policy"] = "no-referrer"
+        return response
+
+    @app.errorhandler(devices.DeviceError)
+    @app.errorhandler(ValueError)
+    def invalid(_):
+        return jsonify(error="Invalid operation"), 400
+
+    def key():
+        value = request.headers.get("Authorization", "")
+        if not value.startswith("Bearer "):
+            raise devices.DeviceError("Missing credentials")
+        secret = value[7:]
+        devices.validate_key(secret)
+        return secret
+
+    @app.get("/health")
+    def health():
+        return jsonify(ok=True, mode="device-emulator")
+
+    @app.post("/api/device/register")
+    def register():
+        data = request.get_json(silent=True)
+        if not isinstance(data, dict) or set(data) != {"app", "device_key"}:
+            raise ValueError("Invalid registration")
+        return jsonify(devices.register(client, data["app"], data["device_key"])), 201
+
+    @app.get("/api/device/<ident>")
+    def status(ident):
+        return jsonify(devices.status(client, ident, key()))
+
+    @app.post("/api/device/<ident>/trial")
+    def trial(ident):
+        return jsonify(devices.trial(client, ident, key()))
+
+    @app.post("/api/device/<ident>/claim-code")
+    def claim_code(ident):
+        return jsonify(devices.claim_code(client, ident, key()))
+
+    @app.get("/api/device/<ident>/streaming-offer")
+    def offer(ident):
+        return jsonify(device_offer(client, ident, key()))
+
+    @app.get("/api/device/portal-config")
+    def portal():
+        # No external portal in the isolated device-only prototype.
+        return jsonify(portal_url="")
+
+    return app
