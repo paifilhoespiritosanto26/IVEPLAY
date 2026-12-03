@@ -65,6 +65,28 @@ class SurfaceTests(unittest.TestCase):
             doc.delete()
             db.close()
 
+    def test_private_enrollment_before_budget(self):
+        import hashlib
+        from unittest.mock import Mock
+        key = "a"*64
+        expected = hashlib.sha256(key.encode()).hexdigest()
+        db = Mock(project="demo-enrollment")
+        with patch("firestore_device_surface.PilotBudget") as local, patch("firestore_device_surface.PersistentPilotBudget") as persistent:
+            http = create_device_app(db,persistent=True,enrollment_hash=expected).test_client()
+            self.assertEqual(http.post("/api/device/register",json={"app":"premium","device_key":key}).status_code,403)
+            self.assertEqual(http.post("/api/device/register",json={"app":"pro","device_key":"b"*64}).status_code,403)
+            self.assertEqual(http.get("/api/device/id",headers={"Authorization":"Bearer "+"b"*64}).status_code,403)
+            local.return_value.reserve.assert_not_called()
+            persistent.return_value.reserve.assert_not_called()
+            db.collection.assert_not_called()
+            local.return_value.reserve.return_value = True
+            persistent.return_value.reserve.return_value = False
+            self.assertEqual(http.post("/api/device/register",json={"app":"pro","device_key":key}).status_code,429)
+            persistent.return_value.reserve.assert_called_once()
+            self.assertEqual(http.get("/health").status_code,200)
+        with self.assertRaises(RuntimeError):
+            create_device_app(db,enrollment_hash=expected)
+
     def test_device_only(self):
         db = firestore.Client(project="demo-surface-"+uuid.uuid4().hex[:10])
         try:

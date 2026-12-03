@@ -12,12 +12,18 @@ from firestore_device_limit import reserve
 from firestore_pilot_budget import PilotBudget
 from firestore_persistent_pilot_budget import PersistentPilotBudget, reserve_block
 
-def create_device_app(client, *, persistent=False):
+from firestore_private_enrollment import validate_enrollment_hash, enrolled_key, enrolled_registration
+
+def create_device_app(client, *, persistent=False, enrollment_hash=None):
     if not os.environ.get("FIRESTORE_EMULATOR_HOST") or not client.project.startswith("demo-"):
         raise RuntimeError("Disposable emulator required")
     app = Flask(__name__, static_folder=None)
     app.config["MAX_CONTENT_LENGTH"] = 4096
 
+    if enrollment_hash is not None:
+        enrollment_hash = validate_enrollment_hash(enrollment_hash)
+        if not persistent:
+            raise RuntimeError("Restricted enrollment requires persistent budget")
     budget = PilotBudget()
     persistent_budget = PersistentPilotBudget(lambda: reserve_block(client)) if persistent else None
     costs = {"register": 12, "status": 2, "trial": 12, "claim_code": 8, "offer": 6}
@@ -25,6 +31,14 @@ def create_device_app(client, *, persistent=False):
     @app.before_request
     def admission():
         cost = costs.get(request.endpoint)
+        if cost is not None and enrollment_hash is not None:
+            if request.endpoint == "register":
+                authorized = enrolled_registration(request.get_json(silent=True), enrollment_hash)
+            else:
+                header = request.headers.get("Authorization", "")
+                authorized = header.startswith("Bearer ") and enrolled_key(header[7:], enrollment_hash)
+            if not authorized:
+                return jsonify(error="Pilot enrollment required"), 403
         if cost is not None and (not budget.reserve(cost) or
                                  (persistent_budget is not None and not persistent_budget.reserve(cost))):
             response = jsonify(error="Pilot admission limit reached")
