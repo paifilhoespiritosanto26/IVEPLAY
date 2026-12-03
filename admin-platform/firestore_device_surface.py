@@ -37,7 +37,7 @@ def _build_device_app(client, *, persistent, enrollment_hash, private=False):
             raise RuntimeError("Restricted enrollment requires persistent budget")
     budget = PilotBudget()
     persistent_budget = PersistentPilotBudget(lambda: reserve_block(client)) if persistent else None
-    costs = {"register": 12, "status": 2, "trial": 12, "claim_code": 8, "offer": 6}
+    costs = {"register": 12, "status": 2, "trial": 12, "claim_code": 8, "offer": 6, "recovery_identity": 4}
 
     @app.before_request
     def admission():
@@ -117,6 +117,10 @@ def _build_device_app(client, *, persistent, enrollment_hash, private=False):
         if denied is not None:
             return denied
         return jsonify(devices.claim_code(client, ident, secret))
+
+    @app.get("/api/device/<ident>/recovery-identity")
+    def recovery_identity(ident):
+        return jsonify(devices.recovered_identity(client, ident, key()))
 
     @app.get("/api/device/<ident>/streaming-offer")
     def offer(ident):
