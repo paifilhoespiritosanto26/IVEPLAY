@@ -142,6 +142,17 @@ class SurfaceTests(unittest.TestCase):
             self.assertEqual(recovered["expires_at"],first["expires_at"])
             self.assertTrue(recovered["trial_used"])
             self.assertEqual(devices.register(db,"pro",new_key)["id"],source["id"])
+            http = create_device_app(db).test_client()
+            recovery_path = "/api/device/"+target["id"]+"/recovery-identity"
+            self.assertEqual(http.get(recovery_path).status_code,400)
+            self.assertEqual(http.get(recovery_path,headers={"Authorization":"Bearer "+old_key}).status_code,400)
+            self.assertEqual(http.get(recovery_path,headers={"Authorization":"Bearer "+secrets.token_hex(32)}).status_code,400)
+            response = http.get(recovery_path,headers={"Authorization":"Bearer "+new_key})
+            self.assertEqual(response.status_code,200)
+            self.assertEqual(response.json,{"id":source["id"],"mac":source["mac"],"app":"pro"})
+            self.assertEqual(response.headers["Cache-Control"],"no-store")
+            self.assertEqual(http.post("/api/clients/"+source["id"]+"/recover-installation").status_code,404)
+
             self.assertEqual(devices.status(db,source["id"],new_key)["expires_at"],first["expires_at"])
             with self.assertRaises(devices.DeviceError):
                 devices.status(db,source["id"],old_key)
