@@ -31,3 +31,8 @@ CRONOSPLAY permanece fora do escopo. A central Foguetinho usa guia local; IA ext
 - Projeto `iveplay`, banco `(default)`, plano Spark e conta dedicada com papel Leitor do Cloud Datastore conferidos nas telas fornecidas pelo fundador.
 - Publicação Render `dep-dc8d7629lscs73fseaqg` confirmada live. Leitura autenticada aprovada; existência do marcador de homologação, escrita, ativação e isolamento de dados ainda não comprovados.
 - Manter credencial somente no ambiente secreto. Revogar chaves antigas ou possivelmente expostas após identificar a chave válida. Não ampliar IAM nem habilitar ativação antes de confirmar uso exclusivo de teste e controles de quota.
+
+## Marcador de homologação validado — 2026-12-03
+- Captura fornecida pelo fundador às 07:04 BRT: `/health` retornou `firestore=guard_verified`, `ok=true`, `mode=hosting-probe`, `activation_ready=false`.
+- Render deploy `dep-dc8js0c9v7es739e4dc0` live; os quatro campos de `system/homologation_guard` foram validados pelo probe de leitura.
+- Testes automatizados do procedimento de escrita sintética aprovados (run 47070251703). Escrita real ainda não executada. A conta permanece somente leitura; confirmar isolamento e autorização de IAM antes de ampliar acesso. Não habilitar ativação pública.
