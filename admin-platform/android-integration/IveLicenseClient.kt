@@ -138,7 +138,27 @@ class IveLicenseClient(context: Context, private val base: String, private val p
         }
         return result
     }
-    fun status(): JSONObject = verifiedState(call("/api/device/" + id()))
+    @Synchronized fun status(): JSONObject {
+        val currentId = id()
+        try {
+            return verifiedState(call("/api/device/" + currentId))
+        } catch (e: LicenseHttpException) {
+            // Only an authenticated, server-approved recovery may replace the
+            // locally stored identity. Network and quota failures never do so.
+            if (e.status != 400 && e.status != 404) throw e
+            val recovered = try { call("/api/device/" + currentId + "/recovery-identity") }
+                catch (_: LicenseHttpException) { throw e }
+            val originalId = recovered.getString("id")
+            val originalMac = recovered.getString("mac")
+            require(originalId.matches(Regex("[a-f0-9]{32}")) && originalId != currentId)
+            require(originalMac.matches(Regex("02(?::[0-9A-F]{2}){5}")))
+            require(recovered.getString("app") == product)
+            val state = call("/api/device/" + originalId)
+            check(state.getString("mac") == originalMac && state.getString("app") == product)
+            check(prefs.edit().putString("id",originalId).putString("mac",originalMac).commit())
+            return verifiedState(state)
+        }
+    }
     fun startTrial(): JSONObject = verifiedState(call("/api/device/" + id() + "/trial","POST"))
     fun claimCode(): JSONObject = call("/api/device/" + id() + "/claim-code","POST")
     fun portalConfig(): JSONObject = call("/api/device/portal-config",authenticated=false)
