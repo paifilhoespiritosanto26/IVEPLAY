@@ -42,6 +42,29 @@ class SurfaceTests(unittest.TestCase):
             self.assertEqual(http.get("/health").status_code,200)
             db.collection.assert_not_called()
 
+    def test_persistent_budget_across_app_restarts(self):
+        from firestore_persistent_pilot_budget import reserve_block
+        db = firestore.Client(project="demo-persistent-"+uuid.uuid4().hex[:10])
+        doc = db.collection("system").document("private_pilot_budget_v1")
+        try:
+            # Missing budget must refuse admission rather than create a default.
+            http = create_device_app(db, persistent=True).test_client()
+            self.assertEqual(http.get("/api/device/id").status_code,429)
+            self.assertFalse(doc.get().exists)
+            doc.create({"enabled":True,"remaining":100})
+            first = create_device_app(db, persistent=True).test_client()
+            # Unauthenticated status request consumes admission but reaches validation.
+            self.assertEqual(first.get("/api/device/id").status_code,400)
+            self.assertEqual(doc.get().to_dict()["remaining"],0)
+            self.assertEqual(first.get("/api/device/id").status_code,400)
+            second = create_device_app(db, persistent=True).test_client()
+            self.assertEqual(second.get("/api/device/id").status_code,429)
+            self.assertEqual(second.get("/health").status_code,200)
+            self.assertEqual(reserve_block(db),0)
+        finally:
+            doc.delete()
+            db.close()
+
     def test_device_only(self):
         db = firestore.Client(project="demo-surface-"+uuid.uuid4().hex[:10])
         try:

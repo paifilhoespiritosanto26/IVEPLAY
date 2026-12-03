@@ -10,20 +10,23 @@ import firestore_devices as devices
 from firestore_streaming_offer import device_offer
 from firestore_device_limit import reserve
 from firestore_pilot_budget import PilotBudget
+from firestore_persistent_pilot_budget import PersistentPilotBudget, reserve_block
 
-def create_device_app(client):
+def create_device_app(client, *, persistent=False):
     if not os.environ.get("FIRESTORE_EMULATOR_HOST") or not client.project.startswith("demo-"):
         raise RuntimeError("Disposable emulator required")
     app = Flask(__name__, static_folder=None)
     app.config["MAX_CONTENT_LENGTH"] = 4096
 
     budget = PilotBudget()
+    persistent_budget = PersistentPilotBudget(lambda: reserve_block(client)) if persistent else None
     costs = {"register": 12, "status": 2, "trial": 12, "claim_code": 8, "offer": 6}
 
     @app.before_request
     def admission():
         cost = costs.get(request.endpoint)
-        if cost is not None and not budget.reserve(cost):
+        if cost is not None and (not budget.reserve(cost) or
+                                 (persistent_budget is not None and not persistent_budget.reserve(cost))):
             response = jsonify(error="Pilot admission limit reached")
             response.headers["Retry-After"] = "60"
             return response, 429
