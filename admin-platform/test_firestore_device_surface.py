@@ -279,6 +279,33 @@ class SurfaceTests(unittest.TestCase):
                     doc.delete()
             db.close()
 
+    def test_verified_list_binding_is_unique_and_requires_active_license(self):
+        import firestore_devices as devices
+        db = firestore.Client(project="demo-list-binding-"+uuid.uuid4().hex[:10])
+        try:
+            old, other = secrets.token_hex(32), secrets.token_hex(32)
+            first = devices.register(db,"pro",old)
+            second = devices.register(db,"pro",other)
+            subject = secrets.token_hex(32)
+            with self.assertRaises(devices.DeviceError):
+                devices.bind_verified_list_subject(db,first["id"],old,"provider_test",subject)
+            devices.trial(db,first["id"],old)
+            devices.trial(db,second["id"],other)
+            with self.assertRaises(devices.DeviceError):
+                devices.bind_verified_list_subject(db,first["id"],other,"provider_test",subject)
+            self.assertEqual(devices.bind_verified_list_subject(db,first["id"],old,"provider_test",subject),{"ok":True})
+            self.assertEqual(devices.bind_verified_list_subject(db,first["id"],old,"provider_test",subject),{"ok":True})
+            with self.assertRaises(devices.DeviceError):
+                devices.bind_verified_list_subject(db,second["id"],other,"provider_test",subject)
+            self.assertEqual(devices.bind_verified_list_subject(db,second["id"],other,"another_provider",subject),{"ok":True})
+            http = create_device_app(db).test_client()
+            self.assertIn(http.post("/api/device/"+first["id"]+"/verified-list-binding",json={"provider":"provider_test","subject":subject},headers={"Authorization":"Bearer "+old}).status_code,(404,405))
+        finally:
+            for col in db.collections():
+                for doc in col.list_documents():
+                    doc.delete()
+            db.close()
+
     def test_device_only(self):
         db = firestore.Client(project="demo-surface-"+uuid.uuid4().hex[:10])
         try:
