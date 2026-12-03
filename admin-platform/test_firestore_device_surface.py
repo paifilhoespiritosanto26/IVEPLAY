@@ -306,6 +306,50 @@ class SurfaceTests(unittest.TestCase):
                     doc.delete()
             db.close()
 
+    def test_verified_provider_recovery_preserves_license_and_rejects_collisions(self):
+        import firestore_devices as devices
+        db = firestore.Client(project="demo-provider-recovery-"+uuid.uuid4().hex[:10])
+        try:
+            old, new, occupied, another = [secrets.token_hex(32) for _ in range(4)]
+            source = devices.register(db,"pro",old)
+            devices.register(db,"pro",occupied)
+            initial = devices.trial(db,source["id"],old)
+            subject = secrets.token_hex(32)
+            devices.bind_verified_list_subject(db,source["id"],old,"provider_test",subject)
+            recovery_code = devices.issue_recovery_secret(db,source["id"],old)["recovery_code"]
+            for app, provider, proof, key in (
+                ("premium","provider_test",subject,new),
+                ("pro","wrong_provider",subject,new),
+                ("pro","provider_test",secrets.token_hex(32),new),
+                ("pro","provider_test",subject,occupied)):
+                with self.assertRaises(devices.DeviceError):
+                    devices.recover_verified_list_subject(db,app,provider,proof,key)
+            doc = db.collection("installations").document(source["id"])
+            before = doc.get().to_dict()
+            result = devices.recover_verified_list_subject(db,"pro","provider_test",subject,new)
+            self.assertEqual(result,{"id":source["id"],"mac":source["mac"],"app":"pro"})
+            self.assertEqual(devices.recover_verified_list_subject(db,"pro","provider_test",subject,new),result)
+            after = doc.get().to_dict()
+            for field in ("mac","owner_id","created_at","trial_started_at","expires_at","license_kind"):
+                self.assertEqual(after[field],before[field])
+            self.assertEqual(devices.status(db,source["id"],new)["expires_at"],initial["expires_at"])
+            with self.assertRaises(devices.DeviceError):
+                devices.redeem_recovery_secret(db,"pro",source["mac"],recovery_code,another)
+            with self.assertRaises(devices.DeviceError):
+                devices.register(db,"pro",old)
+            with self.assertRaises(devices.DeviceError):
+                devices.trial(db,source["id"],new)
+            doc.update({"blocked":True})
+            with self.assertRaises(devices.DeviceError):
+                devices.recover_verified_list_subject(db,"pro","provider_test",subject,another)
+            http = create_device_app(db).test_client()
+            self.assertIn(http.post("/api/device/recover-list",json={"app":"pro","provider":"provider_test","subject":subject},headers={"Authorization":"Bearer "+another}).status_code,(404,405))
+        finally:
+            for col in db.collections():
+                for doc in col.list_documents():
+                    doc.delete()
+            db.close()
+
     def test_device_only(self):
         db = firestore.Client(project="demo-surface-"+uuid.uuid4().hex[:10])
         try:
