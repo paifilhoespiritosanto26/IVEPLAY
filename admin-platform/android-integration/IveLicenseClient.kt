@@ -121,8 +121,18 @@ class IveLicenseClient(context: Context, private val base: String, private val p
             call(path + "/iptv-offer") // Compatibility with older panel deployments.
         }
     }
-    fun status(): JSONObject = call("/api/device/" + id())
-    fun startTrial(): JSONObject = call("/api/device/" + id() + "/trial","POST")
+    private fun verifiedState(result: JSONObject): JSONObject {
+        val expectedMac = prefs.getString("mac", null)
+        check(expectedMac != null && result.getString("mac") == expectedMac) {
+            "License response MAC mismatch"
+        }
+        check(result.getString("app") == product) {
+            "License response application mismatch"
+        }
+        return result
+    }
+    fun status(): JSONObject = verifiedState(call("/api/device/" + id()))
+    fun startTrial(): JSONObject = verifiedState(call("/api/device/" + id() + "/trial","POST"))
     fun claimCode(): JSONObject = call("/api/device/" + id() + "/claim-code","POST")
     fun portalConfig(): JSONObject = call("/api/device/portal-config",authenticated=false)
 }
