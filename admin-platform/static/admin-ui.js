@@ -567,29 +567,44 @@ const helpGuides=[
  {label:"Criar revendedores",words:/revend|painel|ultra|master/,roles:["super_admin","chef_master","ultra_master"],answer:"Abra Revendedores para cadastrar um painel do nível permitido pela sua conta. Selecione o tipo, informe os dados e a validade e confirme. Cada revendedor administra somente a rede permitida."},
  {label:"Senha e segurança",words:/senha|seguran|sess[aã]o|acesso/,answer:"Em Configurações, procure Segurança da conta. Use Alterar senha ou Encerrar todas as sessões quando necessário. Não compartilhe senhas, códigos ou chaves com terceiros."}
 ];
-function closePanelHelp(){
+function hidePanelHelp(){
  const w=$("helpWindow");if(!w)return;
  w.hidden=true;$("helpBubble").setAttribute("aria-expanded","false");
- $("helpQuestion").value="";$("helpAnswer").textContent="";$("helpTopics").replaceChildren();
+}
+function closePanelHelp(){
+ hidePanelHelp();
+ $("helpQuestion").value="";$("helpMessages").replaceChildren();$("helpTopics").replaceChildren();$("helpRole").textContent="";
 }
 function permittedHelp(){return helpGuides.filter(g=>!g.roles||g.roles.includes(role));}
+function appendHelpMessage(value,kind){
+ const m=element("div",value,"helpMessage "+kind);
+ $("helpMessages").append(m);
+ while($("helpMessages").childElementCount>100)$("helpMessages").firstElementChild.remove();
+ $("helpMessages").scrollTop=$("helpMessages").scrollHeight;
+}
+function sendHelpQuestion(question,guide){
+ if(!token||!Object.hasOwn(titles,role)||!question.trim())return;
+ appendHelpMessage(question,"helpUser");
+ const match=guide||permittedHelp().find(g=>g.words.test(question));
+ appendHelpMessage(match?match.answer:"Ainda não tenho uma orientação específica sobre essa dúvida. Selecione um assunto ou consulte seu revendedor responsável.","helpAssistant");
+}
 function openPanelHelp(){
  if(!token||!Object.hasOwn(titles,role))return;
- const w=$("helpWindow");if(!w.hidden){closePanelHelp();return;}
+ const w=$("helpWindow");if(!w.hidden)return;
+ $("helpRole").textContent=titles[role]+" — guia de uso";
+ if(!$("helpMessages").childElementCount)appendHelpMessage("Olá! 🚀 Em que posso ajudar com seu painel?","helpAssistant");
+ $("helpTopics").replaceChildren();
  for(const guide of permittedHelp()){
   const b=element("button",guide.label);b.type="button";
-  b.onclick=()=>{$("helpAnswer").textContent=guide.answer;};
+  b.onclick=()=>sendHelpQuestion(guide.label,guide);
   $("helpTopics").append(b);
  }
- w.hidden=false;$("helpBubble").setAttribute("aria-expanded","true");$("helpClose").focus();
+ w.hidden=false;$("helpBubble").setAttribute("aria-expanded","true");$("helpQuestion").focus();
 }
-$("helpBubble").addEventListener("click",openPanelHelp);
-$("helpClose").addEventListener("click",()=>{closePanelHelp();$("helpBubble").focus();});
+$("helpBubble").addEventListener("click",()=>{if($("helpWindow").hidden)openPanelHelp();else hidePanelHelp();});
+$("founderHelpOpen").addEventListener("click",()=>{if(role==="super_admin")openPanelHelp();});
+$("helpClose").addEventListener("click",()=>{hidePanelHelp();$("helpBubble").focus();});
 $("helpForm").addEventListener("submit",e=>{
- e.preventDefault();if(!token)return;
- const q=$("helpQuestion").value.trim();
- const guide=permittedHelp().find(g=>g.words.test(q));
- $("helpAnswer").textContent=guide?guide.answer:"Não encontrei uma orientação específica. Escolha um assunto acima ou fale com seu revendedor responsável.";
- $("helpQuestion").value="";
+ e.preventDefault();sendHelpQuestion($("helpQuestion").value.trim());$("helpQuestion").value="";
 });
-document.addEventListener("keydown",e=>{if(e.key==="Escape"&&!$("helpWindow").hidden){closePanelHelp();$("helpBubble").focus();}});
+document.addEventListener("keydown",e=>{if(e.key==="Escape"&&!$("helpWindow").hidden){hidePanelHelp();$("helpBubble").focus();}});
