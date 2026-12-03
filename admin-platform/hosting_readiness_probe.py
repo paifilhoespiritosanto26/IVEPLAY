@@ -1,4 +1,4 @@
-"""Hosting and one-time read-only Firestore connectivity probe; no activation."""
+"""Hosting and guarded Firestore connectivity and optional synthetic write probe; no activation."""
 import os
 from flask import Flask, jsonify
 app = Flask(__name__, static_folder=None)
@@ -31,6 +31,12 @@ def check_firestore():
         expected = {"purpose":"iveplay-homologation","project":"iveplay","database":"(default)","synthetic_data_only":True}
         if data != expected or data.get("synthetic_data_only") is not True:
             return "guard_invalid"
+        if os.environ.get("IVEPLAY_HOMOLOGATION_WRITE_TEST") == "yes":
+            from firestore_homologation_write_check import check_write
+            stage = "synthetic_write"
+            if not check_write(client):
+                return "write_check_failed"
+            return "write_read_cleanup_verified"
         return "guard_verified"
     except FileNotFoundError:
         return "credential_file_missing"
