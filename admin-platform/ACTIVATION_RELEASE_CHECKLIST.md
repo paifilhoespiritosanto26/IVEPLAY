@@ -25,3 +25,9 @@ CRONOSPLAY permanece fora do escopo. A central Foguetinho usa guia local; IA ext
 - Antes de habilitar qualquer rota, verificar projeto e banco explícitos, ausência de emulador e marcador de ambiente de homologação criado por administrador autorizado.
 - Limites de escrita e leitura devem considerar todas as origens e o polling Android; não confiar em cabeçalhos de proxy enviados pelo cliente. Não habilitar tráfego público sem proteção de quota.
 - Manter o probe atual até aprovação do banco e do controle de quotas; o workflow de APK deve continuar rejeitando `mode=hosting-probe`.
+
+## Conexão real confirmada — 2026-12-03
+- Evidência do fundador: captura de `/health` às 05:46 BRT com `ok=true`, `firestore=read_verified`, `mode=hosting-probe`, `activation_ready=false`.
+- Projeto `iveplay`, banco `(default)`, plano Spark e conta dedicada com papel Leitor do Cloud Datastore conferidos nas telas fornecidas pelo fundador.
+- Publicação Render `dep-dc8d7629lscs73fseaqg` confirmada live. Leitura autenticada aprovada; existência do marcador de homologação, escrita, ativação e isolamento de dados ainda não comprovados.
+- Manter credencial somente no ambiente secreto. Revogar chaves antigas ou possivelmente expostas após identificar a chave válida. Não ampliar IAM nem habilitar ativação antes de confirmar uso exclusivo de teste e controles de quota.
