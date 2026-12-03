@@ -226,3 +226,21 @@ def recover_installation(client,token,source_id,target_mac,code):
         tx.create(ref(client,"audit_events",uuid.uuid4().hex),{"actor_id":actor_id,"action":"client.license_recovery","target_id":source_id,"temporary_id":target_id,"created_at":t})
         return {"id":source_id,"mac":source["mac"],"expires_at":source.get("expires_at"),"trial_used":source.get("trial_started_at") is not None}
     return apply(client.transaction())
+
+
+def recovered_identity(client,ident,key):
+    """Return an original identity only for the key bound by a completed recovery."""
+    validate_key(key)
+    if not isinstance(ident,str) or not re.fullmatch(r"[0-9a-f]{32}",ident):
+        raise DeviceError("Invalid recovery identity")
+    @firestore.transactional
+    def apply(tx):
+        temporary=ref(client,"installations",ident).get(transaction=tx).to_dict()
+        if not temporary or temporary.get("retired") is not True or not temporary.get("recovered_to"):
+            raise DeviceError("Recovery unavailable")
+        original_id=temporary["recovered_to"]
+        _,original=authenticated_device(client,tx,original_id,key)
+        if original.get("blocked") or original.get("app")!=temporary.get("app"):
+            raise DeviceError("Recovery unavailable")
+        return {"id":original_id,"mac":original["mac"],"app":original["app"]}
+    return apply(client.transaction())
