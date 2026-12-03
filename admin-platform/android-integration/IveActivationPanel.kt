@@ -22,7 +22,7 @@ import java.net.URI
 
 /** Presentation only. Host must dispatch network actions on a worker and enforce license state. */
 class IveActivationPanel(context: Context, private val accent: Int,
-    onRefresh: () -> Unit, onTrial: () -> Unit, onPair: () -> Unit, onPortal: (String) -> Unit
+    onRefresh: () -> Unit, onTrial: () -> Unit, onPair: () -> Unit, private val onPortal: (String) -> Unit
 ) : LinearLayout(context) {
     private fun dp(n: Int) = (n * resources.displayMetrics.density).toInt()
     private fun label(value: String, size: Float) = TextView(context).apply {
