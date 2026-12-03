@@ -180,7 +180,6 @@ class IveActivationController(
             var foundAddress: String? = null
             var priceCents: Int? = null
             var listTrialState: String? = null
-            val started = android.os.SystemClock.elapsedRealtime()
             var deadline = 0L
             var allowed = false
             var trialAvailable = false
@@ -204,6 +203,7 @@ class IveActivationController(
                     }
                     return@execute
                 }
+                val started = android.os.SystemClock.elapsedRealtime()
                 val state = if (trial) client.startTrial() else client.status()
                 foundMac = state.getString("mac").takeIf { it.matches(Regex("02(?::[0-9A-F]{2}){5}")) }
                 val blocked = state.getBoolean("blocked")
