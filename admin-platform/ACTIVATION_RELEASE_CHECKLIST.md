@@ -36,3 +36,7 @@ CRONOSPLAY permanece fora do escopo. A central Foguetinho usa guia local; IA ext
 - Captura fornecida pelo fundador às 07:04 BRT: `/health` retornou `firestore=guard_verified`, `ok=true`, `mode=hosting-probe`, `activation_ready=false`.
 - Render deploy `dep-dc8js0c9v7es739e4dc0` live; os quatro campos de `system/homologation_guard` foram validados pelo probe de leitura.
 - Testes automatizados do procedimento de escrita sintética aprovados (run 47070251703). Escrita real ainda não executada. A conta permanece somente leitura; confirmar isolamento e autorização de IAM antes de ampliar acesso. Não habilitar ativação pública.
+
+## Escrita sintética real validada — 2026-12-03
+- Captura do fundador às 07:26 BRT: `/health` retornou `firestore=write_read_cleanup_verified`, `ok=true`, `mode=hosting-probe`, `activation_ready=false`.
+- Deploy `dep-dc8k6smi0phs73cv3evg` live. Criação, leitura e exclusão do registro sintético confirmadas. Desabilitar execução de escrita no startup após teste. Ativação pública continua desabilitada; faltam controles de quota, integração do painel e teste de APK.
