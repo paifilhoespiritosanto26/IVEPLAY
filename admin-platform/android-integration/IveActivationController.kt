@@ -93,7 +93,14 @@ class IveActivationController(
                 if (closed || activity.isFinishing || activity.isDestroyed) return@runOnUiThread
                 busy = false
                 Toast.makeText(activity,if (ok) "Identificação recuperada. Verificando licença." else "Recuperação indisponível. Confira os dados ou procure seu revendedor.",Toast.LENGTH_LONG).show()
-                submit(false)
+                if (ok || client.hasLocalIdentity()) {
+                    submit(false)
+                } else {
+                    // An unsuccessful recovery must not consume the opportunity
+                    // to retry by registering a fresh identity automatically.
+                    panel.render(null,"Recuperação indisponível. Tente novamente ou consulte a ativação para novo cadastro.",null,false,false)
+                    panel.enableRecovery(recoveryAllowed,false)
+                }
             }
         }
     }
