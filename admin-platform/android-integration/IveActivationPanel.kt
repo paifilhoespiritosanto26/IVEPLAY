@@ -15,7 +15,7 @@ import java.net.URI
 
 /** Presentation only. Host must dispatch network actions on a worker and enforce license state. */
 class IveActivationPanel(context: Context, private val accent: Int,
-    onRefresh: () -> Unit, onTrial: () -> Unit, onPortal: (String) -> Unit
+    onRefresh: () -> Unit, onTrial: () -> Unit, onPair: () -> Unit, onPortal: (String) -> Unit
 ) : LinearLayout(context) {
     private fun dp(n: Int) = (n * resources.displayMetrics.density).toInt()
     private fun label(value: String, size: Float) = TextView(context).apply {
@@ -60,6 +60,8 @@ class IveActivationPanel(context: Context, private val accent: Int,
     private val portalButton = action("Acessar") { portalUrl?.let(onPortal) }
     private val trialButton = action("Teste gratuito por 3 dias", onTrial)
     private val refreshButton = action("Consultar ativação", onRefresh)
+    private val pairButton = action("Gerar código de vinculação", onPair).apply { isEnabled=false }
+    fun enablePairing(enabled: Boolean) { pairButton.isEnabled = enabled }
     private val listOffer = LinearLayout(context).apply {
         orientation = VERTICAL
         visibility = View.GONE
@@ -118,6 +120,7 @@ class IveActivationPanel(context: Context, private val accent: Int,
         tile(left,trialButton)
         tile(left,stateLabel)
         tile(left,refreshButton)
+        tile(right,pairButton)
         listOffer.addView(label("Lista de canais",15f).apply { setTextColor(accent) })
         listOffer.addView(subscribeButton)
         listOffer.addView(channelTrialButton)
