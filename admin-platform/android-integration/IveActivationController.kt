@@ -22,6 +22,7 @@ class IveActivationController(
     private var address: String? = null
     private var pairingAllowed = false
     private var recoveryAllowed = false
+    @Volatile private var registrationRequested = false
     val panel = IveActivationPanel(activity, accent,
         onRefresh = { refresh() },
         onTrial = { submit(true) },
@@ -183,6 +184,19 @@ class IveActivationController(
             var canRecover = false
             var message = "Não foi possível verificar a ativação. Consulte novamente."
             try {
+                // Offer recovery before a fresh registration, only on a capable server.
+                if (!trial && !client.hasLocalIdentity() && !registrationRequested && client.recoveryAvailable()) {
+                    activity.runOnUiThread {
+                        if (closed || activity.isFinishing || activity.isDestroyed) return@runOnUiThread
+                        busy = false
+                        pendingEntry = null
+                        recoveryAllowed = true
+                        registrationRequested = true
+                        panel.render(null, "Já possui licença? Recupere seu acesso. Novo cliente? Consulte a ativação.", null, false, false)
+                        panel.enableRecovery(true, false)
+                    }
+                    return@execute
+                }
                 val state = if (trial) client.startTrial() else client.status()
                 foundMac = state.getString("mac").takeIf { it.matches(Regex("02(?::[0-9A-F]{2}){5}")) }
                 val blocked = state.getBoolean("blocked")
