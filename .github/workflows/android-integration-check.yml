@@ -56,8 +56,29 @@ jobs:
                   if error.code != 404:
                       raise
           PY
+      - name: Prepare permanent PRO signing key
+        if: github.event_name == 'push' && github.ref == 'refs/heads/iveplay-pro-ativacao-piloto'
+        env:
+          KEYSTORE_B64: ${{ secrets.IVEPLAY_PRO_KEYSTORE_B64 }}
+          STORE_PASSWORD: ${{ secrets.IVEPLAY_PRO_STORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.IVEPLAY_PRO_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.IVEPLAY_PRO_KEY_PASSWORD }}
+        run: |
+          set -eu
+          if [ -z "$KEYSTORE_B64" ] || [ -z "$STORE_PASSWORD" ] || [ -z "$KEY_ALIAS" ] || [ -z "$KEY_PASSWORD" ]; then
+            echo "Permanent PRO signing is not configured; refusing distributable APK."
+            exit 1
+          fi
+          umask 077
+          printf '%s' "$KEYSTORE_B64" | base64 --decode > "$RUNNER_TEMP/iveplay-pro.jks"
+          keytool -list -keystore "$RUNNER_TEMP/iveplay-pro.jks" -storepass:env STORE_PASSWORD -alias "$KEY_ALIAS" >/dev/null
+          printf 'IVEPLAY_SIGNING_FILE=%s\n' "$RUNNER_TEMP/iveplay-pro.jks" >> "$GITHUB_ENV"
       - name: Assemble identification APK only
         if: github.event_name == 'push' && github.ref == 'refs/heads/iveplay-pro-ativacao-piloto'
+        env:
+          IVEPLAY_SIGNING_STORE_PASSWORD: ${{ secrets.IVEPLAY_PRO_STORE_PASSWORD }}
+          IVEPLAY_SIGNING_ALIAS: ${{ secrets.IVEPLAY_PRO_KEY_ALIAS }}
+          IVEPLAY_SIGNING_KEY_PASSWORD: ${{ secrets.IVEPLAY_PRO_KEY_PASSWORD }}
         run: |
           gradle :app:assembleDebug --no-daemon -PiveLicensePilotUrl=https://iveplay-activation-homologacao.onrender.com
           mkdir -p identification-output
