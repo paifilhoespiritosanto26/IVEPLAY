@@ -89,6 +89,8 @@ class IveActivationController(
             var allowed = false
             var trialAvailable = false
             var trialExpired = false
+            var paidExpired = false
+            var otherExpired = false
             var canPair = false
             var message = "Não foi possível verificar a ativação. Consulte novamente."
             try {
@@ -101,11 +103,18 @@ class IveActivationController(
                     state.getLong("server_time"), started)
                 allowed = deadline > android.os.SystemClock.elapsedRealtime()
                 trialAvailable = foundMac != null && !blocked && !allowed && state.getBoolean("trial_available")
-                trialExpired = foundMac != null && !blocked && !state.getBoolean("active") && state.optBoolean("trial_used",false)
+                val expired = foundMac != null && !blocked && !state.getBoolean("active") &&
+                    !state.isNull("expires_at") && state.getLong("expires_at") <= state.getLong("server_time")
+                val kind = state.optString("license_kind", "unknown")
+                trialExpired = expired && kind == "trial"
+                paidExpired = expired && kind == "paid"
+                otherExpired = expired && !trialExpired && !paidExpired
                 message = when {
                     blocked -> "Licença bloqueada. Procure seu revendedor."
                     allowed -> "Licença ativa"
                     trialExpired -> "Teste do aplicativo encerrado. Ative o aplicativo; sua lista tem validade independente."
+                    paidExpired -> "Licença do aplicativo vencida. Renove a licença."
+                    otherExpired -> "Licença do aplicativo encerrada. Consulte a ativação."
                     else -> "Ativação necessária"
                 }
                 if (!blocked) try {
@@ -143,12 +152,13 @@ class IveActivationController(
                 pendingEntry = null
                 if (entry != null) {
                     if (allowed) { entry(); return@runOnUiThread }
-                    if (!trialExpired) Toast.makeText(activity,message,Toast.LENGTH_LONG).show()
+                    if (!trialExpired && !paidExpired && !otherExpired) Toast.makeText(activity,message,Toast.LENGTH_LONG).show()
                 }
                 // Only verified server status can trigger this notice, never a network failure.
-                if (trialExpired && (!expiryNoticeShown || entry != null)) {
+                if ((trialExpired || paidExpired || otherExpired) && (!expiryNoticeShown || entry != null)) {
                     expiryNoticeShown = true
-                    panel.showTrialEnded()
+                    if (trialExpired) panel.showTrialEnded()
+                    else panel.showLicenseEnded(paidExpired)
                 } else if (allowed) {
                     expiryNoticeShown = false
                 }

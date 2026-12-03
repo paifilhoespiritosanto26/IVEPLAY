@@ -152,11 +152,13 @@ class IveActivationPanel(context: Context, private val accent: Int,
         if (trialAlreadyUsed) showTrialEnded()
         else onTrial()
     }
-    fun showTrialEnded() {
+    fun showTrialEnded() = showExpiration(true, false)
+    fun showLicenseEnded(paid: Boolean) = showExpiration(false, paid)
+    private fun showExpiration(trial: Boolean, paid: Boolean) {
         val dialog = android.app.AlertDialog.Builder(context)
-            .setTitle("Teste do aplicativo encerrado")
-            .setMessage("Seu período gratuito de 3 dias do aplicativo terminou.\n\nIsso não significa que sua lista de canais esteja vencida ou com problemas.\n\nAtive a licença do aplicativo para continuar utilizando sua lista normalmente.")
-            .setPositiveButton("Ativar aplicativo") { _, _ ->
+            .setTitle(if (trial) "Teste do aplicativo encerrado" else "Licença do aplicativo encerrada")
+            .setMessage((if (trial) "Seu período gratuito de 3 dias do aplicativo terminou." else if (paid) "A validade da sua assinatura do aplicativo terminou." else "A licença do aplicativo não está mais ativa.") + "\n\nIsso não significa que sua lista de canais esteja vencida ou com problemas.\n\n" + (if (paid) "Renove a licença do aplicativo para continuar utilizando sua lista normalmente." else "Ative a licença do aplicativo para continuar utilizando sua lista normalmente."))
+            .setPositiveButton(if (paid) "Renovar aplicativo" else "Ativar aplicativo") { _, _ ->
                 val url = portalUrl
                 if (url != null) onPortal(url)
                 else android.widget.Toast.makeText(context,"Portal de ativação ainda indisponível. Procure seu revendedor.",android.widget.Toast.LENGTH_LONG).show()
