@@ -29,6 +29,35 @@ class ApiTests(unittest.TestCase):
         r=self.call("POST","/api/panels",token,{"username":name,"password":"test-password-123456","role":role,"days":365})
         self.assertEqual(r.status_code,201)
         return r.json["id"],self.login(name,"test-password-123456")
+    def test_android_license_contract_all_products(self):
+        for product in ("original","pro","premium","ultra_hd"):
+            with self.subTest(product=product):
+                key=secrets.token_hex(32)
+                registration={"app":product,"device_key":key}
+                r=self.call("POST","/api/device/register",data=registration)
+                self.assertEqual(r.status_code,201)
+                ident,mac=r.json["id"],r.json["mac"]
+                self.assertRegex(mac,r"^02(?::[0-9A-F]{2}){5}$")
+                self.assertEqual(self.call("POST","/api/device/register",data=registration).json["id"],ident)
+                path="/api/device/"+ident
+                self.assertNotEqual(self.call("GET",path,secrets.token_hex(32)).status_code,200)
+                fresh=self.call("GET",path,key)
+                self.assertEqual(fresh.status_code,200)
+                self.assertEqual(fresh.json["app"],product)
+                self.assertEqual(fresh.json["mac"],mac)
+                self.assertFalse(fresh.json["active"])
+                self.assertIsNone(fresh.json["expires_at"])
+                self.assertTrue(fresh.json["trial_available"])
+                trial=self.call("POST",path+"/trial",key)
+                self.assertEqual(trial.status_code,200)
+                self.assertTrue(trial.json["active"])
+                self.assertEqual(trial.json["expires_at"]-trial.json["server_time"],3*86400)
+                self.assertNotEqual(self.call("POST",path+"/trial",key).status_code,200)
+                self.assertEqual(self.call("PATCH","/api/clients/"+ident,self.chef,{"blocked":True}).status_code,200)
+                blocked=self.call("GET",path,key).json
+                self.assertTrue(blocked["blocked"])
+                self.assertFalse(blocked["active"])
+
     def test_support_history_isolation(self):
         path="/api/support/history"
         _,first=self.panel(self.chef,"support-first","master_revenda")
