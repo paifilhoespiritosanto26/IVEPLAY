@@ -204,6 +204,17 @@ class SurfaceTests(unittest.TestCase):
                     doc.delete()
             db.close()
 
+    def test_license_kind_distinguishes_trial_paid_and_unknown(self):
+        import firestore_devices as devices
+        t = 1700000000
+        base = {"mac":"02:00:00:00:00:01","app":"pro","blocked":False,"trial_started_at":t-3*86400,"expires_at":t}
+        self.assertEqual(devices.state(base,t)["license_kind"],"trial")
+        self.assertEqual(devices.state({**base,"license_kind":"paid"},t)["license_kind"],"paid")
+        self.assertEqual(devices.state({**base,"expires_at":t-1},t)["license_kind"],"unknown")
+        self.assertFalse(devices.state(base,t)["active"])
+        self.assertFalse(devices.state(base,t)["trial_available"])
+        self.assertTrue(devices.state({**base,"blocked":True,"expires_at":t+100},t)["blocked"])
+
     def test_device_only(self):
         db = firestore.Client(project="demo-surface-"+uuid.uuid4().hex[:10])
         try:
