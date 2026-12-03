@@ -559,19 +559,21 @@ form("iptvSupplierForm",async(d)=>{
 });
 
 const helpGuides=[
- {label:"Vincular cliente / MAC",words:/mac|vincul|ativ|renov|venc|bloque/,answer:"Em Clientes / MAC, selecione o aplicativo, informe o MAC virtual e o código de vinculação do cliente e toque em Vincular cliente. Consulte os registros para verificar a validade e as ações disponíveis. Confirme o pagamento antes de ativar ou renovar."},
- {label:"Baixar aplicativos",words:/baix|download|aplicativo|apk|instal/,answer:"Abra Central de aplicativos. Os aplicativos publicados pelo fundador exibem os links de download e os códigos Downloader quando cadastrados. Compartilhe somente esses links oficiais."},
- {label:"Créditos",words:/cr[eé]dit|saldo/,answer:"Veja seu saldo na Visão geral e os registros no Histórico de créditos. Para adquirir créditos, procure seu revendedor responsável. As operações disponíveis dependem do seu tipo de painel."},
+ {topic:"mac",label:"Vincular cliente / MAC",words:/mac|vincul|ativ|renov|venc|bloque/,answer:"Em Clientes / MAC, selecione o aplicativo, informe o MAC virtual e o código de vinculação do cliente e toque em Vincular cliente. Consulte os registros para verificar a validade e as ações disponíveis. Confirme o pagamento antes de ativar ou renovar."},
+ {topic:"apps",label:"Baixar aplicativos",words:/baix|download|aplicativo|apk|instal/,answer:"Abra Central de aplicativos. Os aplicativos publicados pelo fundador exibem os links de download e os códigos Downloader quando cadastrados. Compartilhe somente esses links oficiais."},
+ {topic:"creditos",label:"Créditos",words:/cr[eé]dit|saldo/,answer:"Veja seu saldo na Visão geral e os registros no Histórico de créditos. Para adquirir créditos, procure seu revendedor responsável. As operações disponíveis dependem do seu tipo de painel."},
  {label:"Vendas e PIX",words:/pix|pagamento|vend|pre[cç]o|assinatura/,answer:"Em Minha central de vendas, configure a oferta de ativação e a chave PIX de recebimento. A confirmação automática de pagamento ainda está indisponível; não trate registros simulados como dinheiro real."},
  {label:"Listas de streaming",words:/lista|streaming|fornecedor|http|xtream/,answer:"Em Configurações, habilite a oferta de listas de streaming, informe o valor e cadastre o nome do fornecedor autorizado. A emissão automática ainda depende de integração validada. O cliente precisa de MAC ativo para usar as versões integradas."},
- {label:"Criar revendedores",words:/revend|painel|ultra|master/,roles:["super_admin","chef_master","ultra_master"],answer:"Abra Revendedores para cadastrar um painel do nível permitido pela sua conta. Selecione o tipo, informe os dados e a validade e confirme. Cada revendedor administra somente a rede permitida."},
- {label:"Senha e segurança",words:/senha|seguran|sess[aã]o|acesso/,answer:"Em Configurações, procure Segurança da conta. Use Alterar senha ou Encerrar todas as sessões quando necessário. Não compartilhe senhas, códigos ou chaves com terceiros."}
+ {topic:"revendas",label:"Criar revendedores",words:/revend|painel|ultra|master/,roles:["super_admin","chef_master","ultra_master"],answer:"Abra Revendedores para cadastrar um painel do nível permitido pela sua conta. Selecione o tipo, informe os dados e a validade e confirme. Cada revendedor administra somente a rede permitida."},
+ {topic:"seguranca",label:"Senha e segurança",words:/senha|seguran|sess[aã]o|acesso/,answer:"Em Configurações, procure Segurança da conta. Use Alterar senha ou Encerrar todas as sessões quando necessário. Não compartilhe senhas, códigos ou chaves com terceiros."}
 ];
 function hidePanelHelp(){
  const w=$("helpWindow");if(!w)return;
  w.hidden=true;$("helpBubble").setAttribute("aria-expanded","false");
 }
+let helpHistoryReady=false,helpHistoryBusy=false;
 function closePanelHelp(){
+ helpHistoryReady=false;helpHistoryBusy=false;$("helpHistoryStatus").textContent="Histórico desta sessão.";
  hidePanelHelp();
  $("helpQuestion").value="";$("helpMessages").replaceChildren();$("helpTopics").replaceChildren();$("helpRole").textContent="";
 }
@@ -582,17 +584,42 @@ function appendHelpMessage(value,kind){
  while($("helpMessages").childElementCount>100)$("helpMessages").firstElementChild.remove();
  $("helpMessages").scrollTop=$("helpMessages").scrollHeight;
 }
+async function supportHistoryRequest(method,topic){
+ const g=generation,session=token;
+ if(!session||helpHistoryBusy)return;
+ helpHistoryBusy=true;
+ try{
+  const response=await fetch("/api/support/history",{method,cache:"no-store",headers:{Authorization:"Bearer "+session,...(topic?{"Content-Type":"application/json"}:{})},...(topic?{body:JSON.stringify({topic})}:{})});
+  if(g!==generation||session!==token)return;
+  if(!response.ok)throw Error("Histórico indisponível");
+  const result=await response.json();
+  if(g!==generation||session!==token)return;
+  if(!Array.isArray(result.messages)||result.messages.length>40||result.messages.some(m=>!m||typeof m.topic!=="string"||typeof m.answer!=="string"||m.answer.length>1000))throw Error("Histórico inválido");
+  helpHistoryReady=true;
+  $("helpHistoryStatus").textContent="Histórico de assuntos disponível. Perguntas livres ficam apenas nesta sessão.";
+  if(method==="GET"&&$("helpMessages").childElementCount===1){
+   for(const m of result.messages){
+    const guide=permittedHelp().find(x=>x.topic===m.topic);
+    if(guide){appendHelpMessage(guide.label,"helpUser");appendHelpMessage(m.answer,"helpAssistant");}
+   }
+  }
+  if(method==="DELETE"){$("helpMessages").replaceChildren();appendHelpMessage("Histórico limpo.","helpAssistant");}
+ }catch(_){
+  if(g===generation&&session===token){helpHistoryReady=false;$("helpHistoryStatus").textContent=method==="DELETE"?"Não foi possível confirmar a exclusão no servidor.":"Histórico permanente indisponível; mensagens locais nesta sessão.";}
+ }finally{if(g===generation&&session===token)helpHistoryBusy=false;}
+}
 function sendHelpQuestion(question,guide){
  if(!token||!Object.hasOwn(titles,role)||!question.trim())return;
  appendHelpMessage(question,"helpUser");
  const match=guide||permittedHelp().find(g=>g.words.test(question));
+ if(guide&&guide.topic&&helpHistoryReady&&!helpHistoryBusy)supportHistoryRequest("POST",guide.topic);
  appendHelpMessage(match?match.answer:"Ainda não tenho uma orientação específica sobre essa dúvida. Selecione um assunto ou consulte seu revendedor responsável.","helpAssistant");
 }
 function openPanelHelp(){
  if(!token||!Object.hasOwn(titles,role))return;
  const w=$("helpWindow");if(!w.hidden)return;
  $("helpRole").textContent=titles[role]+" — guia de uso";
- if(!$("helpMessages").childElementCount)appendHelpMessage("Olá! 🚀 Em que posso ajudar com seu painel?","helpAssistant");
+ if(!$("helpMessages").childElementCount){appendHelpMessage("Olá! 🚀 Em que posso ajudar com seu painel?","helpAssistant");supportHistoryRequest("GET");}
  $("helpTopics").replaceChildren();
  for(const guide of permittedHelp()){
   const b=element("button",guide.label);b.type="button";
@@ -608,3 +635,9 @@ $("helpForm").addEventListener("submit",e=>{
  e.preventDefault();sendHelpQuestion($("helpQuestion").value.trim());$("helpQuestion").value="";
 });
 document.addEventListener("keydown",e=>{if(e.key==="Escape"&&!$("helpWindow").hidden){hidePanelHelp();$("helpBubble").focus();}});
+
+$("helpClear").addEventListener("click",()=>{
+ if(!token||helpHistoryBusy||!confirm("Limpar suas mensagens?"))return;
+ if(helpHistoryReady)supportHistoryRequest("DELETE");
+ else{$("helpMessages").replaceChildren();appendHelpMessage("Mensagens locais limpas.","helpAssistant");$("helpHistoryStatus").textContent="Histórico do servidor não confirmado.";}
+});
