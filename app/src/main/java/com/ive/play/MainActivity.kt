@@ -32,7 +32,8 @@ class MainActivity : Activity() {
         override fun run() {
             if (isDestroyed || isFinishing || activationController != null) return
             if (!licenseValid()) { revokeLicense(); return }
-            if (!licenseChecking) {
+            // Check expiry locally each second; renew only near the end of the existing 30-second lease.
+            if (!licenseChecking && licenseUntil - android.os.SystemClock.elapsedRealtime() <= 15000L) {
                 licenseChecking = true
                 val generation = licenseGeneration
                 licenseWorker.execute {
@@ -50,7 +51,7 @@ class MainActivity : Activity() {
                     }
                 }
             }
-            licenseHandler.postDelayed(this, 5000L)
+            licenseHandler.postDelayed(this, 1000L)
         }
     }
     private fun revokeLicense() {
