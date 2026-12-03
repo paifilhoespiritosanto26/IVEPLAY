@@ -80,6 +80,7 @@ class IveActivationController(
             var deadline = 0L
             var allowed = false
             var trialAvailable = false
+            var trialExpired = false
             var canPair = false
             var message = "Não foi possível verificar a ativação. Consulte novamente."
             try {
@@ -92,9 +93,11 @@ class IveActivationController(
                     state.getLong("server_time"), started)
                 allowed = deadline > android.os.SystemClock.elapsedRealtime()
                 trialAvailable = foundMac != null && !blocked && !allowed && state.getBoolean("trial_available")
+                trialExpired = foundMac != null && !blocked && !state.getBoolean("active") && state.optBoolean("trial_used",false)
                 message = when {
                     blocked -> "Licença bloqueada. Procure seu revendedor."
                     allowed -> "Licença ativa"
+                    trialExpired -> "Seu teste venceu. O teste gratuito é permitido apenas uma vez."
                     else -> "Ativação necessária"
                 }
                 if (!blocked) try {
@@ -123,7 +126,7 @@ class IveActivationController(
                 }
                 mac = foundMac ?: mac
                 address = foundAddress
-                panel.render(mac, message, address, trialAvailable, false)
+                panel.render(mac, message, address, trialAvailable, false, trialExpired)
                 panel.renderListOffer(priceCents, listTrialState)
                 pairingAllowed = canPair
                 panel.enablePairing(pairingAllowed)

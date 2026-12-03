@@ -147,7 +147,14 @@ class IveActivationPanel(context: Context, private val accent: Int,
         }
     }
     private val portalButton = action("Acessar") { portalUrl?.let(onPortal) }
-    private val trialButton = action("Teste gratuito por 3 dias", onTrial)
+    private var trialAlreadyUsed = false
+    private val trialButton = action("Teste gratuito por 3 dias") {
+        if (trialAlreadyUsed) android.app.AlertDialog.Builder(context)
+            .setTitle("Teste gratuito já utilizado")
+            .setMessage("O teste gratuito de 3 dias é permitido apenas uma vez. Seu período de teste terminou. Para continuar assistindo, faça uma assinatura ou procure seu revendedor.")
+            .setPositiveButton("OK",null).show()
+        else onTrial()
+    }
     private val refreshButton = action("Consultar ativação", onRefresh)
     private val pairButton = action("Gerar código de vinculação", onPair).apply { isEnabled=false }
     fun enablePairing(enabled: Boolean) { pairButton.isEnabled = enabled }
@@ -230,7 +237,7 @@ class IveActivationPanel(context: Context, private val accent: Int,
         trialButton.isEnabled = false
     }
     /** Called on the main thread with verified status; never enable trial on network error. */
-    fun render(mac: String?, state: String, address: String?, trialAvailable: Boolean, busy: Boolean) {
+    fun render(mac: String?, state: String, address: String?, trialAvailable: Boolean, busy: Boolean, trialExpired: Boolean = false) {
         val validMac = mac?.takeIf { it.matches(Regex("02(?::[0-9A-F]{2}){5}")) }
         macLabel.text = "MAC: " + (validMac ?: "aguardando identificação")
         stateLabel.text = state
@@ -244,7 +251,8 @@ class IveActivationPanel(context: Context, private val accent: Int,
         urlLabel.text = portalUrl ?: "Endereço ainda indisponível"
         updateQr(portalUrl)
         portalButton.isEnabled = !busy && portalUrl != null
-        trialButton.isEnabled = !busy && validMac != null && trialAvailable
+        trialAlreadyUsed = trialExpired
+        trialButton.isEnabled = !busy && validMac != null && (trialAvailable || trialExpired)
         refreshButton.isEnabled = !busy
     }
 }
