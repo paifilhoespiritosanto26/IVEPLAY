@@ -6,7 +6,7 @@ Estado: preparação, sem autorização de produção neste documento.
 - Os pilotos ORIGINAL, PRO, PREMIUM e ULTRA HD passaram por compilação e testes unitários da política de licença.
 - O APK de distribuição não tem URL de ativação configurada por padrão.
 - A API Firestore atual é deliberadamente restrita ao emulador.
-- O conector Render não retornou serviços no workspace consultado. O blueprint legado utiliza plano starter e SQLite; não aplicar automaticamente.
+- Render: serviço gratuito `iveplay-activation-homologacao`, ID `srv-dc8bksom7kps73dnel0g`, publicação `dep-dc8bkt8m7kps73dnelt0` confirmada live. HTTPS: https://iveplay-activation-homologacao.onrender.com. Apenas verificação de hospedagem (`hosting-probe`), sem ativação. Auto-deploy desabilitado. O blueprint legado utiliza plano starter e SQLite; não aplicar automaticamente.
 
 ## Portões de liberação
 1. Identificar projeto de homologação autorizado e orçamento disponível. Não criar plano pago ou usar dados reais sem autorização.
@@ -18,3 +18,10 @@ Estado: preparação, sem autorização de produção neste documento.
 7. Aprovação funcional pelo fundador antes da publicação final. Migração real e pagamentos exigem validação e autorização próprias.
 
 CRONOSPLAY permanece fora do escopo. A central Foguetinho usa guia local; IA externa não contratada.
+
+## Próximo portão: banco de homologação real
+- Confirmar projeto Firebase separado, plano Spark/faturamento desabilitado, Firestore em modo Native e banco dedicado ao teste.
+- Confirmar identidade de serviço com acesso somente ao projeto de homologação. Não enviar chave privada pelo chat ou commit; configurar no ambiente seguro da hospedagem.
+- Antes de habilitar qualquer rota, verificar projeto e banco explícitos, ausência de emulador e marcador de ambiente de homologação criado por administrador autorizado.
+- Limites de escrita e leitura devem considerar todas as origens e o polling Android; não confiar em cabeçalhos de proxy enviados pelo cliente. Não habilitar tráfego público sem proteção de quota.
+- Manter o probe atual até aprovação do banco e do controle de quotas; o workflow de APK deve continuar rejeitando `mode=hosting-probe`.
