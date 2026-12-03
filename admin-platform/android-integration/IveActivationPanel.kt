@@ -22,7 +22,8 @@ import java.net.URI
 
 /** Presentation only. Host must dispatch network actions on a worker and enforce license state. */
 class IveActivationPanel(context: Context, private val accent: Int,
-    onRefresh: () -> Unit, onTrial: () -> Unit, onPair: () -> Unit, private val onPortal: (String) -> Unit
+    onRefresh: () -> Unit, onTrial: () -> Unit, onPair: () -> Unit, private val onPortal: (String) -> Unit,
+    onRecovery: () -> Unit, onSaveRecovery: () -> Unit
 ) : LinearLayout(context) {
     private fun dp(n: Int) = (n * resources.displayMetrics.density).toInt()
     private fun label(value: String, size: Float) = TextView(context).apply {
@@ -171,6 +172,8 @@ class IveActivationPanel(context: Context, private val accent: Int,
         }
         dialog.show()
     }
+    private val recoverButton = action("Recuperar minha licença", onRecovery)
+    private val saveRecoveryButton = action("Gerar código de recuperação", onSaveRecovery)
     private val refreshButton = action("Consultar ativação", onRefresh)
     private val pairButton = action("Gerar código de vinculação", onPair).apply { isEnabled=false }
     fun enablePairing(enabled: Boolean) { pairButton.isEnabled = enabled }
@@ -240,6 +243,9 @@ class IveActivationPanel(context: Context, private val accent: Int,
         tile(left,trialButton)
         tile(left,stateLabel)
         tile(left,pairButton)
+        tile(left,recoverButton)
+        tile(left,saveRecoveryButton)
+        saveRecoveryButton.isEnabled = false
         gridCell(gridTop,subscribeButton)
         gridCell(gridTop,channelTrialButton)
         tile(right,gridTop)
@@ -270,5 +276,7 @@ class IveActivationPanel(context: Context, private val accent: Int,
         trialAlreadyUsed = trialExpired
         trialButton.isEnabled = !busy && validMac != null && (trialAvailable || trialExpired)
         refreshButton.isEnabled = !busy
+        recoverButton.isEnabled = !busy
+        saveRecoveryButton.isEnabled = !busy && validMac != null
     }
 }

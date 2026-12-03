@@ -28,7 +28,7 @@ class IveActivationController(
         onPortal = { url ->
             try { activity.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
             catch (_: Exception) { Toast.makeText(activity, "Abra o endereço exibido em outro aparelho.", Toast.LENGTH_LONG).show() }
-        })
+        }, onRecovery = { promptRecovery() }, onSaveRecovery = { saveRecoveryCode() })
 
     private var expiryNoticeShown = false
     private var pendingEntry: (() -> Unit)? = null
@@ -38,6 +38,93 @@ class IveActivationController(
         if (!busy) submit(false)
     }
     fun refresh() = submit(false)
+
+    private fun promptRecovery() {
+        if (closed || busy) return
+        val fields = android.widget.LinearLayout(activity).apply {
+            orientation = android.widget.LinearLayout.VERTICAL
+            setPadding(24, 12, 24, 12)
+        }
+        val originalMac = android.widget.EditText(activity).apply {
+            hint = "MAC original"
+            isSingleLine = true
+            inputType = android.text.InputType.TYPE_CLASS_TEXT
+        }
+        val code = android.widget.EditText(activity).apply {
+            hint = "Código secreto de recuperação"
+            isSingleLine = true
+            inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD
+        }
+        fields.addView(originalMac)
+        fields.addView(code)
+        val dialog = android.app.AlertDialog.Builder(activity)
+            .setTitle("Recuperar minha licença")
+            .setMessage("Informe o MAC original e o código guardado anteriormente. A recuperação não reinicia o teste.")
+            .setView(fields)
+            .setPositiveButton("Recuperar", null)
+            .setNegativeButton("Voltar", null).create()
+        dialog.setOnShowListener {
+            dialog.getButton(android.app.AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+                val m = originalMac.text.toString().trim().uppercase(java.util.Locale.ROOT)
+                val k = code.text.toString().trim()
+                if (!m.matches(Regex("02(?::[0-9A-F]{2}){5}")) || !k.matches(Regex("[A-Za-z0-9_-]{43}"))) {
+                    code.error = "Confira o MAC e o código"
+                } else {
+                    code.text.clear()
+                    dialog.dismiss()
+                    recover(m,k)
+                }
+            }
+        }
+        dialog.show()
+    }
+    private fun recover(originalMac: String, code: String) {
+        if (closed || busy) return
+        busy = true
+        pendingEntry = null
+        onVerifiedAccess(false,0L)
+        panel.enablePairing(false)
+        panel.render(mac,"Recuperando licença...",address,false,true)
+        worker.execute {
+            val ok = try { client.recoverLicense(originalMac,code); true } catch (_: Exception) { false }
+            activity.runOnUiThread {
+                if (closed || activity.isFinishing || activity.isDestroyed) return@runOnUiThread
+                busy = false
+                Toast.makeText(activity,if (ok) "Identificação recuperada. Verificando licença." else "Recuperação indisponível. Confira os dados ou procure seu revendedor.",Toast.LENGTH_LONG).show()
+                submit(false)
+            }
+        }
+    }
+    private fun saveRecoveryCode() {
+        if (closed || busy || mac == null) return
+        android.app.AlertDialog.Builder(activity)
+            .setTitle("Gerar código de recuperação")
+            .setMessage("Guarde o MAC e o novo código em local seguro, fora do aplicativo. O código anterior será invalidado. Não compartilhe com terceiros.")
+            .setNegativeButton("Voltar",null)
+            .setPositiveButton("Gerar") { _, _ -> issueRecoveryCode() }.show()
+    }
+    private fun issueRecoveryCode() {
+        if (closed || busy || mac == null) return
+        busy = true
+        panel.enablePairing(false)
+        panel.render(mac,"Gerando código de recuperação...",address,false,true)
+        worker.execute {
+            val code = try { client.issueRecoveryCode() } catch (_: Exception) { null }
+            activity.runOnUiThread {
+                if (closed || activity.isFinishing || activity.isDestroyed) return@runOnUiThread
+                busy = false
+                if (code != null) {
+                    val dialog = android.app.AlertDialog.Builder(activity)
+                        .setTitle("Guarde seu código de recuperação")
+                        .setMessage("MAC: " + mac + "\\nCódigo: " + code + "\\nGuarde fora do aplicativo em local seguro.")
+                        .setPositiveButton("Fechar",null).create()
+                    dialog.window?.addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
+                    dialog.show()
+                } else Toast.makeText(activity,"Código indisponível neste servidor.",Toast.LENGTH_LONG).show()
+                submit(false)
+            }
+        }
+    }
 
     private fun requestPairing() {
         if (closed || busy || !pairingAllowed) return
