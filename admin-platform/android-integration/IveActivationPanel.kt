@@ -7,6 +7,10 @@ import android.widget.ImageView
 import com.google.zxing.BarcodeFormat
 import com.google.zxing.qrcode.QRCodeWriter
 import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.StateListDrawable
+import android.graphics.drawable.LayerDrawable
+import android.widget.ScrollView
+import android.view.Gravity
 import android.view.View
 import android.widget.Button
 import android.widget.LinearLayout
@@ -24,9 +28,35 @@ class IveActivationPanel(context: Context, private val accent: Int,
     private fun surface() = GradientDrawable().apply {
         setColor(Color.rgb(12,18,16)); cornerRadius=dp(14).toFloat(); setStroke(dp(2),accent)
     }
+    private fun luminous(focused: Boolean): android.graphics.drawable.Drawable {
+        val halo = GradientDrawable().apply {
+            setColor(Color.TRANSPARENT); cornerRadius=dp(15).toFloat()
+            setStroke(dp(if (focused) 5 else 3), (accent and 0x00ffffff) or (if (focused) 0x77000000 else 0x33000000))
+        }
+        val inner = GradientDrawable(GradientDrawable.Orientation.TL_BR,
+            intArrayOf(Color.rgb(25,55,34),Color.rgb(5,15,10),Color.rgb(8,22,14))).apply {
+            cornerRadius=dp(13).toFloat(); setStroke(dp(if (focused) 3 else 2),accent)
+        }
+        return LayerDrawable(arrayOf(halo,inner)).apply { setLayerInset(1,dp(2),dp(2),dp(2),dp(2)) }
+    }
+    private fun tileBackground() = StateListDrawable().apply {
+        addState(intArrayOf(android.R.attr.state_focused),luminous(true))
+        addState(intArrayOf(android.R.attr.state_pressed),luminous(true))
+        addState(intArrayOf(),luminous(false))
+    }
+    private fun square(value: String, symbol: String, callback: () -> Unit): Button {
+        return action(value,callback).apply {
+            text = symbol + "\n" + value
+            textSize=15f
+            gravity=Gravity.CENTER
+            minHeight=dp(78)
+            background=tileBackground()
+            contentDescription=value
+        }
+    }
     private fun action(value: String, callback: () -> Unit) = Button(context).apply {
         text = value; isAllCaps = false; isFocusable = true; setTextColor(Color.WHITE)
-        background=surface(); minHeight=dp(44); setPadding(dp(8),dp(6),dp(8),dp(6))
+        background=surface(); minHeight=dp(36); setPadding(dp(8),dp(6),dp(8),dp(6))
         setOnClickListener { callback() }
     }
     private val macLabel = label("MAC: aguardando identificação", 14f)
@@ -66,8 +96,8 @@ class IveActivationPanel(context: Context, private val accent: Int,
         orientation = VERTICAL
         visibility = View.GONE
     }
-    private val subscribeButton = action("CRIAR ASSINATURA") {}.apply { isEnabled=false; alpha=0.55f }
-    private val channelTrialButton = action("TESTAR LISTA DE CANAIS") {}.apply { isEnabled=false; alpha=0.55f }
+    private val subscribeButton = square("Criar assinatura", "⊞") {}.apply { isEnabled=false; alpha=0.55f }
+    private val channelTrialButton = square("Testar lista de canais", "▷") {}.apply { isEnabled=false; alpha=0.55f }
     private val listPrice = label("", 14f)
     private val listAvailability = label("", 12f)
     // No purchase or trial action until the corresponding backend is implemented.
@@ -90,11 +120,18 @@ class IveActivationPanel(context: Context, private val accent: Int,
     private val right = LinearLayout(context).apply {
         orientation=VERTICAL; background=surface(); setPadding(dp(10),dp(10),dp(10),dp(10))
     }
+    private val gridTop = LinearLayout(context).apply { orientation=HORIZONTAL }
+    private val gridBottom = LinearLayout(context).apply { orientation=HORIZONTAL }
+    private val supportButton = square("Suporte WhatsApp","☎") {}.apply { isEnabled=false; alpha=0.55f }
+    private fun gridCell(row: LinearLayout, child: View) {
+        row.addView(child, LayoutParams(0,dp(84),1f).apply { setMargins(dp(3),dp(3),dp(3),dp(3)) })
+    }
     private fun tile(parent: LinearLayout, child: View) {
-        parent.addView(child, LayoutParams(-1,-2).apply { bottomMargin=dp(8) })
+        parent.addView(child, LayoutParams(-1,-2).apply { bottomMargin=dp(3) })
     }
     fun addEntryAction(title: String, callback: () -> Unit) {
-        tile(right, action(title,callback))
+        gridCell(gridBottom, square(title, "⊞", callback))
+        if (supportButton.parent == null) gridCell(gridBottom,supportButton)
     }
     init {
         orientation = HORIZONTAL
@@ -109,7 +146,7 @@ class IveActivationPanel(context: Context, private val accent: Int,
         tile(left,label("Identificação do cliente",13f))
         tile(left,macLabel)
         val qrRow=LinearLayout(context).apply { orientation=HORIZONTAL; gravity=android.view.Gravity.CENTER_VERTICAL }
-        qrRow.addView(qrView, LayoutParams(dp(96),dp(96)))
+        qrRow.addView(qrView, LayoutParams(dp(64),dp(64)))
         qrRow.addView(label("Escaneie o QR Code para ativar",12f), LayoutParams(0,-2,1f).apply { leftMargin=dp(8) })
         tile(left,qrRow)
         tile(left,label("Portal de ativação",13f))
@@ -120,14 +157,15 @@ class IveActivationPanel(context: Context, private val accent: Int,
         tile(left,trialButton)
         tile(left,stateLabel)
         tile(left,refreshButton)
-        tile(right,pairButton)
-        listOffer.addView(label("Lista de canais",15f).apply { setTextColor(accent) })
-        listOffer.addView(subscribeButton)
-        listOffer.addView(channelTrialButton)
+        tile(left,pairButton)
+        gridCell(gridTop,subscribeButton)
+        gridCell(gridTop,channelTrialButton)
+        tile(right,gridTop)
+        tile(right,gridBottom)
         listOffer.addView(listPrice)
         listOffer.addView(listAvailability)
         tile(right,listOffer)
-        tile(right,action("SUPORTE WHATSAPP") {}.apply { isEnabled=false; alpha=0.55f })
+
         portalButton.isEnabled = false
         trialButton.isEnabled = false
     }
