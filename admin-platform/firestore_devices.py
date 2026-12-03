@@ -22,7 +22,14 @@ def validate_key(key):
         raise DeviceError("Invalid device key")
 
 def state(row,t):
-    return dict(mac=row["mac"],app=row["app"],active=not row["blocked"] and (row.get("expires_at") or 0)>t,blocked=bool(row["blocked"]),expires_at=row.get("expires_at"),trial_available=not row["blocked"] and row.get("trial_started_at") is None and (row.get("expires_at") or 0)<=t,trial_used=row.get("trial_started_at") is not None,server_time=t)
+    start = row.get("trial_started_at")
+    expiry = row.get("expires_at")
+    # Legacy records are classified conservatively; never infer a paid plan
+    # merely from historical use of a trial.
+    kind = row.get("license_kind")
+    if kind not in ("trial","paid"):
+        kind = "trial" if start is not None and expiry == start+3*86400 else "unknown"
+    return dict(license_kind=kind,mac=row["mac"],app=row["app"],active=not row["blocked"] and (row.get("expires_at") or 0)>t,blocked=bool(row["blocked"]),expires_at=row.get("expires_at"),trial_available=not row["blocked"] and row.get("trial_started_at") is None and (row.get("expires_at") or 0)<=t,trial_used=row.get("trial_started_at") is not None,server_time=t)
 
 def register(client,product,key,referral_code=None):
     if product not in APPS:
@@ -79,7 +86,7 @@ def trial(client,ident,key):
         doc,row=authenticated_device(client,tx,ident,key)
         if row.get("trial_started_at") is not None or row["blocked"] or (row.get("expires_at") or 0)>t:
             raise DeviceError("Trial unavailable")
-        update={"trial_started_at":t,"expires_at":t+3*86400}
+        update={"trial_started_at":t,"expires_at":t+3*86400,"license_kind":"trial"}
         tx.update(doc,update)
         return state({**row,**update},t)
     return apply(client.transaction())
@@ -172,7 +179,7 @@ def transfer_license(client,token,source_id,target_mac,code):
             raise DeviceError("Target unavailable")
         expiry=source["expires_at"]
         tx.update(source_doc,{"expires_at":None,"blocked":True,"trial_started_at":source.get("trial_started_at") or t})
-        tx.update(target_doc,{"owner_id":actor_id,"expires_at":expiry,"trial_started_at":source.get("trial_started_at") or t})
+        tx.update(target_doc,{"owner_id":actor_id,"expires_at":expiry,"trial_started_at":source.get("trial_started_at") or t,"license_kind":state(source,t)["license_kind"]})
         tx.delete(proof_doc)
         tx.create(ref(client,"audit_events",uuid.uuid4().hex),{"actor_id":actor_id,"action":"client.license_transfer","target_id":target_id,"source_id":source_id,"created_at":t})
         return {"ok":True,"expires_at":expiry,"target_id":target_id}
