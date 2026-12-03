@@ -159,6 +159,31 @@ class IveLicenseClient(context: Context, private val base: String, private val p
             return verifiedState(state)
         }
     }
+    /** Explicit customer action; never log or persist the recovery code. */
+    @Synchronized fun issueRecoveryCode(): String {
+        val code = call("/api/device/" + id() + "/recovery-code", "POST").getString("recovery_code")
+        require(code.matches(Regex("[A-Za-z0-9_-]{43}")))
+        return code
+    }
+
+    /** Recover before registration. Verify the original MAC and server status
+     * before replacing any local identity. A lost response can be retried
+     * explicitly with the same secret and installation key.
+     */
+    @Synchronized fun recoverLicense(mac: String, code: String): JSONObject {
+        val expectedMac = mac.trim().uppercase(java.util.Locale.ROOT)
+        require(expectedMac.matches(Regex("02(?::[0-9A-F]{2}){5}")))
+        require(code.matches(Regex("[A-Za-z0-9_-]{43}")))
+        val result = call("/api/device/recover", "POST",
+            JSONObject().put("app",product).put("mac",expectedMac).put("recovery_code",code))
+        val originalId = result.getString("id")
+        require(originalId.matches(Regex("[a-f0-9]{32}")))
+        check(result.getString("mac") == expectedMac && result.getString("app") == product)
+        val state = call("/api/device/" + originalId)
+        check(state.getString("mac") == expectedMac && state.getString("app") == product)
+        check(prefs.edit().putString("id",originalId).putString("mac",expectedMac).commit())
+        return verifiedState(state)
+    }
     fun startTrial(): JSONObject = verifiedState(call("/api/device/" + id() + "/trial","POST"))
     fun claimCode(): JSONObject = call("/api/device/" + id() + "/claim-code","POST")
     fun portalConfig(): JSONObject = call("/api/device/portal-config",authenticated=false)
