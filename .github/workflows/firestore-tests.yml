@@ -42,3 +42,7 @@ jobs:
         run: |
           cd admin-platform
           firebase emulators:exec --only firestore --project demo-iveplay --config firebase.json 'set -eu; trap "docker rm -f iveplay-smoke >/dev/null 2>&1 || true" EXIT; docker run -d --name iveplay-smoke --network host -e FIRESTORE_EMULATOR_HOST=127.0.0.1:8080 -e GOOGLE_CLOUD_PROJECT=demo-iveplay iveplay-firestore-test; curl --fail --retry 15 --retry-connrefused --retry-delay 1 http://127.0.0.1:8000/health | python -c "import json,sys; d=json.load(sys.stdin); assert d == dict(ok=True,mode=\"emulator\")"'
+      - name: Verify HTTP device lifecycle against isolated container
+        run: |
+          cd admin-platform
+          firebase emulators:exec --only firestore --project demo-iveplay --config firebase.json 'set -eu; trap "docker rm -f iveplay-device-smoke >/dev/null 2>&1 || true" EXIT; docker run -d --name iveplay-device-smoke --network host -e FIRESTORE_EMULATOR_HOST=127.0.0.1:8080 -e GOOGLE_CLOUD_PROJECT=demo-iveplay iveplay-firestore-test; curl --fail --retry 15 --retry-connrefused --retry-delay 1 http://127.0.0.1:8000/health; python smoke_android_http.py'
