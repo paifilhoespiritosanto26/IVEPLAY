@@ -50,9 +50,9 @@ class IveActivationController(
                 val state = if (trial) client.startTrial() else client.status()
                 foundMac = state.getString("mac").takeIf { it.matches(Regex("02(?::[0-9A-F]{2}){5}")) }
                 val blocked = state.getBoolean("blocked")
-                allowed = foundMac != null && !blocked && state.getBoolean("active") &&
-                    state.getLong("expires_at") > state.getLong("server_time")
-                if (allowed) deadline = started + (state.getLong("expires_at") - state.getLong("server_time")).coerceIn(0L, 30L) * 1000L
+                deadline = IveLicensePolicy.deadline(foundMac, state.getBoolean("active"), blocked,
+                    state.getLong("expires_at"), state.getLong("server_time"), started)
+                allowed = deadline > android.os.SystemClock.elapsedRealtime()
                 trialAvailable = foundMac != null && !blocked && !allowed && state.getBoolean("trial_available")
                 message = when {
                     blocked -> "Licença bloqueada. Procure seu revendedor."

@@ -39,9 +39,8 @@ class MainActivity : Activity() {
                     val started = android.os.SystemClock.elapsedRealtime()
                     val deadline = try {
                         val state = IveLicenseClient(this@MainActivity, BuildConfig.LICENSE_PILOT_URL, "pro").status()
-                        if (state.getBoolean("active") && !state.getBoolean("blocked"))
-                            started + (state.getLong("expires_at") - state.getLong("server_time")).coerceIn(0L, 30L) * 1000L
-                        else 0L
+                        IveLicensePolicy.deadline(state.getString("mac"), state.getBoolean("active"),
+                            state.getBoolean("blocked"), state.getLong("expires_at"), state.getLong("server_time"), started)
                     } catch (_: Exception) { 0L }
                     runOnUiThread {
                         if (generation != licenseGeneration || isDestroyed || isFinishing) return@runOnUiThread
