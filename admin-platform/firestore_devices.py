@@ -333,3 +333,27 @@ def redeem_recovery_secret(client,product,mac,secret,new_key):
         tx.create(ref(client,"audit_events",uuid.uuid4().hex),{"actor_id":ident,"action":"client.self_recovery","target_id":ident,"created_at":int(time.time())})
         return {"id":ident,"mac":row["mac"],"app":product}
     return apply(client.transaction())
+
+
+def bind_verified_list_subject(client,ident,key,provider,subject):
+    """Internal trusted-provider adapter only; never accept an unverified client claim.
+
+    Subject is an opaque provider-issued account identifier, not a playlist URL,
+    username or password. Ambiguous bindings fail closed.
+    """
+    if not isinstance(provider,str) or not re.fullmatch(r"[a-z0-9_-]{1,64}",provider) or not isinstance(subject,str) or not re.fullmatch(r"[A-Za-z0-9_-]{32,128}",subject):
+        raise DeviceError("Invalid verified list identity")
+    @firestore.transactional
+    def apply(tx):
+        doc,row=authenticated_device(client,tx,ident,key)
+        if row.get("blocked") or row.get("retired") or not state(row,int(time.time()))["active"]:
+            raise DeviceError("Binding unavailable")
+        binding=ref(client,"verified_list_bindings",digest("v1:"+row["app"]+":"+provider+":"+subject))
+        existing=binding.get(transaction=tx).to_dict()
+        expected={"id":ident,"app":row["app"],"owner_id":row.get("owner_id")}
+        if existing is not None and existing!=expected:
+            raise DeviceError("Ambiguous list binding")
+        if existing is None:
+            tx.create(binding,expected)
+        return {"ok":True}
+    return apply(client.transaction())
