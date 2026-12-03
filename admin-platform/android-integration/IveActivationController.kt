@@ -13,7 +13,7 @@ class IveActivationController(
     private val activity: Activity,
     private val client: IveLicenseClient,
     accent: Int,
-    private val onVerifiedAccess: (Boolean) -> Unit
+    private val onVerifiedAccess: (Boolean, Long) -> Unit
 ) : AutoCloseable {
     private val worker = Executors.newSingleThreadExecutor()
     private var closed = false
@@ -33,7 +33,7 @@ class IveActivationController(
     private fun submit(trial: Boolean) {
         if (closed || busy) return
         busy = true
-        onVerifiedAccess(false)
+        onVerifiedAccess(false, 0L)
         panel.render(mac, "Consultando ativação...", address, false, true)
         panel.renderListOffer(null)
         worker.execute {
@@ -41,6 +41,8 @@ class IveActivationController(
             var foundAddress: String? = null
             var priceCents: Int? = null
             var listTrialState: String? = null
+            val started = android.os.SystemClock.elapsedRealtime()
+            var deadline = 0L
             var allowed = false
             var trialAvailable = false
             var message = "Não foi possível verificar a ativação. Consulte novamente."
@@ -48,8 +50,9 @@ class IveActivationController(
                 val state = if (trial) client.startTrial() else client.status()
                 foundMac = state.getString("mac").takeIf { it.matches(Regex("02(?::[0-9A-F]{2}){5}")) }
                 val blocked = state.getBoolean("blocked")
-                allowed = foundMac != null && !blocked && state.getBoolean("active") &&
-                    state.getLong("expires_at") > state.getLong("server_time")
+                deadline = IveLicensePolicy.deadline(foundMac, state.getBoolean("active"), blocked,
+                    state.getLong("expires_at"), state.getLong("server_time"), started)
+                allowed = deadline > android.os.SystemClock.elapsedRealtime()
                 trialAvailable = foundMac != null && !blocked && !allowed && state.getBoolean("trial_available")
                 message = when {
                     blocked -> "Licença bloqueada. Procure seu revendedor."
@@ -57,7 +60,7 @@ class IveActivationController(
                     else -> "Ativação necessária"
                 }
                 if (!blocked) try {
-                    val offer = client.iptvOffer()
+                    val offer = client.streamingOffer()
                     if (offer.optBoolean("enabled",false) && offer.optInt("duration_days",0)==30) {
                         priceCents = offer.optInt("monthly_price_cents",0).takeIf { it in 1..10000000 }
                         listTrialState = offer.optJSONObject("trial")?.optString("state")
@@ -80,7 +83,7 @@ class IveActivationController(
                 address = foundAddress
                 panel.render(mac, message, address, trialAvailable, false)
                 panel.renderListOffer(priceCents, listTrialState)
-                onVerifiedAccess(allowed)
+                onVerifiedAccess(allowed, deadline)
             }
         }
     }

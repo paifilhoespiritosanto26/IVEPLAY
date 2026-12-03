@@ -1,0 +1,25 @@
+package com.ive.play
+
+import org.junit.Assert.assertEquals
+import org.junit.Test
+
+class IveLicensePolicyTest {
+    private val mac = "02:12:34:56:AB:CD"
+    @Test fun validLeaseIsCapped() {
+        assertEquals(31000L, IveLicensePolicy.deadline(mac,true,false,500,100,1000))
+        assertEquals(3000L, IveLicensePolicy.deadline(mac,true,false,102,100,1000))
+    }
+    @Test fun deniesInactiveBlockedAndExpired() {
+        assertEquals(0L,IveLicensePolicy.deadline(mac,false,false,500,100,1000))
+        assertEquals(0L,IveLicensePolicy.deadline(mac,true,true,500,100,1000))
+        assertEquals(0L,IveLicensePolicy.deadline(mac,true,false,100,100,1000))
+        assertEquals(0L,IveLicensePolicy.deadline(mac,true,false,99,100,1000))
+    }
+    @Test fun deniesMalformedIdentityAndTime() {
+        for (bad in listOf(null,"", "AA:12:34:56:AB:CD","02:12"))
+            assertEquals(0L,IveLicensePolicy.deadline(bad,true,false,500,100,1000))
+        assertEquals(0L,IveLicensePolicy.deadline(mac,true,false,500,0,1000))
+        assertEquals(0L,IveLicensePolicy.deadline(mac,true,false,500,100,-1))
+        assertEquals(0L,IveLicensePolicy.deadline(mac,true,false,500,100,Long.MAX_VALUE))
+    }
+}
