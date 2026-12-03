@@ -23,7 +23,7 @@ def select_app(probe_app):
     except Exception as exc:
         if client is not None:
             client.close()
-        safe_reasons = {"Unexpected client database", "Invalid pilot guard", "Pilot budget not available", "Unexpected pilot credential", "Private pilot disabled", "Synthetic startup write must be disabled", "Unexpected pilot database", "Explicit real homologation project required", "Explicit homologation database required", "Administrator must confirm isolated test project and billing disabled", "Real homologation must not use an emulator"}
+        safe_reasons = {"Unexpected client database", "Invalid pilot guard", "Pilot budget not available", "Pilot budget document missing", "Pilot budget enabled flag invalid", "Pilot budget remaining type invalid", "Pilot budget remaining outside allowed range", "Unexpected pilot credential", "Private pilot disabled", "Synthetic startup write must be disabled", "Unexpected pilot database", "Explicit real homologation project required", "Explicit homologation database required", "Administrator must confirm isolated test project and billing disabled", "Real homologation must not use an emulator"}
         reason = str(exc) if type(exc) is RuntimeError and str(exc) in safe_reasons else type(exc).__name__
         probe_app.logger.warning("Private pilot refused: stage=%s reason=%s",stage,reason)
         return probe_app

@@ -23,5 +23,11 @@ def verify_private_database(client):
     if marker != {"purpose":"iveplay-homologation","project":"iveplay","database":"(default)","synthetic_data_only":True} or marker.get("synthetic_data_only") is not True:
         raise RuntimeError("Invalid pilot guard")
     budget = client.collection("system").document("private_pilot_budget_v1").get(timeout=10,retry=None).to_dict()
-    if not isinstance(budget,dict) or budget.get("enabled") is not True or type(budget.get("remaining")) is not int or not 1 <= budget["remaining"] <= 2000:
-        raise RuntimeError("Pilot budget not available")
+    if not isinstance(budget,dict):
+        raise RuntimeError("Pilot budget document missing")
+    if budget.get("enabled") is not True:
+        raise RuntimeError("Pilot budget enabled flag invalid")
+    if type(budget.get("remaining")) is not int:
+        raise RuntimeError("Pilot budget remaining type invalid")
+    if not 1 <= budget["remaining"] <= 2000:
+        raise RuntimeError("Pilot budget remaining outside allowed range")
