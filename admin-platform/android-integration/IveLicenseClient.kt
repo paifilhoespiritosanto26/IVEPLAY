@@ -60,6 +60,13 @@ class IveLicenseClient(context: Context, private val base: String, private val p
         check(prefs.edit().putString("secret",Base64.encodeToString(c.iv+c.doFinal(secret.toByteArray()),Base64.NO_WRAP)).commit())
         return secret
     }
+    /** Debug enrollment fingerprint; never expose the underlying device secret. */
+    fun enrollmentFingerprint(): String {
+        check(BuildConfig.DEBUG && product == "pro")
+        return java.security.MessageDigest.getInstance("SHA-256")
+            .digest(deviceKey().toByteArray(Charsets.US_ASCII))
+            .joinToString("") { "%02x".format(it.toInt() and 255) }
+    }
     private fun call(path: String, method: String = "GET", data: JSONObject? = null, authenticated: Boolean = true): JSONObject {
         check(Looper.myLooper() != Looper.getMainLooper()) { "Licensing must run off the UI thread" }
         // Retry only read-only requests; never replay trial or pairing mutations.

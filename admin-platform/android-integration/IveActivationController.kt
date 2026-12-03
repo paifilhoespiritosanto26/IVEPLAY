@@ -70,6 +70,8 @@ class IveActivationController(
         panel.render(mac, "Consultando ativação...", address, false, true)
         panel.renderListOffer(null)
         worker.execute {
+            var fingerprint: String? = null
+            if (BuildConfig.DEBUG) try { fingerprint = client.enrollmentFingerprint() } catch (_: Exception) { }
             var foundMac: String? = null
             var foundAddress: String? = null
             var priceCents: Int? = null
@@ -126,6 +128,17 @@ class IveActivationController(
                 pairingAllowed = canPair
                 panel.enablePairing(pairingAllowed)
                 onVerifiedAccess(allowed, deadline)
+                val enrollmentId = fingerprint
+                if (!allowed && BuildConfig.DEBUG && enrollmentId != null && foundMac == null) {
+                    android.app.AlertDialog.Builder(activity)
+                        .setTitle("Identificação de homologação PRO")
+                        .setMessage("Envie somente este identificador ao administrador para autorizar o aparelho:\n" + enrollmentId)
+                        .setPositiveButton("Copiar") { _, _ ->
+                            val clipboard = activity.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+                            clipboard.setPrimaryClip(android.content.ClipData.newPlainText("Identificador de homologação", enrollmentId))
+                        }
+                        .setNegativeButton("Fechar", null).show()
+                }
             }
         }
     }

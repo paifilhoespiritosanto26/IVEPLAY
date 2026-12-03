@@ -6,6 +6,11 @@ on:
         description: Authorized HTTPS homologation endpoint
         required: true
         type: string
+      enrollment_only:
+        description: Build identification APK before private API activation
+        required: true
+        default: false
+        type: boolean
 permissions:
   contents: read
 jobs:
@@ -29,6 +34,7 @@ jobs:
       - name: Verify HTTPS homologation service before build
         env:
           ACTIVATION_URL: ${{ inputs.activation_url }}
+          ENROLLMENT_ONLY: ${{ inputs.enrollment_only }}
         run: |
           python - <<'PY'
           import json, os, urllib.request, urllib.error
@@ -41,7 +47,8 @@ jobs:
               if response.status != 200 or response.headers.get_content_type() != "application/json":
                   raise SystemExit("Invalid service health response")
               data = json.loads(response.read(4096))
-              if data.get("ok") is not True or data.get("mode") != "homologation":
+              expected = "hosting-probe" if os.environ["ENROLLMENT_ONLY"] == "true" else "homologation"
+              if data.get("ok") is not True or data.get("mode") != expected:
                   raise SystemExit("Only explicit homologation service is allowed")
           for route in ("/api/admin/apps", "/api/wallet", "/api/login"):
               try:
@@ -70,7 +77,7 @@ jobs:
           sha256sum IVEPLAY-PRO-HOMOLOGACAO.apk > SHA256SUMS.txt
       - uses: actions/upload-artifact@v4
         with:
-          name: IVEPLAY-PRO-HOMOLOGACAO
+          name: ${{ inputs.enrollment_only && 'IVEPLAY-PRO-IDENTIFICACAO' || 'IVEPLAY-PRO-HOMOLOGACAO' }}
           path: pilot-output/
           if-no-files-found: error
           retention-days: 7
