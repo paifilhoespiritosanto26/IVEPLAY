@@ -283,3 +283,53 @@ def rotate_private_pilot_key(client,old_hash,new_hash,mac):
         tx.delete(ref(client,"device_claim_codes",ident))
         tx.create(ref(client,"audit_events",uuid.uuid4().hex),{"actor_id":"private_pilot_operator","action":"client.pilot_key_rotation","target_id":ident,"created_at":int(time.time())})
     return apply(client.transaction())
+
+
+def issue_recovery_secret(client,ident,key):
+    """Generate a replacement recovery secret for the authenticated installation."""
+    secret=secrets.token_urlsafe(32)
+    @firestore.transactional
+    def apply(tx):
+        doc,row=authenticated_device(client,tx,ident,key)
+        if row.get("blocked") or row.get("retired"):
+            raise DeviceError("Recovery unavailable")
+        tx.update(doc,{"recovery_secret_hash":digest("recovery:v1:"+secret)})
+        return {"recovery_code":secret}
+    return apply(client.transaction())
+
+
+def redeem_recovery_secret(client,product,mac,secret,new_key):
+    """Recover before registration; no temporary license or additional trial."""
+    validate_key(new_key)
+    if product not in APPS or not isinstance(mac,str) or not re.fullmatch(r"02(?::[0-9A-Fa-f]{2}){5}",mac) or not isinstance(secret,str) or not re.fullmatch(r"[A-Za-z0-9_-]{43}",secret):
+        raise DeviceError("Recovery unavailable")
+    new_hash=digest(new_key)
+    proof_hash=digest("recovery:v1:"+secret)
+    @firestore.transactional
+    def apply(tx):
+        index=ref(client,"device_macs",digest(product+":"+mac.upper())).get(transaction=tx).to_dict()
+        if not index:
+            raise DeviceError("Recovery unavailable")
+        ident=index["id"]
+        doc=ref(client,"installations",ident)
+        row=doc.get(transaction=tx).to_dict()
+        if not row or row.get("app")!=product or row.get("mac")!=mac.upper() or row.get("blocked") or row.get("retired"):
+            raise DeviceError("Recovery unavailable")
+        new_ref=ref(client,"device_keys",digest(product+":"+new_hash))
+        new_index=new_ref.get(transaction=tx).to_dict()
+        # Retry after a lost response is safe only for the already-bound key.
+        if row.get("key_hash")==new_hash and new_index=={"id":ident} and hmac.compare_digest(row.get("last_recovery_hash",""),proof_hash):
+            return {"id":ident,"mac":row["mac"],"app":product}
+        if not hmac.compare_digest(row.get("recovery_secret_hash",""),proof_hash) or new_index is not None:
+            raise DeviceError("Recovery unavailable")
+        old_ref=ref(client,"device_keys",digest(product+":"+row["key_hash"]))
+        old_index=old_ref.get(transaction=tx).to_dict()
+        if old_index!={"id":ident}:
+            raise DeviceError("Recovery unavailable")
+        tx.set(old_ref,{"id":ident,"revoked":True})
+        tx.create(new_ref,{"id":ident})
+        tx.update(doc,{"key_hash":new_hash,"recovery_secret_hash":firestore.DELETE_FIELD,"last_recovery_hash":proof_hash})
+        tx.delete(ref(client,"device_claim_codes",ident))
+        tx.create(ref(client,"audit_events",uuid.uuid4().hex),{"actor_id":ident,"action":"client.self_recovery","target_id":ident,"created_at":int(time.time())})
+        return {"id":ident,"mac":row["mac"],"app":product}
+    return apply(client.transaction())
