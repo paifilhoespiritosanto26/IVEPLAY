@@ -162,7 +162,7 @@ def _build_device_app(client, *, persistent, enrollment_hash, private=False):
     @app.get("/api/device/portal-config")
     def portal():
         # No external portal in the isolated device-only prototype.
-        return jsonify(portal_url="")
+        return jsonify(portal_url="", customer_recovery_enabled=not private and enrollment_hash is None)
 
     return app
 
