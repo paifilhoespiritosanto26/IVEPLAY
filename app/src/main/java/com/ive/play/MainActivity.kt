@@ -21,6 +21,54 @@ import java.net.URLEncoder
 import kotlin.concurrent.thread
 
 class MainActivity : Activity() {
+    private var activationController: IveActivationController? = null
+    @Volatile private var licenseUntil = 0L
+    private val licenseHandler = android.os.Handler(android.os.Looper.getMainLooper())
+    private val licenseWorker = java.util.concurrent.Executors.newSingleThreadExecutor()
+    private var licenseGeneration = 0
+    private var licenseChecking = false
+    private fun licenseValid() = android.os.SystemClock.elapsedRealtime() < licenseUntil
+    private val licenseWatch = object : Runnable {
+        override fun run() {
+            if (isDestroyed || isFinishing || activationController != null) return
+            if (!licenseValid()) { revokeLicense(); return }
+            if (!licenseChecking) {
+                licenseChecking = true
+                val generation = licenseGeneration
+                licenseWorker.execute {
+                    val started = android.os.SystemClock.elapsedRealtime()
+                    val deadline = try {
+                        val state = IveLicenseClient(this@MainActivity, BuildConfig.LICENSE_PILOT_URL, "original").status()
+                        IveLicensePolicy.deadline(state.getString("mac"), state.getBoolean("active"),
+                            state.getBoolean("blocked"), state.getLong("expires_at"), state.getLong("server_time"), started)
+                    } catch (_: Exception) { 0L }
+                    runOnUiThread {
+                        if (generation != licenseGeneration || isDestroyed || isFinishing) return@runOnUiThread
+                        licenseChecking = false
+                        licenseUntil = deadline
+                        if (!licenseValid()) revokeLicense()
+                    }
+                }
+            }
+            licenseHandler.postDelayed(this, 5000L)
+        }
+    }
+    private fun revokeLicense() {
+        licenseUntil = 0L
+        licenseGeneration++
+        licenseChecking = false
+        licenseHandler.removeCallbacks(licenseWatch)
+        player?.release(); player = null
+        catalogSession++
+        pendingKinds.clear(); retryingKinds.clear(); preparedCatalogs.clear(); catalogRevisions.clear()
+        items.clear(); apiBase = ""; streamBase = ""; streamCredentials = ""
+        xtreamLogin()
+    }
+    private fun requireLicense(): Boolean {
+        if (licenseValid()) return true
+        revokeLicense()
+        return false
+    }
     private val bg = Color.rgb(9, 9, 12)
     private val panel = Color.rgb(25, 25, 29)
     private val orange = Color.rgb(255, 104, 22)
@@ -42,7 +90,7 @@ class MainActivity : Activity() {
         super.onCreate(savedInstanceState)
         favorites.addAll(getPreferences(MODE_PRIVATE).getStringSet("favorites", emptySet()) ?: emptySet())
         history.addAll(getPreferences(MODE_PRIVATE).getString("history", "")!!.split("\n").filter { it.isNotBlank() })
-        restoreSession()
+        xtreamLogin(auto=true)
     }
 
     private fun dp(value: Int) = (value * resources.displayMetrics.density).toInt()
@@ -66,6 +114,7 @@ class MainActivity : Activity() {
     private fun toast(value: String) = Toast.makeText(this, value, Toast.LENGTH_LONG).show()
 
     private fun begin(page: String, menu: Boolean = true, fixedPanel: Boolean = false) {
+        activationController?.close(); activationController=null
         episodeQueue=emptyList(); episodeStarter=null
         if (fullscreenLayer != null) exitFullScreen()
         else if (fullScreenPlayback) {
@@ -207,6 +256,7 @@ class MainActivity : Activity() {
     }
 
     private fun home() {
+        if (!requireLicense()) return
         begin("Início")
         gap(4)
         root.addView(text("Categorias", 21f, true))
@@ -330,6 +380,7 @@ class MainActivity : Activity() {
     }
 
     private fun settings() {
+        if (!requireLicense()) return
         addingList=false
         begin("Configurações")
         root.addView(text("Adicionar sua fonte de conteúdo autorizada", 16f, false, muted))
@@ -477,6 +528,8 @@ class MainActivity : Activity() {
     }
 
     private fun restoreSession() {
+        if (!requireLicense()) return
+        val sessionGeneration = licenseGeneration
         val saved = savedLogin()
         if(saved == null) { xtreamLogin(); return }
         val host = saved.optString(0)
@@ -491,8 +544,8 @@ class MainActivity : Activity() {
                 if(data.isEmpty() && kind in listOf("Filmes","Séries")) readCatalogCache(catalogCacheFile(host,credentials,kind),kind,host,credentials) else data
             }
             runOnUiThread {
-                if(isDestroyed || isFinishing) return@runOnUiThread
-                if(loaded.values.all { it.isEmpty() }) { xtreamLogin(true); return@runOnUiThread }
+                if(isDestroyed || isFinishing || sessionGeneration != licenseGeneration || !requireLicense()) return@runOnUiThread
+                if(loaded.values.all { it.isEmpty() }) { xtreamLogin(true,showEntry=false); return@runOnUiThread }
                 catalogSession++
                 items.clear(); loaded.values.forEach { items.addAll(it) }
                 pendingKinds.clear(); retryingKinds.clear(); preparedCatalogs.clear(); catalogRevisions.clear()
@@ -508,12 +561,35 @@ class MainActivity : Activity() {
         }
     }
 
-    private fun xtreamLogin(auto: Boolean = false) {
+    private fun xtreamLogin(auto: Boolean = false, showEntry: Boolean = true) {
         begin("Xtream Codes", false)
         root.addView(ImageView(this).apply { setImageResource(R.drawable.ive_logo); scaleType = ImageView.ScaleType.FIT_CENTER }, LinearLayout.LayoutParams(-1, dp(100)))
         root.addView(text("♛ IVEPLAY", 30f, true, orange).apply { gravity = Gravity.CENTER })
         root.addView(text("Seu entretenimento em um só lugar", 16f, false, muted).apply { gravity = Gravity.CENTER })
         gap(18)
+        if (!licenseValid() || showEntry) {
+            if (BuildConfig.LICENSE_PILOT_URL.isEmpty()) {
+                root.addView(text("Servidor de ativação não configurado.",14f,false,muted))
+                return
+            }
+            val controller = IveActivationController(this,
+                IveLicenseClient(this, BuildConfig.LICENSE_PILOT_URL, "original"), orange) { allowed, deadline ->
+                licenseUntil = if (allowed) deadline else 0L
+            }
+            activationController = controller
+            root.addView(controller.panel, LinearLayout.LayoutParams(-1,-2))
+            controller.panel.addEntryAction("ADICIONAR LISTA") {
+                if (!licenseValid()) toast("Ative o MAC antes de adicionar uma lista.")
+                else {
+                    licenseHandler.removeCallbacks(licenseWatch)
+                    licenseHandler.postDelayed(licenseWatch,1000L)
+                    if (auto && savedLogin()!=null && !addingList) restoreSession()
+                    else xtreamLogin(auto=auto,showEntry=false)
+                }
+            }
+            controller.refresh()
+            return
+        }
         val server = field("URL / Ex.: http://exemplo.com:8080")
         val user = field("Usuário")
         val pass = field("Senha", true)
@@ -530,7 +606,7 @@ class MainActivity : Activity() {
         gap(10)
         var loading = false
         button("ENTRAR") {
-            if (loading) return@button
+            if (loading || !requireLicense()) return@button
             val host = server.text.toString().trim().trimEnd('/')
             val username = user.text.toString().trim()
             val password = pass.text.toString().trim()
@@ -558,7 +634,7 @@ class MainActivity : Activity() {
                     runOnUiThread {
                         loading = false
                         progress.visibility = View.GONE
-                        if (!status.isAttachedToWindow || isFinishing || isDestroyed) return@runOnUiThread
+                        if (!status.isAttachedToWindow || isFinishing || isDestroyed || !requireLicense()) return@runOnUiThread
                         if (sorted.isEmpty()) { status.text = "Nenhum canal disponível. Confira o acesso."; return@runOnUiThread }
                         try { saveLogin(host, username, password) } catch (_: Exception) { toast("Não foi possível salvar o acesso neste aparelho.") }
                         apiBase = "$host/player_api.php?username=$u&password=$p"
@@ -807,6 +883,7 @@ class MainActivity : Activity() {
     private class RedirectFailure(message: String): java.io.IOException(message)
 
     private fun openCatalogConnection(link: String, connectMs: Int, readMs: Int, agent: String): HttpURLConnection {
+        check(licenseValid()) { "Activation required" }
         var current = URL(link)
         val visited = mutableSetOf<String>()
         repeat(6) {
@@ -952,6 +1029,7 @@ class MainActivity : Activity() {
     }
 
     private fun splitCatalog(page: String) {
+        if (!requireLicense()) return
         begin(page, fixedPanel = true)
         root.setPadding(dp(16), dp(6), dp(16), dp(8))
         val kind = if (page in listOf("Esportes", "Infantil")) "TV ao Vivo" else page
@@ -1171,6 +1249,7 @@ class MainActivity : Activity() {
     }
 
     private fun catalog(page: String) {
+        if (!requireLicense()) return
         if (page in listOf("TV ao Vivo", "Filmes", "Séries", "Esportes", "Infantil")) { splitCatalog(page); return }
         begin(page)
         val search = field("Buscar por nome ou categoria")
@@ -1214,6 +1293,7 @@ class MainActivity : Activity() {
 
     @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
     private fun compatiblePlayer(view: PlayerView, entry: MediaEntry): ExoPlayer {
+        check(licenseValid()) { "Activation required" }
         val http = androidx.media3.datasource.DefaultHttpDataSource.Factory()
             .setUserAgent("IVEPLAY/2.0")
             .setAllowCrossProtocolRedirects(true)
@@ -1323,6 +1403,7 @@ class MainActivity : Activity() {
     }
 
     private fun play(entry: MediaEntry) {
+        if (!requireLicense()) return
         if (entry.url.isBlank()) {
             toast("Esta série precisa de seleção de temporada e episódio. Recurso em desenvolvimento.")
             return
@@ -1401,7 +1482,23 @@ class MainActivity : Activity() {
         } catch (e: Exception) { toast("Não foi possível iniciar a reprodução") }
     }
 
-    override fun onDestroy() { epgExecutor.shutdownNow(); artExecutor.shutdownNow(); artCache.evictAll(); player?.release(); player = null; super.onDestroy() }
+    override fun onResume() {
+        super.onResume()
+        if (isFinishing || isDestroyed || activationController != null) return
+        if (!licenseValid()) {
+            revokeLicense()
+            return
+        }
+        licenseHandler.removeCallbacks(licenseWatch)
+        licenseHandler.post(licenseWatch)
+    }
+
+    override fun onPause() {
+        player?.pause()
+        super.onPause()
+    }
+
+    override fun onDestroy() { licenseGeneration++; licenseHandler.removeCallbacks(licenseWatch); licenseWorker.shutdownNow(); activationController?.close(); activationController=null; epgExecutor.shutdownNow(); artExecutor.shutdownNow(); artCache.evictAll(); player?.release(); player = null; super.onDestroy() }
     override fun dispatchKeyEvent(event: android.view.KeyEvent): Boolean {
         if (event.keyCode == android.view.KeyEvent.KEYCODE_BACK && (fullscreenLayer != null || fullScreenPlayback)) {
             if (event.action == android.view.KeyEvent.ACTION_UP && !event.isCanceled) onBackPressed()
@@ -1412,6 +1509,7 @@ class MainActivity : Activity() {
 
     @Deprecated("Deprecated in Java")
     override fun onBackPressed() {
+        if (!licenseValid()) { super.onBackPressed(); return }
         if (fullscreenLayer != null) { exitFullScreen(); return }
         if (fullScreenPlayback) {
             fullScreenPlayback = false
