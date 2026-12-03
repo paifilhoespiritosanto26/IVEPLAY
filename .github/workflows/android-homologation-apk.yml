@@ -1,0 +1,51 @@
+name: Build PRO homologation APK
+on:
+  workflow_dispatch:
+    inputs:
+      activation_url:
+        description: Authorized HTTPS homologation endpoint
+        required: true
+        type: string
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check approved endpoint
+        env:
+          ACTIVATION_URL: ${{ inputs.activation_url }}
+          APPROVED_URL: ${{ vars.IVEPLAY_HOMOLOGATION_URL }}
+        run: |
+          python - <<'PY'
+          import os,re
+          url=os.environ["ACTIVATION_URL"]
+          approved=os.environ["APPROVED_URL"]
+          if not approved or url != approved or not re.fullmatch(r"https://[A-Za-z0-9.-]+(?::[0-9]+)?",url):
+              raise SystemExit("Configure an approved homologation endpoint before building.")
+          PY
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+      - name: Run tests and assemble pilot
+        env:
+          ACTIVATION_URL: ${{ inputs.activation_url }}
+        run: gradle :app:testDebugUnitTest :app:assembleDebug --no-daemon "-PiveLicensePilotUrl=$ACTIVATION_URL"
+      - name: Identify APK and checksum
+        run: |
+          mkdir -p pilot-output
+          cp app/build/outputs/apk/debug/app-debug.apk pilot-output/IVEPLAY-PRO-HOMOLOGACAO.apk
+          cd pilot-output
+          sha256sum IVEPLAY-PRO-HOMOLOGACAO.apk > SHA256SUMS.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: IVEPLAY-PRO-HOMOLOGACAO
+          path: pilot-output/
+          if-no-files-found: error
+          retention-days: 7
