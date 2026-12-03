@@ -87,6 +87,41 @@ class SurfaceTests(unittest.TestCase):
         with self.assertRaises(RuntimeError):
             create_device_app(db,enrollment_hash=expected)
 
+    def test_expired_trial_cannot_restart(self):
+        db = firestore.Client(project="demo-trial-"+uuid.uuid4().hex[:10])
+        try:
+            http = create_device_app(db).test_client()
+            key = secrets.token_hex(32)
+            r = http.post("/api/device/register",json={"app":"pro","device_key":key})
+            self.assertEqual(r.status_code,201)
+            ident = r.json["id"]
+            path = "/api/device/"+ident
+            headers = {"Authorization":"Bearer "+key}
+            before = http.get(path,headers=headers).json
+            self.assertFalse(before["trial_used"])
+            self.assertTrue(before["trial_available"])
+            first = http.post(path+"/trial",headers=headers).json
+            self.assertTrue(first["trial_used"])
+            self.assertTrue(first["active"])
+            self.assertEqual(first["expires_at"]-first["server_time"],3*86400)
+            doc = db.collection("installations").document(ident)
+            expiry = first["server_time"]-1
+            doc.update({"expires_at":expiry})
+            # New app instance and same identity must not restore trial.
+            http = create_device_app(db).test_client()
+            expired = http.get(path,headers=headers).json
+            self.assertTrue(expired["trial_used"])
+            self.assertFalse(expired["trial_available"])
+            self.assertFalse(expired["active"])
+            self.assertEqual(http.post(path+"/trial",headers=headers).status_code,400)
+            self.assertEqual(doc.get().to_dict()["expires_at"],expiry)
+            self.assertEqual(doc.get().to_dict()["trial_started_at"],first["server_time"])
+        finally:
+            for col in db.collections():
+                for doc in col.list_documents():
+                    doc.delete()
+            db.close()
+
     def test_device_only(self):
         db = firestore.Client(project="demo-surface-"+uuid.uuid4().hex[:10])
         try:
