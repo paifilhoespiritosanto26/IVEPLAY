@@ -68,3 +68,11 @@ def create_device_app(client):
         return jsonify(portal_url="")
 
     return app
+
+
+def emulator_app():
+    host = os.environ.get("FIRESTORE_EMULATOR_HOST")
+    project = os.environ.get("GOOGLE_CLOUD_PROJECT", "demo-iveplay")
+    if not host or not project.startswith("demo-"):
+        raise RuntimeError("Disposable emulator required")
+    return create_device_app(firestore.Client(project=project))
