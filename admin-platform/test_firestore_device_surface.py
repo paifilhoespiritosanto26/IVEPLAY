@@ -171,6 +171,39 @@ class SurfaceTests(unittest.TestCase):
                     doc.delete()
             db.close()
 
+    def test_private_pilot_rotation_preserves_trial_and_is_idempotent(self):
+        import firestore_devices as devices
+        db = firestore.Client(project="demo-rotate-"+uuid.uuid4().hex[:10])
+        try:
+            old_key, new_key = secrets.token_hex(32), secrets.token_hex(32)
+            source = devices.register(db,"pro",old_key)
+            first = devices.trial(db,source["id"],old_key)
+            old_hash, new_hash = devices.digest(old_key), devices.digest(new_key)
+            with self.assertRaises(devices.DeviceError):
+                devices.rotate_private_pilot_key(db,old_hash,new_hash,"02:00:00:00:00:00")
+            occupied_key = secrets.token_hex(32)
+            devices.register(db,"pro",occupied_key)
+            with self.assertRaises(devices.DeviceError):
+                devices.rotate_private_pilot_key(db,old_hash,devices.digest(occupied_key),source["mac"])
+            doc = db.collection("installations").document(source["id"])
+            before = doc.get().to_dict()
+            devices.rotate_private_pilot_key(db,old_hash,new_hash,source["mac"])
+            devices.rotate_private_pilot_key(db,old_hash,new_hash,source["mac"])
+            self.assertEqual(doc.get().to_dict(),{**before,"key_hash":new_hash})
+            self.assertEqual(devices.register(db,"pro",new_key)["id"],source["id"])
+            self.assertEqual(devices.status(db,source["id"],new_key)["expires_at"],first["expires_at"])
+            with self.assertRaises(devices.DeviceError):
+                devices.register(db,"pro",old_key)
+            with self.assertRaises(devices.DeviceError):
+                devices.status(db,source["id"],old_key)
+            with self.assertRaises(devices.DeviceError):
+                devices.trial(db,source["id"],new_key)
+        finally:
+            for col in db.collections():
+                for doc in col.list_documents():
+                    doc.delete()
+            db.close()
+
     def test_device_only(self):
         db = firestore.Client(project="demo-surface-"+uuid.uuid4().hex[:10])
         try:
