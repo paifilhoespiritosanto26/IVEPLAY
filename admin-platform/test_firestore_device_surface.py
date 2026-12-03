@@ -248,6 +248,37 @@ class SurfaceTests(unittest.TestCase):
                     doc.delete()
             db.close()
 
+    def test_customer_recovery_http_and_restricted_surface(self):
+        import firestore_devices as devices
+        db = firestore.Client(project="demo-recovery-http-"+uuid.uuid4().hex[:10])
+        try:
+            old, new = secrets.token_hex(32), secrets.token_hex(32)
+            source = devices.register(db,"pro",old)
+            initial = devices.trial(db,source["id"],old)
+            http = create_device_app(db).test_client()
+            issue_path = "/api/device/"+source["id"]+"/recovery-code"
+            self.assertEqual(http.post(issue_path).status_code,400)
+            issued = http.post(issue_path,headers={"Authorization":"Bearer "+old})
+            self.assertEqual(issued.status_code,200)
+            self.assertEqual(issued.headers["Cache-Control"],"no-store")
+            data = {"app":"pro","mac":source["mac"],"recovery_code":issued.json["recovery_code"]}
+            self.assertEqual(http.post("/api/device/recover",json=data).status_code,400)
+            headers = {"Authorization":"Bearer "+new}
+            result = http.post("/api/device/recover",json=data,headers=headers)
+            self.assertEqual(result.status_code,200)
+            self.assertEqual(result.json["id"],source["id"])
+            self.assertEqual(result.json["mac"],source["mac"])
+            self.assertEqual(result.headers["Cache-Control"],"no-store")
+            self.assertEqual(devices.status(db,source["id"],new)["expires_at"],initial["expires_at"])
+            restricted = create_device_app(db,persistent=True,enrollment_hash=devices.digest(new)).test_client()
+            self.assertEqual(restricted.post("/api/device/recover",json=data,headers=headers).status_code,404)
+            self.assertEqual(restricted.post(issue_path,headers=headers).status_code,404)
+        finally:
+            for col in db.collections():
+                for doc in col.list_documents():
+                    doc.delete()
+            db.close()
+
     def test_device_only(self):
         db = firestore.Client(project="demo-surface-"+uuid.uuid4().hex[:10])
         try:
