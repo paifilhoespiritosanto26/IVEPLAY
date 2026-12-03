@@ -76,3 +76,8 @@ def health():
 @app.get("/")
 def root():
     return jsonify(service="IVEPLAY", activation_ready=False), 503
+
+# Preserve the current Gunicorn entrypoint; private mode is explicitly opt-in.
+if os.environ.get("IVEPLAY_PRIVATE_PILOT_ENABLED") == "yes":
+    from firestore_hosting_selection import select_app
+    app = select_app(app)
