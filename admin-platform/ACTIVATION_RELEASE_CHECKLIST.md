@@ -40,3 +40,16 @@ CRONOSPLAY permanece fora do escopo. A central Foguetinho usa guia local; IA ext
 ## Escrita sintética real validada — 2026-12-03
 - Captura do fundador às 07:26 BRT: `/health` retornou `firestore=write_read_cleanup_verified`, `ok=true`, `mode=hosting-probe`, `activation_ready=false`.
 - Deploy `dep-dc8k6smi0phs73cv3evg` live. Criação, leitura e exclusão do registro sintético confirmadas. Desabilitar execução de escrita no startup após teste. Ativação pública continua desabilitada; faltam controles de quota, integração do painel e teste de APK.
+
+
+## Fase futura — expansão multiplataforma oficial (solicitada pelo fundador em 2026-12-03)
+Iniciar somente após conclusão e aprovação integral do projeto atual CHEF FUNDADOR e seus aplicativos integrados. Não desviar recursos, contratar serviços ou publicar nesta fase atual.
+
+- Planejar versões oficiais para Google Play (Android, Android TV, Google TV), iPhone/iPad (iOS), Apple TV (tvOS), LG (webOS), Samsung (Tizen), Roku, Amazon Fire TV, Hisense/VIDAA, Web e outras plataformas viáveis, conforme compatibilidade e exigências vigentes.
+- Nas versões oficiais das lojas, direcionar testes próprios, assinaturas, pagamentos e suporte ao CHEF FUNDADOR como criador, observadas as regras de cobrança de cada loja e os direitos sobre o conteúdo.
+- Nas versões destinadas às revendas, preservar vínculo do cliente, teste de lista, assinatura, pagamento e suporte do respectivo provedor vendedor. Separar teste de licença do aplicativo e teste de lista de canais. A origem comercial deve ser validada pelo servidor, não escolhida arbitrariamente pelo cliente.
+- Reutilizar o gabarito visual e funcional aprovado do PRO e preservar identidade visual dos aplicativos.
+- Antes de executar: verificar requisitos técnicos, contas de desenvolvedor, custos, privacidade, direitos de distribuição, certificação, pagamentos e regras de publicação de cada plataforma. Solicitar aprovação explícita para despesas e publicação. Não garantir aprovação das lojas nem compatibilidade universal.
+- CRONOSPLAY permanece intacto e fora do escopo atual; qualquer inclusão futura requer decisão específica do fundador.
+
+Status: planejamento futuro registrado; sem implementação ou publicação nesta etapa. Orçamento adicional autorizado: R$ 0,00.
