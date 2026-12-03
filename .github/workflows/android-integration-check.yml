@@ -26,3 +26,41 @@ jobs:
           gradle-version: '8.9'
       - name: Compile Kotlin without publishing APK
         run: gradle :app:compileDebugKotlin :app:testDebugUnitTest --no-daemon
+
+      - name: Verify isolated identification endpoint
+        if: github.event_name == 'push' && github.ref == 'refs/heads/iveplay-pro-ativacao-piloto'
+        run: |
+          python - <<'PY'
+          import json, urllib.request, urllib.error
+          class NoRedirect(urllib.request.HTTPRedirectHandler):
+              def redirect_request(self, *args, **kwargs):
+                  return None
+          opener = urllib.request.build_opener(NoRedirect())
+          base = "https://iveplay-activation-homologacao.onrender.com"
+          with opener.open(base + "/health", timeout=90) as response:
+              data = json.loads(response.read(4096))
+              if data.get("ok") is not True or data.get("mode") != "hosting-probe" or data.get("activation_ready") is not False or data.get("firestore") != "guard_verified":
+                  raise SystemExit("Identification build requires verified inactive hosting")
+          for route in ("/api/admin/apps", "/api/wallet", "/api/login"):
+              try:
+                  with opener.open(base + route, timeout=15):
+                      raise SystemExit("Administrative route exposed")
+              except urllib.error.HTTPError as error:
+                  if error.code != 404:
+                      raise
+          PY
+      - name: Assemble identification APK only
+        if: github.event_name == 'push' && github.ref == 'refs/heads/iveplay-pro-ativacao-piloto'
+        run: |
+          gradle :app:assembleDebug --no-daemon -PiveLicensePilotUrl=https://iveplay-activation-homologacao.onrender.com
+          mkdir -p identification-output
+          cp app/build/outputs/apk/debug/app-debug.apk identification-output/IVEPLAY-PRO-IDENTIFICACAO.apk
+          cd identification-output
+          sha256sum IVEPLAY-PRO-IDENTIFICACAO.apk > SHA256SUMS.txt
+      - uses: actions/upload-artifact@v4
+        if: github.event_name == 'push' && github.ref == 'refs/heads/iveplay-pro-ativacao-piloto'
+        with:
+          name: IVEPLAY-PRO-IDENTIFICACAO
+          path: identification-output/
+          if-no-files-found: error
+          retention-days: 7
