@@ -3,6 +3,10 @@ package com.ive.play
 import android.content.Context
 import android.graphics.Color
 import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Paint
+import android.graphics.Path
+import android.graphics.drawable.BitmapDrawable
 import android.widget.ImageView
 import com.google.zxing.BarcodeFormat
 import com.google.zxing.qrcode.QRCodeWriter
@@ -28,29 +32,84 @@ class IveActivationPanel(context: Context, private val accent: Int,
         setColor(Color.rgb(12,18,16)); cornerRadius=dp(14).toFloat(); setStroke(dp(2),accent)
     }
     private fun luminous(focused: Boolean): android.graphics.drawable.Drawable {
-        val halo = GradientDrawable().apply {
-            setColor(Color.TRANSPARENT); cornerRadius=dp(15).toFloat()
-            setStroke(dp(if (focused) 5 else 3), (accent and 0x00ffffff) or (if (focused) 0x77000000 else 0x33000000))
+        val neon = Color.rgb(112,255,38)
+        fun glow(alpha: Int, stroke: Int, radius: Int) = GradientDrawable().apply {
+            setColor(Color.TRANSPARENT); cornerRadius=dp(radius).toFloat()
+            setStroke(dp(stroke), (neon and 0x00ffffff) or (alpha shl 24))
         }
         val inner = GradientDrawable(GradientDrawable.Orientation.TL_BR,
-            intArrayOf(Color.rgb(25,55,34),Color.rgb(5,15,10),Color.rgb(8,22,14))).apply {
-            cornerRadius=dp(13).toFloat(); setStroke(dp(if (focused) 3 else 2),accent)
+            intArrayOf(Color.rgb(55,101,57),Color.rgb(16,40,22),Color.rgb(3,12,6),Color.rgb(20,48,25))).apply {
+            cornerRadius=dp(12).toFloat()
+            setStroke(dp(if (focused) 3 else 2), if(focused) Color.rgb(215,255,184) else neon)
         }
-        return LayerDrawable(arrayOf(halo,inner)).apply { setLayerInset(1,dp(2),dp(2),dp(2),dp(2)) }
+        val reflection = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
+            intArrayOf(0x55ffffff,0x10aaffaa,0x00000000,0x00000000)).apply {
+            cornerRadius=dp(11).toFloat()
+        }
+        return LayerDrawable(arrayOf(glow(38,7,18),glow(105,5,16),glow(220,3,14),inner,reflection)).apply {
+            setLayerInset(1,dp(2),dp(2),dp(2),dp(2))
+            setLayerInset(2,dp(4),dp(4),dp(4),dp(4))
+            setLayerInset(3,dp(6),dp(6),dp(6),dp(6))
+            setLayerInset(4,dp(9),dp(9),dp(9),dp(9))
+        }
     }
     private fun tileBackground() = StateListDrawable().apply {
         addState(intArrayOf(android.R.attr.state_focused),luminous(true))
         addState(intArrayOf(android.R.attr.state_pressed),luminous(true))
         addState(intArrayOf(),luminous(false))
     }
+    private fun tileIcon(kind: String): BitmapDrawable {
+        val size = dp(34)
+        val bitmap = Bitmap.createBitmap(size,size,Bitmap.Config.ARGB_8888)
+        val c = Canvas(bitmap)
+        c.scale(size/48f,size/48f)
+        val p = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color=Color.rgb(125,255,65); style=Paint.Style.STROKE
+            strokeWidth=3f; strokeCap=Paint.Cap.ROUND; strokeJoin=Paint.Join.ROUND
+        }
+        fun line(x:Float,y:Float,x2:Float,y2:Float) = c.drawLine(x,y,x2,y2,p)
+        when(kind) {
+            "subscription" -> {
+                c.drawRoundRect(5f,10f,43f,38f,5f,5f,p)
+                line(6f,19f,42f,19f); line(11f,30f,20f,30f)
+                line(33f,25f,33f,35f); line(28f,30f,38f,30f)
+            }
+            "channels" -> {
+                c.drawRoundRect(5f,7f,43f,34f,4f,4f,p)
+                line(24f,34f,24f,41f); line(15f,41f,33f,41f)
+                c.drawPath(Path().apply { moveTo(19f,14f); lineTo(31f,21f); lineTo(19f,28f); close() },p)
+            }
+            "list" -> {
+                c.drawRoundRect(6f,5f,34f,43f,4f,4f,p)
+                line(12f,14f,27f,14f); line(12f,22f,27f,22f); line(12f,30f,21f,30f)
+                p.style=Paint.Style.FILL; p.color=Color.rgb(9,24,13); c.drawCircle(36f,34f,11f,p)
+                p.style=Paint.Style.STROKE; p.color=Color.rgb(125,255,65); c.drawCircle(36f,34f,10f,p)
+                line(30f,34f,42f,34f); line(36f,28f,36f,40f)
+            }
+            else -> {
+                p.style=Paint.Style.FILL; p.color=Color.rgb(37,211,102)
+                c.drawPath(Path().apply { moveTo(8f,32f); lineTo(4f,44f); lineTo(17f,40f); close() },p)
+                c.drawCircle(25f,23f,19f,p)
+                p.color=Color.WHITE
+                c.drawPath(Path().apply {
+                    moveTo(15f,12f); cubicTo(10f,16f,16f,29f,28f,34f)
+                    cubicTo(34f,37f,38f,32f,36f,29f); lineTo(29f,25f); lineTo(26f,29f)
+                    cubicTo(21f,27f,18f,23f,18f,20f); lineTo(22f,17f); lineTo(18f,11f); close()
+                },p)
+            }
+        }
+        return BitmapDrawable(resources,bitmap).apply { setBounds(0,0,size,size) }
+    }
     private fun square(value: String, symbol: String, callback: () -> Unit): Button {
         return action(value,callback).apply {
-            text = symbol + "\n" + value
-            textSize=15f
+            text = value
+            textSize=14f
             gravity=Gravity.CENTER
             minHeight=dp(78)
             background=tileBackground()
             backgroundTintList=null
+            setCompoundDrawables(null,tileIcon(symbol),null,null)
+            compoundDrawablePadding=dp(2)
             contentDescription=value
         }
     }
@@ -96,8 +155,8 @@ class IveActivationPanel(context: Context, private val accent: Int,
         orientation = VERTICAL
         visibility = View.GONE
     }
-    private val subscribeButton = square("Criar assinatura", "⊞") {}.apply { isEnabled=false; alpha=0.55f }
-    private val channelTrialButton = square("Testar lista de canais", "▷") {}.apply { isEnabled=false; alpha=0.55f }
+    private val subscribeButton = square("Criar assinatura", "subscription") {}.apply { isEnabled=false; alpha=0.88f }
+    private val channelTrialButton = square("Testar lista de canais", "channels") {}.apply { isEnabled=false; alpha=0.88f }
     private val listPrice = label("", 14f)
     private val listAvailability = label("", 12f)
     // No purchase or trial action until the corresponding backend is implemented.
@@ -122,16 +181,16 @@ class IveActivationPanel(context: Context, private val accent: Int,
     }
     private val gridTop = LinearLayout(context).apply { orientation=HORIZONTAL }
     private val gridBottom = LinearLayout(context).apply { orientation=HORIZONTAL }
-    private val supportButton = square("Suporte WhatsApp","☎") {}.apply { isEnabled=false; alpha=0.55f }
+    private val supportButton = square("Suporte WhatsApp","whatsapp") {}.apply { isEnabled=false; alpha=0.88f }
     private fun gridCell(row: LinearLayout, child: View) {
-        row.addView(child, LayoutParams(0,dp(84),1f).apply { setMargins(dp(3),dp(3),dp(3),dp(3)) })
+        row.addView(child, LayoutParams(0,dp(96),1f).apply { setMargins(dp(3),dp(3),dp(3),dp(3)) })
     }
     private fun tile(parent: LinearLayout, child: View) {
         parent.addView(child, LayoutParams(-1,-2).apply { bottomMargin=dp(3) })
     }
     fun addEntryAction(title: String, callback: () -> Unit) {
         if (gridBottom.childCount != 0) return
-        gridCell(gridBottom, square("Adicionar lista", "⊞", callback))
+        gridCell(gridBottom, square("Adicionar lista", "list", callback))
         if (supportButton.parent == null) gridCell(gridBottom,supportButton)
     }
     init {
