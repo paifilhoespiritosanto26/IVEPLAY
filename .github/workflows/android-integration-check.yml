@@ -39,8 +39,15 @@ jobs:
           base = "https://iveplay-activation-homologacao.onrender.com"
           with opener.open(base + "/health", timeout=90) as response:
               data = json.loads(response.read(4096))
-              if data.get("ok") is not True or data.get("mode") != "hosting-probe" or data.get("activation_ready") is not False or data.get("firestore") != "guard_verified":
-                  raise SystemExit("Identification build requires verified inactive hosting")
+              if data.get("ok") is not True or not (data.get("mode") == "homologation" or (data.get("mode") == "hosting-probe" and data.get("activation_ready") is False and data.get("firestore") == "guard_verified")):
+                  raise SystemExit("Pilot build requires verified homologation hosting")
+          if data.get("mode") == "homologation":
+              try:
+                  with opener.open(base + "/api/device/" + "0"*32, timeout=15):
+                      raise SystemExit("Unauthenticated device route exposed")
+              except urllib.error.HTTPError as error:
+                  if error.code != 403:
+                      raise
           for route in ("/api/admin/apps", "/api/wallet", "/api/login"):
               try:
                   with opener.open(base + route, timeout=15):

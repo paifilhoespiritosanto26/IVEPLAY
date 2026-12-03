@@ -647,12 +647,12 @@ class MainActivity : Activity() {
             activationController = controller
             root.addView(controller.panel, LinearLayout.LayoutParams(-1,-2))
             controller.panel.addEntryAction("ADICIONAR LISTA") {
-                if (!licenseValid()) toast("Ative o MAC antes de adicionar uma lista.")
-                else {
+                val enter = {
                     licenseHandler.removeCallbacks(licenseWatch)
                     licenseHandler.postDelayed(licenseWatch, 1000L)
                     xtreamLogin(auto = auto, showEntry = false)
                 }
+                if (licenseValid()) enter() else controller.openAfterVerification(enter)
             }
             controller.refresh()
             return

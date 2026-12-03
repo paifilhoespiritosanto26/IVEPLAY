@@ -30,6 +30,12 @@ class IveActivationController(
             catch (_: Exception) { Toast.makeText(activity, "Abra o endereço exibido em outro aparelho.", Toast.LENGTH_LONG).show() }
         })
 
+    private var pendingEntry: (() -> Unit)? = null
+    fun openAfterVerification(onAllowed: () -> Unit) {
+        if (closed) return
+        pendingEntry = onAllowed
+        if (!busy) submit(false)
+    }
     fun refresh() = submit(false)
 
     private fun requestPairing() {
@@ -51,6 +57,7 @@ class IveActivationController(
                 busy = false
                 pairingAllowed = false
                 panel.render(mac,"Consulte a ativação para atualizar o estado.",address,false,false)
+                if (pendingEntry != null) { submit(false) }
                 if (code != null) {
                     android.app.AlertDialog.Builder(activity)
                         .setTitle("Código de vinculação")
@@ -131,6 +138,12 @@ class IveActivationController(
                 pairingAllowed = canPair
                 panel.enablePairing(pairingAllowed)
                 onVerifiedAccess(allowed, deadline)
+                val entry = pendingEntry
+                pendingEntry = null
+                if (entry != null) {
+                    if (allowed) { entry(); return@runOnUiThread }
+                    Toast.makeText(activity,message,Toast.LENGTH_LONG).show()
+                }
                 val enrollmentId = fingerprint
                 if (!allowed && BuildConfig.DEBUG && enrollmentId != null && foundMac == null) {
                     android.app.AlertDialog.Builder(activity)
