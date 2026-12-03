@@ -45,7 +45,7 @@ def activate_annual(client, actor_id, installation_id, request_id, sale_cents=0,
         expiry=max(t,d.get("expires_at") or 0)+365*86400
         if not unlimited:
             tx.update(wallet,{"balance":balance-1})
-        tx.update(device,{"expires_at":expiry,"trial_started_at":d.get("trial_started_at") or t})
+        tx.update(device,{"expires_at":expiry,"trial_started_at":d.get("trial_started_at") or t,"license_kind":"paid"})
         tx.create(event,{"actor_id":actor_id,"source_id":actor_id,"installation_id":installation_id,"quantity":1,"action":"activation","created_at":t,"expires_at":expiry,"sale_cents":sale_cents,"cost_cents":cost_cents})
         tx.create(sale,{"event_id":request_id,"seller_id":actor_id,"installation_id":installation_id,"sale_cents":sale_cents,"cost_cents":cost_cents,"created_at":t})
         tx.create(ref("audit_events","activation_"+request_id),{"actor_id":actor_id,"action":"client.annual_activation","target_id":installation_id,"created_at":t})
