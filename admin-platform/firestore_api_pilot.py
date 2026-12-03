@@ -165,6 +165,14 @@ def create_app(client):
         response=jsonify(devices.transfer_license(client,token(),ident,d.get("target_mac"),d.get("claim_code")))
         response.headers["Cache-Control"]="no-store"
         return response
+    @app.post("/api/clients/<ident>/recover-installation")
+    def recover_installation(ident):
+        d=body()
+        if set(d) != {"target_mac","claim_code"}:
+            raise ValueError("Invalid recovery request")
+        response=jsonify(devices.recover_installation(client,token(),ident,d.get("target_mac"),d.get("claim_code")))
+        response.headers["Cache-Control"]="no-store"
+        return response
     @app.patch("/api/clients/<ident>")
     def blocked(ident):
         d=body()
