@@ -67,10 +67,10 @@ jobs:
           gradle-version: '8.9'
       - name: Prepare permanent PRO signing key
         env:
-          KEYSTORE_B64: ${{ secrets.IVEPLAY_PRO_KEYSTORE_B64 }}
-          STORE_PASSWORD: ${{ secrets.IVEPLAY_PRO_STORE_PASSWORD }}
-          KEY_ALIAS: ${{ secrets.IVEPLAY_PRO_KEY_ALIAS }}
-          KEY_PASSWORD: ${{ secrets.IVEPLAY_PRO_KEY_PASSWORD }}
+          KEYSTORE_B64: ${{ secrets.KEYSTORE_BASE64 }}
+          STORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: |
           set -eu
           if [ -z "$KEYSTORE_B64" ] || [ -z "$STORE_PASSWORD" ] || [ -z "$KEY_ALIAS" ] || [ -z "$KEY_PASSWORD" ]; then
@@ -83,15 +83,19 @@ jobs:
           printf 'IVEPLAY_SIGNING_FILE=%s\n' "$RUNNER_TEMP/iveplay-pro.jks" >> "$GITHUB_ENV"
       - name: Run tests and assemble pilot
         env:
-          IVEPLAY_SIGNING_STORE_PASSWORD: ${{ secrets.IVEPLAY_PRO_STORE_PASSWORD }}
-          IVEPLAY_SIGNING_ALIAS: ${{ secrets.IVEPLAY_PRO_KEY_ALIAS }}
-          IVEPLAY_SIGNING_KEY_PASSWORD: ${{ secrets.IVEPLAY_PRO_KEY_PASSWORD }}
+          IVEPLAY_SIGNING_STORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          IVEPLAY_SIGNING_ALIAS: ${{ secrets.KEY_ALIAS }}
+          IVEPLAY_SIGNING_KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
           ACTIVATION_URL: ${{ inputs.activation_url }}
         run: gradle :app:testDebugUnitTest :app:assembleDebug --no-daemon "-PiveLicensePilotUrl=$ACTIVATION_URL"
       - name: Identify APK and checksum
         run: |
           mkdir -p pilot-output
           cp app/build/outputs/apk/debug/app-debug.apk pilot-output/IVEPLAY-PRO-HOMOLOGACAO.apk
+          APK_SIGNER="$(find "$ANDROID_HOME/build-tools" -name apksigner -type f | sort -V | tail -1)"
+          test -n "$APK_SIGNER"
+          "$APK_SIGNER" verify --print-certs pilot-output/IVEPLAY-PRO-HOMOLOGACAO.apk > pilot-output/SIGNING.txt
+          grep -iF "94c4321f87cf493380f67344629792aafeb296bce585ab32a021a09db05b4d8f" pilot-output/SIGNING.txt
           cd pilot-output
           sha256sum IVEPLAY-PRO-HOMOLOGACAO.apk > SHA256SUMS.txt
       - uses: actions/upload-artifact@v4
