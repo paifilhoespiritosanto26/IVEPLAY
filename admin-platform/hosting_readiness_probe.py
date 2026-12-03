@@ -13,17 +13,37 @@ def check_firestore():
         from google.oauth2 import service_account
     except ImportError:
         return "dependency_missing"
+    from google.api_core import exceptions as api_errors
+    from google.auth import exceptions as auth_errors
     client = None
+    stage = "credential"
     try:
         credentials = service_account.Credentials.from_service_account_file(
             "/etc/secrets/firebase-service-account.json")
         if credentials.project_id != "iveplay" or credentials.service_account_email != "iveplay-render@iveplay.iam.gserviceaccount.com":
             return "configuration_error"
+        stage = "connection"
         client = firestore.Client(project="iveplay", database="(default)", credentials=credentials)
         client.collection("system").document("homologation_guard").get(timeout=10, retry=None)
         return "read_verified"
-    except Exception:
-        return "read_failed"
+    except FileNotFoundError:
+        return "credential_file_missing"
+    except (ValueError, auth_errors.MalformedError):
+        return "credential_invalid" if stage == "credential" else "configuration_error"
+    except auth_errors.RefreshError:
+        return "authentication_failed"
+    except (api_errors.PermissionDenied, api_errors.Forbidden):
+        return "permission_denied"
+    except api_errors.NotFound:
+        return "database_not_found"
+    except (api_errors.DeadlineExceeded, api_errors.ServiceUnavailable, auth_errors.TransportError):
+        return "connection_unavailable"
+    except api_errors.ResourceExhausted:
+        return "quota_exhausted"
+    except Exception as exc:
+        # Only log the exception type, never exception messages or file contents.
+        app.logger.warning("Firestore probe stage=%s exception=%s", stage, type(exc).__name__)
+        return "read_failed_" + stage
     finally:
         if client is not None:
             client.close()
