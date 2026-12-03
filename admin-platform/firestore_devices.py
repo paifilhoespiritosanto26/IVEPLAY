@@ -37,6 +37,8 @@ def register(client,product,key,referral_code=None):
         index=ref(client,"device_keys",digest(product+":"+key_hash))
         existing=index.get(transaction=tx).to_dict()
         if existing:
+            if existing.get("revoked") is True:
+                raise DeviceError("Installation key revoked")
             row=ref(client,"installations",existing["id"]).get(transaction=tx).to_dict()
             if not row:
                 raise DeviceError("Invalid device index")
@@ -174,4 +176,53 @@ def transfer_license(client,token,source_id,target_mac,code):
         tx.delete(proof_doc)
         tx.create(ref(client,"audit_events",uuid.uuid4().hex),{"actor_id":actor_id,"action":"client.license_transfer","target_id":target_id,"source_id":source_id,"created_at":t})
         return {"ok":True,"expires_at":expiry,"target_id":target_id}
+    return apply(client.transaction())
+
+
+def recover_installation(client,token,source_id,target_mac,code):
+    """Authorized seller recovery preserving the original MAC and license history.
+
+    The target must be an unused installation proven by its short-lived pairing
+    code. Rotate its key onto the source atomically and retire the temporary MAC.
+    This is not a public recovery endpoint or proof of physical device identity.
+    """
+    if not isinstance(source_id,str) or not re.fullmatch(r"[0-9a-f]{32}",source_id) or not isinstance(target_mac,str) or not re.fullmatch(r"02(?::[0-9A-Fa-f]{2}){5}",target_mac) or not isinstance(code,str) or not re.fullmatch(r"[A-Za-z0-9_-]{24}",code):
+        raise DeviceError("Invalid recovery parameters")
+    t=int(time.time())
+    @firestore.transactional
+    def apply(tx):
+        actor_id,actor=session_actor(client,tx,token,t)
+        source_doc=ref(client,"installations",source_id)
+        source=source_doc.get(transaction=tx).to_dict()
+        if not source or not (source.get("owner_id")==actor_id or (source.get("owner_id") is None and actor["role"]=="super_admin")):
+            raise AuthError("Forbidden")
+        if source.get("blocked") or source.get("retired"):
+            raise DeviceError("Source unavailable")
+        product=source["app"]
+        target_index=ref(client,"device_macs",digest(product+":"+target_mac.upper()))
+        index=target_index.get(transaction=tx).to_dict()
+        if not index or index["id"]==source_id:
+            raise DeviceError("Invalid target")
+        target_id=index["id"]
+        target_doc=ref(client,"installations",target_id)
+        target=target_doc.get(transaction=tx).to_dict()
+        proof_doc=ref(client,"device_claim_codes",target_id)
+        proof=proof_doc.get(transaction=tx).to_dict()
+        if not target or target.get("app")!=product or target.get("owner_id") is not None or target.get("blocked") or target.get("retired") or target.get("trial_started_at") is not None or target.get("expires_at") is not None or not proof or proof["expires_at"]<=t or not hmac.compare_digest(proof["code_hash"],digest(code)):
+            raise DeviceError("Target unavailable")
+        old_key=ref(client,"device_keys",digest(product+":"+source["key_hash"]))
+        new_key=ref(client,"device_keys",digest(product+":"+target["key_hash"]))
+        old_index=old_key.get(transaction=tx).to_dict()
+        new_index=new_key.get(transaction=tx).to_dict()
+        if not old_index or old_index.get("id")!=source_id or old_index.get("revoked") or not new_index or new_index.get("id")!=target_id or new_index.get("revoked"):
+            raise DeviceError("Invalid recovery index")
+        # Never revive the former key or remove the original license history.
+        tx.set(old_key,{"id":source_id,"revoked":True})
+        tx.set(new_key,{"id":source_id})
+        tx.update(source_doc,{"key_hash":target["key_hash"],"recovered_at":t})
+        tx.update(target_doc,{"key_hash":digest(secrets.token_hex(32)),"blocked":True,"retired":True,"recovered_to":source_id})
+        tx.delete(proof_doc)
+        tx.delete(ref(client,"device_claim_codes",source_id))
+        tx.create(ref(client,"audit_events",uuid.uuid4().hex),{"actor_id":actor_id,"action":"client.license_recovery","target_id":source_id,"temporary_id":target_id,"created_at":t})
+        return {"id":source_id,"mac":source["mac"],"expires_at":source.get("expires_at"),"trial_used":source.get("trial_started_at") is not None}
     return apply(client.transaction())
