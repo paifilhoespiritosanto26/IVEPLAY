@@ -29,6 +29,30 @@ class ApiTests(unittest.TestCase):
         r=self.call("POST","/api/panels",token,{"username":name,"password":"test-password-123456","role":role,"days":365})
         self.assertEqual(r.status_code,201)
         return r.json["id"],self.login(name,"test-password-123456")
+    def test_support_history_isolation(self):
+        path="/api/support/history"
+        _,first=self.panel(self.chef,"support-first","master_revenda")
+        _,second=self.panel(self.chef,"support-second","master_revenda")
+        for method in ("GET","DELETE"):
+            self.assertEqual(self.call(method,path).status_code,403)
+        self.assertEqual(self.call("POST",path,data={"topic":"mac"}).status_code,403)
+        self.assertEqual(self.call("GET",path,first).json,{"messages":[]})
+        result=self.call("POST",path,first,{"topic":"mac"})
+        self.assertEqual(result.status_code,200)
+        self.assertEqual(result.json["messages"][0]["topic"],"mac")
+        self.assertEqual(self.call("GET",path,second).json,{"messages":[]})
+        self.assertEqual(self.call("GET",path,self.chef).json,{"messages":[]})
+        self.assertEqual(self.call("POST",path,first,{"topic":"revendas"}).status_code,403)
+        self.assertEqual(self.call("POST",path,first,{"topic":"unknown"}).status_code,400)
+        self.assertEqual(self.call("POST",path,first,{"topic":"mac","account_id":"other"}).status_code,400)
+        self.assertEqual(self.call("POST",path,self.chef,{"topic":"revendas"}).status_code,200)
+        self.assertEqual(self.call("DELETE",path,second).status_code,200)
+        self.assertEqual(len(self.call("GET",path,first).json["messages"]),1)
+        self.assertEqual(self.call("DELETE",path,first).json,{"messages":[]})
+        self.assertEqual(len(self.call("GET",path,self.chef).json["messages"]),1)
+        self.assertEqual(self.call("POST","/api/logout",first).status_code,204)
+        self.assertEqual(self.call("GET",path,first).status_code,403)
+
     def test_financial_and_device_flow(self):
         master,mt=self.panel(self.chef,"master","master_revenda")
         other,ot=self.panel(self.chef,"other","master_revenda")

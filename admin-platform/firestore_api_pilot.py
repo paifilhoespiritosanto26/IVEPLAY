@@ -63,6 +63,25 @@ def create_app(client):
             response.headers["Retry-After"]=str(retry)
             return response,429
         return jsonify(auth.login(client,d.get("username"),d.get("password")))
+    @app.get("/api/support/history")
+    def support_history():
+        from firestore_support_history import history
+        return jsonify(history(client,token()))
+
+    @app.post("/api/support/history")
+    def support_add_topic():
+        from firestore_support_history import add_topic
+        session=token()
+        data=body()
+        if set(data)!={"topic"}:
+            raise ValueError("Invalid support request")
+        return jsonify(add_topic(client,session,data["topic"]))
+
+    @app.delete("/api/support/history")
+    def support_clear_history():
+        from firestore_support_history import clear_history
+        return jsonify(clear_history(client,token()))
+
     @app.post("/api/logout")
     def logout():
         auth.logout(client,token())
