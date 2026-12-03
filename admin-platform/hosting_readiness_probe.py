@@ -24,8 +24,14 @@ def check_firestore():
             return "configuration_error"
         stage = "connection"
         client = firestore.Client(project="iveplay", database="(default)", credentials=credentials)
-        client.collection("system").document("homologation_guard").get(timeout=10, retry=None)
-        return "read_verified"
+        snapshot = client.collection("system").document("homologation_guard").get(timeout=10, retry=None)
+        if not snapshot.exists:
+            return "guard_missing"
+        data = snapshot.to_dict()
+        expected = {"purpose":"iveplay-homologation","project":"iveplay","database":"(default)","synthetic_data_only":True}
+        if data != expected or data.get("synthetic_data_only") is not True:
+            return "guard_invalid"
+        return "guard_verified"
     except FileNotFoundError:
         return "credential_file_missing"
     except (ValueError, auth_errors.MalformedError):
