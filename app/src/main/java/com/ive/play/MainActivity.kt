@@ -165,7 +165,7 @@ class MainActivity : Activity() {
                 android.view.KeyEvent.KEYCODE_MEDIA_PLAY -> if(active != null) { active.play(); return true }
                 android.view.KeyEvent.KEYCODE_MEDIA_PAUSE -> if(active != null) { active.pause(); return true }
                 android.view.KeyEvent.KEYCODE_MEDIA_STOP -> if(active != null) { active.pause(); return true }
-                android.view.KeyEvent.KEYCODE_MENU -> { settings(); return true }
+                android.view.KeyEvent.KEYCODE_MENU -> { if (licenseValid() && currentPage != "Login") settings(); return true }
             }
         }
         return super.dispatchKeyEvent(event)

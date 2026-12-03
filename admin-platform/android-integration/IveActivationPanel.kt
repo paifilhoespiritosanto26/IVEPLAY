@@ -9,7 +9,6 @@ import com.google.zxing.qrcode.QRCodeWriter
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.StateListDrawable
 import android.graphics.drawable.LayerDrawable
-import android.widget.ScrollView
 import android.view.Gravity
 import android.view.View
 import android.widget.Button
@@ -51,6 +50,7 @@ class IveActivationPanel(context: Context, private val accent: Int,
             gravity=Gravity.CENTER
             minHeight=dp(78)
             background=tileBackground()
+            backgroundTintList=null
             contentDescription=value
         }
     }
@@ -130,7 +130,8 @@ class IveActivationPanel(context: Context, private val accent: Int,
         parent.addView(child, LayoutParams(-1,-2).apply { bottomMargin=dp(3) })
     }
     fun addEntryAction(title: String, callback: () -> Unit) {
-        gridCell(gridBottom, square(title, "⊞", callback))
+        if (gridBottom.childCount != 0) return
+        gridCell(gridBottom, square("Adicionar lista", "⊞", callback))
         if (supportButton.parent == null) gridCell(gridBottom,supportButton)
     }
     init {
@@ -156,12 +157,12 @@ class IveActivationPanel(context: Context, private val accent: Int,
         tile(left,portalButton)
         tile(left,trialButton)
         tile(left,stateLabel)
-        tile(left,refreshButton)
         tile(left,pairButton)
         gridCell(gridTop,subscribeButton)
         gridCell(gridTop,channelTrialButton)
         tile(right,gridTop)
         tile(right,gridBottom)
+        tile(right,refreshButton)
         listOffer.addView(listPrice)
         listOffer.addView(listAvailability)
         tile(right,listOffer)
