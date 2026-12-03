@@ -119,6 +119,10 @@ class IveLicenseClient(context: Context, private val base: String, private val p
         check(prefs.edit().putString("id",id).putString("mac",mac).commit())
         return result
     }
+    /** Inspect locally without registering a replacement installation. */
+    fun hasLocalIdentity(): Boolean = prefs.getString("id",null)?.matches(Regex("[a-f0-9]{32}")) == true
+    /** Public capability query is independent of device registration. */
+    fun recoveryAvailable(): Boolean = portalConfig().optBoolean("customer_recovery_enabled",false)
     private fun id(): String = prefs.getString("id",null)?.takeIf { it.matches(Regex("[a-f0-9]{32}")) } ?: register().getString("id")
     fun streamingOffer(): JSONObject {
         val path = "/api/device/" + id()
