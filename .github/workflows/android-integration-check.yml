@@ -71,7 +71,17 @@ jobs:
           fi
           umask 077
           printf '%s' "$KEYSTORE_B64" | base64 --decode > "$RUNNER_TEMP/iveplay-pro.jks"
-          keytool -list -keystore "$RUNNER_TEMP/iveplay-pro.jks" -storepass:env STORE_PASSWORD -alias "$KEY_ALIAS" >/dev/null
+          echo "BASE64 decoded successfully."
+          if ! keytool -list -keystore "$RUNNER_TEMP/iveplay-pro.jks" -storepass:env STORE_PASSWORD >/dev/null 2>&1; then
+            echo "::error::Keystore cannot be opened. Verify the encoded file and KEYSTORE_PASSWORD."
+            exit 1
+          fi
+          echo "Keystore opened successfully."
+          if ! keytool -list -keystore "$RUNNER_TEMP/iveplay-pro.jks" -storepass:env STORE_PASSWORD -alias "$KEY_ALIAS" >/dev/null 2>&1; then
+            echo "::error::Signing alias not found. Verify KEY_ALIAS."
+            exit 1
+          fi
+          echo "Signing alias verified."
           printf 'IVEPLAY_SIGNING_FILE=%s\n' "$RUNNER_TEMP/iveplay-pro.jks" >> "$GITHUB_ENV"
       - name: Assemble identification APK only
         if: github.event_name == 'push' && github.ref == 'refs/heads/iveplay-pro-ativacao-piloto'
