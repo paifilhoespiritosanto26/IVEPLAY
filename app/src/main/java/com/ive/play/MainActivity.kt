@@ -1673,6 +1673,22 @@ class MainActivity : Activity() {
         } catch (e: Exception) { toast("Não foi possível iniciar a reprodução") }
     }
 
+    override fun onResume() {
+        super.onResume()
+        if (isFinishing || isDestroyed || activationController != null) return
+        if (!licenseValid()) {
+            revokeLicense()
+            return
+        }
+        licenseHandler.removeCallbacks(licenseWatch)
+        licenseHandler.post(licenseWatch)
+    }
+
+    override fun onPause() {
+        player?.pause()
+        super.onPause()
+    }
+
     override fun onDestroy() { licenseGeneration++; licenseHandler.removeCallbacks(licenseWatch); licenseWorker.shutdownNow(); activationController?.close(); activationController=null; epgExecutor.shutdownNow(); artExecutor.shutdownNow(); artCache.evictAll(); player?.release(); player = null; super.onDestroy() }
     @Deprecated("Deprecated in Java")
     override fun onBackPressed() { if (!licenseValid()) { super.onBackPressed(); return }; if (fullScreenPlayback || player != null) home() else if (currentPage != "Início") home() else super.onBackPressed() }
