@@ -173,6 +173,7 @@ class IveActivationController(
         onVerifiedAccess(false, 0L)
         panel.render(mac, "Consultando ativação...", address, false, true)
         panel.renderListOffer(null)
+        val entryRequested = pendingEntry != null
         worker.execute {
             var fingerprint: String? = null
             if (BuildConfig.DEBUG) try { fingerprint = client.enrollmentFingerprint() } catch (_: Exception) { }
@@ -227,14 +228,15 @@ class IveActivationController(
                     otherExpired -> "Licença do aplicativo encerrada. Consulte a ativação."
                     else -> "Ativação necessária"
                 }
-                if (!blocked) try {
+                // An authorized entry must not wait on optional commercial information.
+                if (!blocked && !(allowed && entryRequested)) try {
                     val offer = client.streamingOffer()
                     if (offer.optBoolean("enabled",false) && offer.optInt("duration_days",0)==30) {
                         priceCents = offer.optInt("monthly_price_cents",0).takeIf { it in 1..10000000 }
                         listTrialState = offer.optJSONObject("trial")?.optString("state")
                     }
                 } catch (_: Exception) { /* Hide unverified commercial information. */ }
-                try {
+                if (!(allowed && entryRequested)) try {
                     val config = client.portalConfig()
                     foundAddress = config.optString("portal_url").takeIf { it.isNotBlank() }
                     canRecover = !blocked && config.optBoolean("customer_recovery_enabled", false)
