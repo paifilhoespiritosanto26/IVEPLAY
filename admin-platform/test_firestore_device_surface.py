@@ -14,6 +14,22 @@ class GuardTests(unittest.TestCase):
 
 @unittest.skipUnless(os.environ.get("FIRESTORE_EMULATOR_HOST"), "Requires emulator")
 class SurfaceTests(unittest.TestCase):
+    def test_mutation_limit(self):
+        from firestore_device_limit import reserve, LIMITS
+        db = firestore.Client(project="demo-limit-"+uuid.uuid4().hex[:10])
+        try:
+            for _ in range(LIMITS["register"]):
+                self.assertEqual(reserve(db,"register","127.0.0.1",now=600),(True,0))
+            self.assertEqual(reserve(db,"register","127.0.0.1",now=600),(False,300))
+            self.assertEqual(reserve(db,"trial","127.0.0.1",now=600),(True,0))
+            self.assertEqual(reserve(db,"register","127.0.0.2",now=600),(True,0))
+            self.assertEqual(reserve(db,"register","127.0.0.1",now=900),(True,0))
+        finally:
+            for col in db.collections():
+                for doc in col.list_documents():
+                    doc.delete()
+            db.close()
+
     def test_device_only(self):
         db = firestore.Client(project="demo-surface-"+uuid.uuid4().hex[:10])
         try:

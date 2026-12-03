@@ -8,6 +8,7 @@ from flask import Flask, request, jsonify
 from google.cloud import firestore
 import firestore_devices as devices
 from firestore_streaming_offer import device_offer
+from firestore_device_limit import reserve
 
 def create_device_app(client):
     if not os.environ.get("FIRESTORE_EMULATOR_HOST") or not client.project.startswith("demo-"):
@@ -39,11 +40,22 @@ def create_device_app(client):
     def health():
         return jsonify(ok=True, mode="device-emulator")
 
+    def limited(operation):
+        allowed, retry = reserve(client, operation, request.remote_addr)
+        if not allowed:
+            response = jsonify(error="Too many requests")
+            response.headers["Retry-After"] = str(retry)
+            return response, 429
+        return None
+
     @app.post("/api/device/register")
     def register():
         data = request.get_json(silent=True)
         if not isinstance(data, dict) or set(data) != {"app", "device_key"}:
             raise ValueError("Invalid registration")
+        denied = limited("register")
+        if denied is not None:
+            return denied
         return jsonify(devices.register(client, data["app"], data["device_key"])), 201
 
     @app.get("/api/device/<ident>")
@@ -52,11 +64,19 @@ def create_device_app(client):
 
     @app.post("/api/device/<ident>/trial")
     def trial(ident):
-        return jsonify(devices.trial(client, ident, key()))
+        secret = key()
+        denied = limited("trial")
+        if denied is not None:
+            return denied
+        return jsonify(devices.trial(client, ident, secret))
 
     @app.post("/api/device/<ident>/claim-code")
     def claim_code(ident):
-        return jsonify(devices.claim_code(client, ident, key()))
+        secret = key()
+        denied = limited("pair")
+        if denied is not None:
+            return denied
+        return jsonify(devices.claim_code(client, ident, secret))
 
     @app.get("/api/device/<ident>/streaming-offer")
     def offer(ident):
