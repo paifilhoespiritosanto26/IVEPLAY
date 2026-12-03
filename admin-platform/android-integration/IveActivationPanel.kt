@@ -149,11 +149,25 @@ class IveActivationPanel(context: Context, private val accent: Int,
     private val portalButton = action("Acessar") { portalUrl?.let(onPortal) }
     private var trialAlreadyUsed = false
     private val trialButton = action("Teste gratuito por 3 dias") {
-        if (trialAlreadyUsed) android.app.AlertDialog.Builder(context)
-            .setTitle("Teste gratuito já utilizado")
-            .setMessage("O teste gratuito de 3 dias é permitido apenas uma vez. Seu período de teste terminou. Para continuar assistindo, faça uma assinatura ou procure seu revendedor.")
-            .setPositiveButton("OK",null).show()
+        if (trialAlreadyUsed) showTrialEnded()
         else onTrial()
+    }
+    fun showTrialEnded() {
+        val dialog = android.app.AlertDialog.Builder(context)
+            .setTitle("Teste do aplicativo encerrado")
+            .setMessage("Seu período gratuito de 3 dias do aplicativo terminou.\n\nIsso não significa que sua lista de canais esteja vencida ou com problemas.\n\nAtive a licença do aplicativo para continuar utilizando sua lista normalmente.")
+            .setPositiveButton("Ativar aplicativo") { _, _ ->
+                val url = portalUrl
+                if (url != null) onPortal(url)
+                else android.widget.Toast.makeText(context,"Portal de ativação ainda indisponível. Procure seu revendedor.",android.widget.Toast.LENGTH_LONG).show()
+            }
+            .setNegativeButton("Voltar",null)
+            .create()
+        dialog.setOnShowListener {
+            dialog.getButton(android.app.AlertDialog.BUTTON_POSITIVE).setTextColor(accent)
+            dialog.getButton(android.app.AlertDialog.BUTTON_NEGATIVE).setTextColor(accent)
+        }
+        dialog.show()
     }
     private val refreshButton = action("Consultar ativação", onRefresh)
     private val pairButton = action("Gerar código de vinculação", onPair).apply { isEnabled=false }
