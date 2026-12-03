@@ -51,7 +51,8 @@ class IveActivationController(
                 foundMac = state.getString("mac").takeIf { it.matches(Regex("02(?::[0-9A-F]{2}){5}")) }
                 val blocked = state.getBoolean("blocked")
                 deadline = IveLicensePolicy.deadline(foundMac, state.getBoolean("active"), blocked,
-                    state.getLong("expires_at"), state.getLong("server_time"), started)
+                    if (state.isNull("expires_at")) 0L else state.getLong("expires_at"),
+                    state.getLong("server_time"), started)
                 allowed = deadline > android.os.SystemClock.elapsedRealtime()
                 trialAvailable = foundMac != null && !blocked && !allowed && state.getBoolean("trial_available")
                 message = when {
@@ -79,6 +80,10 @@ class IveActivationController(
             activity.runOnUiThread {
                 if (closed || activity.isFinishing || activity.isDestroyed) return@runOnUiThread
                 busy = false
+                if (allowed && deadline <= android.os.SystemClock.elapsedRealtime()) {
+                    allowed = false
+                    message = "Validação expirada. Consulte a ativação novamente."
+                }
                 mac = foundMac ?: mac
                 address = foundAddress
                 panel.render(mac, message, address, trialAvailable, false)
