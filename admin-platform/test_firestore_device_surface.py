@@ -215,6 +215,39 @@ class SurfaceTests(unittest.TestCase):
         self.assertFalse(devices.state(base,t)["trial_available"])
         self.assertTrue(devices.state({**base,"blocked":True,"expires_at":t+100},t)["blocked"])
 
+    def test_customer_recovery_secret_single_use(self):
+        import firestore_devices as devices
+        db = firestore.Client(project="demo-secret-"+uuid.uuid4().hex[:10])
+        try:
+            old, new, attacker = [secrets.token_hex(32) for _ in range(3)]
+            source = devices.register(db,"pro",old)
+            first = devices.trial(db,source["id"],old)
+            discarded = devices.issue_recovery_secret(db,source["id"],old)["recovery_code"]
+            code = devices.issue_recovery_secret(db,source["id"],old)["recovery_code"]
+            for product,proof in (("pro",discarded),("premium",code),("pro","x"*43)):
+                with self.assertRaises(devices.DeviceError):
+                    devices.redeem_recovery_secret(db,product,source["mac"],proof,attacker)
+            result = devices.redeem_recovery_secret(db,"pro",source["mac"],code,new)
+            self.assertEqual(result,{"id":source["id"],"mac":source["mac"],"app":"pro"})
+            self.assertEqual(devices.redeem_recovery_secret(db,"pro",source["mac"],code,new),result)
+            self.assertEqual(devices.status(db,source["id"],new)["expires_at"],first["expires_at"])
+            with self.assertRaises(devices.DeviceError):
+                devices.redeem_recovery_secret(db,"pro",source["mac"],code,attacker)
+            with self.assertRaises(devices.DeviceError):
+                devices.register(db,"pro",old)
+            with self.assertRaises(devices.DeviceError):
+                devices.status(db,source["id"],old)
+            with self.assertRaises(devices.DeviceError):
+                devices.trial(db,source["id"],new)
+            row = db.collection("installations").document(source["id"]).get().to_dict()
+            self.assertNotIn("recovery_secret_hash",row)
+            self.assertNotIn(code,str(row))
+        finally:
+            for col in db.collections():
+                for doc in col.list_documents():
+                    doc.delete()
+            db.close()
+
     def test_device_only(self):
         db = firestore.Client(project="demo-surface-"+uuid.uuid4().hex[:10])
         try:
