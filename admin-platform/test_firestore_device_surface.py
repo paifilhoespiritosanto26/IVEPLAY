@@ -122,6 +122,44 @@ class SurfaceTests(unittest.TestCase):
                     doc.delete()
             db.close()
 
+    def test_recovery_preserves_original_license_and_revokes_old_key(self):
+        import firestore_devices as devices
+        import firestore_auth as auth
+        db = firestore.Client(project="demo-recover-"+uuid.uuid4().hex[:10])
+        try:
+            founder = auth.bootstrap(db,"founder","SyntheticPassword123!")
+            token = auth.login(db,"founder","SyntheticPassword123!")["token"]
+            old_key, new_key = secrets.token_hex(32), secrets.token_hex(32)
+            source = devices.register(db,"pro",old_key)
+            first = devices.trial(db,source["id"],old_key)
+            target = devices.register(db,"pro",new_key)
+            proof = devices.claim_code(db,target["id"],new_key)["claim_code"]
+            with self.assertRaises(devices.DeviceError):
+                devices.recover_installation(db,token,source["id"],target["mac"],"x"*24)
+            recovered = devices.recover_installation(db,token,source["id"],target["mac"],proof)
+            self.assertEqual(recovered["mac"],source["mac"])
+            self.assertEqual(recovered["id"],source["id"])
+            self.assertEqual(recovered["expires_at"],first["expires_at"])
+            self.assertTrue(recovered["trial_used"])
+            self.assertEqual(devices.register(db,"pro",new_key)["id"],source["id"])
+            self.assertEqual(devices.status(db,source["id"],new_key)["expires_at"],first["expires_at"])
+            with self.assertRaises(devices.DeviceError):
+                devices.status(db,source["id"],old_key)
+            with self.assertRaises(devices.DeviceError):
+                devices.register(db,"pro",old_key)
+            with self.assertRaises(devices.DeviceError):
+                devices.status(db,target["id"],new_key)
+            with self.assertRaises(devices.DeviceError):
+                devices.recover_installation(db,token,source["id"],target["mac"],proof)
+            db.collection("installations").document(source["id"]).update({"expires_at":first["server_time"]-1})
+            with self.assertRaises(devices.DeviceError):
+                devices.trial(db,source["id"],new_key)
+        finally:
+            for col in db.collections():
+                for doc in col.list_documents():
+                    doc.delete()
+            db.close()
+
     def test_device_only(self):
         db = firestore.Client(project="demo-surface-"+uuid.uuid4().hex[:10])
         try:
