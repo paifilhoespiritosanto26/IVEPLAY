@@ -178,7 +178,7 @@ def transfer_license(client,token,source_id,target_mac,code):
         if not target or target["app"]!=source["app"] or target.get("owner_id") is not None or target.get("blocked") or target.get("trial_started_at") is not None or (target.get("expires_at") or 0)>t or not proof or proof["expires_at"]<=t or not hmac.compare_digest(proof["code_hash"],digest(code)):
             raise DeviceError("Target unavailable")
         expiry=source["expires_at"]
-        tx.update(source_doc,{"expires_at":None,"blocked":True,"trial_started_at":source.get("trial_started_at") or t})
+        tx.update(source_doc,{"expires_at":None,"blocked":True,"trial_started_at":source.get("trial_started_at") or t,"recovery_secret_hash":firestore.DELETE_FIELD,"last_recovery_hash":firestore.DELETE_FIELD})
         tx.update(target_doc,{"owner_id":actor_id,"expires_at":expiry,"trial_started_at":source.get("trial_started_at") or t,"license_kind":state(source,t)["license_kind"]})
         tx.delete(proof_doc)
         tx.create(ref(client,"audit_events",uuid.uuid4().hex),{"actor_id":actor_id,"action":"client.license_transfer","target_id":target_id,"source_id":source_id,"created_at":t})
@@ -226,8 +226,8 @@ def recover_installation(client,token,source_id,target_mac,code):
         # Never revive the former key or remove the original license history.
         tx.set(old_key,{"id":source_id,"revoked":True})
         tx.set(new_key,{"id":source_id})
-        tx.update(source_doc,{"key_hash":target["key_hash"],"recovered_at":t})
-        tx.update(target_doc,{"key_hash":digest(secrets.token_hex(32)),"blocked":True,"retired":True,"recovered_to":source_id})
+        tx.update(source_doc,{"key_hash":target["key_hash"],"recovered_at":t,"recovery_secret_hash":firestore.DELETE_FIELD,"last_recovery_hash":firestore.DELETE_FIELD})
+        tx.update(target_doc,{"key_hash":digest(secrets.token_hex(32)),"blocked":True,"retired":True,"recovered_to":source_id,"recovery_secret_hash":firestore.DELETE_FIELD,"last_recovery_hash":firestore.DELETE_FIELD})
         tx.delete(proof_doc)
         tx.delete(ref(client,"device_claim_codes",source_id))
         tx.create(ref(client,"audit_events",uuid.uuid4().hex),{"actor_id":actor_id,"action":"client.license_recovery","target_id":source_id,"temporary_id":target_id,"created_at":t})
@@ -279,7 +279,7 @@ def rotate_private_pilot_key(client,old_hash,new_hash,mac):
             raise DeviceError("Pilot rotation collision")
         tx.set(old_ref,{"id":ident,"revoked":True})
         tx.create(new_ref,{"id":ident})
-        tx.update(doc,{"key_hash":new_hash})
+        tx.update(doc,{"key_hash":new_hash,"recovery_secret_hash":firestore.DELETE_FIELD,"last_recovery_hash":firestore.DELETE_FIELD})
         tx.delete(ref(client,"device_claim_codes",ident))
         tx.create(ref(client,"audit_events",uuid.uuid4().hex),{"actor_id":"private_pilot_operator","action":"client.pilot_key_rotation","target_id":ident,"created_at":int(time.time())})
     return apply(client.transaction())
@@ -293,7 +293,7 @@ def issue_recovery_secret(client,ident,key):
         doc,row=authenticated_device(client,tx,ident,key)
         if row.get("blocked") or row.get("retired"):
             raise DeviceError("Recovery unavailable")
-        tx.update(doc,{"recovery_secret_hash":digest("recovery:v1:"+secret)})
+        tx.update(doc,{"recovery_secret_hash":digest("recovery:v1:"+secret),"last_recovery_hash":firestore.DELETE_FIELD})
         return {"recovery_code":secret}
     return apply(client.transaction())
 
