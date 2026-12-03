@@ -1,0 +1,31 @@
+import os
+import unittest
+from unittest.mock import patch, Mock
+from firestore_private_preflight import private_configuration, verify_private_database
+
+class PrivatePreflightTests(unittest.TestCase):
+    def test_explicit_configuration(self):
+        env={"IVEPLAY_PRIVATE_PILOT_ENABLED":"yes","IVEPLAY_HOMOLOGATION_WRITE_TEST":"no","IVEPLAY_HOMOLOGATION_PROJECT":"iveplay","IVEPLAY_HOMOLOGATION_DATABASE":"(default)","IVEPLAY_HOMOLOGATION_CONFIRMED":"yes","IVEPLAY_PRIVATE_PRO_KEY_HASH":"a"*64}
+        with patch.dict(os.environ,env,clear=True):
+            self.assertEqual(private_configuration(),"a"*64)
+        for name in env:
+            with patch.dict(os.environ,{k:v for k,v in env.items() if k!=name},clear=True):
+                with self.assertRaises(RuntimeError):
+                    private_configuration()
+        with patch.dict(os.environ,{**env,"FIRESTORE_EMULATOR_HOST":"localhost:8080"},clear=True):
+            with self.assertRaises(RuntimeError):
+                private_configuration()
+
+    def test_database_guard_and_budget(self):
+        db=Mock(project="iveplay",database="(default)")
+        marker={"purpose":"iveplay-homologation","project":"iveplay","database":"(default)","synthetic_data_only":True}
+        docs={"homologation_guard":marker,"private_pilot_budget_v1":{"enabled":True,"remaining":100}}
+        db.collection.return_value.document.side_effect=lambda name: Mock(get=Mock(return_value=Mock(to_dict=Mock(return_value=docs[name]))))
+        verify_private_database(db)
+        docs["private_pilot_budget_v1"]["remaining"]=0
+        with self.assertRaises(RuntimeError):
+            verify_private_database(db)
+        docs["private_pilot_budget_v1"]["remaining"]=100
+        marker["synthetic_data_only"]=1
+        with self.assertRaises(RuntimeError):
+            verify_private_database(db)
