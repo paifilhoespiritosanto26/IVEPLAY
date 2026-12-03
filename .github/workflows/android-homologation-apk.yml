@@ -26,6 +26,31 @@ jobs:
           if not approved or url != approved or not re.fullmatch(r"https://[A-Za-z0-9.-]+(?::[0-9]+)?",url):
               raise SystemExit("Configure an approved homologation endpoint before building.")
           PY
+      - name: Verify HTTPS homologation service before build
+        env:
+          ACTIVATION_URL: ${{ inputs.activation_url }}
+        run: |
+          python - <<'PY'
+          import json, os, urllib.request, urllib.error
+          class NoRedirect(urllib.request.HTTPRedirectHandler):
+              def redirect_request(self, *args, **kwargs):
+                  return None
+          opener = urllib.request.build_opener(NoRedirect())
+          base = os.environ["ACTIVATION_URL"]
+          with opener.open(base + "/health", timeout=90) as response:
+              if response.status != 200 or response.headers.get_content_type() != "application/json":
+                  raise SystemExit("Invalid service health response")
+              data = json.loads(response.read(4096))
+              if data.get("ok") is not True or data.get("mode") != "homologation":
+                  raise SystemExit("Only explicit homologation service is allowed")
+          for route in ("/api/admin/apps", "/api/wallet", "/api/login"):
+              try:
+                  with opener.open(base + route, timeout=15):
+                      raise SystemExit("Unexpected administrative route")
+              except urllib.error.HTTPError as error:
+                  if error.code != 404:
+                      raise SystemExit("Administrative route isolation not confirmed")
+          PY
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
