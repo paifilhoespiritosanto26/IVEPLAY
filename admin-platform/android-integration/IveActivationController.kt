@@ -20,9 +20,11 @@ class IveActivationController(
     private var busy = false
     private var mac: String? = null
     private var address: String? = null
+    private var pairingAllowed = false
     val panel = IveActivationPanel(activity, accent,
         onRefresh = { refresh() },
         onTrial = { submit(true) },
+        onPair = { requestPairing() },
         onPortal = { url ->
             try { activity.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
             catch (_: Exception) { Toast.makeText(activity, "Abra o endereço exibido em outro aparelho.", Toast.LENGTH_LONG).show() }
@@ -30,9 +32,40 @@ class IveActivationController(
 
     fun refresh() = submit(false)
 
+    private fun requestPairing() {
+        if (closed || busy || !pairingAllowed) return
+        busy = true
+        panel.enablePairing(false)
+        panel.render(mac,"Solicitando código de vinculação...",address,false,true)
+        worker.execute {
+            val started = android.os.SystemClock.elapsedRealtime()
+            var code: String? = null
+            try {
+                val result = client.claimCode()
+                val value = result.getString("claim_code")
+                if (value.matches(Regex("[A-Za-z0-9_-]{24}")) && result.getLong("expires_at") > 0L &&
+                    android.os.SystemClock.elapsedRealtime() - started < 30000L) code = value
+            } catch (_: Exception) { /* No code on failure. */ }
+            activity.runOnUiThread {
+                if (closed || activity.isFinishing || activity.isDestroyed) return@runOnUiThread
+                busy = false
+                pairingAllowed = false
+                panel.render(mac,"Consulte a ativação para atualizar o estado.",address,false,false)
+                if (code != null) {
+                    android.app.AlertDialog.Builder(activity)
+                        .setTitle("Código de vinculação")
+                        .setMessage("MAC: " + mac + "\nCódigo: " + code + "\nEntregue apenas ao seu revendedor de confiança. Válido por até 10 minutos.")
+                        .setPositiveButton("Fechar",null).show()
+                } else Toast.makeText(activity,"Código indisponível. Consulte seu revendedor.",Toast.LENGTH_LONG).show()
+            }
+        }
+    }
+
     private fun submit(trial: Boolean) {
         if (closed || busy) return
         busy = true
+        pairingAllowed = false
+        panel.enablePairing(false)
         onVerifiedAccess(false, 0L)
         panel.render(mac, "Consultando ativação...", address, false, true)
         panel.renderListOffer(null)
@@ -45,11 +78,13 @@ class IveActivationController(
             var deadline = 0L
             var allowed = false
             var trialAvailable = false
+            var canPair = false
             var message = "Não foi possível verificar a ativação. Consulte novamente."
             try {
                 val state = if (trial) client.startTrial() else client.status()
                 foundMac = state.getString("mac").takeIf { it.matches(Regex("02(?::[0-9A-F]{2}){5}")) }
                 val blocked = state.getBoolean("blocked")
+                canPair = foundMac != null && !blocked
                 deadline = IveLicensePolicy.deadline(foundMac, state.getBoolean("active"), blocked,
                     if (state.isNull("expires_at")) 0L else state.getLong("expires_at"),
                     state.getLong("server_time"), started)
@@ -88,6 +123,8 @@ class IveActivationController(
                 address = foundAddress
                 panel.render(mac, message, address, trialAvailable, false)
                 panel.renderListOffer(priceCents, listTrialState)
+                pairingAllowed = canPair
+                panel.enablePairing(pairingAllowed)
                 onVerifiedAccess(allowed, deadline)
             }
         }
