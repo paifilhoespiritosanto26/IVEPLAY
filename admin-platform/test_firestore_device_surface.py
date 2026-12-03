@@ -30,6 +30,18 @@ class SurfaceTests(unittest.TestCase):
                     doc.delete()
             db.close()
 
+    def test_budget_rejects_before_database_access(self):
+        from unittest.mock import Mock
+        db = Mock(project="demo-budget")
+        with patch("firestore_device_surface.PilotBudget") as budget:
+            budget.return_value.reserve.return_value = False
+            http = create_device_app(db).test_client()
+            for method,path in (("POST","/api/device/register"),("GET","/api/device/id"),("POST","/api/device/id/trial"),("POST","/api/device/id/claim-code"),("GET","/api/device/id/streaming-offer")):
+                response = http.open(path,method=method)
+                self.assertEqual(response.status_code,429)
+            self.assertEqual(http.get("/health").status_code,200)
+            db.collection.assert_not_called()
+
     def test_device_only(self):
         db = firestore.Client(project="demo-surface-"+uuid.uuid4().hex[:10])
         try:
