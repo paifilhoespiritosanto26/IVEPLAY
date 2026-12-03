@@ -22,7 +22,7 @@ def validate_key(key):
         raise DeviceError("Invalid device key")
 
 def state(row,t):
-    return dict(mac=row["mac"],app=row["app"],active=not row["blocked"] and (row.get("expires_at") or 0)>t,blocked=bool(row["blocked"]),expires_at=row.get("expires_at"),trial_available=row.get("trial_started_at") is None,server_time=t)
+    return dict(mac=row["mac"],app=row["app"],active=not row["blocked"] and (row.get("expires_at") or 0)>t,blocked=bool(row["blocked"]),expires_at=row.get("expires_at"),trial_available=not row["blocked"] and row.get("trial_started_at") is None and (row.get("expires_at") or 0)<=t,server_time=t)
 
 def register(client,product,key,referral_code=None):
     if product not in APPS:

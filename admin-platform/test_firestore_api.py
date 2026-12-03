@@ -58,6 +58,23 @@ class ApiTests(unittest.TestCase):
                 self.assertTrue(blocked["blocked"])
                 self.assertFalse(blocked["active"])
 
+    def test_trial_availability_matches_server_policy(self):
+        for blocked in (False, True):
+            key=secrets.token_hex(32)
+            registration=self.call("POST","/api/device/register",data={"app":"pro","device_key":key})
+            self.assertEqual(registration.status_code,201)
+            ident=registration.json["id"]
+            path="/api/device/"+ident
+            if blocked:
+                self.assertEqual(self.call("PATCH","/api/clients/"+ident,self.chef,{"blocked":True}).status_code,200)
+            status=self.call("GET",path,key)
+            self.assertEqual(status.json["trial_available"],not blocked)
+            if blocked:
+                self.assertNotEqual(self.call("POST",path+"/trial",key).status_code,200)
+            else:
+                self.assertEqual(self.call("POST",path+"/trial",key).status_code,200)
+                self.assertFalse(self.call("GET",path,key).json["trial_available"])
+
     def test_support_history_isolation(self):
         path="/api/support/history"
         _,first=self.panel(self.chef,"support-first","master_revenda")
