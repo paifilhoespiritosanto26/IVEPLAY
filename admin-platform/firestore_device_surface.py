@@ -44,7 +44,7 @@ def _build_device_app(client, *, persistent, enrollment_hash, private=False):
             raise RuntimeError("Restricted enrollment requires persistent budget")
     budget = PilotBudget()
     persistent_budget = PersistentPilotBudget(lambda: reserve_block(client)) if persistent else None
-    costs = {"register": 12, "status": 2, "trial": 12, "claim_code": 8, "offer": 6, "recovery_identity": 4}
+    costs = {"register": 12, "status": 2, "trial": 12, "claim_code": 8, "offer": 6, "recovery_identity": 4, "issue_recovery": 8, "redeem_recovery": 16}
 
     @app.before_request
     def admission():
@@ -128,6 +128,28 @@ def _build_device_app(client, *, persistent, enrollment_hash, private=False):
     @app.get("/api/device/<ident>/recovery-identity")
     def recovery_identity(ident):
         return jsonify(devices.recovered_identity(client, ident, key()))
+
+    # Self-service recovery is emulator-only until enrollment and abuse controls
+    # have been independently validated. Never bypass the private pilot allowlist.
+    if not private and enrollment_hash is None:
+        @app.post("/api/device/<ident>/recovery-code")
+        def issue_recovery(ident):
+            secret = key()
+            denied = limited("pair")
+            if denied is not None:
+                return denied
+            return jsonify(devices.issue_recovery_secret(client, ident, secret))
+
+        @app.post("/api/device/recover")
+        def redeem_recovery():
+            secret = key()
+            data = request.get_json(silent=True)
+            if not isinstance(data, dict) or set(data) != {"app", "mac", "recovery_code"}:
+                raise ValueError("Invalid recovery request")
+            denied = limited("register")
+            if denied is not None:
+                return denied
+            return jsonify(devices.redeem_recovery_secret(client, data["app"], data["mac"], data["recovery_code"], secret))
 
     @app.get("/api/device/<ident>/streaming-offer")
     def offer(ident):
