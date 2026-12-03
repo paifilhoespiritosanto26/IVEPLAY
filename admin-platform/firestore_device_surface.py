@@ -24,6 +24,13 @@ def create_private_device_app(client):
     from firestore_private_preflight import private_configuration, verify_private_database
     enrollment_hash = private_configuration()
     verify_private_database(client)
+    rotation = os.environ.get("IVEPLAY_PRIVATE_PRO_ROTATE_ENABLED", "no")
+    if rotation not in ("yes", "no"):
+        raise RuntimeError("Invalid rotation flag")
+    if rotation == "yes":
+        old_hash = validate_enrollment_hash(os.environ.get("IVEPLAY_PRIVATE_PRO_ROTATE_FROM_HASH"))
+        mac = os.environ.get("IVEPLAY_PRIVATE_PRO_ROTATE_MAC")
+        devices.rotate_private_pilot_key(client, old_hash, enrollment_hash, mac)
     return _build_device_app(client, persistent=True, enrollment_hash=enrollment_hash, private=True)
 
 
