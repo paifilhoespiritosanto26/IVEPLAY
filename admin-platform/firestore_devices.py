@@ -244,3 +244,35 @@ def recovered_identity(client,ident,key):
             raise DeviceError("Recovery unavailable")
         return {"id":original_id,"mac":original["mac"],"app":original["app"]}
     return apply(client.transaction())
+
+
+def rotate_private_pilot_key(client,old_hash,new_hash,mac):
+    """Operator-only rotation; call exclusively after private database preflight."""
+    for value in (old_hash,new_hash):
+        validate_key(value)
+    if old_hash==new_hash or not isinstance(mac,str) or not re.fullmatch(r"02(?::[0-9A-F]{2}){5}",mac):
+        raise DeviceError("Invalid pilot rotation")
+    @firestore.transactional
+    def apply(tx):
+        old_ref=ref(client,"device_keys",digest("pro:"+old_hash))
+        new_ref=ref(client,"device_keys",digest("pro:"+new_hash))
+        old=old_ref.get(transaction=tx).to_dict()
+        new=new_ref.get(transaction=tx).to_dict()
+        index=ref(client,"device_macs",digest("pro:"+mac)).get(transaction=tx).to_dict()
+        if not old or not index or old.get("id")!=index.get("id"):
+            raise DeviceError("Pilot rotation identity mismatch")
+        ident=index["id"]
+        doc=ref(client,"installations",ident)
+        row=doc.get(transaction=tx).to_dict()
+        if not row or row.get("app")!="pro" or row.get("mac")!=mac or row.get("retired") or row.get("trial_started_at") is None:
+            raise DeviceError("Pilot rotation source mismatch")
+        if old.get("revoked") is True and new=={"id":ident} and row.get("key_hash")==new_hash:
+            return
+        if old.get("revoked") or new is not None or row.get("key_hash")!=old_hash:
+            raise DeviceError("Pilot rotation collision")
+        tx.set(old_ref,{"id":ident,"revoked":True})
+        tx.create(new_ref,{"id":ident})
+        tx.update(doc,{"key_hash":new_hash})
+        tx.delete(ref(client,"device_claim_codes",ident))
+        tx.create(ref(client,"audit_events",uuid.uuid4().hex),{"actor_id":"private_pilot_operator","action":"client.pilot_key_rotation","target_id":ident,"created_at":int(time.time())})
+    return apply(client.transaction())
