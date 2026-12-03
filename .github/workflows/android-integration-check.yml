@@ -25,4 +25,4 @@ jobs:
         with:
           gradle-version: '8.9'
       - name: Compile Kotlin without publishing APK
-        run: gradle :app:compileDebugKotlin --no-daemon
+        run: gradle :app:compileDebugKotlin :app:testDebugUnitTest --no-daemon

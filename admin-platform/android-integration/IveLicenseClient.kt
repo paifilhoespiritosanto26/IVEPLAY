@@ -113,7 +113,14 @@ class IveLicenseClient(context: Context, private val base: String, private val p
         return result
     }
     private fun id(): String = prefs.getString("id",null)?.takeIf { it.matches(Regex("[a-f0-9]{32}")) } ?: register().getString("id")
-    fun iptvOffer(): JSONObject = call("/api/device/" + id() + "/iptv-offer")
+    fun streamingOffer(): JSONObject {
+        val path = "/api/device/" + id()
+        return try { call(path + "/streaming-offer") }
+        catch (e: LicenseHttpException) {
+            if (e.status != 404) throw e
+            call(path + "/iptv-offer") // Compatibility with older panel deployments.
+        }
+    }
     fun status(): JSONObject = call("/api/device/" + id())
     fun startTrial(): JSONObject = call("/api/device/" + id() + "/trial","POST")
     fun claimCode(): JSONObject = call("/api/device/" + id() + "/claim-code","POST")
