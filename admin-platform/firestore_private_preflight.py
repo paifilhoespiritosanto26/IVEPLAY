@@ -17,7 +17,7 @@ def private_configuration():
     return validate_enrollment_hash(os.environ.get("IVEPLAY_PRIVATE_PRO_KEY_HASH"))
 
 def verify_private_database(client):
-    if client.project != "iveplay" or client.database != "(default)":
+    if client.project != "iveplay" or getattr(client, "_database_string", None) != "projects/iveplay/databases/(default)":
         raise RuntimeError("Unexpected client database")
     marker = client.collection("system").document("homologation_guard").get(timeout=10,retry=None).to_dict()
     if marker != {"purpose":"iveplay-homologation","project":"iveplay","database":"(default)","synthetic_data_only":True} or marker.get("synthetic_data_only") is not True:

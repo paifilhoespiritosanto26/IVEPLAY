@@ -16,8 +16,16 @@ class PrivatePreflightTests(unittest.TestCase):
             with self.assertRaises(RuntimeError):
                 private_configuration()
 
+    def test_real_client_database_identity(self):
+        from google.cloud import firestore
+        from google.auth.credentials import AnonymousCredentials
+        with patch.dict(os.environ,{},clear=True):
+            db=firestore.Client(project="iveplay",database="(default)",credentials=AnonymousCredentials())
+            self.assertEqual(db._database_string,"projects/iveplay/databases/(default)")
+            db.close()
+
     def test_database_guard_and_budget(self):
-        db=Mock(project="iveplay",database="(default)")
+        db=Mock(project="iveplay",_database_string="projects/iveplay/databases/(default)")
         marker={"purpose":"iveplay-homologation","project":"iveplay","database":"(default)","synthetic_data_only":True}
         docs={"homologation_guard":marker,"private_pilot_budget_v1":{"enabled":True,"remaining":100}}
         db.collection.return_value.document.side_effect=lambda name: Mock(get=Mock(return_value=Mock(to_dict=Mock(return_value=docs[name]))))
