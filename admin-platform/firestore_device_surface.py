@@ -1,6 +1,6 @@
 """Restricted device-only HTTP surface for homologation design.
 
-Currently usable only with a disposable local emulator. No administrative,
+Emulator by default; real private factory requires explicit preflight. No administrative,
 payment, referral, or production startup routes are exposed.
 """
 import os
@@ -17,6 +17,17 @@ from firestore_private_enrollment import validate_enrollment_hash, enrolled_key,
 def create_device_app(client, *, persistent=False, enrollment_hash=None):
     if not os.environ.get("FIRESTORE_EMULATOR_HOST") or not client.project.startswith("demo-"):
         raise RuntimeError("Disposable emulator required")
+    return _build_device_app(client, persistent=persistent, enrollment_hash=enrollment_hash)
+
+
+def create_private_device_app(client):
+    from firestore_private_preflight import private_configuration, verify_private_database
+    enrollment_hash = private_configuration()
+    verify_private_database(client)
+    return _build_device_app(client, persistent=True, enrollment_hash=enrollment_hash, private=True)
+
+
+def _build_device_app(client, *, persistent, enrollment_hash, private=False):
     app = Flask(__name__, static_folder=None)
     app.config["MAX_CONTENT_LENGTH"] = 4096
 
@@ -67,7 +78,7 @@ def create_device_app(client, *, persistent=False, enrollment_hash=None):
 
     @app.get("/health")
     def health():
-        return jsonify(ok=True, mode="device-emulator")
+        return jsonify(ok=True, mode="homologation" if private else "device-emulator")
 
     def limited(operation):
         allowed, retry = reserve(client, operation, request.remote_addr)
@@ -109,6 +120,10 @@ def create_device_app(client, *, persistent=False, enrollment_hash=None):
 
     @app.get("/api/device/<ident>/streaming-offer")
     def offer(ident):
+        if private:
+            # No seller hierarchy traversal or payment offers in the first pilot.
+            devices.status(client, ident, key())
+            return jsonify(enabled=False, trial_available=False, subscription_available=False)
         return jsonify(device_offer(client, ident, key()))
 
     @app.get("/api/device/portal-config")
