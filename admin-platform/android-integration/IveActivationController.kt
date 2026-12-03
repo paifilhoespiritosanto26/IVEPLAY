@@ -21,6 +21,7 @@ class IveActivationController(
     private var mac: String? = null
     private var address: String? = null
     private var pairingAllowed = false
+    private var recoveryAllowed = false
     val panel = IveActivationPanel(activity, accent,
         onRefresh = { refresh() },
         onTrial = { submit(true) },
@@ -40,7 +41,7 @@ class IveActivationController(
     fun refresh() = submit(false)
 
     private fun promptRecovery() {
-        if (closed || busy) return
+        if (closed || busy || !recoveryAllowed) return
         val fields = android.widget.LinearLayout(activity).apply {
             orientation = android.widget.LinearLayout.VERTICAL
             setPadding(24, 12, 24, 12)
@@ -96,7 +97,7 @@ class IveActivationController(
         }
     }
     private fun saveRecoveryCode() {
-        if (closed || busy || mac == null) return
+        if (closed || busy || mac == null || !recoveryAllowed) return
         android.app.AlertDialog.Builder(activity)
             .setTitle("Gerar código de recuperação")
             .setMessage("Guarde o MAC e o novo código em local seguro, fora do aplicativo. O código anterior será invalidado. Não compartilhe com terceiros.")
@@ -104,7 +105,7 @@ class IveActivationController(
             .setPositiveButton("Gerar") { _, _ -> issueRecoveryCode() }.show()
     }
     private fun issueRecoveryCode() {
-        if (closed || busy || mac == null) return
+        if (closed || busy || mac == null || !recoveryAllowed) return
         busy = true
         panel.enablePairing(false)
         panel.render(mac,"Gerando código de recuperação...",address,false,true)
@@ -116,7 +117,7 @@ class IveActivationController(
                 if (code != null) {
                     val dialog = android.app.AlertDialog.Builder(activity)
                         .setTitle("Guarde seu código de recuperação")
-                        .setMessage("MAC: " + mac + "\\nCódigo: " + code + "\\nGuarde fora do aplicativo em local seguro.")
+                        .setMessage("MAC: " + mac + "\nCódigo: " + code + "\nGuarde fora do aplicativo em local seguro.")
                         .setPositiveButton("Fechar",null).create()
                     dialog.window?.addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
                     dialog.show()
@@ -179,6 +180,7 @@ class IveActivationController(
             var paidExpired = false
             var otherExpired = false
             var canPair = false
+            var canRecover = false
             var message = "Não foi possível verificar a ativação. Consulte novamente."
             try {
                 val state = if (trial) client.startTrial() else client.status()
@@ -211,7 +213,11 @@ class IveActivationController(
                         listTrialState = offer.optJSONObject("trial")?.optString("state")
                     }
                 } catch (_: Exception) { /* Hide unverified commercial information. */ }
-                try { foundAddress = client.portalConfig().optString("portal_url").takeIf { it.isNotBlank() } }
+                try {
+                    val config = client.portalConfig()
+                    foundAddress = config.optString("portal_url").takeIf { it.isNotBlank() }
+                    canRecover = !blocked && config.optBoolean("customer_recovery_enabled", false)
+                }
                 catch (_: Exception) { /* Status remains authoritative; portal may be unavailable. */ }
             } catch (_: LicenseUnavailableException) {
                 allowed = false
@@ -234,6 +240,8 @@ class IveActivationController(
                 panel.renderListOffer(priceCents, listTrialState)
                 pairingAllowed = canPair
                 panel.enablePairing(pairingAllowed)
+                recoveryAllowed = canRecover
+                panel.enableRecovery(canRecover, foundMac != null)
                 onVerifiedAccess(allowed, deadline)
                 val entry = pendingEntry
                 pendingEntry = null

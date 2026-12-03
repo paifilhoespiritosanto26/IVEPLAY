@@ -172,11 +172,15 @@ class IveActivationPanel(context: Context, private val accent: Int,
         }
         dialog.show()
     }
-    private val recoverButton = action("Recuperar minha licença", onRecovery)
-    private val saveRecoveryButton = action("Gerar código de recuperação", onSaveRecovery)
+    private val recoverButton = action("Recuperar minha licença", onRecovery).apply { visibility = View.GONE }
+    private val saveRecoveryButton = action("Gerar código de recuperação", onSaveRecovery).apply { visibility = View.GONE }
     private val refreshButton = action("Consultar ativação", onRefresh)
     private val pairButton = action("Gerar código de vinculação", onPair).apply { isEnabled=false }
     fun enablePairing(enabled: Boolean) { pairButton.isEnabled = enabled }
+    fun enableRecovery(available: Boolean, canIssue: Boolean) {
+        recoverButton.visibility = if (available) View.VISIBLE else View.GONE
+        saveRecoveryButton.visibility = if (available && canIssue) View.VISIBLE else View.GONE
+    }
     private val listOffer = LinearLayout(context).apply {
         orientation = VERTICAL
         visibility = View.GONE
