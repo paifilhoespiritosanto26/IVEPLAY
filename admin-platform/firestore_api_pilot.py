@@ -422,7 +422,7 @@ def create_app(client):
     def streaming_offer_write():
         from firestore_streaming_offer import save_offer
         d=body()
-        return jsonify(save_offer(client,token(),d.get("enabled"),d.get("monthly_price_cents")))
+        return jsonify(save_offer(client,token(),d.get("enabled"),d.get("monthly_price_cents"),d.get("support_whatsapp")))
     @app.get("/api/device/<ident>/iptv-offer")
     @app.get("/api/device/<ident>/streaming-offer")
     def streaming_device_offer(ident):
