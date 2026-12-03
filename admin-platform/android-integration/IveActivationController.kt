@@ -30,6 +30,7 @@ class IveActivationController(
             catch (_: Exception) { Toast.makeText(activity, "Abra o endereço exibido em outro aparelho.", Toast.LENGTH_LONG).show() }
         })
 
+    private var expiryNoticeShown = false
     private var pendingEntry: (() -> Unit)? = null
     fun openAfterVerification(onAllowed: () -> Unit) {
         if (closed) return
@@ -104,7 +105,7 @@ class IveActivationController(
                 message = when {
                     blocked -> "Licença bloqueada. Procure seu revendedor."
                     allowed -> "Licença ativa"
-                    trialExpired -> "Seu teste venceu. O teste gratuito é permitido apenas uma vez."
+                    trialExpired -> "Teste do aplicativo encerrado. Ative o aplicativo; sua lista tem validade independente."
                     else -> "Ativação necessária"
                 }
                 if (!blocked) try {
@@ -142,7 +143,14 @@ class IveActivationController(
                 pendingEntry = null
                 if (entry != null) {
                     if (allowed) { entry(); return@runOnUiThread }
-                    Toast.makeText(activity,message,Toast.LENGTH_LONG).show()
+                    if (!trialExpired) Toast.makeText(activity,message,Toast.LENGTH_LONG).show()
+                }
+                // Only verified server status can trigger this notice, never a network failure.
+                if (trialExpired && (!expiryNoticeShown || entry != null)) {
+                    expiryNoticeShown = true
+                    panel.showTrialEnded()
+                } else if (allowed) {
+                    expiryNoticeShown = false
                 }
                 val enrollmentId = fingerprint
                 if (!allowed && BuildConfig.DEBUG && enrollmentId != null && foundMac == null) {
