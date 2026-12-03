@@ -59,10 +59,10 @@ jobs:
       - name: Prepare permanent PRO signing key
         if: github.event_name == 'push' && github.ref == 'refs/heads/iveplay-pro-ativacao-piloto'
         env:
-          KEYSTORE_B64: ${{ secrets.IVEPLAY_PRO_KEYSTORE_B64 }}
-          STORE_PASSWORD: ${{ secrets.IVEPLAY_PRO_STORE_PASSWORD }}
-          KEY_ALIAS: ${{ secrets.IVEPLAY_PRO_KEY_ALIAS }}
-          KEY_PASSWORD: ${{ secrets.IVEPLAY_PRO_KEY_PASSWORD }}
+          KEYSTORE_B64: ${{ secrets.KEYSTORE_BASE64 }}
+          STORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: |
           set -eu
           if [ -z "$KEYSTORE_B64" ] || [ -z "$STORE_PASSWORD" ] || [ -z "$KEY_ALIAS" ] || [ -z "$KEY_PASSWORD" ]; then
@@ -76,13 +76,17 @@ jobs:
       - name: Assemble identification APK only
         if: github.event_name == 'push' && github.ref == 'refs/heads/iveplay-pro-ativacao-piloto'
         env:
-          IVEPLAY_SIGNING_STORE_PASSWORD: ${{ secrets.IVEPLAY_PRO_STORE_PASSWORD }}
-          IVEPLAY_SIGNING_ALIAS: ${{ secrets.IVEPLAY_PRO_KEY_ALIAS }}
-          IVEPLAY_SIGNING_KEY_PASSWORD: ${{ secrets.IVEPLAY_PRO_KEY_PASSWORD }}
+          IVEPLAY_SIGNING_STORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          IVEPLAY_SIGNING_ALIAS: ${{ secrets.KEY_ALIAS }}
+          IVEPLAY_SIGNING_KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: |
           gradle :app:assembleDebug --no-daemon -PiveLicensePilotUrl=https://iveplay-activation-homologacao.onrender.com
           mkdir -p identification-output
           cp app/build/outputs/apk/debug/app-debug.apk identification-output/IVEPLAY-PRO-IDENTIFICACAO.apk
+          APK_SIGNER="$(find "$ANDROID_HOME/build-tools" -name apksigner -type f | sort -V | tail -1)"
+          test -n "$APK_SIGNER"
+          "$APK_SIGNER" verify --print-certs identification-output/IVEPLAY-PRO-IDENTIFICACAO.apk > identification-output/SIGNING.txt
+          grep -iF "94c4321f87cf493380f67344629792aafeb296bce585ab32a021a09db05b4d8f" identification-output/SIGNING.txt
           cd identification-output
           sha256sum IVEPLAY-PRO-IDENTIFICACAO.apk > SHA256SUMS.txt
       - uses: actions/upload-artifact@v4
