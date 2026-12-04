@@ -39,8 +39,17 @@ class MainActivity : Activity() {
                 val generation = licenseGeneration
                 licenseWorker.execute {
                     val started = android.os.SystemClock.elapsedRealtime()
+                    var confirmedTrialExpiry = false
+                    var renewedTrial = false
                     val deadline = try {
                         val state = licensingClient().status()
+                        confirmedTrialExpiry = !state.getBoolean("blocked") &&
+                            !state.getBoolean("active") &&
+                            state.optString("license_kind", "unknown") == "trial" &&
+                            !state.isNull("expires_at") &&
+                            state.getLong("expires_at") <= state.getLong("server_time")
+                        renewedTrial = state.getBoolean("active") &&
+                            !state.getBoolean("blocked") && state.optString("license_kind", "unknown") == "trial"
                         IveLicensePolicy.deadline(state.getString("mac"), state.getBoolean("active"),
                             state.getBoolean("blocked"), state.getLong("expires_at"), state.getLong("server_time"), started)
                     } catch (_: Exception) { 0L }
@@ -48,14 +57,17 @@ class MainActivity : Activity() {
                         if (generation != licenseGeneration || isDestroyed || isFinishing) return@runOnUiThread
                         licenseChecking = false
                         licenseUntil = deadline
-                        if (!licenseValid()) revokeLicense()
+                        activeAppTrial = licenseValid() && renewedTrial
+                        if (!licenseValid()) revokeLicense(confirmedTrialExpiry)
                     }
                 }
             }
             licenseHandler.postDelayed(this, 1000L)
         }
     }
-    private fun revokeLicense() {
+    private fun revokeLicense(confirmedTrialExpiry: Boolean = false) {
+        // Only confirmed expiration clears remembered login; a network failure merely closes the session.
+        if (confirmedTrialExpiry) forgetLogin()
         activeAppTrial = false
         licenseUntil = 0L
         licenseGeneration++
