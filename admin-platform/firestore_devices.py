@@ -285,6 +285,21 @@ def rotate_private_pilot_key(client,old_hash,new_hash,mac):
     return apply(client.transaction())
 
 
+def private_recovery_registration(client, ident, key):
+    """Resolve an existing scoped PRO installation; never create a new one."""
+    validate_key(key)
+    @firestore.transactional
+    def apply(tx):
+        _, row = authenticated_device(client, tx, ident, key)
+        if row.get("app") != "pro" or row.get("retired"):
+            raise DeviceError("Recovery unavailable")
+        index = ref(client, "device_keys", digest("pro:"+digest(key))).get(transaction=tx).to_dict()
+        if index != {"id": ident}:
+            raise DeviceError("Recovery unavailable")
+        return {"id": ident, "mac": row["mac"], "attributed": row.get("owner_id") is not None}
+    return apply(client.transaction())
+
+
 def issue_recovery_secret(client,ident,key):
     """Generate a replacement recovery secret for the authenticated installation."""
     secret=secrets.token_urlsafe(32)
