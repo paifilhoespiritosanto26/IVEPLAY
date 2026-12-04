@@ -13,7 +13,7 @@ class IveActivationController(
     private val activity: Activity,
     private val client: IveLicenseClient,
     accent: Int,
-    private val onVerifiedAccess: (Boolean, Long, Boolean) -> Unit
+    private val onVerifiedAccess: (Boolean, Long, Boolean, Boolean) -> Unit
 ) : AutoCloseable {
     private val worker = Executors.newSingleThreadExecutor()
     private var closed = false
@@ -84,7 +84,7 @@ class IveActivationController(
         if (closed || busy) return
         busy = true
         pendingEntry = null
-        onVerifiedAccess(false,0L,false)
+        onVerifiedAccess(false,0L,false,false)
         panel.enablePairing(false)
         panel.render(mac,"Recuperando licença...",address,false,true)
         worker.execute {
@@ -182,7 +182,7 @@ class IveActivationController(
         busy = true
         pairingAllowed = false
         panel.enablePairing(false)
-        onVerifiedAccess(false, 0L, false)
+        onVerifiedAccess(false, 0L, false, false)
         panel.render(mac, "Consultando ativação...", address, false, true)
         panel.renderListOffer(null)
         val entryRequested = pendingEntry != null
@@ -303,7 +303,7 @@ class IveActivationController(
                 panel.enablePairing(false)
                 recoveryAllowed = false
                 panel.enableRecovery(false, false)
-                onVerifiedAccess(allowed, deadline, allowed && activeTrial)
+                onVerifiedAccess(allowed, deadline, allowed && activeTrial, trialExpired)
                 val entry = pendingEntry
                 pendingEntry = null
                 if (entry != null) {
