@@ -97,3 +97,10 @@ Permitir informar a lista anterior na reinstalação antes de exigir licença at
 - Fundador confirmou que a leitura do QR por outro aparelho abriu a mesma página de prévia do portal; captura confirma acesso à página de homologação.
 - Navegação externa por QR aprovada pelo fundador. A captura não comprova isoladamente o acionamento do botão Acessar; registrar separadamente se necessário.
 - Próximo portão: integração administrativa autenticada, vínculo de instalação e revendedor, ativação anual transacional por créditos e testes de isolamento. Pagamentos e tráfego comercial permanecem desabilitados.
+
+
+## Reinstalação PRO — validação de recuperação (2026-12-04)
+- Fundador confirmou recuperação manual após nova reinstalação; deploy `dep-dc97cq6q1p3s73co3meg` live. Gatilho de rotação desativado no deploy `dep-dc97eoeq1p3s73co9qeg`, confirmado live.
+- Workflow 47296641132 aprovado integralmente: testes de recuperação preservam titularidade, MAC, datas e tipo de licença, rejeitam dispositivo bloqueado e impedem reutilização indevida do segredo.
+- Próximo passo técnico: separar autorização persistente do piloto da chave de instalação rotativa. Projetar autorização persistente vinculada ao cadastro original, emissão autenticada de segredo, recuperação transacional com limite de tentativas e autorização da nova chave após prova válida. Validar reinício do servidor, revogação da chave anterior, concorrência e ausência de cadastro novo por recuperação. Não liberar rotas de recuperação pública ou aceitar MAC/fingerprint como prova.
+- Reconhecimento automático pela lista exige identidade verificada de fornecedor autorizado; não transmitir credenciais de streaming ao servidor de licenças. Manter recuperação por segredo como alternativa. Não desinstalar o piloto ativo antes de disponibilizar e testar o fluxo de recuperação. Nenhum pagamento ou tráfego comercial habilitado.
