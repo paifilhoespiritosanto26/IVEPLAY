@@ -1695,6 +1695,14 @@ class MainActivity : Activity() {
     }
 
     private var fullScreenPlayback = false
+    private var playbackReturnPage: String? = null
+
+    private fun returnFromPlayback() {
+        val page = playbackReturnPage
+        playbackReturnPage = null
+        if (!requireLicense()) return
+        if (page == null || page == "Início") home() else catalog(page)
+    }
 
     @Suppress("DEPRECATION")
     private fun immersivePlayback(enabled: Boolean) {
@@ -1722,6 +1730,7 @@ class MainActivity : Activity() {
             toast("Esta série precisa de seleção de temporada e episódio. Recurso em desenvolvimento.")
             return
         }
+        playbackReturnPage = if (currentPage in listOf("TV ao Vivo", "Filmes", "Séries", "Esportes", "Infantil", "Favoritos", "Histórico", "Busca")) currentPage else entry.kind
         begin(entry.name, menu = false, fixedPanel = true)
         fullScreenPlayback = true
         immersivePlayback(true)
@@ -1731,7 +1740,15 @@ class MainActivity : Activity() {
             controllerHideOnTouch = true
             setBackgroundColor(Color.BLACK)
         }
-        setContentView(view, android.view.ViewGroup.LayoutParams(-1, -1))
+        val playbackFrame = FrameLayout(this)
+        playbackFrame.addView(view, FrameLayout.LayoutParams(-1,-1))
+        val back = proTile("‹ VOLTAR", orange) { returnFromPlayback() }.apply {
+            contentDescription = "Voltar à lista"
+        }
+        playbackFrame.addView(back, FrameLayout.LayoutParams(dp(110),dp(38),Gravity.TOP or Gravity.START).apply {
+            topMargin = dp(12); leftMargin = dp(12)
+        })
+        setContentView(playbackFrame, android.view.ViewGroup.LayoutParams(-1, -1))
         view.requestFocus()
         try {
             player = compatiblePlayer(view, entry)
@@ -1760,5 +1777,5 @@ class MainActivity : Activity() {
 
     override fun onDestroy() { licenseGeneration++; licenseHandler.removeCallbacks(licenseWatch); licenseWorker.shutdownNow(); activationController?.close(); activationController=null; epgExecutor.shutdownNow(); artExecutor.shutdownNow(); artCache.evictAll(); player?.release(); player = null; super.onDestroy() }
     @Deprecated("Deprecated in Java")
-    override fun onBackPressed() { if (!licenseValid()) { super.onBackPressed(); return }; if (fullScreenPlayback || player != null) home() else if (currentPage != "Início") home() else super.onBackPressed() }
+    override fun onBackPressed() { if (!licenseValid()) { super.onBackPressed(); return }; if (fullScreenPlayback) returnFromPlayback() else if (player != null && currentPage in listOf("TV ao Vivo", "Filmes", "Séries", "Esportes", "Infantil")) catalog(currentPage) else if (currentPage != "Início") home() else super.onBackPressed() }
 }
