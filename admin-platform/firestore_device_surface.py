@@ -14,12 +14,12 @@ from firestore_persistent_pilot_budget import PersistentPilotBudget, reserve_blo
 
 from firestore_private_enrollment import validate_enrollment_hash, enrolled_key, enrolled_registration, scoped_request_shape
 
-def create_device_app(client, *, persistent=False, enrollment_hash=None, recovery_installation_id=None, private_recovery_preview=False, app_check_verifier=None):
+def create_device_app(client, *, persistent=False, enrollment_hash=None, recovery_installation_id=None, private_recovery_preview=False, app_check_verifier=None, automatic_trial=False):
     if not os.environ.get("FIRESTORE_EMULATOR_HOST") or not client.project.startswith("demo-"):
         raise RuntimeError("Disposable emulator required")
     if type(private_recovery_preview) is not bool or (private_recovery_preview and recovery_installation_id is None):
         raise RuntimeError("Explicit scoped private preview required")
-    return _build_device_app(client, persistent=persistent, enrollment_hash=enrollment_hash, recovery_installation_id=recovery_installation_id, private=private_recovery_preview, app_check_verifier=app_check_verifier)
+    return _build_device_app(client, persistent=persistent, enrollment_hash=enrollment_hash, recovery_installation_id=recovery_installation_id, private=private_recovery_preview, app_check_verifier=app_check_verifier, automatic_trial=automatic_trial)
 
 
 def create_private_device_app(client):
@@ -46,7 +46,7 @@ def create_private_device_app(client):
     return _build_device_app(client, persistent=True, enrollment_hash=enrollment_hash, private=True, second_enrollment_hash=second_hash)
 
 
-def _build_device_app(client, *, persistent, enrollment_hash, private=False, recovery_installation_id=None, second_enrollment_hash=None, app_check_verifier=None):
+def _build_device_app(client, *, persistent, enrollment_hash, private=False, recovery_installation_id=None, second_enrollment_hash=None, app_check_verifier=None, automatic_trial=False):
     # Private scoped recovery requires persistent quota; real startup remains gated.
     if recovery_installation_id is not None:
         import re
@@ -66,6 +66,8 @@ def _build_device_app(client, *, persistent, enrollment_hash, private=False, rec
     # This opt-in preview is deliberately limited to the disposable emulator.
     if app_check_verifier is not None and (private or enrollment_hash is not None or recovery_installation_id is not None or not os.environ.get("FIRESTORE_EMULATOR_HOST") or not client.project.startswith("demo-") or not callable(app_check_verifier)):
         raise RuntimeError("App Check enrollment preview requires an isolated emulator")
+    if type(automatic_trial) is not bool or (automatic_trial and (private or app_check_verifier is None or not os.environ.get("FIRESTORE_EMULATOR_HOST") or not client.project.startswith("demo-"))):
+        raise RuntimeError("Automatic trial preview requires isolated verified enrollment")
     budget = PilotBudget()
     persistent_budget = PersistentPilotBudget(lambda: reserve_block(client)) if persistent else None
     costs = {"register": 12, "status": 2, "trial": 12, "claim_code": 8, "offer": 6, "recovery_identity": 4, "issue_recovery": 8, "redeem_recovery": 16, "private_identity": 4}
@@ -148,7 +150,7 @@ def _build_device_app(client, *, persistent, enrollment_hash, private=False, rec
             if data["app"] != "pro":
                 raise devices.DeviceError("Recovery unavailable")
             return jsonify(devices.private_recovery_registration(client, recovery_installation_id, data["device_key"])), 201
-        return jsonify(devices.register(client, data["app"], data["device_key"])), 201
+        return jsonify(devices.register(client, data["app"], data["device_key"], automatic_trial=automatic_trial)), 201
 
     if private and recovery_installation_id is not None:
         @app.get("/api/device/private-identity")
@@ -254,7 +256,7 @@ p{line-height:1.6}small,footer{color:#c7bbb0}footer{text-align:center;padding:18
         # Explicit opt-in, fixed HTTPS preview only; never advertise a payment URL.
         preview_enabled = private and os.environ.get("IVEPLAY_PRIVATE_PORTAL_PREVIEW_ENABLED") == "yes"
         portal_url = "https://iveplay-activation-homologacao.onrender.com/activation-preview" if preview_enabled else ""
-        return jsonify(portal_url=portal_url, app_check_probe_enabled=private and "app_check_probe" in app.view_functions, app_check_registration_required=app_check_verifier is not None, restricted_enrollment_enabled=private and enrollment_hash is not None, automatic_registration_enabled=not private and enrollment_hash is None and recovery_installation_id is None, private_identity_enabled=private and recovery_installation_id is not None, customer_recovery_enabled=enrollment_hash is None and (not private or recovery_installation_id is not None))
+        return jsonify(portal_url=portal_url, automatic_app_trial_enabled=automatic_trial, app_check_probe_enabled=private and "app_check_probe" in app.view_functions, app_check_registration_required=app_check_verifier is not None, restricted_enrollment_enabled=private and enrollment_hash is not None, automatic_registration_enabled=not private and enrollment_hash is None and recovery_installation_id is None, private_identity_enabled=private and recovery_installation_id is not None, customer_recovery_enabled=enrollment_hash is None and (not private or recovery_installation_id is not None))
 
     return app
 
