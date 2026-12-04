@@ -379,6 +379,36 @@ class SurfaceTests(unittest.TestCase):
                     doc.delete()
             db.close()
 
+    def test_private_identity_lookup_preserves_scope_and_license(self):
+        import firestore_devices as devices
+        db = firestore.Client(project="demo-private-identity-"+uuid.uuid4().hex[:10])
+        try:
+            original, other = [secrets.token_hex(32) for _ in range(2)]
+            source = devices.register(db,"pro",original)
+            devices.register(db,"pro",other)
+            initial = devices.trial(db,source["id"],original)
+            db.collection("system").document("private_pilot_budget_v1").set({"enabled":True,"remaining":200})
+            http = create_device_app(db,persistent=True,recovery_installation_id=source["id"],private_recovery_preview=True).test_client()
+            path = "/api/device/private-identity"
+            self.assertTrue(http.get("/api/device/portal-config").json["private_identity_enabled"])
+            self.assertEqual(http.get(path).status_code,400)
+            self.assertEqual(http.get(path,headers={"Authorization":"Bearer "+other}).status_code,400)
+            auth = {"Authorization":"Bearer "+original}
+            result = http.get(path,headers=auth)
+            self.assertEqual(result.status_code,200)
+            self.assertEqual(result.json["id"],source["id"])
+            self.assertEqual(result.json["mac"],source["mac"])
+            self.assertEqual(devices.status(db,source["id"],original)["expires_at"],initial["expires_at"])
+            self.assertEqual(len(list(db.collection("installations").stream())),2)
+            public = create_device_app(db).test_client()
+            self.assertFalse(public.get("/api/device/portal-config").json["private_identity_enabled"])
+            self.assertNotEqual(public.get(path,headers=auth).status_code,200)
+        finally:
+            for col in db.collections():
+                for doc in col.list_documents():
+                    doc.delete()
+            db.close()
+
     def test_private_recovery_preview_lifecycle(self):
         import firestore_devices as devices
         db = firestore.Client(project="demo-private-preview-"+uuid.uuid4().hex[:10])
