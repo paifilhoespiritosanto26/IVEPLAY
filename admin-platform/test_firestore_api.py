@@ -166,6 +166,36 @@ class ApiTests(unittest.TestCase):
         self.assertEqual(self.call("POST","/api/logout",first).status_code,204)
         self.assertEqual(self.call("GET",path,first).status_code,403)
 
+    def test_seller_recovery_isolated_and_preserves_original_license(self):
+        seller, st = self.panel(self.chef,"recovery-seller","master_revenda")
+        _, other = self.panel(self.chef,"recovery-other","master_revenda")
+        old_key, new_key = [secrets.token_hex(32) for _ in range(2)]
+        source = self.call("POST","/api/device/register",data={"app":"pro","device_key":old_key}).json
+        source_path = "/api/device/"+source["id"]
+        proof = self.call("POST",source_path+"/claim-code",old_key).json["claim_code"]
+        self.assertEqual(self.call("POST","/api/clients/claim",st,{"app":"pro","mac":source["mac"],"claim_code":proof}).status_code,200)
+        first = self.call("POST",source_path+"/trial",old_key)
+        self.assertEqual(first.status_code,200)
+        target = self.call("POST","/api/device/register",data={"app":"pro","device_key":new_key}).json
+        target_path = "/api/device/"+target["id"]
+        target_proof = self.call("POST",target_path+"/claim-code",new_key).json["claim_code"]
+        path = "/api/clients/"+source["id"]+"/recover-installation"
+        payload = {"target_mac":target["mac"],"claim_code":target_proof}
+        before = self.db.collection("installations").document(source["id"]).get().to_dict()
+        for unauthorized in (None,other,self.chef):
+            self.assertEqual(self.call("POST",path,unauthorized,payload).status_code,403)
+        self.assertEqual(self.db.collection("installations").document(source["id"]).get().to_dict(),before)
+        result = self.call("POST",path,st,payload)
+        self.assertEqual(result.status_code,200)
+        self.assertEqual(result.json["mac"],source["mac"])
+        self.assertEqual(result.json["expires_at"],first.json["expires_at"])
+        self.assertTrue(result.json["trial_used"])
+        self.assertNotEqual(self.call("GET",source_path,old_key).status_code,200)
+        state = self.call("GET",source_path,new_key)
+        self.assertEqual(state.status_code,200)
+        self.assertEqual(state.json["expires_at"],first.json["expires_at"])
+        self.assertNotEqual(self.call("POST",path,st,payload).status_code,200)
+
     def test_financial_and_device_flow(self):
         master,mt=self.panel(self.chef,"master","master_revenda")
         other,ot=self.panel(self.chef,"other","master_revenda")
