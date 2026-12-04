@@ -694,6 +694,9 @@ class MainActivity : Activity() {
                 return
             }
             val entryRoot = root
+            val silentResume = auto && savedLogin() != null
+            val startupNotice = text("Conectando...",16f,true,orange).apply { gravity = Gravity.CENTER }
+            var initialVerification = true
             val controller = IveActivationController(this,
                 licensingClient(), orange) {
                 allowed, deadline, trialActive, trialExpired ->
@@ -701,6 +704,10 @@ class MainActivity : Activity() {
                 licenseUntil = if (allowed) deadline else 0L
                 activeAppTrial = allowed && trialActive
                 // Resume saved lists only after fresh server authorization.
+                if (silentResume && !initialVerification && (!allowed || savedLogin() == null)) {
+                    startupNotice.visibility = View.GONE
+                    activationController?.panel?.visibility = View.VISIBLE
+                }
                 if (auto && allowed && savedLogin() != null) {
                     entryRoot.post {
                         if (!isDestroyed && !isFinishing && root === entryRoot && activationController != null && licenseValid()) {
@@ -713,6 +720,17 @@ class MainActivity : Activity() {
             }
             activationController = controller
             root.addView(controller.panel, LinearLayout.LayoutParams(-1,-2))
+            if (silentResume) {
+                controller.panel.visibility = View.GONE
+                root.addView(startupNotice, LinearLayout.LayoutParams(-1,-2))
+                // Fallback also covers early recovery and a slow/unavailable server.
+                entryRoot.postDelayed({
+                    if (root === entryRoot && controller.panel.visibility == View.GONE) {
+                        startupNotice.visibility = View.GONE
+                        controller.panel.visibility = View.VISIBLE
+                    }
+                }, 45000L)
+            }
             controller.panel.addEntryAction("ADICIONAR LISTA") {
                 val enter = {
                     licenseHandler.removeCallbacks(licenseWatch)
@@ -722,6 +740,7 @@ class MainActivity : Activity() {
                 if (licenseValid()) enter() else controller.openAfterVerification(enter)
             }
             controller.refresh()
+            initialVerification = false
             return
         }
         val tabs = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
@@ -845,7 +864,35 @@ class MainActivity : Activity() {
         }
         if (items.isNotEmpty()) button("VOLTAR", panel) { settings() }
         root.addView(text("TV por aplicativo • Utilize somente listas autorizadas.",11f,false,muted).apply { gravity = Gravity.CENTER })
-        if (auto && matching) enter.post { if (enter.isAttachedToWindow) enter.performClick() }
+        if (auto && matching) {
+            val loginRoot = root
+            val children = (0 until loginRoot.childCount).map { loginRoot.getChildAt(it) }
+            val originalVisibility = children.map { it.visibility }
+            val reconnectNotice = text("Carregando sua lista...",16f,true,orange).apply { gravity = Gravity.CENTER }
+            children.forEach { it.visibility = View.GONE }
+            loginRoot.addView(reconnectNotice)
+            fun revealLogin() {
+                if (root !== loginRoot) return
+                reconnectNotice.visibility = View.GONE
+                children.forEachIndexed { index, child -> child.visibility = originalVisibility[index] }
+                progress.visibility = if (loading) View.VISIBLE else View.GONE
+            }
+            // The existing login callback still performs validation and loads the list.
+            enter.post {
+                if (!enter.isAttachedToWindow || root !== loginRoot) return@post
+                enter.performClick()
+                if (!loading) revealLogin()
+                else {
+                    val watch = object : Runnable {
+                        override fun run() {
+                            if (root !== loginRoot || isDestroyed || isFinishing) return
+                            if (!loading) revealLogin() else loginRoot.postDelayed(this, 250L)
+                        }
+                    }
+                    loginRoot.postDelayed(watch, 250L)
+                }
+            }
+        }
     }
 
     private fun parseM3u(raw: String, base: String): List<MediaEntry> {
