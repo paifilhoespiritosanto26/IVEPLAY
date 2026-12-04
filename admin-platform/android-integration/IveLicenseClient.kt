@@ -240,8 +240,11 @@ class IveLicenseClient(context: Context, private val base: String, private val p
         check(BuildConfig.DEBUG && product == "pro" && hasLocalIdentity())
         val provider = enrollmentTokenProvider ?: throw LicenseUnavailableException()
         val token = provider()
-        val result = call("/api/device/app-check-probe", "POST", authenticated = true, enrollmentToken = token)
-        return result.optBoolean("ok", false) && result.optString("mode") == "app-check-probe"
+        val hint = persistentDeviceHint()
+        val payload = hint?.let { JSONObject().put("device_hint", it) }
+        val result = call("/api/device/app-check-probe", "POST", data = payload, authenticated = true, enrollmentToken = token)
+        return result.optBoolean("ok", false) && result.optString("mode") == "app-check-probe" &&
+            (hint == null || result.optString("device_hint") == hint)
     }
 
     fun portalConfig(): JSONObject = call("/api/device/portal-config",authenticated=false)
