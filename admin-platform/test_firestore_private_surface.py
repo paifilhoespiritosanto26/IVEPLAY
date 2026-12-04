@@ -39,6 +39,16 @@ class PrivateSurfaceTests(unittest.TestCase):
                 page=http.get("/activation-preview")
                 self.assertEqual(page.status_code,200)
                 self.assertIn("form-action 'none'",page.headers["Content-Security-Policy"])
+                self.assertIn("img-src 'self'",page.headers["Content-Security-Policy"])
+                self.assertIn(b"/activation-preview/assets/logo.png",page.data)
+                self.assertIn(b"/activation-preview/assets/background.png",page.data)
+                for asset in ("logo.png","background.png"):
+                    with http.get("/activation-preview/assets/"+asset) as response:
+                        self.assertEqual(response.status_code,200)
+                        self.assertEqual(response.mimetype,"image/png")
+                        self.assertTrue(response.data.startswith(b"\x89PNG\r\n\x1a\n"))
+                self.assertEqual(http.get("/activation-preview/assets/unknown.png").status_code,404)
+                self.assertEqual(http.get("/activation-preview/assets/..%2Ffirestore_device_surface.py").status_code,404)
                 self.assertEqual(http.post("/activation-preview",json={}).status_code,405)
                 self.assertEqual(http.post("/api/login",json={}).status_code,404)
             db.collection.assert_not_called()
