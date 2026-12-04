@@ -279,6 +279,16 @@ class SurfaceTests(unittest.TestCase):
             self.assertEqual(result.json["mac"],source["mac"])
             self.assertEqual(result.headers["Cache-Control"],"no-store")
             self.assertEqual(devices.status(db,source["id"],new)["expires_at"],initial["expires_at"])
+            # Simulate a process restart and a lost recovery response.
+            http = create_device_app(db).test_client()
+            retry = http.post("/api/device/recover",json=data,headers=headers)
+            self.assertEqual(retry.status_code,200)
+            self.assertEqual(retry.json,result.json)
+            path = "/api/device/"+source["id"]
+            self.assertEqual(http.get(path,headers=headers).json["expires_at"],initial["expires_at"])
+            self.assertEqual(http.get(path,headers={"Authorization":"Bearer "+old}).status_code,400)
+            self.assertEqual(http.post("/api/device/register",json={"app":"pro","device_key":new}).json["id"],source["id"])
+            self.assertEqual(len(list(db.collection("installations").stream())),1)
             restricted = create_device_app(db,persistent=True,enrollment_hash=devices.digest(new)).test_client()
             self.assertTrue(http.get("/api/device/portal-config").json["customer_recovery_enabled"])
             self.assertFalse(restricted.get("/api/device/portal-config").json["customer_recovery_enabled"])
