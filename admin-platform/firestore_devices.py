@@ -85,6 +85,49 @@ def register(client,product,key,referral_code=None,*,automatic_trial=False,verif
         return {"id":ident,"mac":mac,"attributed":seller is not None}
     return apply(client.transaction())
 
+def recover_verified_device_subject(client, product, subject, new_key):
+    """Emulator-only recovery seam for independently authenticated device subjects.
+
+    Never call from a route using a client-asserted Android ID or App Check alone.
+    The original trial, MAC and seller binding remain unchanged.
+    """
+    if not client.project.startswith("demo-") or product not in APPS:
+        raise DeviceError("Recovery preview unavailable")
+    if not isinstance(subject,str) or not re.fullmatch(r"[0-9a-f]{64}",subject):
+        raise DeviceError("Recovery unavailable")
+    validate_key(new_key)
+    new_hash=digest(new_key)
+    @firestore.transactional
+    def apply(tx):
+        binding=ref(client,"persistent_trial_index",digest("v1:"+product+":"+subject)).get(transaction=tx).to_dict()
+        if not binding or binding.get("app")!=product:
+            raise DeviceError("Recovery unavailable")
+        ident=binding["id"]
+        doc=ref(client,"installations",ident)
+        row=doc.get(transaction=tx).to_dict()
+        if not row or row.get("app")!=product or row.get("blocked") or row.get("retired") or row.get("trial_started_at")!=binding.get("trial_started_at"):
+            raise DeviceError("Recovery unavailable")
+        new_ref=ref(client,"device_keys",digest(product+":"+new_hash))
+        new_index=new_ref.get(transaction=tx).to_dict()
+        mac_index=ref(client,"device_macs",digest(product+":"+row["mac"])).get(transaction=tx).to_dict()
+        if mac_index!={"id":ident}:
+            raise DeviceError("Recovery unavailable")
+        if row.get("key_hash")==new_hash and new_index=={"id":ident}:
+            return {"id":ident,"mac":row["mac"],"app":product}
+        if new_index is not None:
+            raise DeviceError("Recovery unavailable")
+        old_ref=ref(client,"device_keys",digest(product+":"+row["key_hash"]))
+        if old_ref.get(transaction=tx).to_dict()!={"id":ident}:
+            raise DeviceError("Recovery unavailable")
+        tx.set(old_ref,{"id":ident,"revoked":True})
+        tx.create(new_ref,{"id":ident})
+        tx.update(doc,{"key_hash":new_hash,"recovery_secret_hash":firestore.DELETE_FIELD,"last_recovery_hash":firestore.DELETE_FIELD})
+        tx.delete(ref(client,"device_claim_codes",ident))
+        tx.create(ref(client,"audit_events",uuid.uuid4().hex),{"actor_id":ident,"action":"client.verified_device_preview_recovery","target_id":ident,"created_at":int(time.time())})
+        return {"id":ident,"mac":row["mac"],"app":product}
+    return apply(client.transaction())
+
+
 def authenticated_device(client,tx,ident,key):
     validate_key(key)
     if not isinstance(ident,str) or not re.fullmatch(r"[0-9a-f]{32}",ident):
