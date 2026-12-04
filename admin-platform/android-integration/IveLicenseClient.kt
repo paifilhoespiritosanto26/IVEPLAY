@@ -25,6 +25,7 @@ class LicenseHttpException(val status: Int) : IOException("Licensing HTTP " + st
 
 /** Integration module: call network methods off the UI thread. No playback changes. */
 class IveLicenseClient(context: Context, private val base: String, private val product: String, private val enrollmentTokenProvider: (() -> String)? = null) {
+    private val appContext = context.applicationContext
     private val prefs = context.getSharedPreferences("ive_license_v1", Context.MODE_PRIVATE)
     private val alias = "ive_license_device_v1"
     init {
@@ -60,6 +61,23 @@ class IveLicenseClient(context: Context, private val base: String, private val p
         check(prefs.edit().putString("secret",Base64.encodeToString(c.iv+c.doFinal(secret.toByteArray()),Base64.NO_WRAP)).commit())
         return secret
     }
+    /**
+     * Homologation-only correlation hint. ANDROID_ID is not a credential,
+     * proof of device ownership, or permission to restore a license.
+     * Return only an app-scoped digest; never transmit or log the raw ID.
+     */
+    fun persistentDeviceHint(): String? {
+        check(BuildConfig.DEBUG && product == "pro")
+        if (android.os.Build.VERSION.SDK_INT < 26) return null
+        val androidId = android.provider.Settings.Secure.getString(
+            appContext.contentResolver, android.provider.Settings.Secure.ANDROID_ID
+        )?.lowercase(java.util.Locale.ROOT) ?: return null
+        if (!androidId.matches(Regex("[0-9a-f]{16}")) || androidId == "0000000000000000" || androidId == "9774d56d682e549c") return null
+        return java.security.MessageDigest.getInstance("SHA-256")
+            .digest(("iveplay:device-hint:v1:" + product + ":" + androidId).toByteArray(Charsets.US_ASCII))
+            .joinToString("") { "%02x".format(it.toInt() and 255) }
+    }
+
     /** Debug enrollment fingerprint; never expose the underlying device secret. */
     fun enrollmentFingerprint(): String {
         check(BuildConfig.DEBUG && product == "pro")
