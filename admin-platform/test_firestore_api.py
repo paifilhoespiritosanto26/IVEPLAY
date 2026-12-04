@@ -58,7 +58,7 @@ class ApiTests(unittest.TestCase):
             ("ultra_outside_network",ut,other_id,1),
             ("ultra_insufficient_balance",ut,master_id,3),
             ("master_to_peer",mt,other_id,1),
-            ("master_to_superior",mt,ut,1),
+            ("master_to_superior",mt,ultra_id,1),
         ):
             with self.subTest(case=case):
                 response=transfer(token,target,quantity)
