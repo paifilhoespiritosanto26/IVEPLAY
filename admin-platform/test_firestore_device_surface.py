@@ -304,6 +304,31 @@ class SurfaceTests(unittest.TestCase):
                     doc.delete()
             db.close()
 
+    def test_private_recovery_registration_never_creates_installation(self):
+        import firestore_devices as devices
+        db = firestore.Client(project="demo-private-registration-"+uuid.uuid4().hex[:10])
+        try:
+            old, new, unrelated = [secrets.token_hex(32) for _ in range(3)]
+            source = devices.register(db,"pro",old)
+            first = devices.trial(db,source["id"],old)
+            proof = devices.issue_recovery_secret(db,source["id"],old)["recovery_code"]
+            devices.redeem_recovery_secret(db,"pro",source["mac"],proof,new,expected_installation_id=source["id"])
+            for denied in (old,unrelated):
+                with self.assertRaises(devices.DeviceError):
+                    devices.private_recovery_registration(db,source["id"],denied)
+            self.assertEqual(devices.private_recovery_registration(db,source["id"],new),
+                             {"id":source["id"],"mac":source["mac"],"attributed":False})
+            self.assertEqual(devices.status(db,source["id"],new)["expires_at"],first["expires_at"])
+            self.assertEqual(len(list(db.collection("installations").stream())),1)
+            db.collection("installations").document(source["id"]).update({"retired":True})
+            with self.assertRaises(devices.DeviceError):
+                devices.private_recovery_registration(db,source["id"],new)
+        finally:
+            for col in db.collections():
+                for doc in col.list_documents():
+                    doc.delete()
+            db.close()
+
     def test_scoped_http_recovery_rejects_other_installations(self):
         import firestore_devices as devices
         db = firestore.Client(project="demo-scope-"+uuid.uuid4().hex[:10])
