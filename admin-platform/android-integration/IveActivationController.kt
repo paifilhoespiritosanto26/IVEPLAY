@@ -258,6 +258,12 @@ class IveActivationController(
                 allowed = false
                 trialAvailable = false
                 message = "Servidor temporariamente indisponível. Consulte novamente."
+            } catch (e: LicenseHttpException) {
+                allowed = false
+                trialAvailable = false
+                if (e.status == 403 && !client.hasLocalIdentity()) {
+                    message = if (BuildConfig.DEBUG) "Novo aparelho aguardando autorização de homologação. Consulte novamente após a autorização." else "Cadastro temporariamente indisponível. Consulte seu revendedor."
+                }
             } catch (_: Exception) {
                 allowed = false
                 trialAvailable = false
