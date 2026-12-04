@@ -89,11 +89,17 @@ def _build_device_app(client, *, persistent, enrollment_hash, private=False, rec
                 authorized = header.startswith("Bearer ") and (enrolled_key(header[7:], enrollment_hash) or (second_enrollment_hash is not None and enrolled_key(header[7:], second_enrollment_hash)))
             if not authorized:
                 return jsonify(error="Pilot enrollment required"), 403
-        if cost is not None and (not budget.reserve(cost) or
-                                 (persistent_budget is not None and not persistent_budget.reserve(cost))):
-            response = jsonify(error="Pilot admission limit reached")
-            response.headers["Retry-After"] = "60"
-            return response, 429
+        if cost is not None:
+            denial = None
+            if not budget.reserve(cost):
+                denial = "process_budget"
+            elif persistent_budget is not None and not persistent_budget.reserve(cost):
+                denial = "persistent_budget"
+            if denial is not None:
+                app.logger.warning("pilot admission denied: reason=%s endpoint=%s", denial, request.endpoint)
+                response = jsonify(error="Pilot admission limit reached")
+                response.headers["Retry-After"] = "60"
+                return response, 429
 
     @app.after_request
     def headers(response):
@@ -122,6 +128,7 @@ def _build_device_app(client, *, persistent, enrollment_hash, private=False, rec
     def limited(operation):
         allowed, retry = reserve(client, operation, request.remote_addr)
         if not allowed:
+            app.logger.warning("pilot operation limit denied: operation=%s", operation)
             response = jsonify(error="Too many requests")
             response.headers["Retry-After"] = str(retry)
             return response, 429
