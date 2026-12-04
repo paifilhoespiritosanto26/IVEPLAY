@@ -14,12 +14,12 @@ from firestore_persistent_pilot_budget import PersistentPilotBudget, reserve_blo
 
 from firestore_private_enrollment import validate_enrollment_hash, enrolled_key, enrolled_registration, scoped_request_shape
 
-def create_device_app(client, *, persistent=False, enrollment_hash=None, recovery_installation_id=None, private_recovery_preview=False):
+def create_device_app(client, *, persistent=False, enrollment_hash=None, recovery_installation_id=None, private_recovery_preview=False, app_check_verifier=None):
     if not os.environ.get("FIRESTORE_EMULATOR_HOST") or not client.project.startswith("demo-"):
         raise RuntimeError("Disposable emulator required")
     if type(private_recovery_preview) is not bool or (private_recovery_preview and recovery_installation_id is None):
         raise RuntimeError("Explicit scoped private preview required")
-    return _build_device_app(client, persistent=persistent, enrollment_hash=enrollment_hash, recovery_installation_id=recovery_installation_id, private=private_recovery_preview)
+    return _build_device_app(client, persistent=persistent, enrollment_hash=enrollment_hash, recovery_installation_id=recovery_installation_id, private=private_recovery_preview, app_check_verifier=app_check_verifier)
 
 
 def create_private_device_app(client):
@@ -46,7 +46,7 @@ def create_private_device_app(client):
     return _build_device_app(client, persistent=True, enrollment_hash=enrollment_hash, private=True, second_enrollment_hash=second_hash)
 
 
-def _build_device_app(client, *, persistent, enrollment_hash, private=False, recovery_installation_id=None, second_enrollment_hash=None):
+def _build_device_app(client, *, persistent, enrollment_hash, private=False, recovery_installation_id=None, second_enrollment_hash=None, app_check_verifier=None):
     # Private scoped recovery requires persistent quota; real startup remains gated.
     if recovery_installation_id is not None:
         import re
@@ -63,6 +63,9 @@ def _build_device_app(client, *, persistent, enrollment_hash, private=False, rec
         second_enrollment_hash = validate_enrollment_hash(second_enrollment_hash)
         if not private or not persistent or enrollment_hash is None or second_enrollment_hash == enrollment_hash:
             raise RuntimeError("Second test identity requires restricted private enrollment")
+    # This opt-in preview is deliberately limited to the disposable emulator.
+    if app_check_verifier is not None and (private or enrollment_hash is not None or recovery_installation_id is not None or not os.environ.get("FIRESTORE_EMULATOR_HOST") or not client.project.startswith("demo-") or not callable(app_check_verifier)):
+        raise RuntimeError("App Check enrollment preview requires an isolated emulator")
     budget = PilotBudget()
     persistent_budget = PersistentPilotBudget(lambda: reserve_block(client)) if persistent else None
     costs = {"register": 12, "status": 2, "trial": 12, "claim_code": 8, "offer": 6, "recovery_identity": 4, "issue_recovery": 8, "redeem_recovery": 16, "private_identity": 4}
@@ -127,6 +130,17 @@ def _build_device_app(client, *, persistent, enrollment_hash, private=False, rec
         data = request.get_json(silent=True)
         if not isinstance(data, dict) or set(data) != {"app", "device_key"}:
             raise ValueError("Invalid registration")
+        if app_check_verifier is not None:
+            # Validate the application before creating a device or reserving a database mutation.
+            from firestore_app_check import AppCheckDenied
+            if data["app"] != "pro":
+                return jsonify(error="App verification required"), 403
+            devices.validate_key(data["device_key"])
+            try:
+                if app_check_verifier(request.headers.get("X-Firebase-AppCheck")) is not True:
+                    raise AppCheckDenied("App verification rejected")
+            except AppCheckDenied:
+                return jsonify(error="App verification required"), 403
         denied = limited("register")
         if denied is not None:
             return denied
