@@ -27,3 +27,23 @@ def verify_enrollment_token(token, expected_app_id, verify):
     if not isinstance(claims, dict) or claims.get("sub") != expected_app_id or claims.get("already_consumed") is not False:
         raise AppCheckDenied("App verification rejected")
     return True
+
+
+def firebase_enrollment_verifier(firebase_app, expected_app_id):
+    """Bind verification to an explicitly initialized IVEPLAY Firebase app.
+
+    The SDK is imported lazily; the current pilot does not need Firebase Admin.
+    Only limited-use tokens may be passed to the returned verifier.
+    """
+    if getattr(firebase_app, "project_id", None) != "iveplay":
+        raise RuntimeError("Unexpected Firebase project")
+    if not isinstance(expected_app_id, str) or not re.fullmatch(r"1:[0-9]+:android:[0-9a-f]+", expected_app_id):
+        raise RuntimeError("Expected Firebase Android app ID required")
+    from firebase_admin import app_check
+
+    def verify(token):
+        return verify_enrollment_token(
+            token, expected_app_id,
+            lambda value, *, consume: app_check.verify_token(value, app=firebase_app, consume=consume),
+        )
+    return verify
