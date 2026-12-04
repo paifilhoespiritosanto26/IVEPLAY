@@ -54,8 +54,10 @@ jobs:
                       raise SystemExit("Unexpected device rejection response")
               with opener.open(base + "/api/device/portal-config", timeout=15) as response:
                   config = json.loads(response.read(4096))
-                  if config.get("customer_recovery_enabled") is not True:
-                      raise SystemExit("Recovery pilot must be enabled before packaging")
+                  if config.get("automatic_registration_enabled") is True:
+                      raise SystemExit("Public enrollment is not permitted for this private pilot")
+                  if config.get("customer_recovery_enabled") is not True and config.get("restricted_enrollment_enabled") is not True:
+                      raise SystemExit("An explicit restricted enrollment or recovery pilot is required before packaging")
           for route in ("/api/admin/apps", "/api/wallet", "/api/login"):
               try:
                   with opener.open(base + route, timeout=15):
