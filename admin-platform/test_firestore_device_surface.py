@@ -139,6 +139,33 @@ class SurfaceTests(unittest.TestCase):
             with self.assertRaises(RuntimeError):
                 _build_device_app(db,persistent=True,enrollment_hash=hashes[0],**kwargs)
 
+    def test_verified_device_trial_index_prevents_duplicate_registration(self):
+        import firestore_devices as devices
+        db = firestore.Client(project="demo-device-dedup-"+uuid.uuid4().hex[:10])
+        try:
+            first_key, replacement_key = secrets.token_hex(32), secrets.token_hex(32)
+            subject = secrets.token_hex(32)
+            first = devices.register(db,"pro",first_key,automatic_trial=True,verified_device_subject=subject)
+            doc = db.collection("installations").document(first["id"])
+            original = doc.get().to_dict()
+            self.assertEqual(devices.register(db,"pro",first_key,automatic_trial=True,verified_device_subject=subject),first)
+            for expired in (False, True):
+                if expired:
+                    doc.update({"expires_at":original["trial_started_at"]-1})
+                with self.assertRaisesRegex(devices.DeviceError,"Existing installation requires verified recovery"):
+                    devices.register(db,"pro",replacement_key,automatic_trial=True,verified_device_subject=subject)
+                self.assertEqual(len(list(db.collection("installations").stream())),1)
+                self.assertEqual(doc.get().to_dict()["trial_started_at"],original["trial_started_at"])
+                self.assertEqual(doc.get().to_dict()["mac"],first["mac"])
+            distinct = devices.register(db,"pro",replacement_key,automatic_trial=True,verified_device_subject=secrets.token_hex(32))
+            self.assertNotEqual(distinct["id"],first["id"])
+            self.assertTrue(devices.status(db,distinct["id"],replacement_key)["active"])
+        finally:
+            for col in db.collections():
+                for doc in col.list_documents():
+                    doc.delete()
+            db.close()
+
     def test_automatic_trial_is_atomic_and_idempotent(self):
         import firestore_devices as devices
         db = firestore.Client(project="demo-auto-trial-"+uuid.uuid4().hex[:10])
