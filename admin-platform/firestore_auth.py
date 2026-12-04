@@ -114,7 +114,7 @@ def logout(client,token):
 def create_panel(client, token, username, password, role, days):
     key=username_key(username)
     require_password(password)
-    if role not in ("ultra_master","master_revenda") or type(days) is not int or not 1<=days<=3650:
+    if role not in ("chef_master","ultra_master","master_revenda") or type(days) is not int or not 1<=days<=3650:
         raise AuthError("Invalid panel parameters")
     ident=uuid.uuid4().hex
     t=int(time.time())
