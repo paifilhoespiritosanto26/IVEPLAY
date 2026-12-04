@@ -90,10 +90,30 @@ class MainActivity : Activity() {
     // Resolve the dedicated Firebase app only if the server requests attestation.
     // Until explicit project initialization is configured, registration fails closed.
     private val enrollmentProvider by lazy {
-        val app = com.google.firebase.FirebaseApp.getApps(applicationContext)
-            .firstOrNull { it.name == "iveplay-enrollment" }
-            ?: throw LicenseUnavailableException()
-        require(app.options.projectId == "iveplay") { "Unexpected Firebase project" }
+        val appId = BuildConfig.ENROLLMENT_FIREBASE_APP_ID
+        val apiKey = BuildConfig.ENROLLMENT_FIREBASE_API_KEY
+        val senderId = BuildConfig.ENROLLMENT_FIREBASE_SENDER_ID
+        if (!BuildConfig.DEBUG || appId.isBlank() || apiKey.isBlank() || senderId.isBlank()) {
+            throw LicenseUnavailableException()
+        }
+        val app = synchronized(com.google.firebase.FirebaseApp::class.java) {
+            com.google.firebase.FirebaseApp.getApps(applicationContext)
+                .firstOrNull { it.name == "iveplay-enrollment" }
+                ?: com.google.firebase.FirebaseApp.initializeApp(
+                    applicationContext,
+                    com.google.firebase.FirebaseOptions.Builder()
+                        .setProjectId("iveplay")
+                        .setApplicationId(appId)
+                        .setApiKey(apiKey)
+                        .setGcmSenderId(senderId)
+                        .build(),
+                    "iveplay-enrollment"
+                )
+        }
+        require(app.options.projectId == "iveplay" &&
+            app.options.applicationId == appId &&
+            app.options.apiKey == apiKey &&
+            app.options.gcmSenderId == senderId) { "Unexpected Firebase configuration" }
         com.google.firebase.appcheck.FirebaseAppCheck.getInstance(app)
             .installAppCheckProviderFactory(
                 com.google.firebase.appcheck.playintegrity.PlayIntegrityAppCheckProviderFactory.getInstance()
