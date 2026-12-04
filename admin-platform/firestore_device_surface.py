@@ -54,6 +54,10 @@ def _build_device_app(client, *, persistent, enrollment_hash, private=False, rec
     @app.before_request
     def admission():
         cost = costs.get(request.endpoint)
+        if recovery_installation_id is not None and cost is not None:
+            ident = (request.view_args or {}).get("ident")
+            if ident is not None and ident != recovery_installation_id:
+                return jsonify(error="Invalid operation"), 400
         if cost is not None and enrollment_hash is not None:
             if request.endpoint == "register":
                 authorized = enrolled_registration(request.get_json(silent=True), enrollment_hash)
@@ -108,6 +112,10 @@ def _build_device_app(client, *, persistent, enrollment_hash, private=False, rec
         denied = limited("register")
         if denied is not None:
             return denied
+        if recovery_installation_id is not None:
+            if data["app"] != "pro":
+                raise devices.DeviceError("Recovery unavailable")
+            return jsonify(devices.private_recovery_registration(client, recovery_installation_id, data["device_key"])), 201
         return jsonify(devices.register(client, data["app"], data["device_key"])), 201
 
     @app.get("/api/device/<ident>")
