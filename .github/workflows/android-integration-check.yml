@@ -46,8 +46,16 @@ jobs:
                   with opener.open(base + "/api/device/" + "0"*32, timeout=15):
                       raise SystemExit("Unauthenticated device route exposed")
               except urllib.error.HTTPError as error:
-                  if error.code != 403:
+                  if error.code not in (400, 403):
                       raise
+                  body = json.loads(error.read(4096))
+                  expected = "Invalid operation" if error.code == 400 else "Pilot enrollment required"
+                  if body.get("error") != expected:
+                      raise SystemExit("Unexpected device rejection response")
+              with opener.open(base + "/api/device/portal-config", timeout=15) as response:
+                  config = json.loads(response.read(4096))
+                  if config.get("customer_recovery_enabled") is not True:
+                      raise SystemExit("Recovery pilot must be enabled before packaging")
           for route in ("/api/admin/apps", "/api/wallet", "/api/login"):
               try:
                   with opener.open(base + route, timeout=15):
