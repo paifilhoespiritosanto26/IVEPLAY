@@ -562,6 +562,54 @@ class SurfaceTests(unittest.TestCase):
                     doc.delete()
             db.close()
 
+    def test_clean_installations_get_unique_stable_macs_and_independent_trials(self):
+        db = firestore.Client(project="demo-first-install-"+uuid.uuid4().hex[:10])
+        try:
+            http = create_device_app(db).test_client()
+            self.assertTrue(http.get("/api/device/portal-config").json["automatic_registration_enabled"])
+            keys = [secrets.token_hex(32) for _ in range(2)]
+            records = []
+            for key in keys:
+                payload = {"app":"pro","device_key":key}
+                created = http.post("/api/device/register",json=payload)
+                self.assertEqual(created.status_code,201)
+                record = created.json
+                self.assertRegex(record["mac"],r"^02(?::[0-9A-F]{2}){5}$")
+                records.append(record)
+                path = "/api/device/"+record["id"]
+                headers = {"Authorization":"Bearer "+key}
+                state = http.get(path,headers=headers)
+                self.assertEqual(state.status_code,200)
+                self.assertEqual(state.json["mac"],record["mac"])
+                self.assertFalse(state.json["active"])
+                self.assertTrue(state.json["trial_available"])
+                again = http.post("/api/device/register",json=payload)
+                self.assertEqual(again.status_code,201)
+                self.assertEqual(again.json["id"],record["id"])
+                self.assertEqual(again.json["mac"],record["mac"])
+            self.assertNotEqual(records[0]["id"],records[1]["id"])
+            self.assertNotEqual(records[0]["mac"],records[1]["mac"])
+            first_path = "/api/device/"+records[0]["id"]
+            second_path = "/api/device/"+records[1]["id"]
+            first_headers = {"Authorization":"Bearer "+keys[0]}
+            second_headers = {"Authorization":"Bearer "+keys[1]}
+            self.assertNotEqual(http.get(first_path,headers=second_headers).status_code,200)
+            trial = http.post(first_path+"/trial",headers=first_headers)
+            self.assertEqual(trial.status_code,200)
+            self.assertEqual(trial.json["expires_at"]-trial.json["server_time"],3*86400)
+            self.assertEqual(http.post(first_path+"/trial",headers=first_headers).status_code,400)
+            restarted = create_device_app(db).test_client()
+            self.assertEqual(restarted.get(first_path,headers=first_headers).json["mac"],records[0]["mac"])
+            self.assertTrue(restarted.get(second_path,headers=second_headers).json["trial_available"])
+            self.assertFalse(restarted.get(second_path,headers=second_headers).json["active"])
+            private = create_device_app(db,persistent=True,recovery_installation_id=records[0]["id"],private_recovery_preview=True).test_client()
+            self.assertFalse(private.get("/api/device/portal-config").json["automatic_registration_enabled"])
+        finally:
+            for col in db.collections():
+                for doc in col.list_documents():
+                    doc.delete()
+            db.close()
+
     def test_device_only(self):
         db = firestore.Client(project="demo-surface-"+uuid.uuid4().hex[:10])
         try:
