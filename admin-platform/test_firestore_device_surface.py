@@ -651,6 +651,15 @@ class SurfaceTests(unittest.TestCase):
                 return True
             verifier = Mock(side_effect=verify)
             http = create_device_app(db,app_check_verifier=verifier).test_client()
+            config = http.get("/api/device/portal-config").json
+            self.assertTrue(config["app_check_registration_required"])
+            self.assertTrue(config["automatic_registration_enabled"])
+            self.assertFalse(config["restricted_enrollment_enabled"])
+            self.assertFalse(create_device_app(db).test_client().get("/api/device/portal-config").json["app_check_registration_required"])
+            with self.assertRaises(RuntimeError):
+                create_device_app(db,persistent=True,enrollment_hash="a"*64,app_check_verifier=verifier)
+            with self.assertRaises(RuntimeError):
+                create_device_app(db,app_check_verifier=False)
             payload = {"app":"pro","device_key":secrets.token_hex(32)}
             response = http.post("/api/device/register",json=payload)
             self.assertEqual(response.status_code,403)
