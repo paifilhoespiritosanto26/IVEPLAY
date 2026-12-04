@@ -31,7 +31,10 @@ def state(row,t):
         kind = "trial" if start is not None and expiry == start+3*86400 else "unknown"
     return dict(license_kind=kind,mac=row["mac"],app=row["app"],active=not row["blocked"] and (row.get("expires_at") or 0)>t,blocked=bool(row["blocked"]),expires_at=row.get("expires_at"),trial_available=not row["blocked"] and row.get("trial_started_at") is None and (row.get("expires_at") or 0)<=t,trial_used=row.get("trial_started_at") is not None,server_time=t)
 
-def register(client,product,key,referral_code=None):
+def register(client,product,key,referral_code=None,*,automatic_trial=False):
+    # Opt-in until reinstall identity and admission are verified.
+    if type(automatic_trial) is not bool:
+        raise DeviceError("Invalid trial policy")
     if product not in APPS:
         raise DeviceError("Invalid app")
     validate_key(key)
@@ -56,7 +59,10 @@ def register(client,product,key,referral_code=None):
         seller=resolve_in_transaction(client,tx,referral_code,product,t) if referral_code is not None else None
         tx.create(index,{"id":ident})
         tx.create(mi,{"id":ident})
-        tx.create(ref(client,"installations",ident),dict(id=ident,app=product,mac=mac,key_hash=key_hash,owner_id=seller['seller_id'] if seller else None,referral_code=seller['code'] if seller else None,created_at=t,trial_started_at=None,expires_at=None,blocked=False))
+        record = dict(id=ident,app=product,mac=mac,key_hash=key_hash,owner_id=seller['seller_id'] if seller else None,referral_code=seller['code'] if seller else None,created_at=t,trial_started_at=None,expires_at=None,blocked=False)
+        if automatic_trial:
+            record.update(trial_started_at=t,expires_at=t+3*86400,license_kind="trial")
+        tx.create(ref(client,"installations",ident),record)
         if seller:
             tx.create(ref(client,"audit_events",uuid.uuid4().hex),{"actor_id":seller["seller_id"],"action":"client.referral","target_id":ident,"created_at":t})
         return {"id":ident,"mac":mac,"attributed":seller is not None}
