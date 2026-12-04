@@ -114,6 +114,9 @@ class ApiTests(unittest.TestCase):
                 self.assertTrue(trial.json["active"])
                 self.assertEqual(trial.json["expires_at"]-trial.json["server_time"],3*86400)
                 self.assertNotEqual(self.call("POST",path+"/trial",key).status_code,200)
+                self.assertEqual(self.call("PATCH","/api/clients/"+ident,self.chef,{"blocked":True}).status_code,403)
+                code=self.call("POST",path+"/claim-code",key).json["claim_code"]
+                self.assertEqual(self.call("POST","/api/clients/claim",self.chef,{"app":product,"mac":mac,"claim_code":code}).status_code,200)
                 self.assertEqual(self.call("PATCH","/api/clients/"+ident,self.chef,{"blocked":True}).status_code,200)
                 blocked=self.call("GET",path,key).json
                 self.assertTrue(blocked["blocked"])
@@ -127,6 +130,9 @@ class ApiTests(unittest.TestCase):
             ident=registration.json["id"]
             path="/api/device/"+ident
             if blocked:
+                self.assertEqual(self.call("PATCH","/api/clients/"+ident,self.chef,{"blocked":True}).status_code,403)
+                code=self.call("POST",path+"/claim-code",key).json["claim_code"]
+                self.assertEqual(self.call("POST","/api/clients/claim",self.chef,{"app":"pro","mac":registration.json["mac"],"claim_code":code}).status_code,200)
                 self.assertEqual(self.call("PATCH","/api/clients/"+ident,self.chef,{"blocked":True}).status_code,200)
             status=self.call("GET",path,key)
             self.assertEqual(status.json["trial_available"],not blocked)
