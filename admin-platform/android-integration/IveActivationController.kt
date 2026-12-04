@@ -191,7 +191,7 @@ class IveActivationController(
             var message = "Não foi possível verificar a ativação. Consulte novamente."
             try {
                 // Offer recovery before a fresh registration, only on a capable server.
-                if (!trial && !client.hasLocalIdentity() && client.recoveryAvailable()) {
+                if (!trial && !client.hasLocalIdentity() && client.recoveryAvailable() && !client.resolvePrivatePilotIdentity()) {
                     activity.runOnUiThread {
                         if (closed || activity.isFinishing || activity.isDestroyed) return@runOnUiThread
                         busy = false
