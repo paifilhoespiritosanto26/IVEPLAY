@@ -352,6 +352,26 @@ class ApiTests(unittest.TestCase):
                 self.assertTrue(self.call("GET",path,key).json["active"])
         self.assertEqual(self.call("GET","/api/credits",mt).json["balance"],0)
 
+    def test_retired_installation_cannot_consume_credit(self):
+        master,mt=self.panel(self.chef,"retiredseller","master_revenda")
+        self.assertEqual(self.call("POST","/api/credits/transfer",self.chef,{"target_id":master,"quantity":1,"request_id":uuid.uuid4().hex}).status_code,200)
+        key=secrets.token_hex(32)
+        registered=self.call("POST","/api/device/register",data={"app":"pro","device_key":key})
+        self.assertEqual(registered.status_code,201)
+        ident,mac=registered.json["id"],registered.json["mac"]
+        code=self.call("POST","/api/device/"+ident+"/claim-code",key).json["claim_code"]
+        self.assertEqual(self.call("POST","/api/clients/claim",mt,{"app":"pro","mac":mac,"claim_code":code}).status_code,200)
+        doc=self.db.collection("installations").document(ident)
+        doc.update({"retired":True})
+        before=doc.get().to_dict()
+        for token in (mt,self.chef):
+            request_id=uuid.uuid4().hex
+            self.assertEqual(self.call("POST","/api/clients/"+ident+"/activate",token,{"request_id":request_id}).status_code,409)
+            self.assertFalse(self.db.collection("credit_events").document(request_id).get().exists)
+            self.assertFalse(self.db.collection("activation_sales").document(request_id).get().exists)
+        self.assertEqual(self.call("GET","/api/credits",mt).json["balance"],1)
+        self.assertEqual(doc.get().to_dict(),before)
+
     def test_sensitive_response_headers(self):
         responses=[self.call("GET","/admin"),self.call("GET","/api/me",self.chef),self.call("GET","/api/me"),self.call("POST","/api/login",data={"username":"chef","password":"test-password-123456"}),self.call("POST","/api/login",data={"username":"chef","password":"wrong"})]
         self.assertEqual([r.status_code for r in responses],[200,200,403,200,403])
