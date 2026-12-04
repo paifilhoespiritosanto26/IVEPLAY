@@ -85,3 +85,9 @@ Permitir informar a lista anterior na reinstalação antes de exigir licença at
 ## Estabilidade do piloto após reinicialização — 2026-12-03 (BRT)
 - Deploy `dep-dc90bek0916s738l6ba0` live com rotação manual desabilitada. Consultas de status às 21:16 BRT retornaram HTTP 200. Fundador confirmou carregamento automático do MAC original e licença ativa sem tocar em Consultar ativação.
 - Manter matrícula privada e proteção de quotas. Recuperação autônoma após desinstalação, validade exata e portal/QR ainda pendentes. Não habilitar cobrança ou tráfego comercial nesta fase.
+
+
+## Portal de homologação integrado ao PRO — 2026-12-03 (BRT)
+- Workflow 47236204920 concluído com sucesso; deploy `dep-dc90ig67bikc73a2fpf0` live com descoberta do endereço HTTPS da prévia habilitada explicitamente.
+- Capturas do fundador confirmam abertura direta da prévia no navegador e preenchimento automático do endereço e exibição do QR no PRO, com MAC original e licença ativa. Não houve reinstalação.
+- Validar abertura pelo botão Acessar e leitura do QR em outro aparelho antes de aprovar navegação completa. A prévia é somente leitura, sem identificação comercial, pagamentos, alterações de licença ou coleta de credenciais. Não confundir com portal comercial pronto.
