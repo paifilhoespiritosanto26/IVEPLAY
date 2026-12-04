@@ -339,6 +339,10 @@ class SurfaceTests(unittest.TestCase):
             initial = devices.trial(db,source["id"],old)
             other_code = devices.issue_recovery_secret(db,unrelated["id"],other)["recovery_code"]
             http = create_device_app(db,recovery_installation_id=source["id"]).test_client()
+            self.assertEqual(http.post("/api/device/register",json={"app":"pro","device_key":new}).status_code,400)
+            self.assertEqual(http.post("/api/device/register",json={"app":"pro","device_key":other}).status_code,400)
+            self.assertEqual(http.post("/api/device/register",json={"app":"premium","device_key":old}).status_code,400)
+            self.assertEqual(http.get("/api/device/"+unrelated["id"],headers={"Authorization":"Bearer "+other}).status_code,400)
             self.assertEqual(http.post("/api/device/"+unrelated["id"]+"/recovery-code",headers={"Authorization":"Bearer "+other}).status_code,400)
             headers = {"Authorization":"Bearer "+new}
             payload = {"app":"pro","mac":unrelated["mac"],"recovery_code":other_code}
@@ -351,6 +355,10 @@ class SurfaceTests(unittest.TestCase):
             self.assertEqual(result.status_code,200)
             self.assertEqual(result.json["id"],source["id"])
             self.assertEqual(devices.status(db,source["id"],new)["expires_at"],initial["expires_at"])
+            http = create_device_app(db,recovery_installation_id=source["id"]).test_client()
+            self.assertEqual(http.post("/api/device/register",json={"app":"pro","device_key":new}).json["id"],source["id"])
+            self.assertEqual(http.post("/api/device/register",json={"app":"pro","device_key":old}).status_code,400)
+            self.assertEqual(http.get("/api/device/"+source["id"],headers=headers).json["expires_at"],initial["expires_at"])
             self.assertEqual(len(list(db.collection("installations").stream())),2)
             with self.assertRaises(RuntimeError):
                 create_device_app(db,recovery_installation_id="invalid")
