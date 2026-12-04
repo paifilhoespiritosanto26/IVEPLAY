@@ -91,3 +91,9 @@ Permitir informar a lista anterior na reinstalação antes de exigir licença at
 - Workflow 47236204920 concluído com sucesso; deploy `dep-dc90ig67bikc73a2fpf0` live com descoberta do endereço HTTPS da prévia habilitada explicitamente.
 - Capturas do fundador confirmam abertura direta da prévia no navegador e preenchimento automático do endereço e exibição do QR no PRO, com MAC original e licença ativa. Não houve reinstalação.
 - Validar abertura pelo botão Acessar e leitura do QR em outro aparelho antes de aprovar navegação completa. A prévia é somente leitura, sem identificação comercial, pagamentos, alterações de licença ou coleta de credenciais. Não confundir com portal comercial pronto.
+
+
+## Leitura externa do QR de homologação confirmada — 2026-12-03 (BRT)
+- Fundador confirmou que a leitura do QR por outro aparelho abriu a mesma página de prévia do portal; captura confirma acesso à página de homologação.
+- Navegação externa por QR aprovada pelo fundador. A captura não comprova isoladamente o acionamento do botão Acessar; registrar separadamente se necessário.
+- Próximo portão: integração administrativa autenticada, vínculo de instalação e revendedor, ativação anual transacional por créditos e testes de isolamento. Pagamentos e tráfego comercial permanecem desabilitados.
