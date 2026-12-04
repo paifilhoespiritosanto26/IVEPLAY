@@ -252,11 +252,8 @@ def create_app(client):
     def clients_list():
         def read(tx,ident,actor):
             col=client.collection("installations")
-            if actor["role"]=="super_admin":
-                docs=col.limit(5001).stream(transaction=tx)
-            else:
-                owners=[ident]+list(descendants(tx,ident,actor))
-                docs=(doc for owner in owners for doc in col.where("owner_id","==",owner).limit(5001).stream(transaction=tx))
+            # Customer service is a direct-seller responsibility at every tier.
+            docs=col.where("owner_id","==",ident).limit(5001).stream(transaction=tx)
             rows=[]
             for doc in docs:
                 d=doc.to_dict()
