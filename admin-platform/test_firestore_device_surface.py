@@ -139,6 +139,41 @@ class SurfaceTests(unittest.TestCase):
             with self.assertRaises(RuntimeError):
                 _build_device_app(db,persistent=True,enrollment_hash=hashes[0],**kwargs)
 
+    def test_verified_device_reinstall_preserves_expired_trial_and_revokes_old_key(self):
+        import firestore_devices as devices
+        db = firestore.Client(project="demo-reinstall-"+uuid.uuid4().hex[:10])
+        try:
+            old_key, new_key, subject = (secrets.token_hex(32) for _ in range(3))
+            first = devices.register(db,"pro",old_key,automatic_trial=True,verified_device_subject=subject)
+            doc = db.collection("installations").document(first["id"])
+            before = doc.get().to_dict()
+            doc.update({"expires_at":1})
+            with self.assertRaises(devices.DeviceError):
+                devices.recover_verified_device_subject(db,"pro",secrets.token_hex(32),new_key)
+            recovered = devices.recover_verified_device_subject(db,"pro",subject,new_key)
+            self.assertEqual(recovered["mac"],first["mac"])
+            self.assertEqual(recovered["id"],first["id"])
+            self.assertEqual(devices.recover_verified_device_subject(db,"pro",subject,new_key),recovered)
+            after = doc.get().to_dict()
+            for field in ("mac","owner_id","trial_started_at","created_at","license_kind"):
+                self.assertEqual(after[field],before[field])
+            self.assertEqual(after["expires_at"],1)
+            status = devices.status(db,first["id"],new_key)
+            self.assertFalse(status["active"])
+            self.assertFalse(status["trial_available"])
+            with self.assertRaises(devices.DeviceError):
+                devices.status(db,first["id"],old_key)
+            with self.assertRaises(devices.DeviceError):
+                devices.register(db,"pro",old_key)
+            doc.update({"blocked":True})
+            with self.assertRaises(devices.DeviceError):
+                devices.recover_verified_device_subject(db,"pro",subject,secrets.token_hex(32))
+        finally:
+            for col in db.collections():
+                for item in col.list_documents():
+                    item.delete()
+            db.close()
+
     def test_verified_device_trial_index_prevents_duplicate_registration(self):
         import firestore_devices as devices
         db = firestore.Client(project="demo-device-dedup-"+uuid.uuid4().hex[:10])
