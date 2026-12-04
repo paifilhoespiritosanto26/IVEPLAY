@@ -31,13 +31,21 @@ def state(row,t):
         kind = "trial" if start is not None and expiry == start+3*86400 else "unknown"
     return dict(license_kind=kind,mac=row["mac"],app=row["app"],active=not row["blocked"] and (row.get("expires_at") or 0)>t,blocked=bool(row["blocked"]),expires_at=row.get("expires_at"),trial_available=not row["blocked"] and row.get("trial_started_at") is None and (row.get("expires_at") or 0)<=t,trial_used=row.get("trial_started_at") is not None,server_time=t)
 
-def register(client,product,key,referral_code=None,*,automatic_trial=False):
+def register(client,product,key,referral_code=None,*,automatic_trial=False,verified_device_subject=None):
     # Opt-in until reinstall identity and admission are verified.
     if type(automatic_trial) is not bool:
         raise DeviceError("Invalid trial policy")
     if product not in APPS:
         raise DeviceError("Invalid app")
     validate_key(key)
+    # Internal test seam only: a caller must independently verify a persistent
+    # device subject. A client-supplied Android ID or App Check alone is not proof.
+    # No public HTTP route passes this parameter.
+    if verified_device_subject is not None:
+        if not automatic_trial or not isinstance(verified_device_subject,str) or not re.fullmatch(r"[0-9a-f]{64}",verified_device_subject):
+            raise DeviceError("Invalid verified device subject")
+        if not client.project.startswith("demo-"):
+            raise DeviceError("Persistent trial index is emulator preview only")
     ident=uuid.uuid4().hex
     mac="02:"+":".join(f"{b:02X}" for b in secrets.token_bytes(5))
     t=int(time.time())
@@ -53,6 +61,13 @@ def register(client,product,key,referral_code=None,*,automatic_trial=False):
             if not row:
                 raise DeviceError("Invalid device index")
             return {"id":existing["id"],"mac":row["mac"],"attributed":row.get("owner_id") is not None}
+        trial_index = None
+        if verified_device_subject is not None:
+            trial_index = ref(client,"persistent_trial_index",digest("v1:"+product+":"+verified_device_subject))
+            if trial_index.get(transaction=tx).exists:
+                # Recognition is not authorization: do not reveal or transfer
+                # the existing MAC or issue another trial with a different key.
+                raise DeviceError("Existing installation requires verified recovery")
         mi=ref(client,"device_macs",digest(product+":"+mac))
         if mi.get(transaction=tx).exists:
             raise DeviceError("Registration collision; retry")
@@ -63,6 +78,8 @@ def register(client,product,key,referral_code=None,*,automatic_trial=False):
         if automatic_trial:
             record.update(trial_started_at=t,expires_at=t+3*86400,license_kind="trial")
         tx.create(ref(client,"installations",ident),record)
+        if trial_index is not None:
+            tx.create(trial_index,{"id":ident,"trial_started_at":t,"app":product})
         if seller:
             tx.create(ref(client,"audit_events",uuid.uuid4().hex),{"actor_id":seller["seller_id"],"action":"client.referral","target_id":ident,"created_at":t})
         return {"id":ident,"mac":mac,"attributed":seller is not None}
