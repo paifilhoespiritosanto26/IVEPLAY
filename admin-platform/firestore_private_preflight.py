@@ -16,6 +16,25 @@ def private_configuration():
         raise RuntimeError("Unexpected pilot database")
     return validate_enrollment_hash(os.environ.get("IVEPLAY_PRIVATE_PRO_KEY_HASH"))
 
+def private_recovery_anchor_configuration():
+    """Opt-in recovery scope; default deployment remains unchanged."""
+    import re
+    flag = os.environ.get("IVEPLAY_PRIVATE_PRO_RECOVERY_ENABLED", "no")
+    ident = os.environ.get("IVEPLAY_PRIVATE_PRO_RECOVERY_INSTALLATION_ID")
+    if flag not in ("yes", "no"):
+        raise RuntimeError("Invalid private recovery flag")
+    if flag == "no":
+        if ident:
+            raise RuntimeError("Recovery scope requires explicit opt-in")
+        return None
+    if os.environ.get("IVEPLAY_PRIVATE_PILOT_ENABLED") != "yes":
+        raise RuntimeError("Private pilot required")
+    if os.environ.get("IVEPLAY_PRIVATE_PRO_ROTATE_ENABLED", "no") != "no":
+        raise RuntimeError("Recovery and operator rotation are mutually exclusive")
+    if not isinstance(ident, str) or not re.fullmatch(r"[0-9a-f]{32}", ident):
+        raise RuntimeError("Invalid private recovery scope")
+    return ident
+
 def verify_private_database(client):
     if client.project != "iveplay" or getattr(client, "_database_string", None) != "projects/iveplay/databases/(default)":
         raise RuntimeError("Unexpected client database")
