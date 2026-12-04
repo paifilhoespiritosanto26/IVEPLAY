@@ -285,6 +285,32 @@ def rotate_private_pilot_key(client,old_hash,new_hash,mac):
     return apply(client.transaction())
 
 
+def verify_private_recovery_anchor(client, ident, initial_hash):
+    """Read-only startup check for an operator-selected existing PRO identity."""
+    if not isinstance(ident, str) or not re.fullmatch(r"[0-9a-f]{32}", ident):
+        raise DeviceError("Invalid pilot recovery anchor")
+    validate_key(initial_hash)
+    @firestore.transactional
+    def apply(tx):
+        index = ref(client, "device_keys", digest("pro:"+initial_hash)).get(transaction=tx).to_dict()
+        row = ref(client, "installations", ident).get(transaction=tx).to_dict()
+        if not index or index.get("id") != ident or not row or row.get("app") != "pro" or row.get("retired") or row.get("blocked"):
+            raise DeviceError("Invalid pilot recovery anchor")
+        mac = row.get("mac")
+        if not isinstance(mac, str) or not re.fullmatch(r"02(?::[0-9A-F]{2}){5}", mac):
+            raise DeviceError("Invalid pilot recovery anchor")
+        mac_index = ref(client, "device_macs", digest("pro:"+mac)).get(transaction=tx).to_dict()
+        current_hash = row.get("key_hash")
+        validate_key(current_hash)
+        current_index = ref(client, "device_keys", digest("pro:"+current_hash)).get(transaction=tx).to_dict()
+        if mac_index != {"id": ident} or current_index != {"id": ident}:
+            raise DeviceError("Invalid pilot recovery anchor")
+        if index != ({"id": ident} if current_hash == initial_hash else {"id": ident, "revoked": True}):
+            raise DeviceError("Invalid pilot recovery anchor")
+        return ident
+    return apply(client.transaction())
+
+
 def private_recovery_registration(client, ident, key):
     """Resolve an existing scoped PRO installation; never create a new one."""
     validate_key(key)
