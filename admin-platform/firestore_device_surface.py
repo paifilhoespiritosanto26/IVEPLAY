@@ -21,9 +21,14 @@ def create_device_app(client, *, persistent=False, enrollment_hash=None, recover
 
 
 def create_private_device_app(client):
-    from firestore_private_preflight import private_configuration, verify_private_database
+    from firestore_private_preflight import private_configuration, verify_private_database, private_recovery_anchor_configuration
     enrollment_hash = private_configuration()
+    recovery_anchor = private_recovery_anchor_configuration()
     verify_private_database(client)
+    if recovery_anchor is not None:
+        devices.verify_private_recovery_anchor(client, recovery_anchor, enrollment_hash)
+        # Keep the existing allowlist until scoped admission is separately validated.
+        raise RuntimeError("Private recovery admission not enabled in this build")
     rotation = os.environ.get("IVEPLAY_PRIVATE_PRO_ROTATE_ENABLED", "no")
     if rotation not in ("yes", "no"):
         raise RuntimeError("Invalid rotation flag")
