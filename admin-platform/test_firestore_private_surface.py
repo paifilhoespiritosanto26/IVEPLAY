@@ -15,6 +15,19 @@ class PrivateSurfaceTests(unittest.TestCase):
                 create_private_device_app(Mock())
             build.assert_not_called()
 
+    def test_recovery_startup_fails_closed_until_admission_enabled(self):
+        db = Mock()
+        with patch("firestore_private_preflight.private_configuration",return_value="a"*64), patch("firestore_private_preflight.private_recovery_anchor_configuration",return_value="b"*32), patch("firestore_private_preflight.verify_private_database") as verify, patch("firestore_device_surface.devices.verify_private_recovery_anchor") as anchor, patch("firestore_device_surface._build_device_app") as build:
+            with self.assertRaisesRegex(RuntimeError,"Private recovery admission not enabled"):
+                create_private_device_app(db)
+            verify.assert_called_once_with(db)
+            anchor.assert_called_once_with(db,"b"*32,"a"*64)
+            build.assert_not_called()
+            anchor.side_effect = RuntimeError("Invalid anchor")
+            with self.assertRaisesRegex(RuntimeError,"Invalid anchor"):
+                create_private_device_app(db)
+            build.assert_not_called()
+
     def test_private_routes_require_enrollment(self):
         db=Mock()
         with patch("firestore_private_preflight.private_configuration",return_value="a"*64), patch("firestore_private_preflight.verify_private_database"):
