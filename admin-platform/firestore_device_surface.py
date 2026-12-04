@@ -159,6 +159,16 @@ def _build_device_app(client, *, persistent, enrollment_hash, private=False):
             return jsonify(enabled=False, trial_available=False, subscription_available=False)
         return jsonify(device_offer(client, ident, key()))
 
+    @app.get("/activation-preview/assets/<asset>")
+    def activation_preview_asset(asset):
+        # Serve only the two approved, bundled public branding files.
+        from flask import send_from_directory
+        from pathlib import Path
+        files = {"logo.png": "logos/ativacao.png", "background.png": "backgrounds/ativacao_fundo.png"}
+        if not private or asset not in files:
+            return "", 404
+        return send_from_directory(Path(__file__).resolve().parent / "static", files[asset], mimetype="image/png")
+
     @app.get("/activation-preview")
     def activation_preview():
         # Static, read-only preview. No device lookup, credentials or payments.
@@ -167,12 +177,24 @@ def _build_device_app(client, *, persistent, enrollment_hash, private=False):
         return """<!doctype html><html lang="pt-BR"><head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>IVEPLAY | Portal de homologação</title>
-<style>body{background:#101510;color:#edf5ed;font:16px system-ui;margin:0;padding:24px}main{max-width:540px;margin:40px auto;border:1px solid #79c94d;border-radius:16px;padding:24px}h1{color:#a4ef70}p{line-height:1.6}small{color:#b8c5b8}</style>
-</head><body><main><small>CHEF FUNDADOR • Ambiente de teste</small>
-<h1>Portal de ativação IVEPLAY</h1>
-<p>Prévia de homologação. A consulta de licença permanece disponível no aplicativo.</p>
-<p>Nesta etapa não são realizadas cobranças, ativações, alterações de cadastro ou coleta de credenciais.</p>
-</main></body></html>""", 200, {"Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"}
+<style>
+:root{color-scheme:dark}*{box-sizing:border-box}
+body{margin:0;background:#08090c;color:#f7f2ec;font:16px system-ui,sans-serif;min-height:100vh}
+body::before{content:"";position:fixed;inset:0;background:linear-gradient(rgba(8,9,12,.68),rgba(8,9,12,.88)),url('/activation-preview/assets/background.png') center/cover no-repeat;z-index:-1}
+main{max-width:760px;margin:auto;padding:28px 18px}
+header{text-align:center;padding:12px 0 24px}header img{width:220px;max-width:70%;height:auto}h1,h2{color:#ffad4b;margin:12px 0}h1{font-size:clamp(25px,5vw,36px)}
+section{background:rgba(25,20,17,.96);border:1px solid #a75b22;border-radius:16px;padding:22px;margin:16px 0}
+p{line-height:1.6}small,footer{color:#c7bbb0}footer{text-align:center;padding:18px}
+.status{border:1px solid #a75b22;border-radius:8px;padding:8px 12px;display:inline-block;color:#ffd29a;background:#332014}
+</style></head><body><main><header>
+<img src="/activation-preview/assets/logo.png" alt="IVEPLAY ATIVAÇÃO">
+<h1>Portal de ativação IVEPLAY</h1><small>CHEF FUNDADOR • Ambiente de teste</small></header>
+<section><h2>Ativação por MAC</h2><span class="status">Homologação</span>
+<p>A consulta de licença permanece disponível no aplicativo.</p>
+<p>A ativação anual e a renovação pelo portal ainda não estão disponíveis.</p></section>
+<section><h2>Pagamento e suporte</h2><p>Nesta etapa não são realizadas cobranças, ativações, alterações de cadastro ou coleta de credenciais.</p></section>
+<footer>IVEPLAY • Central de aplicativos</footer>
+</main></body></html>""", 200, {"Content-Security-Policy": "default-src 'none'; img-src 'self'; style-src 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"}
 
     @app.get("/api/device/portal-config")
     def portal():
