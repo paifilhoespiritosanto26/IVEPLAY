@@ -119,6 +119,26 @@ class IveLicenseClient(context: Context, private val base: String, private val p
         check(prefs.edit().putString("id",id).putString("mac",mac).commit())
         return result
     }
+    /** Read-only lookup of the existing scoped installation, never enrolls a device. */
+    @Synchronized fun resolvePrivatePilotIdentity(): Boolean {
+        if (product != "pro" || !prefs.contains("secret")) return false
+        if (!portalConfig().optBoolean("private_identity_enabled", false)) return false
+        val result = try { call("/api/device/private-identity") }
+            catch (e: LicenseHttpException) {
+                if (e.status in listOf(400,403,404)) return false
+                throw e
+            }
+        val ident = result.getString("id")
+        val mac = result.getString("mac")
+        require(ident.matches(Regex("[a-f0-9]{32}")))
+        require(mac.matches(Regex("02(?::[0-9A-F]{2}){5}")))
+        val state = call("/api/device/" + ident)
+        check(state.getString("mac") == mac && state.getString("app") == product)
+        check(prefs.getString("id",null)?.let { it == ident } ?: true)
+        check(prefs.getString("mac",null)?.let { it == mac } ?: true)
+        check(prefs.edit().putString("id",ident).putString("mac",mac).commit())
+        return true
+    }
     /** Inspect locally without registering a replacement installation. */
     fun hasLocalIdentity(): Boolean = prefs.getString("id",null)?.matches(Regex("[a-f0-9]{32}")) == true
     /** Public capability query is independent of device registration. */
