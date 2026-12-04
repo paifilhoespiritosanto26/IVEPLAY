@@ -16,6 +16,30 @@ class PrivatePreflightTests(unittest.TestCase):
             with self.assertRaises(RuntimeError):
                 private_configuration()
 
+    def test_private_recovery_anchor_configuration(self):
+        from firestore_private_preflight import private_recovery_anchor_configuration
+        enabled = {"IVEPLAY_PRIVATE_PILOT_ENABLED":"yes",
+                   "IVEPLAY_PRIVATE_PRO_RECOVERY_ENABLED":"yes",
+                   "IVEPLAY_PRIVATE_PRO_RECOVERY_INSTALLATION_ID":"a"*32}
+        for env in ({}, {"IVEPLAY_PRIVATE_PRO_RECOVERY_ENABLED":"no"}):
+            with patch.dict(os.environ,env,clear=True):
+                self.assertIsNone(private_recovery_anchor_configuration())
+        with patch.dict(os.environ,enabled,clear=True):
+            self.assertEqual(private_recovery_anchor_configuration(),"a"*32)
+        invalid = [
+            {**enabled,"IVEPLAY_PRIVATE_PRO_RECOVERY_ENABLED":"no"},
+            {**enabled,"IVEPLAY_PRIVATE_PRO_RECOVERY_ENABLED":"true"},
+            {**enabled,"IVEPLAY_PRIVATE_PILOT_ENABLED":"no"},
+            {**enabled,"IVEPLAY_PRIVATE_PRO_ROTATE_ENABLED":"yes"},
+            {**enabled,"IVEPLAY_PRIVATE_PRO_ROTATE_ENABLED":"invalid"},
+            {**enabled,"IVEPLAY_PRIVATE_PRO_RECOVERY_INSTALLATION_ID":"invalid"},
+            {k:v for k,v in enabled.items() if k!="IVEPLAY_PRIVATE_PRO_RECOVERY_INSTALLATION_ID"},
+        ]
+        for env in invalid:
+            with self.subTest(env=env), patch.dict(os.environ,env,clear=True):
+                with self.assertRaises(RuntimeError):
+                    private_recovery_anchor_configuration()
+
     def test_real_client_database_identity(self):
         from google.cloud import firestore
         from google.auth.credentials import AnonymousCredentials
