@@ -12,7 +12,7 @@ from firestore_device_limit import reserve
 from firestore_pilot_budget import PilotBudget
 from firestore_persistent_pilot_budget import PersistentPilotBudget, reserve_block
 
-from firestore_private_enrollment import validate_enrollment_hash, enrolled_key, enrolled_registration
+from firestore_private_enrollment import validate_enrollment_hash, enrolled_key, enrolled_registration, scoped_request_shape
 
 def create_device_app(client, *, persistent=False, enrollment_hash=None, recovery_installation_id=None):
     if not os.environ.get("FIRESTORE_EMULATOR_HOST") or not client.project.startswith("demo-"):
@@ -62,6 +62,8 @@ def _build_device_app(client, *, persistent, enrollment_hash, private=False, rec
         if recovery_installation_id is not None and cost is not None:
             ident = (request.view_args or {}).get("ident")
             if ident is not None and ident != recovery_installation_id:
+                return jsonify(error="Invalid operation"), 400
+            if not scoped_request_shape(request.endpoint, request.get_json(silent=True) if request.endpoint in ("register", "redeem_recovery") else None, request.headers.get("Authorization", "")):
                 return jsonify(error="Invalid operation"), 400
         if cost is not None and enrollment_hash is not None:
             if request.endpoint == "register":
