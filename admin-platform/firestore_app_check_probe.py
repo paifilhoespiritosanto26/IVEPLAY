@@ -23,6 +23,14 @@ def attach_app_check_probe(app, *, enrollment_hash, verifier, persistent_budget=
                 raise AppCheckDenied("App verification rejected")
         except AppCheckDenied:
             return jsonify(error="App verification required"), 403
+        # Optional correlation diagnostic, not a device credential. Never store
+        # or log the hint here; echo it only to the already authenticated pilot.
+        import re
+        data = request.get_json(silent=True)
+        if data is not None:
+            if not isinstance(data, dict) or set(data) != {"device_hint"} or not isinstance(data["device_hint"], str) or not re.fullmatch(r"[0-9a-f]{64}", data["device_hint"]):
+                return jsonify(error="Invalid diagnostic request"), 400
+            return jsonify(ok=True, mode="app-check-probe", device_hint=data["device_hint"]), 200
         return jsonify(ok=True, mode="app-check-probe"), 200
 
 
