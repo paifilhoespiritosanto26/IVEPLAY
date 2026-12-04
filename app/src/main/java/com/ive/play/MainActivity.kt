@@ -23,6 +23,7 @@ import kotlin.concurrent.thread
 class MainActivity : Activity() {
     private var activationController: IveActivationController? = null
     @Volatile private var licenseUntil = 0L
+    private var activeAppTrial = false
     private val licenseHandler = android.os.Handler(android.os.Looper.getMainLooper())
     private val licenseWorker = java.util.concurrent.Executors.newSingleThreadExecutor()
     private var licenseGeneration = 0
@@ -55,6 +56,7 @@ class MainActivity : Activity() {
         }
     }
     private fun revokeLicense() {
+        activeAppTrial = false
         licenseUntil = 0L
         licenseGeneration++
         licenseChecking = false
@@ -679,8 +681,9 @@ class MainActivity : Activity() {
             }
             val controller = IveActivationController(this,
                 licensingClient(), orange) {
-                allowed, deadline ->
+                allowed, deadline, trialActive ->
                 licenseUntil = if (allowed) deadline else 0L
+                activeAppTrial = allowed && trialActive
             }
             activationController = controller
             root.addView(controller.panel, LinearLayout.LayoutParams(-1,-2))
@@ -810,6 +813,10 @@ class MainActivity : Activity() {
             }
         }
         val enter = root.getChildAt(root.childCount - 1)
+        if (licenseValid() && activeAppTrial) {
+            root.addView(text("Teste grátis por 3 dias",12f,false,orange).apply { gravity = Gravity.CENTER })
+            root.addView(text("Período de teste ativo",11f,false,muted).apply { gravity = Gravity.CENTER })
+        }
         if (items.isNotEmpty()) button("VOLTAR", panel) { settings() }
         root.addView(text("TV por aplicativo • Utilize somente listas autorizadas.",11f,false,muted).apply { gravity = Gravity.CENTER })
         if (auto && matching) enter.post { if (enter.isAttachedToWindow) enter.performClick() }
