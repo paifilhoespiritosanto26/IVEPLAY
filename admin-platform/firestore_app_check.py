@@ -4,6 +4,9 @@ App attestation is not proof of license ownership or persistent device identity.
 The caller must retain independent device authentication and enrollment quotas.
 """
 import re
+import logging
+
+logger = logging.getLogger(__name__)
 
 
 class AppCheckDenied(Exception):
@@ -22,9 +25,18 @@ def verify_enrollment_token(token, expected_app_id, verify):
         raise AppCheckDenied("App verification required")
     try:
         claims = verify(token, consume=True)
-    except Exception:
+    except Exception as exc:
+        # Record only the exception type, never tokens, claims or exception text.
+        logger.warning("App Check verification failed: %s", type(exc).__name__)
         raise AppCheckDenied("App verification unavailable") from None
-    if not isinstance(claims, dict) or claims.get("sub") != expected_app_id or claims.get("already_consumed") is not False:
+    if not isinstance(claims, dict):
+        logger.warning("App Check rejected: invalid claims structure")
+        raise AppCheckDenied("App verification rejected")
+    if claims.get("sub") != expected_app_id:
+        logger.warning("App Check rejected: application mismatch")
+        raise AppCheckDenied("App verification rejected")
+    if claims.get("already_consumed") is not False:
+        logger.warning("App Check rejected: %s", "token already consumed" if claims.get("already_consumed") is True else "missing or invalid consumption result")
         raise AppCheckDenied("App verification rejected")
     return True
 
