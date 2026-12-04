@@ -594,6 +594,8 @@ class SurfaceTests(unittest.TestCase):
             first_headers = {"Authorization":"Bearer "+keys[0]}
             second_headers = {"Authorization":"Bearer "+keys[1]}
             self.assertNotEqual(http.get(first_path,headers=second_headers).status_code,200)
+            # Simulate the next admission window without changing production limits.
+            http = create_device_app(db).test_client()
             trial = http.post(first_path+"/trial",headers=first_headers)
             self.assertEqual(trial.status_code,200)
             self.assertEqual(trial.json["expires_at"]-trial.json["server_time"],3*86400)
