@@ -676,7 +676,7 @@ class MainActivity : Activity() {
 
     private fun xtreamLogin(auto: Boolean = false, m3u: Boolean = false, showEntry: Boolean = true) {
         val saved = if (licenseValid()) savedLogin() else null
-        if (auto && !m3u && saved?.optString(1) == "__M3U__") { xtreamLogin(true,true); return }
+        if (auto && !showEntry && !m3u && saved?.optString(1) == "__M3U__") { xtreamLogin(true,true,showEntry=false); return }
         begin("Login", false)
         val brand = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER }
         brand.addView(ImageView(this).apply { setImageResource(R.drawable.ive_launcher); scaleType = ImageView.ScaleType.FIT_CENTER },LinearLayout.LayoutParams(dp(64),dp(64)))
@@ -691,12 +691,23 @@ class MainActivity : Activity() {
                 root.addView(text("Servidor de ativação não configurado.",14f,false,muted))
                 return
             }
+            val entryRoot = root
             val controller = IveActivationController(this,
                 licensingClient(), orange) {
                 allowed, deadline, trialActive, trialExpired ->
                 if (trialExpired) forgetLogin()
                 licenseUntil = if (allowed) deadline else 0L
                 activeAppTrial = allowed && trialActive
+                // Resume saved lists only after fresh server authorization.
+                if (auto && allowed && savedLogin() != null) {
+                    entryRoot.post {
+                        if (!isDestroyed && !isFinishing && root === entryRoot && activationController != null && licenseValid()) {
+                            licenseHandler.removeCallbacks(licenseWatch)
+                            licenseHandler.postDelayed(licenseWatch, 1000L)
+                            xtreamLogin(auto=true, showEntry=false)
+                        }
+                    }
+                }
             }
             activationController = controller
             root.addView(controller.panel, LinearLayout.LayoutParams(-1,-2))
