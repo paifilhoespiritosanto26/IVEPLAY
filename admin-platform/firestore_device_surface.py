@@ -159,6 +159,21 @@ def _build_device_app(client, *, persistent, enrollment_hash, private=False):
             return jsonify(enabled=False, trial_available=False, subscription_available=False)
         return jsonify(device_offer(client, ident, key()))
 
+    @app.get("/activation-preview")
+    def activation_preview():
+        # Static, read-only preview. No device lookup, credentials or payments.
+        if not private:
+            return "", 404
+        return """<!doctype html><html lang="pt-BR"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>IVEPLAY | Portal de homologação</title>
+<style>body{background:#101510;color:#edf5ed;font:16px system-ui;margin:0;padding:24px}main{max-width:540px;margin:40px auto;border:1px solid #79c94d;border-radius:16px;padding:24px}h1{color:#a4ef70}p{line-height:1.6}small{color:#b8c5b8}</style>
+</head><body><main><small>CHEF FUNDADOR • Ambiente de teste</small>
+<h1>Portal de ativação IVEPLAY</h1>
+<p>Prévia de homologação. A consulta de licença permanece disponível no aplicativo.</p>
+<p>Nesta etapa não são realizadas cobranças, ativações, alterações de cadastro ou coleta de credenciais.</p>
+</main></body></html>""", 200, {"Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"}
+
     @app.get("/api/device/portal-config")
     def portal():
         # No external portal in the isolated device-only prototype.
