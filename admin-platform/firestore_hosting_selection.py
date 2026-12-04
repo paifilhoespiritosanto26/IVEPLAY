@@ -19,7 +19,15 @@ def select_app(probe_app):
         stage = "client"
         client = firestore.Client(project="iveplay",database="(default)",credentials=credentials)
         stage = "database_preflight"
-        return create_private_device_app(client)
+        private_app = create_private_device_app(client)
+        if os.environ.get("IVEPLAY_PRIVATE_APP_CHECK_PROBE", "no") != "no":
+            try:
+                from firestore_app_check_probe import attach_configured_private_probe
+                attach_configured_private_probe(private_app, client)
+            except Exception as exc:
+                # Diagnostic failures must not disrupt existing device licenses.
+                probe_app.logger.warning("App Check diagnostic unavailable: %s", type(exc).__name__)
+        return private_app
     except Exception as exc:
         if client is not None:
             client.close()
