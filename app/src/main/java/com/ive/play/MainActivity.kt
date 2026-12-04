@@ -28,10 +28,11 @@ class MainActivity : Activity() {
     private val licenseWorker = java.util.concurrent.Executors.newSingleThreadExecutor()
     private var licenseGeneration = 0
     private var licenseChecking = false
+    private var licenseForeground = false
     private fun licenseValid() = android.os.SystemClock.elapsedRealtime() < licenseUntil
     private val licenseWatch = object : Runnable {
         override fun run() {
-            if (isDestroyed || isFinishing || activationController != null) return
+            if (!licenseForeground || isDestroyed || isFinishing || activationController != null) return
             if (!licenseValid()) { revokeLicense(); return }
             // Check expiry locally each second; renew only near the end of the existing 30-second lease.
             if (!licenseChecking && IveLicensePolicy.shouldRenew(licenseUntil, android.os.SystemClock.elapsedRealtime())) {
@@ -1839,6 +1840,7 @@ class MainActivity : Activity() {
 
     override fun onResume() {
         super.onResume()
+        licenseForeground = true
         if (isFinishing || isDestroyed || activationController != null) return
         if (!licenseValid()) {
             revokeLicense()
@@ -1849,6 +1851,8 @@ class MainActivity : Activity() {
     }
 
     override fun onPause() {
+        licenseForeground = false
+        licenseHandler.removeCallbacks(licenseWatch)
         player?.pause()
         super.onPause()
     }
