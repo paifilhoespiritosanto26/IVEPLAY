@@ -298,9 +298,12 @@ def issue_recovery_secret(client,ident,key):
     return apply(client.transaction())
 
 
-def redeem_recovery_secret(client,product,mac,secret,new_key):
+def redeem_recovery_secret(client,product,mac,secret,new_key,*,expected_installation_id=None):
     """Recover before registration; no temporary license or additional trial."""
     validate_key(new_key)
+    # Optional operator-selected scope, never supplied by an HTTP caller.
+    if expected_installation_id is not None and (not isinstance(expected_installation_id,str) or not re.fullmatch(r"[0-9a-f]{32}",expected_installation_id)):
+        raise DeviceError("Recovery unavailable")
     if product not in APPS or not isinstance(mac,str) or not re.fullmatch(r"02(?::[0-9A-Fa-f]{2}){5}",mac) or not isinstance(secret,str) or not re.fullmatch(r"[A-Za-z0-9_-]{43}",secret):
         raise DeviceError("Recovery unavailable")
     new_hash=digest(new_key)
@@ -311,6 +314,8 @@ def redeem_recovery_secret(client,product,mac,secret,new_key):
         if not index:
             raise DeviceError("Recovery unavailable")
         ident=index["id"]
+        if expected_installation_id is not None and ident != expected_installation_id:
+            raise DeviceError("Recovery unavailable")
         doc=ref(client,"installations",ident)
         row=doc.get(transaction=tx).to_dict()
         if not row or row.get("app")!=product or row.get("mac")!=mac.upper() or row.get("blocked") or row.get("retired"):
