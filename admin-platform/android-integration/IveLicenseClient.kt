@@ -217,5 +217,14 @@ class IveLicenseClient(context: Context, private val base: String, private val p
     }
     fun startTrial(): JSONObject = verifiedState(call("/api/device/" + id() + "/trial","POST"))
     fun claimCode(): JSONObject = call("/api/device/" + id() + "/claim-code","POST")
+    /** Restricted diagnostic: never registers a device or changes a license. */
+    fun verifyAppCheckProbe(): Boolean {
+        check(BuildConfig.DEBUG && product == "pro" && hasLocalIdentity())
+        val provider = enrollmentTokenProvider ?: throw LicenseUnavailableException()
+        val token = provider()
+        val result = call("/api/device/app-check-probe", "POST", authenticated = true, enrollmentToken = token)
+        return result.optBoolean("ok", false) && result.optString("mode") == "app-check-probe"
+    }
+
     fun portalConfig(): JSONObject = call("/api/device/portal-config",authenticated=false)
 }
