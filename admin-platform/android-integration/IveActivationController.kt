@@ -202,6 +202,7 @@ class IveActivationController(
             var otherExpired = false
             var canPair = false
             var canRecover = false
+            var enrollmentDenied = false
             var message = "Não foi possível verificar a ativação. Consulte novamente."
             try {
                 // Only a server explicitly allowing new enrollment may bypass recovery-first mode.
@@ -282,6 +283,7 @@ class IveActivationController(
                 allowed = false
                 trialAvailable = false
                 if (e.status == 403 && !client.hasLocalIdentity()) {
+                    enrollmentDenied = true
                     message = if (BuildConfig.DEBUG) "Novo aparelho aguardando autorização de homologação. Consulte novamente após a autorização." else "Cadastro temporariamente indisponível. Consulte seu revendedor."
                 }
             } catch (_: Exception) {
@@ -318,7 +320,7 @@ class IveActivationController(
                 } else if (allowed) {
                     expiryNoticeShown = false
                 }
-                if (!allowed && foundMac == null && !recoveryAllowed) showPilotIdentification(fingerprint)
+                if (enrollmentDenied && !allowed && foundMac == null && !client.hasLocalIdentity()) showPilotIdentification(fingerprint)
             }
         }
     }
