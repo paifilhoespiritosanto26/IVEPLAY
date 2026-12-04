@@ -137,17 +137,8 @@ def set_blocked(client,token,ident,blocked):
         row=doc.get(transaction=tx).to_dict()
         if not row:
             raise DeviceError("Unknown device")
-        if actor["role"]!="super_admin":
-            owner=row.get("owner_id")
-            seen=set()
-            while owner and owner!=actor_id:
-                if owner in seen or len(seen)>=64:
-                    raise DeviceError("Invalid hierarchy")
-                seen.add(owner)
-                account=ref(client,"accounts",owner).get(transaction=tx).to_dict()
-                owner=account.get("parent_id") if account else None
-            if owner!=actor_id:
-                raise AuthError("Forbidden")
+        if row.get("owner_id")!=actor_id:
+            raise AuthError("Forbidden")
         tx.update(doc,{"blocked":blocked})
         tx.create(ref(client,"audit_events",uuid.uuid4().hex),{"actor_id":actor_id,"action":"client.block" if blocked else "client.unblock","target_id":ident,"created_at":t})
         return {"ok":True}
