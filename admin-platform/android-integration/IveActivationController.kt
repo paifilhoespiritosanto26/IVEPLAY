@@ -13,7 +13,7 @@ class IveActivationController(
     private val activity: Activity,
     private val client: IveLicenseClient,
     accent: Int,
-    private val onVerifiedAccess: (Boolean, Long) -> Unit
+    private val onVerifiedAccess: (Boolean, Long, Boolean) -> Unit
 ) : AutoCloseable {
     private val worker = Executors.newSingleThreadExecutor()
     private var closed = false
@@ -84,7 +84,7 @@ class IveActivationController(
         if (closed || busy) return
         busy = true
         pendingEntry = null
-        onVerifiedAccess(false,0L)
+        onVerifiedAccess(false,0L,false)
         panel.enablePairing(false)
         panel.render(mac,"Recuperando licença...",address,false,true)
         worker.execute {
@@ -182,7 +182,7 @@ class IveActivationController(
         busy = true
         pairingAllowed = false
         panel.enablePairing(false)
-        onVerifiedAccess(false, 0L)
+        onVerifiedAccess(false, 0L, false)
         panel.render(mac, "Consultando ativação...", address, false, true)
         panel.renderListOffer(null)
         val entryRequested = pendingEntry != null
@@ -195,6 +195,7 @@ class IveActivationController(
             var listTrialState: String? = null
             var deadline = 0L
             var allowed = false
+            var activeTrial = false
             var trialAvailable = false
             var trialExpired = false
             var paidExpired = false
@@ -236,6 +237,7 @@ class IveActivationController(
                 val expired = foundMac != null && !blocked && !state.getBoolean("active") &&
                     !state.isNull("expires_at") && state.getLong("expires_at") <= state.getLong("server_time")
                 val kind = state.optString("license_kind", "unknown")
+                activeTrial = allowed && kind == "trial"
                 trialExpired = expired && kind == "trial"
                 paidExpired = expired && kind == "paid"
                 otherExpired = expired && !trialExpired && !paidExpired
@@ -301,7 +303,7 @@ class IveActivationController(
                 panel.enablePairing(false)
                 recoveryAllowed = false
                 panel.enableRecovery(false, false)
-                onVerifiedAccess(allowed, deadline)
+                onVerifiedAccess(allowed, deadline, allowed && activeTrial)
                 val entry = pendingEntry
                 pendingEntry = null
                 if (entry != null) {
