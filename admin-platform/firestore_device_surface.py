@@ -29,8 +29,8 @@ def create_private_device_app(client):
     verify_private_database(client)
     if recovery_anchor is not None:
         devices.verify_private_recovery_anchor(client, recovery_anchor, enrollment_hash)
-        # Keep the existing allowlist until scoped admission is separately validated.
-        raise RuntimeError("Private recovery admission not enabled in this build")
+        # Explicit single-installation pilot; no new registration or public enrollment.
+        return _build_device_app(client, persistent=True, enrollment_hash=None, private=True, recovery_installation_id=recovery_anchor)
     rotation = os.environ.get("IVEPLAY_PRIVATE_PRO_ROTATE_ENABLED", "no")
     if rotation not in ("yes", "no"):
         raise RuntimeError("Invalid rotation flag")
