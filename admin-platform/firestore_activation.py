@@ -30,7 +30,7 @@ def activate_annual(client, actor_id, installation_id, request_id, sale_cents=0,
             raise ActivationError("Inactive account") from exc
         role=a["role"]
         d=device.get(transaction=tx).to_dict()
-        if not d or (role!="super_admin" and d.get("owner_id")!=actor_id) or d.get("blocked"):
+        if not d or (role!="super_admin" and d.get("owner_id")!=actor_id) or d.get("blocked") or d.get("retired"):
             raise ActivationError("Device unavailable")
         old=event.get(transaction=tx).to_dict()
         if old:
