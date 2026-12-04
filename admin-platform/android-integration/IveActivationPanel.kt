@@ -176,17 +176,17 @@ class IveActivationPanel(context: Context, private val accent: Int,
     private val saveRecoveryButton = action("Gerar código de recuperação", onSaveRecovery).apply { visibility = View.GONE }
     private val refreshButton = action("Consultar ativação", onRefresh)
     private val pairButton = action("Gerar código de vinculação", onPair).apply { isEnabled=false; visibility=View.GONE }
-    fun enablePairing(enabled: Boolean) { pairButton.isEnabled = enabled; pairButton.visibility = if (enabled) View.VISIBLE else View.GONE }
+    fun enablePairing(enabled: Boolean) { pairButton.isEnabled = false; pairButton.visibility = View.GONE }
     fun enableRecovery(available: Boolean, canIssue: Boolean) {
-        recoverButton.visibility = if (available) View.VISIBLE else View.GONE
-        saveRecoveryButton.visibility = if (available && canIssue) View.VISIBLE else View.GONE
+        recoverButton.visibility = View.GONE
+        saveRecoveryButton.visibility = View.GONE
     }
     private val listOffer = LinearLayout(context).apply {
         orientation = VERTICAL
         visibility = View.GONE
     }
     private val subscribeButton = square("Criar assinatura", "subscription") {}.apply { isEnabled=false; alpha=0.88f }
-    private val channelTrialButton = square("Testar lista de canais", "channels") {}.apply { isEnabled=false; alpha=0.88f }
+    private val channelTrialButton = square("Teste de canais", "channels") {}.apply { isEnabled=false; alpha=0.88f }
     private val listPrice = label("", 14f)
     private val listAvailability = label("", 12f)
     // No purchase or trial action until the corresponding backend is implemented.
@@ -246,9 +246,6 @@ class IveActivationPanel(context: Context, private val accent: Int,
         tile(left,portalButton)
         tile(left,trialButton)
         tile(left,stateLabel)
-        tile(left,pairButton)
-        tile(left,recoverButton)
-        tile(left,saveRecoveryButton)
         saveRecoveryButton.isEnabled = false
         gridCell(gridTop,subscribeButton)
         gridCell(gridTop,channelTrialButton)
