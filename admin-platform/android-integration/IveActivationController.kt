@@ -164,6 +164,18 @@ class IveActivationController(
         }
     }
 
+    private fun showPilotIdentification(enrollmentId: String?) {
+        if (!BuildConfig.DEBUG || enrollmentId == null || closed || activity.isFinishing || activity.isDestroyed) return
+        android.app.AlertDialog.Builder(activity)
+            .setTitle("Identificação de homologação PRO")
+            .setMessage("Envie somente este identificador ao administrador para reconhecer o aparelho:\n" + enrollmentId)
+            .setPositiveButton("Copiar") { _, _ ->
+                val clipboard = activity.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+                clipboard.setPrimaryClip(android.content.ClipData.newPlainText("Identificador de homologação", enrollmentId))
+            }
+            .setNegativeButton("Fechar", null).show()
+    }
+
     private fun submit(trial: Boolean) {
         if (closed || busy) return
         busy = true
@@ -199,6 +211,7 @@ class IveActivationController(
                         recoveryAllowed = true
                         panel.render(null, "Identificação não reconhecida. Solicite a recuperação ao seu revendedor responsável.", null, false, false)
                         panel.enableRecovery(false, false)
+                        showPilotIdentification(fingerprint)
                     }
                     return@execute
                 }
@@ -278,17 +291,7 @@ class IveActivationController(
                 } else if (allowed) {
                     expiryNoticeShown = false
                 }
-                val enrollmentId = fingerprint
-                if (!allowed && BuildConfig.DEBUG && enrollmentId != null && foundMac == null && !recoveryAllowed) {
-                    android.app.AlertDialog.Builder(activity)
-                        .setTitle("Identificação de homologação PRO")
-                        .setMessage("Envie somente este identificador ao administrador para autorizar o aparelho:\n" + enrollmentId)
-                        .setPositiveButton("Copiar") { _, _ ->
-                            val clipboard = activity.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
-                            clipboard.setPrimaryClip(android.content.ClipData.newPlainText("Identificador de homologação", enrollmentId))
-                        }
-                        .setNegativeButton("Fechar", null).show()
-                }
+                if (!allowed && foundMac == null && !recoveryAllowed) showPilotIdentification(fingerprint)
             }
         }
     }
