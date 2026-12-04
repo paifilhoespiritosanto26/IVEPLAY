@@ -14,10 +14,10 @@ from firestore_persistent_pilot_budget import PersistentPilotBudget, reserve_blo
 
 from firestore_private_enrollment import validate_enrollment_hash, enrolled_key, enrolled_registration
 
-def create_device_app(client, *, persistent=False, enrollment_hash=None):
+def create_device_app(client, *, persistent=False, enrollment_hash=None, recovery_installation_id=None):
     if not os.environ.get("FIRESTORE_EMULATOR_HOST") or not client.project.startswith("demo-"):
         raise RuntimeError("Disposable emulator required")
-    return _build_device_app(client, persistent=persistent, enrollment_hash=enrollment_hash)
+    return _build_device_app(client, persistent=persistent, enrollment_hash=enrollment_hash, recovery_installation_id=recovery_installation_id)
 
 
 def create_private_device_app(client):
@@ -34,7 +34,12 @@ def create_private_device_app(client):
     return _build_device_app(client, persistent=True, enrollment_hash=enrollment_hash, private=True)
 
 
-def _build_device_app(client, *, persistent, enrollment_hash, private=False):
+def _build_device_app(client, *, persistent, enrollment_hash, private=False, recovery_installation_id=None):
+    # Scoped recovery preview is deliberately emulator-only.
+    if recovery_installation_id is not None:
+        import re
+        if private or enrollment_hash is not None or not isinstance(recovery_installation_id, str) or not re.fullmatch(r"[0-9a-f]{32}", recovery_installation_id):
+            raise RuntimeError("Invalid recovery preview scope")
     app = Flask(__name__, static_folder=None)
     app.config["MAX_CONTENT_LENGTH"] = 4096
 
@@ -135,6 +140,8 @@ def _build_device_app(client, *, persistent, enrollment_hash, private=False):
         @app.post("/api/device/<ident>/recovery-code")
         def issue_recovery(ident):
             secret = key()
+            if recovery_installation_id is not None and ident != recovery_installation_id:
+                raise devices.DeviceError("Recovery unavailable")
             denied = limited("pair")
             if denied is not None:
                 return denied
@@ -149,7 +156,7 @@ def _build_device_app(client, *, persistent, enrollment_hash, private=False):
             denied = limited("register")
             if denied is not None:
                 return denied
-            return jsonify(devices.redeem_recovery_secret(client, data["app"], data["mac"], data["recovery_code"], secret))
+            return jsonify(devices.redeem_recovery_secret(client, data["app"], data["mac"], data["recovery_code"], secret, expected_installation_id=recovery_installation_id))
 
     @app.get("/api/device/<ident>/streaming-offer")
     def offer(ident):
