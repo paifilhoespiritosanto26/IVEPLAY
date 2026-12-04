@@ -22,7 +22,31 @@ jobs:
         with:
           distribution: temurin
           java-version: '21'
-      - run: pip install -r admin-platform/requirements.txt
+      - run: pip install -r admin-platform/requirements-app-check.txt
+      - name: Verify installed Firebase App Check SDK contract
+        run: |
+          cd admin-platform
+          python - <<'PY'
+          import inspect
+          from types import SimpleNamespace
+          from unittest.mock import patch
+          from firebase_admin import app_check
+          from firestore_app_check import firebase_enrollment_verifier, AppCheckDenied
+          assert "consume" in inspect.signature(app_check.verify_token).parameters
+          app = SimpleNamespace(project_id="iveplay")
+          app_id = "1:123456:android:abcdef"
+          verifier = firebase_enrollment_verifier(app, app_id)
+          with patch.object(app_check, "verify_token", autospec=True, return_value={"sub":app_id,"already_consumed":False}) as mock:
+              assert verifier("header.payload.signature") is True
+              mock.assert_called_once_with("header.payload.signature", app=app, consume=True)
+          with patch.object(app_check, "verify_token", autospec=True, return_value={"sub":app_id,"already_consumed":True}):
+              try:
+                  verifier("header.payload.signature")
+              except AppCheckDenied:
+                  pass
+              else:
+                  raise AssertionError("Consumed token accepted")
+          PY
       - run: npm install -g firebase-tools@14
       - name: Run isolated emulator tests
         run: |
