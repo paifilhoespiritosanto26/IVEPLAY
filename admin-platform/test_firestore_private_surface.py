@@ -25,3 +25,20 @@ class PrivateSurfaceTests(unittest.TestCase):
             self.assertEqual(http.get("/api/admin/apps").status_code,404)
             self.assertEqual(http.post("/api/login").status_code,404)
             db.collection.assert_not_called()
+
+
+    def test_preview_discovery_is_explicit_and_read_only(self):
+        db=Mock()
+        with patch("firestore_private_preflight.private_configuration",return_value="a"*64), patch("firestore_private_preflight.verify_private_database"), patch.dict("os.environ", {"IVEPLAY_PRIVATE_PRO_ROTATE_ENABLED":"no","IVEPLAY_PRIVATE_PORTAL_PREVIEW_ENABLED":"no"}):
+            http=create_private_device_app(db).test_client()
+            self.assertEqual(http.get("/api/device/portal-config").json["portal_url"],"")
+            with patch.dict("os.environ", {"IVEPLAY_PRIVATE_PORTAL_PREVIEW_ENABLED":"yes"}):
+                config=http.get("/api/device/portal-config").json
+                self.assertEqual(config["portal_url"],"https://iveplay-activation-homologacao.onrender.com/activation-preview")
+                self.assertFalse(config["customer_recovery_enabled"])
+                page=http.get("/activation-preview")
+                self.assertEqual(page.status_code,200)
+                self.assertIn("form-action 'none'",page.headers["Content-Security-Policy"])
+                self.assertEqual(http.post("/activation-preview",json={}).status_code,405)
+                self.assertEqual(http.post("/api/login",json={}).status_code,404)
+            db.collection.assert_not_called()
