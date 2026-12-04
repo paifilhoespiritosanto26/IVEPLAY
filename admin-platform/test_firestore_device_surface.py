@@ -227,7 +227,16 @@ class SurfaceTests(unittest.TestCase):
             for product,proof in (("pro",discarded),("premium",code),("pro","x"*43)):
                 with self.assertRaises(devices.DeviceError):
                     devices.redeem_recovery_secret(db,product,source["mac"],proof,attacker)
+            document = db.collection("installations").document(source["id"])
+            before = document.get().to_dict()
+            document.update({"blocked": True})
+            with self.assertRaises(devices.DeviceError):
+                devices.redeem_recovery_secret(db,"pro",source["mac"],code,new)
+            document.update({"blocked": False})
             result = devices.redeem_recovery_secret(db,"pro",source["mac"],code,new)
+            after = document.get().to_dict()
+            for field in ("mac", "app", "owner_id", "created_at", "trial_started_at", "expires_at", "license_kind"):
+                self.assertEqual(after.get(field), before.get(field), field)
             self.assertEqual(result,{"id":source["id"],"mac":source["mac"],"app":"pro"})
             self.assertEqual(devices.redeem_recovery_secret(db,"pro",source["mac"],code,new),result)
             self.assertEqual(devices.status(db,source["id"],new)["expires_at"],first["expires_at"])
