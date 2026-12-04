@@ -231,7 +231,7 @@ p{line-height:1.6}small,footer{color:#c7bbb0}footer{text-align:center;padding:18
         # Explicit opt-in, fixed HTTPS preview only; never advertise a payment URL.
         preview_enabled = private and os.environ.get("IVEPLAY_PRIVATE_PORTAL_PREVIEW_ENABLED") == "yes"
         portal_url = "https://iveplay-activation-homologacao.onrender.com/activation-preview" if preview_enabled else ""
-        return jsonify(portal_url=portal_url, private_identity_enabled=private and recovery_installation_id is not None, customer_recovery_enabled=enrollment_hash is None and (not private or recovery_installation_id is not None))
+        return jsonify(portal_url=portal_url, automatic_registration_enabled=not private and enrollment_hash is None and recovery_installation_id is None, private_identity_enabled=private and recovery_installation_id is not None, customer_recovery_enabled=enrollment_hash is None and (not private or recovery_installation_id is not None))
 
     return app
 
