@@ -29,6 +29,37 @@ class ApiTests(unittest.TestCase):
         r=self.call("POST","/api/panels",token,{"username":name,"password":"test-password-123456","role":role,"days":365})
         self.assertEqual(r.status_code,201)
         return r.json["id"],self.login(name,"test-password-123456")
+    def test_credit_distribution_across_four_levels(self):
+        chef_id,ct=self.panel(self.chef,"credit-chef","chef_master")
+        ultra_id,ut=self.panel(ct,"credit-ultra","ultra_master")
+        master_id,mt=self.panel(ut,"credit-master","master_revenda")
+        other_id,ot=self.panel(self.chef,"credit-outside","master_revenda")
+        def transfer(token,target,quantity,request_id=None):
+            return self.call("POST","/api/credits/transfer",token,{"target_id":target,"quantity":quantity,"request_id":request_id or uuid.uuid4().hex})
+        def balance(token):
+            result=self.call("GET","/api/credits",token)
+            self.assertEqual(result.status_code,200)
+            return result.json["balance"]
+        self.assertTrue(self.call("GET","/api/credits",ct).json["unlimited"])
+        self.assertEqual(transfer(self.chef,chef_id,2).status_code,200)
+        self.assertEqual(balance(ct),2)
+        self.assertEqual(transfer(ct,ultra_id,5).status_code,200)
+        self.assertEqual(balance(ct),2)
+        self.assertEqual(balance(ut),5)
+        request_id=uuid.uuid4().hex
+        self.assertEqual(transfer(ut,master_id,3,request_id).status_code,200)
+        replay=transfer(ut,master_id,3,request_id)
+        self.assertEqual(replay.status_code,200)
+        self.assertTrue(replay.json["replayed"])
+        self.assertEqual(balance(ut),2)
+        self.assertEqual(balance(mt),3)
+        for token,target,quantity in ((ct,other_id,1),(ut,other_id,1),(ut,master_id,3),(mt,other_id,1),(mt,ut,1)):
+            self.assertEqual(transfer(token,target,quantity).status_code,409)
+        self.assertEqual(balance(ct),2)
+        self.assertEqual(balance(ut),2)
+        self.assertEqual(balance(mt),3)
+        self.assertEqual(balance(ot),0)
+
     def test_four_level_panel_creation_hierarchy(self):
         chef_id,ct=self.panel(self.chef,"network-chef","chef_master")
         ultra_id,ut=self.panel(ct,"network-ultra","ultra_master")
