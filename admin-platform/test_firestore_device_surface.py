@@ -379,6 +379,42 @@ class SurfaceTests(unittest.TestCase):
                     doc.delete()
             db.close()
 
+    def test_private_recovery_preview_lifecycle(self):
+        import firestore_devices as devices
+        db = firestore.Client(project="demo-private-preview-"+uuid.uuid4().hex[:10])
+        try:
+            old, new = [secrets.token_hex(32) for _ in range(2)]
+            source = devices.register(db,"pro",old)
+            initial = devices.trial(db,source["id"],old)
+            quota = db.collection("system").document("private_pilot_budget_v1")
+            quota.set({"enabled":True,"remaining":200})
+            with self.assertRaises(RuntimeError):
+                create_device_app(db,recovery_installation_id=source["id"],private_recovery_preview=True)
+            http = create_device_app(db,persistent=True,recovery_installation_id=source["id"],private_recovery_preview=True).test_client()
+            self.assertTrue(http.get("/api/device/portal-config").json["customer_recovery_enabled"])
+            self.assertEqual(http.get("/api/admin/apps").status_code,404)
+            auth = {"Authorization":"Bearer "+old}
+            issued = http.post("/api/device/"+source["id"]+"/recovery-code",headers=auth)
+            self.assertEqual(issued.status_code,200)
+            payload = {"app":"pro","mac":source["mac"],"recovery_code":issued.json["recovery_code"]}
+            auth_new = {"Authorization":"Bearer "+new}
+            recovered = http.post("/api/device/recover",json=payload,headers=auth_new)
+            self.assertEqual(recovered.status_code,200)
+            self.assertEqual(recovered.json["id"],source["id"])
+            self.assertEqual(quota.get().to_dict()["remaining"],100)
+            http = create_device_app(db,persistent=True,recovery_installation_id=source["id"],private_recovery_preview=True).test_client()
+            self.assertEqual(http.post("/api/device/register",json={"app":"pro","device_key":new}).json["mac"],source["mac"])
+            self.assertEqual(http.get("/api/device/"+source["id"],headers=auth).status_code,400)
+            self.assertEqual(http.get("/api/device/"+source["id"],headers=auth_new).json["expires_at"],initial["expires_at"])
+            self.assertFalse(http.get("/api/device/"+source["id"]+"/streaming-offer",headers=auth_new).json["enabled"])
+            self.assertEqual(len(list(db.collection("installations").stream())),1)
+            self.assertEqual(quota.get().to_dict()["remaining"],0)
+        finally:
+            for col in db.collections():
+                for doc in col.list_documents():
+                    doc.delete()
+            db.close()
+
     def test_scoped_http_recovery_rejects_other_installations(self):
         import firestore_devices as devices
         db = firestore.Client(project="demo-scope-"+uuid.uuid4().hex[:10])
