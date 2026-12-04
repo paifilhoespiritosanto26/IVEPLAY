@@ -38,10 +38,15 @@ def create_private_device_app(client):
         old_hash = validate_enrollment_hash(os.environ.get("IVEPLAY_PRIVATE_PRO_ROTATE_FROM_HASH"))
         mac = os.environ.get("IVEPLAY_PRIVATE_PRO_ROTATE_MAC")
         devices.rotate_private_pilot_key(client, old_hash, enrollment_hash, mac)
-    return _build_device_app(client, persistent=True, enrollment_hash=enrollment_hash, private=True)
+    second_hash = os.environ.get("IVEPLAY_PRIVATE_PRO_SECOND_TEST_HASH")
+    if second_hash:
+        second_hash = validate_enrollment_hash(second_hash)
+        if second_hash == enrollment_hash:
+            raise RuntimeError("Second test identity must be distinct")
+    return _build_device_app(client, persistent=True, enrollment_hash=enrollment_hash, private=True, second_enrollment_hash=second_hash)
 
 
-def _build_device_app(client, *, persistent, enrollment_hash, private=False, recovery_installation_id=None):
+def _build_device_app(client, *, persistent, enrollment_hash, private=False, recovery_installation_id=None, second_enrollment_hash=None):
     # Private scoped recovery requires persistent quota; real startup remains gated.
     if recovery_installation_id is not None:
         import re
@@ -54,6 +59,10 @@ def _build_device_app(client, *, persistent, enrollment_hash, private=False, rec
         enrollment_hash = validate_enrollment_hash(enrollment_hash)
         if not persistent:
             raise RuntimeError("Restricted enrollment requires persistent budget")
+    if second_enrollment_hash is not None:
+        second_enrollment_hash = validate_enrollment_hash(second_enrollment_hash)
+        if not private or not persistent or enrollment_hash is None or second_enrollment_hash == enrollment_hash:
+            raise RuntimeError("Second test identity requires restricted private enrollment")
     budget = PilotBudget()
     persistent_budget = PersistentPilotBudget(lambda: reserve_block(client)) if persistent else None
     costs = {"register": 12, "status": 2, "trial": 12, "claim_code": 8, "offer": 6, "recovery_identity": 4, "issue_recovery": 8, "redeem_recovery": 16, "private_identity": 4}
@@ -69,10 +78,10 @@ def _build_device_app(client, *, persistent, enrollment_hash, private=False, rec
                 return jsonify(error="Invalid operation"), 400
         if cost is not None and enrollment_hash is not None:
             if request.endpoint == "register":
-                authorized = enrolled_registration(request.get_json(silent=True), enrollment_hash)
+                authorized = enrolled_registration(request.get_json(silent=True), enrollment_hash) or (second_enrollment_hash is not None and enrolled_registration(request.get_json(silent=True), second_enrollment_hash))
             else:
                 header = request.headers.get("Authorization", "")
-                authorized = header.startswith("Bearer ") and enrolled_key(header[7:], enrollment_hash)
+                authorized = header.startswith("Bearer ") and (enrolled_key(header[7:], enrollment_hash) or (second_enrollment_hash is not None and enrolled_key(header[7:], second_enrollment_hash)))
             if not authorized:
                 return jsonify(error="Pilot enrollment required"), 403
         if cost is not None and (not budget.reserve(cost) or
