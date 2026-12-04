@@ -39,7 +39,7 @@ class MainActivity : Activity() {
                 licenseWorker.execute {
                     val started = android.os.SystemClock.elapsedRealtime()
                     val deadline = try {
-                        val state = IveLicenseClient(this@MainActivity, BuildConfig.LICENSE_PILOT_URL, "pro").status()
+                        val state = licensingClient().status()
                         IveLicensePolicy.deadline(state.getString("mac"), state.getBoolean("active"),
                             state.getBoolean("blocked"), state.getLong("expires_at"), state.getLong("server_time"), started)
                     } catch (_: Exception) { 0L }
@@ -86,6 +86,23 @@ class MainActivity : Activity() {
     private var streamCredentials = ""
 
     data class MediaEntry(val name: String, val url: String, val group: String, val kind: String = "TV ao Vivo", val seriesId: String = "", val streamId: String = "", val artwork: String = "", val description: String = "")
+
+    // Resolve the dedicated Firebase app only if the server requests attestation.
+    // Until explicit project initialization is configured, registration fails closed.
+    private val enrollmentProvider by lazy {
+        val app = com.google.firebase.FirebaseApp.getApps(applicationContext)
+            .firstOrNull { it.name == "iveplay-enrollment" }
+            ?: throw LicenseUnavailableException()
+        require(app.options.projectId == "iveplay") { "Unexpected Firebase project" }
+        com.google.firebase.appcheck.FirebaseAppCheck.getInstance(app)
+            .installAppCheckProviderFactory(
+                com.google.firebase.appcheck.playintegrity.PlayIntegrityAppCheckProviderFactory.getInstance()
+            )
+        firebaseLimitedUseEnrollmentProvider(app)
+    }
+
+    private fun licensingClient(): IveLicenseClient =
+        IveLicenseClient(this, BuildConfig.LICENSE_PILOT_URL, "pro") { enrollmentProvider.invoke() }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -641,7 +658,7 @@ class MainActivity : Activity() {
                 return
             }
             val controller = IveActivationController(this,
-                IveLicenseClient(this, BuildConfig.LICENSE_PILOT_URL, "pro"), orange) {
+                licensingClient(), orange) {
                 allowed, deadline ->
                 licenseUntil = if (allowed) deadline else 0L
             }
