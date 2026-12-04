@@ -202,8 +202,9 @@ class IveActivationController(
             var canRecover = false
             var message = "Não foi possível verificar a ativação. Consulte novamente."
             try {
-                // Offer recovery before a fresh registration, only on a capable server.
-                if (!trial && !client.hasLocalIdentity() && client.recoveryAvailable() && !client.resolvePrivatePilotIdentity()) {
+                // Only a server explicitly allowing new enrollment may bypass recovery-first mode.
+                if (!trial && !client.hasLocalIdentity() && client.recoveryAvailable() &&
+                    !client.portalConfig().optBoolean("automatic_registration_enabled", false) && !client.resolvePrivatePilotIdentity()) {
                     activity.runOnUiThread {
                         if (closed || activity.isFinishing || activity.isDestroyed) return@runOnUiThread
                         busy = false
