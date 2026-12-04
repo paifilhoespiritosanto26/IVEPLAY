@@ -125,6 +125,11 @@ jobs:
           ORG_GRADLE_PROJECT_iveFirebaseApiKey: ${{ vars.IVEPLAY_PRO_FIREBASE_API_KEY }}
           ORG_GRADLE_PROJECT_iveFirebaseSenderId: ${{ vars.IVEPLAY_PRO_FIREBASE_SENDER_ID }}
         run: |
+          set -eu
+          test -n "$ORG_GRADLE_PROJECT_iveFirebaseAppId"
+          test -n "$ORG_GRADLE_PROJECT_iveFirebaseApiKey"
+          test -n "$ORG_GRADLE_PROJECT_iveFirebaseSenderId"
+          echo "Firebase client configuration present."
           gradle :app:assembleDebug --no-daemon -PiveLicensePilotUrl=https://iveplay-activation-homologacao.onrender.com
           mkdir -p identification-output
           cp app/build/outputs/apk/debug/app-debug.apk identification-output/IVEPLAY-PRO-IDENTIFICACAO.apk
