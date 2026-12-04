@@ -42,6 +42,30 @@ class SurfaceTests(unittest.TestCase):
             self.assertEqual(http.get("/health").status_code,200)
             db.collection.assert_not_called()
 
+    def test_scoped_shape_rejected_before_persistent_budget(self):
+        from unittest.mock import Mock
+        db = Mock(project="demo-scoped-budget")
+        ident = "a"*32
+        with patch("firestore_device_surface.PilotBudget") as local, patch("firestore_device_surface.PersistentPilotBudget") as persistent:
+            http = create_device_app(db,persistent=True,recovery_installation_id=ident).test_client()
+            for method,path,payload,headers in (
+                ("POST","/api/device/register",{"app":"premium","device_key":"b"*64},{}),
+                ("POST","/api/device/recover",{"app":"pro","mac":"invalid","recovery_code":"x"*43},{"Authorization":"Bearer "+"b"*64}),
+                ("GET","/api/device/"+ident,None,{}),
+                ("GET","/api/device/"+"c"*32,None,{"Authorization":"Bearer "+"b"*64}),
+            ):
+                self.assertEqual(http.open(path,method=method,json=payload,headers=headers).status_code,400)
+            local.return_value.reserve.assert_not_called()
+            persistent.return_value.reserve.assert_not_called()
+            db.collection.assert_not_called()
+            local.return_value.reserve.return_value = True
+            persistent.return_value.reserve.return_value = False
+            response = http.post("/api/device/recover",json={"app":"pro","mac":"02:11:22:33:44:55","recovery_code":"x"*43},headers={"Authorization":"Bearer "+"b"*64})
+            self.assertEqual(response.status_code,429)
+            local.return_value.reserve.assert_called_once_with(16)
+            persistent.return_value.reserve.assert_called_once_with(16)
+            db.collection.assert_not_called()
+
     def test_persistent_budget_across_app_restarts(self):
         from firestore_persistent_pilot_budget import reserve_block
         db = firestore.Client(project="demo-persistent-"+uuid.uuid4().hex[:10])
