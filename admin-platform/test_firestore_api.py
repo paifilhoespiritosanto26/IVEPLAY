@@ -175,6 +175,8 @@ class ApiTests(unittest.TestCase):
 
     def test_catalog_founder_publication(self):
         _,mt=self.panel(self.chef,"seller","master_revenda")
+        _,ut=self.panel(self.chef,"catalog-ultra","ultra_master")
+        _,child=self.panel(ut,"catalog-child","master_revenda")
         payload={"name":"IVEPLAY TEST","version":"1","download_url":"https://example.com/app.apk","downloader_code":"1234567","published":False}
         self.assertEqual(self.call("PUT","/api/admin/apps/test_app",mt,payload).status_code,403)
         self.assertEqual(self.call("PUT","/api/admin/apps/test_app",self.chef,payload).status_code,200)
@@ -182,9 +184,16 @@ class ApiTests(unittest.TestCase):
         self.assertEqual(self.call("GET","/api/admin/apps",mt).status_code,403)
         self.assertEqual(self.call("PUT","/api/admin/apps/test_app",self.chef,{**payload,"published":True,"downloader_code":""}).status_code,400)
         self.assertEqual(self.call("PUT","/api/admin/apps/test_app",self.chef,{**payload,"published":True}).status_code,200)
-        self.assertEqual(self.call("GET","/api/apps",mt).json[0]["downloader_code"],"1234567")
+        for token in (mt,ut,child):
+            catalog=self.call("GET","/api/apps",token)
+            self.assertEqual(catalog.status_code,200)
+            self.assertEqual(len(catalog.json),1)
+            self.assertEqual(catalog.json[0]["downloader_code"],"1234567")
+            self.assertEqual(catalog.json[0]["download_url"],payload["download_url"])
+            self.assertEqual(self.call("PUT","/api/admin/apps/test_app",token,payload).status_code,403)
         self.assertEqual(self.call("PUT","/api/admin/apps/test_app",self.chef,payload).status_code,200)
-        self.assertEqual(self.call("GET","/api/apps",mt).json,[])
+        for token in (mt,ut,child):
+            self.assertEqual(self.call("GET","/api/apps",token).json,[])
 
     def test_operations_founder_only(self):
         _,mt=self.panel(self.chef,"seller","master_revenda")
