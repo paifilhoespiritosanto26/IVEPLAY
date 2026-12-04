@@ -56,7 +56,7 @@ def _build_device_app(client, *, persistent, enrollment_hash, private=False, rec
             raise RuntimeError("Restricted enrollment requires persistent budget")
     budget = PilotBudget()
     persistent_budget = PersistentPilotBudget(lambda: reserve_block(client)) if persistent else None
-    costs = {"register": 12, "status": 2, "trial": 12, "claim_code": 8, "offer": 6, "recovery_identity": 4, "issue_recovery": 8, "redeem_recovery": 16}
+    costs = {"register": 12, "status": 2, "trial": 12, "claim_code": 8, "offer": 6, "recovery_identity": 4, "issue_recovery": 8, "redeem_recovery": 16, "private_identity": 4}
 
     @app.before_request
     def admission():
@@ -65,7 +65,7 @@ def _build_device_app(client, *, persistent, enrollment_hash, private=False, rec
             ident = (request.view_args or {}).get("ident")
             if ident is not None and ident != recovery_installation_id:
                 return jsonify(error="Invalid operation"), 400
-            if not scoped_request_shape(request.endpoint, request.get_json(silent=True) if request.endpoint in ("register", "redeem_recovery") else None, request.headers.get("Authorization", "")):
+            if not scoped_request_shape("status" if request.endpoint == "private_identity" else request.endpoint, request.get_json(silent=True) if request.endpoint in ("register", "redeem_recovery") else None, request.headers.get("Authorization", "")):
                 return jsonify(error="Invalid operation"), 400
         if cost is not None and enrollment_hash is not None:
             if request.endpoint == "register":
@@ -126,6 +126,12 @@ def _build_device_app(client, *, persistent, enrollment_hash, private=False, rec
                 raise devices.DeviceError("Recovery unavailable")
             return jsonify(devices.private_recovery_registration(client, recovery_installation_id, data["device_key"])), 201
         return jsonify(devices.register(client, data["app"], data["device_key"])), 201
+
+    if private and recovery_installation_id is not None:
+        @app.get("/api/device/private-identity")
+        def private_identity():
+            # Existing scoped installation only; no enrollment or license mutation.
+            return jsonify(devices.private_recovery_registration(client, recovery_installation_id, key()))
 
     @app.get("/api/device/<ident>")
     def status(ident):
@@ -225,7 +231,7 @@ p{line-height:1.6}small,footer{color:#c7bbb0}footer{text-align:center;padding:18
         # Explicit opt-in, fixed HTTPS preview only; never advertise a payment URL.
         preview_enabled = private and os.environ.get("IVEPLAY_PRIVATE_PORTAL_PREVIEW_ENABLED") == "yes"
         portal_url = "https://iveplay-activation-homologacao.onrender.com/activation-preview" if preview_enabled else ""
-        return jsonify(portal_url=portal_url, customer_recovery_enabled=enrollment_hash is None and (not private or recovery_installation_id is not None))
+        return jsonify(portal_url=portal_url, private_identity_enabled=private and recovery_installation_id is not None, customer_recovery_enabled=enrollment_hash is None and (not private or recovery_installation_id is not None))
 
     return app
 
