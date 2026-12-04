@@ -111,6 +111,34 @@ class SurfaceTests(unittest.TestCase):
         with self.assertRaises(RuntimeError):
             create_device_app(db,enrollment_hash=expected)
 
+    def test_second_private_test_identity_is_bounded(self):
+        import hashlib
+        from unittest.mock import Mock
+        from firestore_device_surface import _build_device_app
+        keys = ["a"*64, "b"*64, "c"*64]
+        hashes = [hashlib.sha256(k.encode()).hexdigest() for k in keys]
+        db = Mock(project="demo-second-enrollment")
+        with patch("firestore_device_surface.PilotBudget") as local, patch("firestore_device_surface.PersistentPilotBudget") as persistent:
+            http = _build_device_app(db,persistent=True,enrollment_hash=hashes[0],private=True,second_enrollment_hash=hashes[1]).test_client()
+            config = http.get("/api/device/portal-config").json
+            self.assertFalse(config["automatic_registration_enabled"])
+            self.assertTrue(config["restricted_enrollment_enabled"])
+            self.assertEqual(http.post("/api/device/register",json={"app":"pro","device_key":keys[2]}).status_code,403)
+            self.assertEqual(http.post("/api/device/register",json={"app":"premium","device_key":keys[1]}).status_code,403)
+            self.assertEqual(http.get("/api/device/id",headers={"Authorization":"Bearer "+keys[2]}).status_code,403)
+            local.return_value.reserve.assert_not_called()
+            persistent.return_value.reserve.assert_not_called()
+            db.collection.assert_not_called()
+            local.return_value.reserve.return_value = True
+            persistent.return_value.reserve.return_value = False
+            for key in keys[:2]:
+                self.assertEqual(http.post("/api/device/register",json={"app":"pro","device_key":key}).status_code,429)
+                self.assertEqual(http.get("/api/device/id",headers={"Authorization":"Bearer "+key}).status_code,429)
+            self.assertEqual(persistent.return_value.reserve.call_count,4)
+        for kwargs in ({"private":False,"second_enrollment_hash":hashes[1]}, {"private":True,"second_enrollment_hash":hashes[0]}):
+            with self.assertRaises(RuntimeError):
+                _build_device_app(db,persistent=True,enrollment_hash=hashes[0],**kwargs)
+
     def test_expired_trial_cannot_restart(self):
         db = firestore.Client(project="demo-trial-"+uuid.uuid4().hex[:10])
         try:
