@@ -36,10 +36,12 @@ class PortalHandoffTests(unittest.TestCase):
             redeem(self.db, ticket["code"])
 
     def test_expiration_and_rotation(self):
-        with patch("firestore_portal_handoff.time.time", return_value=1000):
+        with patch("firestore_portal_handoff.time") as clock:
+            clock.time.return_value = 1000
             ticket = issue(self.db, self.ident, self.key)
         self.assertEqual(ticket["expires_at"],1120)
-        with patch("firestore_portal_handoff.time.time", return_value=1120):
+        with patch("firestore_portal_handoff.time") as clock:
+            clock.time.return_value = 1120
             with self.assertRaises(DeviceError):
                 redeem(self.db, ticket["code"])
         ticket = issue(self.db, self.ident, self.key)
