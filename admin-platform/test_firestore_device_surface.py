@@ -304,6 +304,32 @@ class SurfaceTests(unittest.TestCase):
                     doc.delete()
             db.close()
 
+    def test_private_recovery_anchor_survives_key_rotation(self):
+        import firestore_devices as devices
+        db = firestore.Client(project="demo-anchor-"+uuid.uuid4().hex[:10])
+        try:
+            old, new, other = [secrets.token_hex(32) for _ in range(3)]
+            source = devices.register(db,"pro",old)
+            unrelated = devices.register(db,"pro",other)
+            initial_hash = devices.digest(old)
+            devices.trial(db,source["id"],old)
+            self.assertEqual(devices.verify_private_recovery_anchor(db,source["id"],initial_hash),source["id"])
+            with self.assertRaises(devices.DeviceError):
+                devices.verify_private_recovery_anchor(db,unrelated["id"],initial_hash)
+            proof = devices.issue_recovery_secret(db,source["id"],old)["recovery_code"]
+            devices.redeem_recovery_secret(db,"pro",source["mac"],proof,new,expected_installation_id=source["id"])
+            self.assertEqual(devices.verify_private_recovery_anchor(db,source["id"],initial_hash),source["id"])
+            with self.assertRaises(devices.DeviceError):
+                devices.verify_private_recovery_anchor(db,source["id"],devices.digest(other))
+            db.collection("installations").document(source["id"]).update({"blocked":True})
+            with self.assertRaises(devices.DeviceError):
+                devices.verify_private_recovery_anchor(db,source["id"],initial_hash)
+        finally:
+            for col in db.collections():
+                for doc in col.list_documents():
+                    doc.delete()
+            db.close()
+
     def test_private_recovery_registration_never_creates_installation(self):
         import firestore_devices as devices
         db = firestore.Client(project="demo-private-registration-"+uuid.uuid4().hex[:10])
