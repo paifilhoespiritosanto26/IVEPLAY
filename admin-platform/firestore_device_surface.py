@@ -182,7 +182,7 @@ def _build_device_app(client, *, persistent, enrollment_hash, private=False):
 body{margin:0;background:#08090c;color:#f7f2ec;font:16px system-ui,sans-serif;min-height:100vh}
 body::before{content:"";position:fixed;inset:0;background:linear-gradient(rgba(8,9,12,.68),rgba(8,9,12,.88)),url('/activation-preview/assets/background.png') center/cover no-repeat;z-index:-1}
 main{max-width:760px;margin:auto;padding:28px 18px}
-header{text-align:center;padding:12px 0 24px}header img{width:220px;max-width:70%;height:auto}h1,h2{color:#ffad4b;margin:12px 0}h1{font-size:clamp(25px,5vw,36px)}
+header{text-align:center;padding:8px 0 18px}header img{display:block;width:min(200px,70%);height:clamp(84px,24vw,150px);object-fit:contain;margin:0 auto 12px}h1,h2{color:#ffad4b;margin:12px 0}h1{font-size:clamp(25px,5vw,36px)}
 section{background:rgba(25,20,17,.96);border:1px solid #a75b22;border-radius:16px;padding:22px;margin:16px 0}
 p{line-height:1.6}small,footer{color:#c7bbb0}footer{text-align:center;padding:18px}
 .status{border:1px solid #a75b22;border-radius:8px;padding:8px 12px;display:inline-block;color:#ffd29a;background:#332014}
