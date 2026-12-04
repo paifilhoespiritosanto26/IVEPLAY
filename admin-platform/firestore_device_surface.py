@@ -14,10 +14,12 @@ from firestore_persistent_pilot_budget import PersistentPilotBudget, reserve_blo
 
 from firestore_private_enrollment import validate_enrollment_hash, enrolled_key, enrolled_registration, scoped_request_shape
 
-def create_device_app(client, *, persistent=False, enrollment_hash=None, recovery_installation_id=None):
+def create_device_app(client, *, persistent=False, enrollment_hash=None, recovery_installation_id=None, private_recovery_preview=False):
     if not os.environ.get("FIRESTORE_EMULATOR_HOST") or not client.project.startswith("demo-"):
         raise RuntimeError("Disposable emulator required")
-    return _build_device_app(client, persistent=persistent, enrollment_hash=enrollment_hash, recovery_installation_id=recovery_installation_id)
+    if type(private_recovery_preview) is not bool or (private_recovery_preview and recovery_installation_id is None):
+        raise RuntimeError("Explicit scoped private preview required")
+    return _build_device_app(client, persistent=persistent, enrollment_hash=enrollment_hash, recovery_installation_id=recovery_installation_id, private=private_recovery_preview)
 
 
 def create_private_device_app(client):
@@ -40,10 +42,10 @@ def create_private_device_app(client):
 
 
 def _build_device_app(client, *, persistent, enrollment_hash, private=False, recovery_installation_id=None):
-    # Scoped recovery preview is deliberately emulator-only.
+    # Private scoped recovery requires persistent quota; real startup remains gated.
     if recovery_installation_id is not None:
         import re
-        if private or enrollment_hash is not None or not isinstance(recovery_installation_id, str) or not re.fullmatch(r"[0-9a-f]{32}", recovery_installation_id):
+        if (private and not persistent) or enrollment_hash is not None or not isinstance(recovery_installation_id, str) or not re.fullmatch(r"[0-9a-f]{32}", recovery_installation_id):
             raise RuntimeError("Invalid recovery preview scope")
     app = Flask(__name__, static_folder=None)
     app.config["MAX_CONTENT_LENGTH"] = 4096
@@ -149,9 +151,9 @@ def _build_device_app(client, *, persistent, enrollment_hash, private=False, rec
     def recovery_identity(ident):
         return jsonify(devices.recovered_identity(client, ident, key()))
 
-    # Self-service recovery is emulator-only until enrollment and abuse controls
-    # have been independently validated. Never bypass the private pilot allowlist.
-    if not private and enrollment_hash is None:
+    # Private scoped routes are exercised only through the emulator preview.
+    # The real private startup gate remains closed.
+    if enrollment_hash is None and (not private or recovery_installation_id is not None):
         @app.post("/api/device/<ident>/recovery-code")
         def issue_recovery(ident):
             secret = key()
@@ -223,7 +225,7 @@ p{line-height:1.6}small,footer{color:#c7bbb0}footer{text-align:center;padding:18
         # Explicit opt-in, fixed HTTPS preview only; never advertise a payment URL.
         preview_enabled = private and os.environ.get("IVEPLAY_PRIVATE_PORTAL_PREVIEW_ENABLED") == "yes"
         portal_url = "https://iveplay-activation-homologacao.onrender.com/activation-preview" if preview_enabled else ""
-        return jsonify(portal_url=portal_url, customer_recovery_enabled=not private and enrollment_hash is None)
+        return jsonify(portal_url=portal_url, customer_recovery_enabled=enrollment_hash is None and (not private or recovery_installation_id is not None))
 
     return app
 
