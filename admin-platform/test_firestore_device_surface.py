@@ -640,6 +640,41 @@ class SurfaceTests(unittest.TestCase):
                     doc.delete()
             db.close()
 
+    def test_app_check_registration_preview_rejects_before_database_write(self):
+        from firestore_app_check import AppCheckDenied
+        from unittest.mock import Mock
+        db = firestore.Client(project="demo-appcheck-"+uuid.uuid4().hex[:10])
+        try:
+            def verify(token):
+                if token != "valid-test-token":
+                    raise AppCheckDenied("App verification rejected")
+                return True
+            verifier = Mock(side_effect=verify)
+            http = create_device_app(db,app_check_verifier=verifier).test_client()
+            payload = {"app":"pro","device_key":secrets.token_hex(32)}
+            response = http.post("/api/device/register",json=payload)
+            self.assertEqual(response.status_code,403)
+            response = http.post("/api/device/register",json=payload,headers={"X-Firebase-AppCheck":"invalid"})
+            self.assertEqual(response.status_code,403)
+            response = http.post("/api/device/register",json={**payload,"app":"premium"},headers={"X-Firebase-AppCheck":"valid-test-token"})
+            self.assertEqual(response.status_code,403)
+            self.assertEqual(list(db.collection("installations").stream()),[])
+            self.assertEqual(list(db.collection("device_request_limits").stream()),[])
+            response = http.post("/api/device/register",json=payload,headers={"X-Firebase-AppCheck":"valid-test-token"})
+            self.assertEqual(response.status_code,201)
+            self.assertRegex(response.json["mac"],r"^02(?::[0-9A-F]{2}){5}$")
+            self.assertEqual(len(list(db.collection("installations").stream())),1)
+            self.assertEqual(verifier.call_count,3)
+            state = http.get("/api/device/"+response.json["id"],headers={"Authorization":"Bearer "+payload["device_key"]})
+            self.assertEqual(state.status_code,200)
+            self.assertEqual(state.json["mac"],response.json["mac"])
+            self.assertTrue(state.json["trial_available"])
+        finally:
+            for col in db.collections():
+                for doc in col.list_documents():
+                    doc.delete()
+            db.close()
+
     def test_device_only(self):
         db = firestore.Client(project="demo-surface-"+uuid.uuid4().hex[:10])
         try:
