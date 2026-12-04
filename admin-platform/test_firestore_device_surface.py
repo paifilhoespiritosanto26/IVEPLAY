@@ -139,6 +139,38 @@ class SurfaceTests(unittest.TestCase):
             with self.assertRaises(RuntimeError):
                 _build_device_app(db,persistent=True,enrollment_hash=hashes[0],**kwargs)
 
+    def test_automatic_trial_is_atomic_and_idempotent(self):
+        import firestore_devices as devices
+        db = firestore.Client(project="demo-auto-trial-"+uuid.uuid4().hex[:10])
+        try:
+            key = secrets.token_hex(32)
+            first = devices.register(db,"pro",key,automatic_trial=True)
+            record = db.collection("installations").document(first["id"])
+            original = record.get().to_dict()
+            self.assertEqual(original["license_kind"],"trial")
+            self.assertEqual(original["expires_at"]-original["trial_started_at"],3*86400)
+            state = devices.status(db,first["id"],key)
+            self.assertTrue(state["active"])
+            self.assertFalse(state["trial_available"])
+            self.assertEqual(devices.register(db,"pro",key,automatic_trial=True),first)
+            self.assertEqual(record.get().to_dict(),original)
+            with self.assertRaises(devices.DeviceError):
+                devices.trial(db,first["id"],key)
+            record.update({"expires_at":original["trial_started_at"]-1})
+            self.assertEqual(devices.register(db,"pro",key,automatic_trial=True),first)
+            expired = devices.status(db,first["id"],key)
+            self.assertFalse(expired["active"])
+            self.assertTrue(expired["trial_used"])
+            self.assertFalse(expired["trial_available"])
+            self.assertEqual(record.get().to_dict()["trial_started_at"],original["trial_started_at"])
+            with self.assertRaises(devices.DeviceError):
+                devices.trial(db,first["id"],key)
+        finally:
+            for col in db.collections():
+                for doc in col.list_documents():
+                    doc.delete()
+            db.close()
+
     def test_expired_trial_cannot_restart(self):
         db = firestore.Client(project="demo-trial-"+uuid.uuid4().hex[:10])
         try:
