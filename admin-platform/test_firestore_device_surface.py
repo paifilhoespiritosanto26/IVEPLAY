@@ -233,7 +233,11 @@ class SurfaceTests(unittest.TestCase):
             with self.assertRaises(devices.DeviceError):
                 devices.redeem_recovery_secret(db,"pro",source["mac"],code,new)
             document.update({"blocked": False})
-            result = devices.redeem_recovery_secret(db,"pro",source["mac"],code,new)
+            for wrong_scope in ("invalid", uuid.uuid4().hex):
+                with self.assertRaises(devices.DeviceError):
+                    devices.redeem_recovery_secret(db,"pro",source["mac"],code,new,expected_installation_id=wrong_scope)
+                self.assertEqual(document.get().to_dict(), before)
+            result = devices.redeem_recovery_secret(db,"pro",source["mac"],code,new,expected_installation_id=source["id"])
             after = document.get().to_dict()
             for field in ("mac", "app", "owner_id", "created_at", "trial_started_at", "expires_at", "license_kind"):
                 self.assertEqual(after.get(field), before.get(field), field)
