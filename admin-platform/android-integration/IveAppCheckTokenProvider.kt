@@ -28,3 +28,18 @@ class IveAppCheckTokenProvider(private val fetchLimitedUseToken: () -> String) :
         return token
     }
 }
+
+
+/** Use only an explicitly initialized Firebase app for the PRO enrollment pilot.
+ * Initialization and provider installation belong to the application startup.
+ * Do not create a fallback debug provider or reuse ordinary App Check tokens.
+ */
+fun firebaseLimitedUseEnrollmentProvider(app: com.google.firebase.FirebaseApp): IveAppCheckTokenProvider {
+    require(app.options.projectId == "iveplay") { "Unexpected Firebase project" }
+    return IveAppCheckTokenProvider {
+        val check = com.google.firebase.appcheck.FirebaseAppCheck.getInstance(app)
+        com.google.android.gms.tasks.Tasks.await(
+            check.getLimitedUseAppCheckToken(), 30, java.util.concurrent.TimeUnit.SECONDS
+        ).token
+    }
+}
