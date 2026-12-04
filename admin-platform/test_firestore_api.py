@@ -29,6 +29,23 @@ class ApiTests(unittest.TestCase):
         r=self.call("POST","/api/panels",token,{"username":name,"password":"test-password-123456","role":role,"days":365})
         self.assertEqual(r.status_code,201)
         return r.json["id"],self.login(name,"test-password-123456")
+    def test_four_level_panel_creation_hierarchy(self):
+        chef_id,ct=self.panel(self.chef,"network-chef","chef_master")
+        ultra_id,ut=self.panel(ct,"network-ultra","ultra_master")
+        master_id,mt=self.panel(ut,"network-master","master_revenda")
+        for ident,parent,role in (
+            (chef_id,self.root,"chef_master"),
+            (ultra_id,chef_id,"ultra_master"),
+            (master_id,ultra_id,"master_revenda"),
+        ):
+            row=self.db.collection("accounts").document(ident).get().to_dict()
+            self.assertEqual(row["parent_id"],parent)
+            self.assertEqual(row["role"],role)
+        for token,role in ((ct,"chef_master"),(ut,"chef_master"),(ut,"ultra_master"),(mt,"master_revenda"),(self.chef,"super_admin")):
+            payload={"username":"denied-"+uuid.uuid4().hex,"password":"test-password-123456","role":role,"days":365}
+            self.assertEqual(self.call("POST","/api/panels",token,payload).status_code,403)
+        self.assertTrue(self.call("GET","/api/credits",ct).json["unlimited"])
+
     def test_android_license_contract_all_products(self):
         for product in ("original","pro","premium","ultra_hd"):
             with self.subTest(product=product):
