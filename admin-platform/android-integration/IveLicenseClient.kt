@@ -118,7 +118,9 @@ class IveLicenseClient(context: Context, private val base: String, private val p
                 connection.outputStream.use { it.write(data.toString().toByteArray(Charsets.UTF_8)) }
             }
             val status = connection.responseCode
-            if (status in listOf(408, 429, 502, 503, 504)) throw LicenseUnavailableException()
+            // A quota denial is not a transient transport error: do not retry it immediately.
+            if (status == 429) throw LicenseHttpException(429)
+            if (status in listOf(408, 502, 503, 504)) throw LicenseUnavailableException()
             if (status !in 200..299) throw LicenseHttpException(status)
             return JSONObject(connection.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() })
         } finally { connection.disconnect() }
@@ -238,13 +240,18 @@ class IveLicenseClient(context: Context, private val base: String, private val p
     /** Restricted diagnostic: never registers a device or changes a license. */
     fun verifyAppCheckProbe(): Boolean {
         check(BuildConfig.DEBUG && product == "pro" && hasLocalIdentity())
+        val hint = persistentDeviceHint()
+        // Successful diagnostic is remembered for this installation only.
+        // It never authorizes playback or replaces a fresh license check.
+        if (hint != null && prefs.getString("diagnostic_hint_v1", null) == hint) return true
         val provider = enrollmentTokenProvider ?: throw LicenseUnavailableException()
         val token = provider()
-        val hint = persistentDeviceHint()
         val payload = hint?.let { JSONObject().put("device_hint", it) }
         val result = call("/api/device/app-check-probe", "POST", data = payload, authenticated = true, enrollmentToken = token)
-        return result.optBoolean("ok", false) && result.optString("mode") == "app-check-probe" &&
+        val verified = result.optBoolean("ok", false) && result.optString("mode") == "app-check-probe" &&
             (hint == null || result.optString("device_hint") == hint)
+        if (verified && hint != null) prefs.edit().putString("diagnostic_hint_v1", hint).apply()
+        return verified
     }
 
     fun portalConfig(): JSONObject = call("/api/device/portal-config",authenticated=false)
