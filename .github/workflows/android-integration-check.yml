@@ -121,6 +121,9 @@ jobs:
           IVEPLAY_SIGNING_STORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
           IVEPLAY_SIGNING_ALIAS: ${{ secrets.KEY_ALIAS }}
           IVEPLAY_SIGNING_KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+          ORG_GRADLE_PROJECT_iveFirebaseAppId: ${{ vars.IVEPLAY_PRO_FIREBASE_APP_ID }}
+          ORG_GRADLE_PROJECT_iveFirebaseApiKey: ${{ vars.IVEPLAY_PRO_FIREBASE_API_KEY }}
+          ORG_GRADLE_PROJECT_iveFirebaseSenderId: ${{ vars.IVEPLAY_PRO_FIREBASE_SENDER_ID }}
         run: |
           gradle :app:assembleDebug --no-daemon -PiveLicensePilotUrl=https://iveplay-activation-homologacao.onrender.com
           mkdir -p identification-output
