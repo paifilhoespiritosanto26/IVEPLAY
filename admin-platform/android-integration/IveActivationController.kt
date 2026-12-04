@@ -98,7 +98,7 @@ class IveActivationController(
                     // An unsuccessful recovery must not consume the opportunity
                     // to retry by registering a fresh identity automatically.
                     panel.render(null,"Recuperação indisponível. Tente novamente ou consulte a ativação para novo cadastro.",null,false,false)
-                    panel.enableRecovery(recoveryAllowed,false)
+                    panel.enableRecovery(false,false)
                 }
             }
         }
@@ -197,8 +197,8 @@ class IveActivationController(
                         busy = false
                         pendingEntry = null
                         recoveryAllowed = true
-                        panel.render(null, "Já possui licença? Recupere seu acesso. Cadastro novo indisponível neste piloto.", null, false, false)
-                        panel.enableRecovery(true, false)
+                        panel.render(null, "Identificação não reconhecida. Solicite a recuperação ao seu revendedor responsável.", null, false, false)
+                        panel.enableRecovery(false, false)
                     }
                     return@execute
                 }
@@ -262,7 +262,7 @@ class IveActivationController(
                 pairingAllowed = canPair
                 panel.enablePairing(pairingAllowed)
                 recoveryAllowed = canRecover
-                panel.enableRecovery(canRecover, foundMac != null)
+                panel.enableRecovery(false, false)
                 onVerifiedAccess(allowed, deadline)
                 val entry = pendingEntry
                 pendingEntry = null
