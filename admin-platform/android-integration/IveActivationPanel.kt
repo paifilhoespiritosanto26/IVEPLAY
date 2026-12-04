@@ -258,6 +258,7 @@ class IveActivationPanel(context: Context, private val accent: Int,
 
         portalButton.isEnabled = false
         trialButton.isEnabled = false
+        trialButton.visibility = View.GONE
     }
     /** Called on the main thread with verified status; never enable trial on network error. */
     fun render(mac: String?, state: String, address: String?, trialAvailable: Boolean, busy: Boolean, trialExpired: Boolean = false) {
@@ -275,7 +276,10 @@ class IveActivationPanel(context: Context, private val accent: Int,
         updateQr(portalUrl)
         portalButton.isEnabled = !busy && portalUrl != null
         trialAlreadyUsed = trialExpired
-        trialButton.isEnabled = !busy && validMac != null && (trialAvailable || trialExpired)
+        // Legacy manual trial is visible only for a verified eligible installation.
+        // Automatic-trial servers already activate eligible installations before rendering.
+        trialButton.visibility = if (!busy && validMac != null && trialAvailable) View.VISIBLE else View.GONE
+        trialButton.isEnabled = !busy && validMac != null && trialAvailable
         refreshButton.isEnabled = !busy
         recoverButton.isEnabled = !busy
         saveRecoveryButton.isEnabled = !busy && validMac != null
