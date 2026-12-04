@@ -22,7 +22,6 @@ class IveActivationController(
     private var address: String? = null
     private var pairingAllowed = false
     private var recoveryAllowed = false
-    @Volatile private var registrationRequested = false
     val panel = IveActivationPanel(activity, accent,
         onRefresh = { refresh() },
         onTrial = { submit(true) },
@@ -192,14 +191,13 @@ class IveActivationController(
             var message = "Não foi possível verificar a ativação. Consulte novamente."
             try {
                 // Offer recovery before a fresh registration, only on a capable server.
-                if (!trial && !client.hasLocalIdentity() && !registrationRequested && client.recoveryAvailable()) {
+                if (!trial && !client.hasLocalIdentity() && client.recoveryAvailable()) {
                     activity.runOnUiThread {
                         if (closed || activity.isFinishing || activity.isDestroyed) return@runOnUiThread
                         busy = false
                         pendingEntry = null
                         recoveryAllowed = true
-                        registrationRequested = true
-                        panel.render(null, "Já possui licença? Recupere seu acesso. Novo cliente? Consulte a ativação.", null, false, false)
+                        panel.render(null, "Já possui licença? Recupere seu acesso. Cadastro novo indisponível neste piloto.", null, false, false)
                         panel.enableRecovery(true, false)
                     }
                     return@execute
@@ -281,7 +279,7 @@ class IveActivationController(
                     expiryNoticeShown = false
                 }
                 val enrollmentId = fingerprint
-                if (!allowed && BuildConfig.DEBUG && enrollmentId != null && foundMac == null) {
+                if (!allowed && BuildConfig.DEBUG && enrollmentId != null && foundMac == null && !recoveryAllowed) {
                     android.app.AlertDialog.Builder(activity)
                         .setTitle("Identificação de homologação PRO")
                         .setMessage("Envie somente este identificador ao administrador para autorizar o aparelho:\n" + enrollmentId)
