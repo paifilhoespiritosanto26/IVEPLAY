@@ -304,6 +304,37 @@ class SurfaceTests(unittest.TestCase):
                     doc.delete()
             db.close()
 
+    def test_scoped_http_recovery_rejects_other_installations(self):
+        import firestore_devices as devices
+        db = firestore.Client(project="demo-scope-"+uuid.uuid4().hex[:10])
+        try:
+            old, other, new = [secrets.token_hex(32) for _ in range(3)]
+            source = devices.register(db,"pro",old)
+            unrelated = devices.register(db,"pro",other)
+            initial = devices.trial(db,source["id"],old)
+            other_code = devices.issue_recovery_secret(db,unrelated["id"],other)["recovery_code"]
+            http = create_device_app(db,recovery_installation_id=source["id"]).test_client()
+            self.assertEqual(http.post("/api/device/"+unrelated["id"]+"/recovery-code",headers={"Authorization":"Bearer "+other}).status_code,400)
+            headers = {"Authorization":"Bearer "+new}
+            payload = {"app":"pro","mac":unrelated["mac"],"recovery_code":other_code}
+            self.assertEqual(http.post("/api/device/recover",json=payload,headers=headers).status_code,400)
+            self.assertEqual(devices.register(db,"pro",other)["id"],unrelated["id"])
+            issued = http.post("/api/device/"+source["id"]+"/recovery-code",headers={"Authorization":"Bearer "+old})
+            self.assertEqual(issued.status_code,200)
+            payload = {"app":"pro","mac":source["mac"],"recovery_code":issued.json["recovery_code"]}
+            result = http.post("/api/device/recover",json=payload,headers=headers)
+            self.assertEqual(result.status_code,200)
+            self.assertEqual(result.json["id"],source["id"])
+            self.assertEqual(devices.status(db,source["id"],new)["expires_at"],initial["expires_at"])
+            self.assertEqual(len(list(db.collection("installations").stream())),2)
+            with self.assertRaises(RuntimeError):
+                create_device_app(db,recovery_installation_id="invalid")
+        finally:
+            for col in db.collections():
+                for doc in col.list_documents():
+                    doc.delete()
+            db.close()
+
     def test_verified_list_binding_is_unique_and_requires_active_license(self):
         import firestore_devices as devices
         db = firestore.Client(project="demo-list-binding-"+uuid.uuid4().hex[:10])
