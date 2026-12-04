@@ -218,7 +218,13 @@ class IveActivationController(
                     return@execute
                 }
                 val started = android.os.SystemClock.elapsedRealtime()
-                val state = if (trial) client.startTrial() else client.status()
+                var state = if (trial) client.startTrial() else client.status()
+                // Existing eligible installations can start their trial automatically,
+                // but only after the server verifies identity and advertises this policy.
+                if (!trial && !state.getBoolean("blocked") && !state.getBoolean("active") &&
+                    state.getBoolean("trial_available") && client.portalConfig().optBoolean("automatic_app_trial_enabled", false)) {
+                    state = client.startTrial()
+                }
                 foundMac = state.getString("mac").takeIf { it.matches(Regex("02(?::[0-9A-F]{2}){5}")) }
                 val blocked = state.getBoolean("blocked")
                 canPair = foundMac != null && !blocked
@@ -235,6 +241,7 @@ class IveActivationController(
                 otherExpired = expired && !trialExpired && !paidExpired
                 message = when {
                     blocked -> "Licença bloqueada. Procure seu revendedor."
+                    allowed && kind == "trial" -> "Período de teste ativo"
                     allowed -> "Licença ativa"
                     trialExpired -> "Teste do aplicativo encerrado. Ative o aplicativo; sua lista tem validade independente."
                     paidExpired -> "Licença do aplicativo vencida. Renove a licença."
@@ -290,9 +297,9 @@ class IveActivationController(
                 address = foundAddress
                 panel.render(mac, message, address, trialAvailable, false, trialExpired)
                 panel.renderListOffer(priceCents, listTrialState)
-                pairingAllowed = canPair
-                panel.enablePairing(pairingAllowed)
-                recoveryAllowed = canRecover
+                pairingAllowed = false
+                panel.enablePairing(false)
+                recoveryAllowed = false
                 panel.enableRecovery(false, false)
                 onVerifiedAccess(allowed, deadline)
                 val entry = pendingEntry
