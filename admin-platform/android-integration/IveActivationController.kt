@@ -31,6 +31,7 @@ class IveActivationController(
             catch (_: Exception) { Toast.makeText(activity, "Abra o endereço exibido em outro aparelho.", Toast.LENGTH_LONG).show() }
         }, onRecovery = { promptRecovery() }, onSaveRecovery = { saveRecoveryCode() })
 
+    private var appCheckProbeAttempted = false
     private var expiryNoticeShown = false
     private var pendingEntry: (() -> Unit)? = null
     fun openAfterVerification(onAllowed: () -> Unit) {
@@ -250,6 +251,16 @@ class IveActivationController(
                 } catch (_: Exception) { /* Hide unverified commercial information. */ }
                 if (!(allowed && entryRequested)) try {
                     val config = client.portalConfig()
+                    if (BuildConfig.DEBUG && !trial && !blocked && foundMac != null &&
+                        !appCheckProbeAttempted && config.optBoolean("app_check_probe_enabled", false)) {
+                        appCheckProbeAttempted = true
+                        val verified = try { client.verifyAppCheckProbe() } catch (_: Exception) { false }
+                        activity.runOnUiThread {
+                            if (!closed && !activity.isFinishing && !activity.isDestroyed) {
+                                Toast.makeText(activity, if (verified) "Diagnóstico Firebase aprovado" else "Diagnóstico Firebase indisponível", Toast.LENGTH_LONG).show()
+                            }
+                        }
+                    }
                     foundAddress = config.optString("portal_url").takeIf { it.isNotBlank() }
                     canRecover = !blocked && config.optBoolean("customer_recovery_enabled", false)
                 }
