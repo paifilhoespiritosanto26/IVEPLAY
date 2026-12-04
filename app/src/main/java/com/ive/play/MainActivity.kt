@@ -693,7 +693,8 @@ class MainActivity : Activity() {
             }
             val controller = IveActivationController(this,
                 licensingClient(), orange) {
-                allowed, deadline, trialActive ->
+                allowed, deadline, trialActive, trialExpired ->
+                if (trialExpired) forgetLogin()
                 licenseUntil = if (allowed) deadline else 0L
                 activeAppTrial = allowed && trialActive
             }
