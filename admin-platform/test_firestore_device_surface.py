@@ -338,7 +338,10 @@ class SurfaceTests(unittest.TestCase):
             unrelated = devices.register(db,"pro",other)
             initial = devices.trial(db,source["id"],old)
             other_code = devices.issue_recovery_secret(db,unrelated["id"],other)["recovery_code"]
-            http = create_device_app(db,recovery_installation_id=source["id"]).test_client()
+            from firestore_pilot_budget import PilotBudget
+            clock = [0]
+            with patch("firestore_device_surface.PilotBudget", side_effect=lambda: PilotBudget(clock=lambda: clock[0])):
+                http = create_device_app(db,recovery_installation_id=source["id"]).test_client()
             self.assertEqual(http.post("/api/device/register",json={"app":"pro","device_key":new}).status_code,400)
             self.assertEqual(http.post("/api/device/register",json={"app":"pro","device_key":other}).status_code,400)
             self.assertEqual(http.post("/api/device/register",json={"app":"premium","device_key":old}).status_code,400)
@@ -351,6 +354,10 @@ class SurfaceTests(unittest.TestCase):
             issued = http.post("/api/device/"+source["id"]+"/recovery-code",headers={"Authorization":"Bearer "+old})
             self.assertEqual(issued.status_code,200)
             payload = {"app":"pro","mac":source["mac"],"recovery_code":issued.json["recovery_code"]}
+            result = http.post("/api/device/recover",json=payload,headers=headers)
+            self.assertEqual(result.status_code,429)
+            self.assertEqual(result.headers["Retry-After"],"60")
+            clock[0] += 60
             result = http.post("/api/device/recover",json=payload,headers=headers)
             self.assertEqual(result.status_code,200)
             self.assertEqual(result.json["id"],source["id"])
