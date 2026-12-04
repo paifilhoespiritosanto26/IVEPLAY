@@ -69,6 +69,8 @@ class MainActivity : Activity() {
         // Only confirmed expiration clears remembered login; a network failure merely closes the session.
         if (confirmedTrialExpiry) forgetLogin()
         activeAppTrial = false
+        episodeQueue = emptyList()
+        playbackReturnPage = null
         licenseUntil = 0L
         licenseGeneration++
         licenseChecking = false
@@ -1343,6 +1345,7 @@ class MainActivity : Activity() {
             }
         }
         fun choose(entry: MediaEntry) {
+            episodeQueue = emptyList()
             if(blocked(entry)) { toast("Conteúdo bloqueado pelo controle parental"); return }
             if(gridMode && entry.url.isNotBlank()) { play(entry); return }
             revealPreview()
@@ -1371,14 +1374,22 @@ class MainActivity : Activity() {
                             cell(preview,"Temporada $season") {
                                 preview.removeAllViews()
                                 cell(preview,"← Temporadas") { choose(entry) }
-                                val list = episodes.optJSONArray(season) ?: JSONArray()
-                                for(i in 0 until list.length()) {
-                                    val ep = list.optJSONObject(i) ?: continue
-                                    val eid = ep.optString("id")
-                                    if (eid.isBlank()) continue
-                                    val ext = ep.optString("container_extension","mp4").ifBlank { "mp4" }
-                                    val title = ep.optString("title","Episódio ${i+1}")
-                                    cell(preview,title) { start(MediaEntry(title,"$host/series/$credentials/$eid.$ext",entry.group,"Séries")) }
+                                fun seasonEntries(number: String): List<MediaEntry> {
+                                    val list = episodes.optJSONArray(number) ?: JSONArray()
+                                    return (0 until list.length()).mapNotNull { i ->
+                                        val ep = list.optJSONObject(i) ?: return@mapNotNull null
+                                        val eid = ep.optString("id")
+                                        if (eid.isBlank()) return@mapNotNull null
+                                        val ext = ep.optString("container_extension","mp4").ifBlank { "mp4" }
+                                        MediaEntry(ep.optString("title","Episódio ${i+1}"),"$host/series/$credentials/$eid.$ext",entry.group,"Séries")
+                                    }
+                                }
+                                val queue = seasons.flatMap { seasonEntries(it) }
+                                seasonEntries(season).forEach { episode ->
+                                    cell(preview,episode.name) {
+                                        episodeQueue = queue
+                                        start(episode)
+                                    }
                                 }
                             }
                         }
@@ -1695,6 +1706,7 @@ class MainActivity : Activity() {
     }
 
     private var fullScreenPlayback = false
+    private var episodeQueue = emptyList<MediaEntry>()
     private var playbackReturnPage: String? = null
 
     private fun returnFromPlayback() {
@@ -1730,7 +1742,7 @@ class MainActivity : Activity() {
             toast("Esta série precisa de seleção de temporada e episódio. Recurso em desenvolvimento.")
             return
         }
-        playbackReturnPage = if (currentPage in listOf("TV ao Vivo", "Filmes", "Séries", "Esportes", "Infantil", "Favoritos", "Histórico", "Busca")) currentPage else entry.kind
+        if (!fullScreenPlayback) playbackReturnPage = if (currentPage in listOf("TV ao Vivo", "Filmes", "Séries", "Esportes", "Infantil", "Favoritos", "Histórico", "Busca")) currentPage else entry.kind
         begin(entry.name, menu = false, fixedPanel = true)
         fullScreenPlayback = true
         immersivePlayback(true)
@@ -1747,6 +1759,25 @@ class MainActivity : Activity() {
         }
         playbackFrame.addView(back, FrameLayout.LayoutParams(dp(110),dp(38),Gravity.TOP or Gravity.START).apply {
             topMargin = dp(12); leftMargin = dp(12)
+        })
+        val controls = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        val index = if (entry.kind == "Séries") episodeQueue.indexOfFirst { it.url == entry.url } else -1
+        if (index >= 0) {
+            fun episodeButton(label: String, offset: Int) {
+                val target = episodeQueue.getOrNull(index + offset)
+                val control = proTile(label, orange) { if (target != null && requireLicense()) play(target) }
+                control.isEnabled = target != null
+                control.isFocusable = target != null
+                control.alpha = if (target != null) 1f else 0.4f
+                controls.addView(control, LinearLayout.LayoutParams(dp(132),dp(38)).apply { leftMargin=dp(6) })
+            }
+            episodeButton("⏮ Anterior", -1)
+            episodeButton("Próximo ⏭", 1)
+            playbackFrame.addView(controls, FrameLayout.LayoutParams(-2,-2,Gravity.TOP or Gravity.END).apply { topMargin=dp(12); rightMargin=dp(12) })
+        }
+        view.setControllerVisibilityListener(PlayerView.ControllerVisibilityListener { visibility ->
+            back.visibility = visibility
+            controls.visibility = visibility
         })
         setContentView(playbackFrame, android.view.ViewGroup.LayoutParams(-1, -1))
         view.requestFocus()
