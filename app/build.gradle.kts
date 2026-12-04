@@ -47,6 +47,9 @@ android {
 }
 
 dependencies {
+    // App Check SDK only; initialization requires explicit Firebase project configuration.
+    implementation(platform("com.google.firebase:firebase-bom:34.11.0"))
+    implementation("com.google.firebase:firebase-appcheck-playintegrity")
     testImplementation("junit:junit:4.13.2")
     implementation("com.google.zxing:core:3.5.3")
     implementation("androidx.media3:media3-exoplayer-dash:1.4.1")
