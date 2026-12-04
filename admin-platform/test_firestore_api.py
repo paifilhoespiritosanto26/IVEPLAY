@@ -53,8 +53,21 @@ class ApiTests(unittest.TestCase):
         self.assertTrue(replay.json["replayed"])
         self.assertEqual(balance(ut),2)
         self.assertEqual(balance(mt),3)
-        for token,target,quantity in ((ct,other_id,1),(ut,other_id,1),(ut,master_id,3),(mt,other_id,1),(mt,ut,1)):
-            self.assertEqual(transfer(token,target,quantity).status_code,409)
+        for case,token,target,quantity in (
+            ("chef_outside_network",ct,other_id,1),
+            ("ultra_outside_network",ut,other_id,1),
+            ("ultra_insufficient_balance",ut,master_id,3),
+            ("master_to_peer",mt,other_id,1),
+            ("master_to_superior",mt,ut,1),
+        ):
+            with self.subTest(case=case):
+                response=transfer(token,target,quantity)
+                self.assertEqual(response.status_code,409,msg=f"{case}: {response.json}")
+                self.assertEqual(response.json,{"error":"Financial operation denied"})
+                self.assertEqual(balance(ct),2)
+                self.assertEqual(balance(ut),2)
+                self.assertEqual(balance(mt),3)
+                self.assertEqual(balance(ot),0)
         self.assertEqual(balance(ct),2)
         self.assertEqual(balance(ut),2)
         self.assertEqual(balance(mt),3)
