@@ -31,7 +31,7 @@ def state(row,t):
         kind = "trial" if start is not None and expiry == start+3*86400 else "unknown"
     return dict(recovery_pending=bool(row.get("recovery_pending",False)),license_kind=kind,mac=row["mac"],app=row["app"],active=not row["blocked"] and (row.get("expires_at") or 0)>t,blocked=bool(row["blocked"]),expires_at=row.get("expires_at"),trial_available=not row["blocked"] and not row.get("trial_restricted",False) and not row.get("recovery_pending",False) and row.get("trial_started_at") is None and (row.get("expires_at") or 0)<=t,trial_used=row.get("trial_started_at") is not None,server_time=t)
 
-def register(client,product,key,referral_code=None,*,automatic_trial=False,verified_device_subject=None,registration_hint=None, registration_trial_preview=False, clean_install_pilot=False, repeat_clean_pilot=False):
+def register(client,product,key,referral_code=None,*,automatic_trial=False,verified_device_subject=None,registration_hint=None, registration_trial_preview=False, clean_install_pilot=False, repeat_clean_pilot=False, customer_trial_preview=False):
     # Opt-in until reinstall identity and admission are verified.
     if type(automatic_trial) is not bool:
         raise DeviceError("Invalid trial policy")
@@ -56,6 +56,9 @@ def register(client,product,key,referral_code=None,*,automatic_trial=False,verif
         raise DeviceError('Invalid clean installation pilot')
     if type(repeat_clean_pilot) is not bool or (repeat_clean_pilot and (not clean_install_pilot or product != 'pro')):
         raise DeviceError('Invalid repeat pilot scope')
+    # Separate bounded synthetic customer admission from the legacy single-device pilot.
+    if type(customer_trial_preview) is not bool or (customer_trial_preview and (registration_hint is None or clean_install_pilot or registration_trial_preview or referral_code is not None)):
+        raise DeviceError("Invalid customer trial preview")
     ident=uuid.uuid4().hex
     mac="02:"+":".join(f"{b:02X}" for b in secrets.token_bytes(5))
     t=int(time.time())
@@ -97,6 +100,18 @@ def register(client,product,key,referral_code=None,*,automatic_trial=False,verif
                 if not used and old and old.get('app') == 'pro' and old.get('owner_id') is None and old.get('license_kind') == 'trial' and not old.get('blocked') and old.get('trial_started_at') == previous.get('started_at') and old.get('expires_at') == previous.get('expires_at') and (hint_record or {}).get('trial_started_at') == previous.get('started_at') and (hint_record or {}).get('trial_expires_at') == previous.get('expires_at'):
                     pilot_grant = True
                     previous_doc = old_doc
+        customer_guard = None
+        customer_count = 0
+        customer_grant = False
+        if customer_trial_preview:
+            marker = ref(client,"system","homologation_guard").get(transaction=tx).to_dict()
+            if marker != {"purpose":"iveplay-homologation","project":"iveplay","database":"(default)","synthetic_data_only":True}:
+                raise DeviceError("Synthetic pilot required")
+            customer_guard = ref(client,"system","customer_trial_preview_"+product+"_v1")
+            customer_count = (customer_guard.get(transaction=tx).to_dict() or {}).get("count",0)
+            if type(customer_count) is not int or not 0 <= customer_count <= 5:
+                raise DeviceError("Invalid customer trial budget")
+            customer_grant = not hint_seen and customer_count < 5
         trial_index = None
         if verified_device_subject is not None:
             trial_index = ref(client,"persistent_trial_index",digest("v1:"+product+":"+verified_device_subject))
@@ -115,11 +130,13 @@ def register(client,product,key,referral_code=None,*,automatic_trial=False,verif
             # Registration-only pilot: no installation may start a trial yet.
             # A repeated hint never grants access to another installation.
             record.update(trial_restricted=True, repeat_registration=hint_seen, registration_hint_index_id=hint_index.id)
-            if (registration_trial_preview and not hint_seen) or pilot_grant:
+            if (registration_trial_preview and not hint_seen) or pilot_grant or customer_grant:
                 record.update(trial_started_at=t, expires_at=t+3*86400, license_kind='trial')
         if automatic_trial:
             record.update(trial_started_at=t,expires_at=t+3*86400,license_kind="trial")
         tx.create(ref(client,"installations",ident),record)
+        if customer_grant:
+            tx.set(customer_guard,{"count":customer_count+1})
         if pilot_grant:
             tx.create(pilot_guard, {'installation_id':ident,'started_at':t,'expires_at':t+3*86400})
             if previous_doc is not None:
@@ -128,7 +145,7 @@ def register(client,product,key,referral_code=None,*,automatic_trial=False,verif
                 tx.update(hint_index, {'trial_started_at':t,'trial_expires_at':t+3*86400})
         if hint_index is not None and not hint_seen:
             hint_data = {'app':product}
-            if registration_trial_preview or pilot_grant:
+            if registration_trial_preview or pilot_grant or customer_grant:
                 hint_data.update(trial_started_at=t, trial_expires_at=t+3*86400)
             tx.create(hint_index,hint_data)
         if trial_index is not None:
