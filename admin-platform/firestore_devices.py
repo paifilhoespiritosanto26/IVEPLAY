@@ -440,6 +440,9 @@ def request_seller_recovery_preview(client, ident, key, seller_id):
             if existing.get("recovery_seller_id")!=seller_id:
                 raise DeviceError("Recovery already pending")
             return {"request_id":existing["request_ref"],"target_mac":row["mac"],"expires_at":existing["expires_at"]}
+        # Do not overwrite a live ordinary pairing credential with a recovery request.
+        if existing and existing.get("expires_at",0)>t:
+            raise DeviceError("Pairing already pending")
         tx.set(proof,{"code_hash":digest(request_id),"expires_at":t+600,"recovery_seller_id":seller_id,"recovery_preview":True,"request_ref":request_id,"target_mac":row["mac"],"app":row["app"]})
         tx.update(doc,{"recovery_pending":True})
         return {"request_id":request_id,"target_mac":row["mac"],"expires_at":t+600}
