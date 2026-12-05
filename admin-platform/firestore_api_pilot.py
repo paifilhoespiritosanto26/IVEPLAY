@@ -155,6 +155,15 @@ def create_app(client):
     @app.post("/api/device/<ident>/claim-code")
     def pairing(ident):
         return jsonify(devices.claim_code(client,ident,token()))
+    @app.get("/api/device/<ident>/recovery-identity")
+    def recovery_identity_preview(ident):
+        import os
+        if not os.environ.get("FIRESTORE_EMULATOR_HOST") or not client.project.startswith("demo-"):
+            return jsonify(error="Not found"),404
+        # Only the installation key transferred during approved recovery
+        # can retrieve the original identity.
+        return jsonify(devices.recovered_identity(client,ident,token()))
+
     @app.post("/api/device/<ident>/recovery-request-preview")
     def recovery_request_preview(ident):
         import os
