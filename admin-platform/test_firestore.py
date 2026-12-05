@@ -65,3 +65,32 @@ class FirestoreTests(unittest.TestCase):
         with self.assertRaises(ActivationError):
             activate_annual(self.c,"master","device","activate-000000004",timestamp=self.t)
         self.assertEqual(self.get("credit_wallets","master")["balance"],2)
+
+    def test_new_customer_trial_preview(self):
+        from firestore_devices import register, status
+        first=register(self.c,"original","a"*64,registration_hint="1"*64,registration_trial_preview=True)
+        second=register(self.c,"original","b"*64,registration_hint="2"*64,registration_trial_preview=True)
+        for device,key in [(first,"a"*64),(second,"b"*64)]:
+            state=status(self.c,device["id"],key)
+            self.assertTrue(state["active"])
+            self.assertTrue(state["trial_used"])
+            row=self.get("installations",device["id"])
+            self.assertEqual(row["expires_at"]-row["trial_started_at"],3*self.day)
+        repeat=register(self.c,"original","c"*64,registration_hint="1"*64,registration_trial_preview=True)
+        self.assertFalse(status(self.c,repeat["id"],"c"*64)["active"])
+        self.assertNotEqual(repeat["id"],first["id"])
+        self.assertEqual(register(self.c,"original","a"*64,registration_hint="1"*64,registration_trial_preview=True)["id"],first["id"])
+
+    def test_scoped_original_trial_records_hint(self):
+        from firestore_devices import register, scoped_original_trial_status, digest
+        self.put("system","homologation_guard",{"purpose":"iveplay-homologation","project":"iveplay","database":"(default)","synthetic_data_only":True})
+        key="d"*64
+        hint="3"*64
+        device=register(self.c,"original",key,registration_hint=hint)
+        state=scoped_original_trial_status(self.c,device["id"],key,device["mac"])
+        self.assertTrue(state["active"])
+        row=self.get("installations",device["id"])
+        index=self.get("registration_hint_index",digest("v1:original:"+hint))
+        self.assertEqual(index["trial_started_at"],row["trial_started_at"])
+        self.assertEqual(index["trial_expires_at"],row["expires_at"])
+        self.assertEqual(scoped_original_trial_status(self.c,device["id"],key,device["mac"])["expires_at"],state["expires_at"])
