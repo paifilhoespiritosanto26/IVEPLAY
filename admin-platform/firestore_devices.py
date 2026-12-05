@@ -286,10 +286,16 @@ def set_blocked(client,token,ident,blocked):
         return {"ok":True}
     return apply(client.transaction())
 
-def transfer_license(client,token,source_id,target_mac,code):
+def transfer_license(client,token,source_id,target_mac,code,*,seller_request_preview=False):
     """Move a license to a fresh, paired installation of the same application."""
     if not isinstance(source_id,str) or not re.fullmatch(r"[0-9a-f]{32}",source_id) or not isinstance(target_mac,str) or not re.fullmatch(r"02(?::[0-9A-Fa-f]{2}){5}",target_mac) or not isinstance(code,str) or not re.fullmatch(r"[A-Za-z0-9_-]{24}",code):
         raise DeviceError("Invalid transfer parameters")
+    if type(seller_request_preview) is not bool:
+        raise DeviceError('Invalid transfer mode')
+    if seller_request_preview:
+        import os
+        if not os.environ.get('FIRESTORE_EMULATOR_HOST') or not client.project.startswith('demo-'):
+            raise DeviceError('Transfer preview unavailable')
     t=int(time.time())
     @firestore.transactional
     def apply(tx):
@@ -308,11 +314,16 @@ def transfer_license(client,token,source_id,target_mac,code):
         target=target_doc.get(transaction=tx).to_dict()
         proof_doc=ref(client,"device_claim_codes",target_id)
         proof=proof_doc.get(transaction=tx).to_dict()
-        if not target or target.get("recovery_pending") is True or target.get("retired") or (proof and proof.get("recovery_preview") is True) or target["app"]!=source["app"] or target.get("owner_id") is not None or target.get("blocked") or target.get("trial_started_at") is not None or (target.get("expires_at") or 0)>t or not proof or proof["expires_at"]<=t or not hmac.compare_digest(proof["code_hash"],digest(code)):
+        if seller_request_preview:
+            if not proof or proof.get("recovery_preview") is not True or proof.get("recovery_seller_id") != actor_id or proof.get("target_mac") != target_mac.upper() or proof.get("app") != source["app"] or not target or target.get("recovery_pending") is not True:
+                raise DeviceError("Transfer request unavailable")
+        elif (target and target.get("recovery_pending") is True) or (proof and proof.get("recovery_preview") is True):
+            raise DeviceError("Target unavailable")
+        if not target or target.get("retired") or target["app"]!=source["app"] or target.get("owner_id") is not None or target.get("blocked") or target.get("trial_started_at") is not None or (target.get("expires_at") or 0)>t or not proof or proof["expires_at"]<=t or not hmac.compare_digest(proof["code_hash"],digest(code)):
             raise DeviceError("Target unavailable")
         expiry=source["expires_at"]
         tx.update(source_doc,{"expires_at":None,"blocked":True,"retired":True,"transferred_to":target_id,"transferred_expires_at":expiry,"trial_started_at":source.get("trial_started_at") or t,"recovery_secret_hash":firestore.DELETE_FIELD,"last_recovery_hash":firestore.DELETE_FIELD})
-        tx.update(target_doc,{"owner_id":actor_id,"expires_at":expiry,"trial_started_at":source.get("trial_started_at") or t,"license_kind":state(source,t)["license_kind"]})
+        tx.update(target_doc,{"owner_id":actor_id,"expires_at":expiry,"trial_started_at":source.get("trial_started_at") or t,"license_kind":state(source,t)["license_kind"],"recovery_pending":False,"transferred_from":source_id})
         tx.delete(proof_doc)
         tx.create(ref(client,"audit_events",uuid.uuid4().hex),{"actor_id":actor_id,"action":"client.license_transfer","target_id":target_id,"source_id":source_id,"created_at":t})
         return {"ok":True,"expires_at":expiry,"target_id":target_id}
