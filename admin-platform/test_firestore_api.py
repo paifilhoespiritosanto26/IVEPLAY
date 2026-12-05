@@ -620,3 +620,42 @@ class ApiTests(unittest.TestCase):
         self.assertEqual(self.call("GET","/api/credits",ot).json["balance"],1)
         self.assertNotEqual(self.call("POST",activate,st,{"request_id":uuid.uuid4().hex}).status_code,200)
         self.assertEqual(self.call("GET",path,key).json["expires_at"],first.json["expires_at"])
+
+
+    def test_seller_request_transfers_new_mac_without_manual_code(self):
+        seller,st=self.panel(self.chef,"request-transfer-seller","master_revenda")
+        _,ot=self.panel(self.chef,"request-transfer-other","master_revenda")
+        self.assertEqual(self.call("POST","/api/credits/transfer",self.chef,{"target_id":seller,"quantity":1,"request_id":uuid.uuid4().hex}).status_code,200)
+        old_key,new_key=secrets.token_hex(32),secrets.token_hex(32)
+        source=self.call("POST","/api/device/register",data={"app":"pro","device_key":old_key}).json
+        old_path="/api/device/"+source["id"]
+        proof=self.call("POST",old_path+"/claim-code",old_key).json["claim_code"]
+        self.assertEqual(self.call("POST","/api/clients/claim",st,{"app":"pro","mac":source["mac"],"claim_code":proof}).status_code,200)
+        paid=self.call("POST","/api/clients/"+source["id"]+"/activate",st,{"request_id":uuid.uuid4().hex})
+        self.assertEqual(paid.status_code,200)
+        target=self.call("POST","/api/device/register",data={"app":"pro","device_key":new_key}).json
+        target_path="/api/device/"+target["id"]
+        request_path=target_path+"/recovery-request-preview"
+        self.assertNotEqual(self.call("POST",request_path,old_key,{"seller_id":seller}).status_code,201)
+        self.assertEqual(self.call("POST",request_path,new_key,{"seller_id":seller}).status_code,201)
+        pending="/api/clients/recovery-requests-preview"
+        self.assertEqual(self.call("GET",pending,ot).json,[])
+        requests=self.call("GET",pending,st).json
+        self.assertEqual(len(requests),1)
+        self.assertEqual(requests[0]["target_mac"],target["mac"])
+        transfer="/api/clients/"+source["id"]+"/transfer-license-request-preview"
+        payload={"target_mac":target["mac"],"request_id":requests[0]["request_id"]}
+        self.assertNotEqual(self.call("POST",transfer,ot,payload).status_code,200)
+        self.assertNotEqual(self.call("POST",transfer,st,{**payload,"request_id":secrets.token_urlsafe(18)}).status_code,200)
+        self.assertFalse(self.call("GET",target_path,new_key).json["active"])
+        result=self.call("POST",transfer,st,payload)
+        self.assertEqual(result.status_code,200)
+        self.assertEqual(result.json["expires_at"],paid.json["expires_at"])
+        current=self.call("GET",target_path,new_key).json
+        self.assertTrue(current["active"])
+        self.assertEqual(current["mac"],target["mac"])
+        self.assertFalse(current["recovery_pending"])
+        self.assertFalse(self.call("GET",old_path,old_key).json["active"])
+        self.assertEqual(self.call("GET","/api/credits",st).json["balance"],0)
+        self.assertEqual(self.call("GET",pending,st).json,[])
+        self.assertNotEqual(self.call("POST",transfer,st,payload).status_code,200)
