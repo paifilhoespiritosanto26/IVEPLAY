@@ -296,7 +296,7 @@ def create_app(client):
             rows=[]
             for doc in docs:
                 d=doc.to_dict()
-                rows.append({"id":doc.id,**{k:d.get(k) for k in ("app","mac","owner_id","expires_at","blocked")}})
+                rows.append({"id":doc.id,**{k:d.get(k) for k in ("app","mac","owner_id","expires_at","blocked","retired","transferred_to","transferred_from")}})
                 if len(rows)>5000:
                     raise ValueError("Client scope exceeds pilot limit")
             return rows
@@ -320,6 +320,8 @@ def create_app(client):
             # Contact records are private to the current direct seller.
             if not device or device.get("owner_id")!=ident:
                 raise auth.AuthError("Forbidden")
+            if device.get("retired") and payload is not None:
+                raise ValueError("Retired installation cannot be edited")
             doc=auth.ref(client,"client_contacts",client_id)
             if payload is None:
                 row=doc.get(transaction=tx).to_dict() or {}
