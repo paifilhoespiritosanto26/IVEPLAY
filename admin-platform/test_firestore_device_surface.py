@@ -950,3 +950,34 @@ class SurfaceTests(unittest.TestCase):
                 for doc in col.list_documents():
                     doc.delete()
             db.close()
+
+
+    def test_first_registration_trial_preview_has_fixed_deadline(self):
+        from firestore_devices import register, status, trial, DeviceError
+        db = firestore.Client(project="demo-trialhint-"+uuid.uuid4().hex[:10])
+        try:
+            key = secrets.token_hex(32)
+            hint = secrets.token_hex(32)
+            with patch("firestore_devices.time.time", return_value=1700000000):
+                first = register(db,"pro",key,registration_hint=hint,registration_trial_preview=True)
+                state = status(db,first["id"],key)
+                self.assertTrue(state["active"])
+                self.assertEqual(state["expires_at"],1700000000+3*86400)
+            with patch("firestore_devices.time.time", return_value=1700003600):
+                self.assertEqual(register(db,"pro",key,registration_hint=hint,registration_trial_preview=True),first)
+                self.assertEqual(status(db,first["id"],key)["expires_at"],1700000000+3*86400)
+                new_key = secrets.token_hex(32)
+                second = register(db,"pro",new_key,registration_hint=hint,registration_trial_preview=True)
+                self.assertNotEqual(first["mac"],second["mac"])
+                self.assertFalse(status(db,second["id"],new_key)["active"])
+                with self.assertRaises(DeviceError):
+                    trial(db,second["id"],new_key)
+            with patch("firestore_devices.time.time", return_value=1700000000+3*86400):
+                self.assertFalse(status(db,first["id"],key)["active"])
+                with self.assertRaises(DeviceError):
+                    trial(db,first["id"],key)
+        finally:
+            for col in db.collections():
+                for doc in col.list_documents():
+                    doc.delete()
+            db.close()
