@@ -116,11 +116,11 @@ class IveLicenseClient(context: Context, private val base: String, private val p
         val payload = JSONObject().put("app",product).put("device_key",deviceKey())
         if (config.optBoolean("registration_only_enabled", false)) {
             if (!BuildConfig.DEBUG) throw LicenseUnavailableException()
-            val hint = persistentDeviceHint() ?: throw LicenseUnavailableException()
+            val hint = persistentDeviceHint() ?: throw EnrollmentDiagnosticException("IDENTIFICADOR_INDISPONIVEL")
             payload.put("device_hint", hint)
         }
         val token = if (config.optBoolean("app_check_registration_required", false)) {
-            val provider = enrollmentTokenProvider ?: throw LicenseUnavailableException()
+            val provider = enrollmentTokenProvider ?: throw EnrollmentDiagnosticException("PROVEDOR_INDISPONIVEL")
             val value = provider()
             if (value.length !in 1..4096 || !value.matches(Regex("[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+"))) throw LicenseUnavailableException()
             value
