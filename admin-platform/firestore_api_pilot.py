@@ -155,6 +155,18 @@ def create_app(client):
     @app.post("/api/device/<ident>/claim-code")
     def pairing(ident):
         return jsonify(devices.claim_code(client,ident,token()))
+    @app.post("/api/device/<ident>/recovery-request-preview")
+    def recovery_request_preview(ident):
+        import os
+        if not os.environ.get("FIRESTORE_EMULATOR_HOST") or not client.project.startswith("demo-"):
+            return jsonify(error="Not found"),404
+        d=body()
+        if set(d)!={"seller_id"}:
+            raise ValueError("Invalid recovery request")
+        # Device credential is verified by the domain function. This route
+        # only requests review; it never grants a license or starts a trial.
+        return jsonify(devices.request_seller_recovery_preview(client,ident,token(),d["seller_id"])),201
+
     @app.post("/api/clients/claim")
     def claim():
         d=body()
