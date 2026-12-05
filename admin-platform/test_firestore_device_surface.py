@@ -984,3 +984,30 @@ class SurfaceTests(unittest.TestCase):
                 for doc in col.list_documents():
                     doc.delete()
             db.close()
+
+
+    def test_scoped_pilot_trial_grants_only_once_to_authenticated_mac(self):
+        from firestore_devices import register, scoped_pilot_trial_status, DeviceError
+        db = firestore.Client(project="demo-scopedtrial-"+uuid.uuid4().hex[:10])
+        try:
+            key, other_key = secrets.token_hex(32), secrets.token_hex(32)
+            first = register(db,"pro",key,registration_hint=secrets.token_hex(32))
+            other = register(db,"pro",other_key,registration_hint=secrets.token_hex(32))
+            with self.assertRaises(DeviceError):
+                scoped_pilot_trial_status(db,first["id"],other_key,first["mac"])
+            self.assertFalse(scoped_pilot_trial_status(db,other["id"],other_key,first["mac"])["active"])
+            with patch("firestore_devices.time") as clock:
+                clock.time.return_value = 1700000000
+                granted = scoped_pilot_trial_status(db,first["id"],key,first["mac"])
+                self.assertTrue(granted["active"])
+                self.assertEqual(granted["expires_at"],1700000000+3*86400)
+                clock.time.return_value += 3600
+                self.assertEqual(scoped_pilot_trial_status(db,first["id"],key,first["mac"])["expires_at"],granted["expires_at"])
+                self.assertFalse(scoped_pilot_trial_status(db,other["id"],other_key,other["mac"])["active"])
+                clock.time.return_value = granted["expires_at"]
+                self.assertFalse(scoped_pilot_trial_status(db,first["id"],key,first["mac"])["active"])
+        finally:
+            for col in db.collections():
+                for doc in col.list_documents():
+                    doc.delete()
+            db.close()
