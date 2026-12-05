@@ -451,7 +451,12 @@ class ApiTests(unittest.TestCase):
         self.assertEqual(moved["owner_id"],master)
         self.assertEqual(moved["expires_at"],old["expires_at"])
         self.assertTrue(previous["blocked"])
+        self.assertTrue(previous["retired"])
+        self.assertEqual(previous["transferred_to"],target["id"])
+        self.assertEqual(previous["transferred_expires_at"],old["expires_at"])
         self.assertIsNone(previous["expires_at"])
+        self.assertNotEqual(self.call("PATCH","/api/clients/"+source["id"],mt,{"blocked":False}).status_code,200)
+        self.assertNotEqual(self.call("POST","/api/clients/"+source["id"]+"/activate",mt,{"request_id":uuid.uuid4().hex}).status_code,200)
         self.assertEqual(self.call("GET","/api/credits",mt).json["balance"],balance)
         self.assertEqual(self.call("POST",path,mt,data).status_code,400)
 
