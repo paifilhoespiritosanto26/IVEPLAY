@@ -1011,3 +1011,38 @@ class SurfaceTests(unittest.TestCase):
                 for doc in col.list_documents():
                     doc.delete()
             db.close()
+
+
+    def test_clean_install_pilot_automatically_grants_single_trial(self):
+        from firestore_devices import register, status, DeviceError
+        db = firestore.Client(project="demo-cleantrial-"+uuid.uuid4().hex[:10])
+        try:
+            hint = secrets.token_hex(32)
+            key = secrets.token_hex(32)
+            with self.assertRaises(DeviceError):
+                register(db,"pro",key,registration_hint=hint,clean_install_pilot=True)
+            db.collection("system").document("homologation_guard").set({"purpose":"iveplay-homologation","project":"iveplay","database":"(default)","synthetic_data_only":True})
+            old_key = secrets.token_hex(32)
+            old = register(db,"pro",old_key,registration_hint=hint)
+            self.assertFalse(status(db,old["id"],old_key)["active"])
+            with patch("firestore_devices.time") as clock:
+                clock.time.return_value = 1700000000
+                fresh = register(db,"pro",key,registration_hint=hint,clean_install_pilot=True)
+                self.assertNotEqual(old["mac"],fresh["mac"])
+                granted = status(db,fresh["id"],key)
+                self.assertTrue(granted["active"])
+                self.assertEqual(granted["expires_at"],1700000000+3*86400)
+                clock.time.return_value += 3600
+                self.assertEqual(register(db,"pro",key,registration_hint=hint,clean_install_pilot=True),fresh)
+                self.assertEqual(status(db,fresh["id"],key)["expires_at"],granted["expires_at"])
+                for next_hint in (hint,secrets.token_hex(32)):
+                    next_key=secrets.token_hex(32)
+                    next_device=register(db,"pro",next_key,registration_hint=next_hint,clean_install_pilot=True)
+                    self.assertFalse(status(db,next_device["id"],next_key)["active"])
+                clock.time.return_value = granted["expires_at"]
+                self.assertFalse(status(db,fresh["id"],key)["active"])
+        finally:
+            for col in db.collections():
+                for doc in col.list_documents():
+                    doc.delete()
+            db.close()
