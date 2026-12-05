@@ -46,7 +46,7 @@ def create_private_device_app(client):
     return _build_device_app(client, persistent=True, enrollment_hash=enrollment_hash, private=True, second_enrollment_hash=second_hash)
 
 
-def _build_device_app(client, *, persistent, enrollment_hash, private=False, recovery_installation_id=None, second_enrollment_hash=None, app_check_verifier=None, automatic_trial=False):
+def _build_device_app(client, *, persistent, enrollment_hash, private=False, recovery_installation_id=None, second_enrollment_hash=None, app_check_verifier=None, automatic_trial=False, registration_only=False):
     # Private scoped recovery requires persistent quota; real startup remains gated.
     if recovery_installation_id is not None:
         import re
@@ -63,8 +63,10 @@ def _build_device_app(client, *, persistent, enrollment_hash, private=False, rec
         second_enrollment_hash = validate_enrollment_hash(second_enrollment_hash)
         if not private or not persistent or enrollment_hash is None or second_enrollment_hash == enrollment_hash:
             raise RuntimeError("Second test identity requires restricted private enrollment")
-    # This opt-in preview is deliberately limited to the disposable emulator.
-    if app_check_verifier is not None and (private or enrollment_hash is not None or recovery_installation_id is not None or not os.environ.get("FIRESTORE_EMULATOR_HOST") or not client.project.startswith("demo-") or not callable(app_check_verifier)):
+    if type(registration_only) is not bool or (registration_only and (not private or not persistent or enrollment_hash is not None or recovery_installation_id is not None or not callable(app_check_verifier) or automatic_trial)):
+        raise RuntimeError("Invalid registration-only pilot")
+    # This opt-in preview is deliberately limited to the disposable emulator unless explicitly gated.
+    if app_check_verifier is not None and not registration_only and (private or enrollment_hash is not None or recovery_installation_id is not None or not os.environ.get("FIRESTORE_EMULATOR_HOST") or not client.project.startswith("demo-") or not callable(app_check_verifier)):
         raise RuntimeError("App Check enrollment preview requires an isolated emulator")
     if type(automatic_trial) is not bool or (automatic_trial and (private or app_check_verifier is None or not os.environ.get("FIRESTORE_EMULATOR_HOST") or not client.project.startswith("demo-"))):
         raise RuntimeError("Automatic trial preview requires isolated verified enrollment")
@@ -81,6 +83,8 @@ def _build_device_app(client, *, persistent, enrollment_hash, private=False, rec
                 return jsonify(error="Invalid operation"), 400
             if not scoped_request_shape("status" if request.endpoint == "private_identity" else request.endpoint, request.get_json(silent=True) if request.endpoint in ("register", "redeem_recovery") else None, request.headers.get("Authorization", "")):
                 return jsonify(error="Invalid operation"), 400
+        if registration_only and request.endpoint in ("trial", "claim_code", "recovery_identity", "issue_recovery", "redeem_recovery"):
+            return jsonify(error="Activation requires seller authorization"), 403
         if cost is not None and enrollment_hash is not None:
             if request.endpoint == "register":
                 authorized = enrolled_registration(request.get_json(silent=True), enrollment_hash) or (second_enrollment_hash is not None and enrolled_registration(request.get_json(silent=True), second_enrollment_hash))
@@ -191,7 +195,7 @@ def _build_device_app(client, *, persistent, enrollment_hash, private=False, rec
 
     # Private scoped routes are exercised only through the emulator preview.
     # The real private startup gate remains closed.
-    if enrollment_hash is None and (not private or recovery_installation_id is not None):
+    if not registration_only and enrollment_hash is None and (not private or recovery_installation_id is not None):
         @app.post("/api/device/<ident>/recovery-code")
         def issue_recovery(ident):
             secret = key()
@@ -263,7 +267,7 @@ p{line-height:1.6}small,footer{color:#c7bbb0}footer{text-align:center;padding:18
         # Explicit opt-in, fixed HTTPS preview only; never advertise a payment URL.
         preview_enabled = private and os.environ.get("IVEPLAY_PRIVATE_PORTAL_PREVIEW_ENABLED") == "yes"
         portal_url = "https://iveplay-activation-homologacao.onrender.com/activation-preview" if preview_enabled else ""
-        return jsonify(portal_url=portal_url, automatic_app_trial_enabled=automatic_trial, app_check_probe_enabled=private and "app_check_probe" in app.view_functions, app_check_registration_required=app_check_verifier is not None, restricted_enrollment_enabled=private and enrollment_hash is not None, automatic_registration_enabled=not private and enrollment_hash is None and recovery_installation_id is None, private_identity_enabled=private and recovery_installation_id is not None, customer_recovery_enabled=enrollment_hash is None and (not private or recovery_installation_id is not None))
+        return jsonify(portal_url=portal_url, automatic_app_trial_enabled=automatic_trial, app_check_probe_enabled=private and "app_check_probe" in app.view_functions, app_check_registration_required=app_check_verifier is not None, restricted_enrollment_enabled=private and enrollment_hash is not None, automatic_registration_enabled=registration_only or (not private and enrollment_hash is None and recovery_installation_id is None), registration_only_enabled=registration_only, private_identity_enabled=private and recovery_installation_id is not None, customer_recovery_enabled=not registration_only and enrollment_hash is None and (not private or recovery_installation_id is not None))
 
     return app
 
