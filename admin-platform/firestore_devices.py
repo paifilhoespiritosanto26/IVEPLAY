@@ -169,6 +169,27 @@ def status(client,ident,key):
         return state(row,int(time.time()))
     return apply(client.transaction())
 
+def scoped_pilot_trial_status(client, ident, key, allowed_mac):
+    """One explicitly approved synthetic installation; never a public trial grant."""
+    if not isinstance(allowed_mac, str) or not re.fullmatch(r"02(?::[0-9A-F]{2}){5}", allowed_mac):
+        raise DeviceError("Invalid pilot trial scope")
+    t = int(time.time())
+    @firestore.transactional
+    def apply(tx):
+        doc, row = authenticated_device(client, tx, ident, key)
+        if row.get("app") != "pro" or row.get("mac") != allowed_mac:
+            return state(row, t)
+        if row.get("blocked") or row.get("retired") or row.get("recovery_pending") or row.get("owner_id") is not None or row.get("trial_started_at") is not None or row.get("expires_at") is not None:
+            return state(row, t)
+        guard = ref(client, "system", "scoped_pro_trial_grant_v1")
+        if guard.get(transaction=tx).exists:
+            return state(row, t)
+        update = {"trial_started_at":t, "expires_at":t+3*86400, "license_kind":"trial"}
+        tx.create(guard, {"installation_id":ident, "started_at":t, "expires_at":update["expires_at"]})
+        tx.update(doc, update)
+        return state({**row, **update}, t)
+    return apply(client.transaction())
+
 def trial(client,ident,key):
     t=int(time.time())
     @firestore.transactional
