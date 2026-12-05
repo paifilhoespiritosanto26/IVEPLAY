@@ -958,12 +958,14 @@ class SurfaceTests(unittest.TestCase):
         try:
             key = secrets.token_hex(32)
             hint = secrets.token_hex(32)
-            with patch("firestore_devices.time.time", return_value=1700000000):
+            with patch("firestore_devices.time") as clock:
+                clock.time.return_value = 1700000000
                 first = register(db,"pro",key,registration_hint=hint,registration_trial_preview=True)
                 state = status(db,first["id"],key)
                 self.assertTrue(state["active"])
                 self.assertEqual(state["expires_at"],1700000000+3*86400)
-            with patch("firestore_devices.time.time", return_value=1700003600):
+            with patch("firestore_devices.time") as clock:
+                clock.time.return_value = 1700003600
                 self.assertEqual(register(db,"pro",key,registration_hint=hint,registration_trial_preview=True),first)
                 self.assertEqual(status(db,first["id"],key)["expires_at"],1700000000+3*86400)
                 new_key = secrets.token_hex(32)
@@ -972,7 +974,8 @@ class SurfaceTests(unittest.TestCase):
                 self.assertFalse(status(db,second["id"],new_key)["active"])
                 with self.assertRaises(DeviceError):
                     trial(db,second["id"],new_key)
-            with patch("firestore_devices.time.time", return_value=1700000000+3*86400):
+            with patch("firestore_devices.time") as clock:
+                clock.time.return_value = 1700000000+3*86400
                 self.assertFalse(status(db,first["id"],key)["active"])
                 with self.assertRaises(DeviceError):
                     trial(db,first["id"],key)
