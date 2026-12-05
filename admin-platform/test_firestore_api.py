@@ -196,6 +196,54 @@ class ApiTests(unittest.TestCase):
         self.assertEqual(state.json["expires_at"],first.json["expires_at"])
         self.assertNotEqual(self.call("POST",path,st,payload).status_code,200)
 
+    def test_paid_seller_reactivation_months(self):
+        import calendar
+        from datetime import datetime, timezone
+        from unittest.mock import patch
+        seller, st = self.panel(self.chef,"term-seller","master_revenda")
+        _, other = self.panel(self.chef,"term-other","master_revenda")
+        for months in (1,6,12):
+            with self.subTest(months=months):
+                old_key,new_key=[secrets.token_hex(32) for _ in range(2)]
+                source=self.call("POST","/api/device/register",data={"app":"pro","device_key":old_key}).json
+                source_path="/api/device/"+source["id"]
+                proof=self.call("POST",source_path+"/claim-code",old_key).json["claim_code"]
+                self.assertEqual(self.call("POST","/api/clients/claim",st,{"app":"pro","mac":source["mac"],"claim_code":proof}).status_code,200)
+                doc=self.db.collection("installations").document(source["id"])
+                now=int(__import__("time").time())
+                # Seed paid history in disposable emulator; recovery must not debit credits.
+                previous=now+45*86400 if months==1 else now-86400
+                doc.update({"license_kind":"paid","expires_at":previous,"trial_started_at":now-100*86400})
+                target=self.call("POST","/api/device/register",data={"app":"pro","device_key":new_key}).json
+                target_path="/api/device/"+target["id"]
+                code=self.call("POST",target_path+"/claim-code",new_key).json["claim_code"]
+                path="/api/clients/"+source["id"]+"/recover-installation"
+                payload={"target_mac":target["mac"],"claim_code":code,"reactivation_months":months}
+                before=doc.get().to_dict()
+                balance=self.call("GET","/api/credits",st).json["balance"]
+                for invalid in (0,13,-1,True,"6",None,1.5):
+                    self.assertGreaterEqual(self.call("POST",path,st,{**payload,"reactivation_months":invalid}).status_code,400)
+                for unauthorized in (None,other,self.chef):
+                    self.assertEqual(self.call("POST",path,unauthorized,payload).status_code,403)
+                self.assertEqual(doc.get().to_dict(),before)
+                with patch("firestore_devices.time.time",return_value=now):
+                    result=self.call("POST",path,st,payload)
+                self.assertEqual(result.status_code,200,msg=str(result.json))
+                dt=datetime.fromtimestamp(now,timezone.utc)
+                index=dt.month-1+months
+                year,month=dt.year+index//12,index%12+1
+                expected=max(previous,int(dt.replace(year=year,month=month,day=min(dt.day,calendar.monthrange(year,month)[1])).timestamp()))
+                self.assertEqual(result.json["mac"],source["mac"])
+                self.assertEqual(result.json["expires_at"],expected)
+                self.assertEqual(self.call("GET","/api/credits",st).json["balance"],balance)
+                self.assertNotEqual(self.call("GET",source_path,old_key).status_code,200)
+                state=self.call("GET",source_path,new_key)
+                self.assertEqual(state.status_code,200)
+                self.assertEqual(state.json["expires_at"],expected)
+                self.assertEqual(doc.get().to_dict()["owner_id"],seller)
+                self.assertEqual(doc.get().to_dict()["trial_started_at"],before["trial_started_at"])
+                self.assertNotEqual(self.call("POST",path,st,payload).status_code,200)
+
     def test_financial_and_device_flow(self):
         master,mt=self.panel(self.chef,"master","master_revenda")
         other,ot=self.panel(self.chef,"other","master_revenda")
