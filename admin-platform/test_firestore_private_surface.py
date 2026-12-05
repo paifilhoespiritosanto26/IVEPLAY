@@ -115,3 +115,22 @@ class PrivateSurfaceTests(unittest.TestCase):
             self.assertEqual(http.post("/api/device/register",json=payload,headers={"X-Firebase-AppCheck":"original-token"}).status_code,201)
             register.assert_called_once_with(db,"original","b"*64,registration_hint="c"*64,clean_install_pilot=True)
             self.assertEqual(http.post("/api/login",json={}).status_code,404)
+
+    def test_customer_preview_is_original_only(self):
+        from firestore_device_surface import _build_device_app
+        db=Mock()
+        pro=Mock(side_effect=lambda token: token=="pro-token")
+        original=Mock(side_effect=lambda token: token=="original-token")
+        with patch("firestore_device_surface.PersistentPilotBudget"), patch("firestore_device_surface.reserve",return_value=(True,0)), patch("firestore_device_surface.devices.register",return_value={"mac":"02:12:34:56:78:90"}) as register:
+            http=_build_device_app(db,persistent=True,enrollment_hash=None,private=True,app_check_verifier=pro,extra_app_verifiers={"original":original},registration_only=True,clean_install_pilot=True,repeat_clean_pilot=True,customer_trial_preview=True).test_client()
+            payload={"app":"original","device_key":"b"*64,"device_hint":"c"*64}
+            self.assertEqual(http.post("/api/device/register",json=payload,headers={"X-Firebase-AppCheck":"pro-token"}).status_code,403)
+            register.assert_not_called()
+            self.assertEqual(http.post("/api/device/register",json=payload,headers={"X-Firebase-AppCheck":"original-token"}).status_code,201)
+            register.assert_called_once_with(db,"original","b"*64,registration_hint="c"*64,customer_trial_preview=True)
+            register.reset_mock()
+            self.assertEqual(http.post("/api/device/register",json={**payload,"app":"pro"},headers={"X-Firebase-AppCheck":"pro-token"}).status_code,201)
+            register.assert_called_once_with(db,"pro","b"*64,registration_hint="c"*64,clean_install_pilot=True,repeat_clean_pilot=True)
+            self.assertEqual(http.post("/api/login",json={}).status_code,404)
+        with self.assertRaises(RuntimeError):
+            _build_device_app(db,persistent=True,enrollment_hash=None,private=True,app_check_verifier=pro,registration_only=True,customer_trial_preview=True)
