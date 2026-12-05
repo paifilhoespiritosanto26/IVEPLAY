@@ -50,11 +50,11 @@ def register(client,product,key,referral_code=None,*,automatic_trial=False,verif
     if type(registration_trial_preview) is not bool or (registration_trial_preview and (registration_hint is None or not client.project.startswith('demo-') or not __import__('os').environ.get('FIRESTORE_EMULATOR_HOST'))):
         raise DeviceError('Registration trial preview requires emulator')
     # Untrusted correlation hint: trial restriction only, never authentication.
-    if registration_hint is not None and (product != 'pro' or automatic_trial or verified_device_subject is not None or not isinstance(registration_hint,str) or not re.fullmatch(r'[0-9a-f]{64}',registration_hint)):
+    if registration_hint is not None and (automatic_trial or verified_device_subject is not None or not isinstance(registration_hint,str) or not re.fullmatch(r'[0-9a-f]{64}',registration_hint)):
         raise DeviceError('Invalid registration hint')
-    if type(clean_install_pilot) is not bool or (clean_install_pilot and (registration_hint is None or registration_trial_preview or referral_code is not None or product != 'pro')):
+    if type(clean_install_pilot) is not bool or (clean_install_pilot and (registration_hint is None or registration_trial_preview or referral_code is not None)):
         raise DeviceError('Invalid clean installation pilot')
-    if type(repeat_clean_pilot) is not bool or (repeat_clean_pilot and not clean_install_pilot):
+    if type(repeat_clean_pilot) is not bool or (repeat_clean_pilot and (not clean_install_pilot or product != 'pro')):
         raise DeviceError('Invalid repeat pilot scope')
     ident=uuid.uuid4().hex
     mac="02:"+":".join(f"{b:02X}" for b in secrets.token_bytes(5))
@@ -85,9 +85,9 @@ def register(client,product,key,referral_code=None,*,automatic_trial=False,verif
             marker = ref(client,'system','homologation_guard').get(transaction=tx).to_dict()
             if marker != {'purpose':'iveplay-homologation','project':'iveplay','database':'(default)','synthetic_data_only':True}:
                 raise DeviceError('Synthetic pilot required')
-            pilot_guard = ref(client,'system','clean_install_pro_trial_v1')
+            pilot_guard = ref(client,'system','clean_install_'+product+'_trial_v1')
             previous = pilot_guard.get(transaction=tx).to_dict()
-            scoped = ref(client,'system','scoped_pro_trial_grant_v1').get(transaction=tx).exists
+            scoped = ref(client,'system','scoped_pro_trial_grant_v1').get(transaction=tx).exists if product == 'pro' else False
             pilot_grant = not previous and not scoped and not (hint_record or {}).get('trial_started_at') and not repeat_clean_pilot
             if repeat_clean_pilot and previous and not scoped:
                 pilot_guard = ref(client,'system','clean_install_pro_trial_v2')
