@@ -211,9 +211,12 @@ class IveActivationController(
             var enrollmentDenied = false
             var message = "Não foi possível verificar a ativação. Consulte novamente."
             try {
+                // Reuse configuration only during this refresh, never across license checks.
+                var refreshConfig: org.json.JSONObject? = null
+                fun configForRefresh(): org.json.JSONObject = refreshConfig ?: client.portalConfig().also { refreshConfig = it }
                 // Only a server explicitly allowing new enrollment may bypass recovery-first mode.
-                if (!trial && !client.hasLocalIdentity() && client.recoveryAvailable() &&
-                    !client.portalConfig().optBoolean("automatic_registration_enabled", false) && !client.resolvePrivatePilotIdentity()) {
+                if (!trial && !client.hasLocalIdentity() && configForRefresh().optBoolean("customer_recovery_enabled", false) &&
+                    !configForRefresh().optBoolean("automatic_registration_enabled", false) && !client.resolvePrivatePilotIdentity()) {
                     activity.runOnUiThread {
                         if (closed || activity.isFinishing || activity.isDestroyed) return@runOnUiThread
                         busy = false
@@ -230,7 +233,7 @@ class IveActivationController(
                 // Existing eligible installations can start their trial automatically,
                 // but only after the server verifies identity and advertises this policy.
                 if (!trial && !state.optBoolean("recovery_pending", false) && !state.getBoolean("blocked") && !state.getBoolean("active") &&
-                    state.getBoolean("trial_available") && client.portalConfig().optBoolean("automatic_app_trial_enabled", false)) {
+                    state.getBoolean("trial_available") && configForRefresh().optBoolean("automatic_app_trial_enabled", false)) {
                     state = client.startTrial()
                 }
                 foundMac = state.getString("mac").takeIf { it.matches(Regex("02(?::[0-9A-F]{2}){5}")) }
@@ -261,14 +264,16 @@ class IveActivationController(
                 }
                 // An authorized entry must not wait on optional commercial information.
                 if (!blocked && !recoveryPending && !(allowed && entryRequested)) try {
+                    if (!configForRefresh().optBoolean("registration_only_enabled", false)) {
                     val offer = client.streamingOffer()
                     if (offer.optBoolean("enabled",false) && offer.optInt("duration_days",0)==30) {
                         priceCents = offer.optInt("monthly_price_cents",0).takeIf { it in 1..10000000 }
                         listTrialState = offer.optJSONObject("trial")?.optString("state")
                     }
+                    }
                 } catch (_: Exception) { /* Hide unverified commercial information. */ }
                 if (!(allowed && entryRequested)) try {
-                    val config = client.portalConfig()
+                    val config = configForRefresh()
                     if (BuildConfig.DEBUG && !trial && !blocked && foundMac != null &&
                         !appCheckProbeAttempted && config.optBoolean("app_check_probe_enabled", false)) {
                         appCheckProbeAttempted = true
