@@ -3,10 +3,17 @@ package com.ive.play
 import android.content.Context
 import android.graphics.Color
 import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Paint
+import android.graphics.Path
+import android.graphics.drawable.BitmapDrawable
 import android.widget.ImageView
 import com.google.zxing.BarcodeFormat
 import com.google.zxing.qrcode.QRCodeWriter
 import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.StateListDrawable
+import android.graphics.drawable.LayerDrawable
+import android.view.Gravity
 import android.view.View
 import android.widget.Button
 import android.widget.LinearLayout
@@ -15,7 +22,8 @@ import java.net.URI
 
 /** Presentation only. Host must dispatch network actions on a worker and enforce license state. */
 class IveActivationPanel(context: Context, private val accent: Int,
-    onRefresh: () -> Unit, onTrial: () -> Unit, onPair: () -> Unit, onPortal: (String) -> Unit
+    onRefresh: () -> Unit, onTrial: () -> Unit, onPair: () -> Unit, private val onPortal: (String) -> Unit,
+    onRecovery: () -> Unit = {}, onSaveRecovery: () -> Unit = {}
 ) : LinearLayout(context) {
     private fun dp(n: Int) = (n * resources.displayMetrics.density).toInt()
     private fun label(value: String, size: Float) = TextView(context).apply {
@@ -24,9 +32,92 @@ class IveActivationPanel(context: Context, private val accent: Int,
     private fun surface() = GradientDrawable().apply {
         setColor(Color.rgb(12,18,16)); cornerRadius=dp(14).toFloat(); setStroke(dp(2),accent)
     }
+    private fun shade(color: Int, factor: Float) = Color.rgb((Color.red(color)*factor).toInt(),(Color.green(color)*factor).toInt(),(Color.blue(color)*factor).toInt())
+    private fun luminous(focused: Boolean): android.graphics.drawable.Drawable {
+        val neon = accent
+        fun glow(alpha: Int, stroke: Int, radius: Int) = GradientDrawable().apply {
+            setColor(Color.TRANSPARENT); cornerRadius=dp(radius).toFloat()
+            setStroke(dp(stroke), (neon and 0x00ffffff) or (alpha shl 24))
+        }
+        val inner = GradientDrawable(GradientDrawable.Orientation.TL_BR,
+            intArrayOf(shade(accent,0.42f),shade(accent,0.17f),Color.rgb(3,6,6),shade(accent,0.20f))).apply {
+            cornerRadius=dp(12).toFloat()
+            setStroke(dp(if (focused) 3 else 2), if(focused) Color.WHITE else neon)
+        }
+        val reflection = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
+            intArrayOf(0x55ffffff,0x10ffffff,0x00000000,0x00000000)).apply {
+            cornerRadius=dp(11).toFloat()
+        }
+        return LayerDrawable(arrayOf(glow(38,7,18),glow(105,5,16),glow(220,3,14),inner,reflection)).apply {
+            setLayerInset(1,dp(2),dp(2),dp(2),dp(2))
+            setLayerInset(2,dp(4),dp(4),dp(4),dp(4))
+            setLayerInset(3,dp(6),dp(6),dp(6),dp(6))
+            setLayerInset(4,dp(9),dp(9),dp(9),dp(9))
+        }
+    }
+    private fun tileBackground() = StateListDrawable().apply {
+        addState(intArrayOf(android.R.attr.state_focused),luminous(true))
+        addState(intArrayOf(android.R.attr.state_pressed),luminous(true))
+        addState(intArrayOf(),luminous(false))
+    }
+    private fun tileIcon(kind: String): BitmapDrawable {
+        val size = dp(34)
+        val bitmap = Bitmap.createBitmap(size,size,Bitmap.Config.ARGB_8888)
+        val c = Canvas(bitmap)
+        c.scale(size/48f,size/48f)
+        val p = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color=accent; style=Paint.Style.STROKE
+            strokeWidth=3f; strokeCap=Paint.Cap.ROUND; strokeJoin=Paint.Join.ROUND
+        }
+        fun line(x:Float,y:Float,x2:Float,y2:Float) = c.drawLine(x,y,x2,y2,p)
+        when(kind) {
+            "subscription" -> {
+                c.drawRoundRect(5f,10f,43f,38f,5f,5f,p)
+                line(6f,19f,42f,19f); line(11f,30f,20f,30f)
+                line(33f,25f,33f,35f); line(28f,30f,38f,30f)
+            }
+            "channels" -> {
+                c.drawRoundRect(5f,7f,43f,34f,4f,4f,p)
+                line(24f,34f,24f,41f); line(15f,41f,33f,41f)
+                c.drawPath(Path().apply { moveTo(19f,14f); lineTo(31f,21f); lineTo(19f,28f); close() },p)
+            }
+            "list" -> {
+                c.drawRoundRect(6f,5f,34f,43f,4f,4f,p)
+                line(12f,14f,27f,14f); line(12f,22f,27f,22f); line(12f,30f,21f,30f)
+                p.style=Paint.Style.FILL; p.color=shade(accent,0.10f); c.drawCircle(36f,34f,11f,p)
+                p.style=Paint.Style.STROKE; p.color=accent; c.drawCircle(36f,34f,10f,p)
+                line(30f,34f,42f,34f); line(36f,28f,36f,40f)
+            }
+            else -> {
+                p.style=Paint.Style.FILL; p.color=Color.rgb(37,211,102)
+                c.drawPath(Path().apply { moveTo(8f,32f); lineTo(4f,44f); lineTo(17f,40f); close() },p)
+                c.drawCircle(25f,23f,19f,p)
+                p.color=Color.WHITE
+                c.drawPath(Path().apply {
+                    moveTo(15f,12f); cubicTo(10f,16f,16f,29f,28f,34f)
+                    cubicTo(34f,37f,38f,32f,36f,29f); lineTo(29f,25f); lineTo(26f,29f)
+                    cubicTo(21f,27f,18f,23f,18f,20f); lineTo(22f,17f); lineTo(18f,11f); close()
+                },p)
+            }
+        }
+        return BitmapDrawable(resources,bitmap).apply { setBounds(0,0,size,size) }
+    }
+    private fun square(value: String, symbol: String, callback: () -> Unit): Button {
+        return action(value,callback).apply {
+            text = value
+            textSize=14f
+            gravity=Gravity.CENTER
+            minHeight=dp(78)
+            background=tileBackground()
+            backgroundTintList=null
+            setCompoundDrawables(null,tileIcon(symbol),null,null)
+            compoundDrawablePadding=dp(2)
+            contentDescription=value
+        }
+    }
     private fun action(value: String, callback: () -> Unit) = Button(context).apply {
         text = value; isAllCaps = false; isFocusable = true; setTextColor(Color.WHITE)
-        background=surface(); minHeight=dp(44); setPadding(dp(8),dp(6),dp(8),dp(6))
+        background=surface(); minHeight=dp(36); setPadding(dp(8),dp(6),dp(8),dp(6))
         setOnClickListener { callback() }
     }
     private val macLabel = label("MAC: aguardando identificação", 14f)
@@ -58,16 +149,45 @@ class IveActivationPanel(context: Context, private val accent: Int,
         }
     }
     private val portalButton = action("Acessar") { portalUrl?.let(onPortal) }
-    private val trialButton = action("Teste gratuito por 3 dias", onTrial)
+    private var trialAlreadyUsed = false
+    private val trialButton = action("Teste gratuito por 3 dias") {
+        if (trialAlreadyUsed) showTrialEnded()
+        else onTrial()
+    }
+    fun showTrialEnded() = showExpiration(true, false)
+    fun showLicenseEnded(paid: Boolean) = showExpiration(false, paid)
+    private fun showExpiration(trial: Boolean, paid: Boolean) {
+        val dialog = android.app.AlertDialog.Builder(context)
+            .setTitle(if (trial) "Teste do aplicativo encerrado" else "Licença do aplicativo encerrada")
+            .setMessage((if (trial) "Seu período gratuito de 3 dias do aplicativo terminou." else if (paid) "A validade da sua assinatura do aplicativo terminou." else "A licença do aplicativo não está mais ativa.") + "\n\nIsso não significa que sua lista de canais esteja vencida ou com problemas.\n\n" + (if (paid) "Renove a licença do aplicativo para continuar utilizando sua lista normalmente." else "Ative a licença do aplicativo para continuar utilizando sua lista normalmente."))
+            .setPositiveButton(if (paid) "Renovar aplicativo" else "Ativar aplicativo") { _, _ ->
+                val url = portalUrl
+                if (url != null) onPortal(url)
+                else android.widget.Toast.makeText(context,"Portal de ativação ainda indisponível. Procure seu revendedor.",android.widget.Toast.LENGTH_LONG).show()
+            }
+            .setNegativeButton("Voltar",null)
+            .create()
+        dialog.setOnShowListener {
+            dialog.getButton(android.app.AlertDialog.BUTTON_POSITIVE).setTextColor(accent)
+            dialog.getButton(android.app.AlertDialog.BUTTON_NEGATIVE).setTextColor(accent)
+        }
+        dialog.show()
+    }
+    private val recoverButton = action("Recuperar minha licença", onRecovery).apply { visibility = View.GONE }
+    private val saveRecoveryButton = action("Gerar código de recuperação", onSaveRecovery).apply { visibility = View.GONE }
     private val refreshButton = action("Consultar ativação", onRefresh)
-    private val pairButton = action("Gerar código de vinculação", onPair).apply { isEnabled=false }
-    fun enablePairing(enabled: Boolean) { pairButton.isEnabled = enabled }
+    private val pairButton = action("Gerar código de vinculação", onPair).apply { isEnabled=false; visibility=View.GONE }
+    fun enablePairing(enabled: Boolean) { pairButton.isEnabled = false; pairButton.visibility = View.GONE }
+    fun enableRecovery(available: Boolean, canIssue: Boolean) {
+        recoverButton.visibility = View.GONE
+        saveRecoveryButton.visibility = View.GONE
+    }
     private val listOffer = LinearLayout(context).apply {
         orientation = VERTICAL
         visibility = View.GONE
     }
-    private val subscribeButton = action("CRIAR ASSINATURA") {}.apply { isEnabled=false; alpha=0.55f }
-    private val channelTrialButton = action("TESTAR LISTA DE CANAIS") {}.apply { isEnabled=false; alpha=0.55f }
+    private val subscribeButton = square("Criar assinatura", "subscription") {}.apply { isEnabled=false; alpha=0.88f }
+    private val channelTrialButton = square("Teste de canais", "channels") {}.apply { isEnabled=false; alpha=0.88f }
     private val listPrice = label("", 14f)
     private val listAvailability = label("", 12f)
     // No purchase or trial action until the corresponding backend is implemented.
@@ -90,11 +210,19 @@ class IveActivationPanel(context: Context, private val accent: Int,
     private val right = LinearLayout(context).apply {
         orientation=VERTICAL; background=surface(); setPadding(dp(10),dp(10),dp(10),dp(10))
     }
+    private val gridTop = LinearLayout(context).apply { orientation=HORIZONTAL }
+    private val gridBottom = LinearLayout(context).apply { orientation=HORIZONTAL }
+    private val supportButton = square("Suporte WhatsApp","whatsapp") {}.apply { isEnabled=false; alpha=0.88f }
+    private fun gridCell(row: LinearLayout, child: View) {
+        row.addView(child, LayoutParams(0,dp(96),1f).apply { setMargins(dp(3),dp(3),dp(3),dp(3)) })
+    }
     private fun tile(parent: LinearLayout, child: View) {
-        parent.addView(child, LayoutParams(-1,-2).apply { bottomMargin=dp(8) })
+        parent.addView(child, LayoutParams(-1,-2).apply { bottomMargin=dp(3) })
     }
     fun addEntryAction(title: String, callback: () -> Unit) {
-        tile(right, action(title,callback))
+        if (gridBottom.childCount != 0) return
+        gridCell(gridBottom, square("Adicionar lista", "list", callback))
+        if (supportButton.parent == null) gridCell(gridBottom,supportButton)
     }
     init {
         orientation = HORIZONTAL
@@ -109,7 +237,7 @@ class IveActivationPanel(context: Context, private val accent: Int,
         tile(left,label("Identificação do cliente",13f))
         tile(left,macLabel)
         val qrRow=LinearLayout(context).apply { orientation=HORIZONTAL; gravity=android.view.Gravity.CENTER_VERTICAL }
-        qrRow.addView(qrView, LayoutParams(dp(96),dp(96)))
+        qrRow.addView(qrView, LayoutParams(dp(64),dp(64)))
         qrRow.addView(label("Escaneie o QR Code para ativar",12f), LayoutParams(0,-2,1f).apply { leftMargin=dp(8) })
         tile(left,qrRow)
         tile(left,label("Portal de ativação",13f))
@@ -119,20 +247,46 @@ class IveActivationPanel(context: Context, private val accent: Int,
         tile(left,portalButton)
         tile(left,trialButton)
         tile(left,stateLabel)
-        tile(left,refreshButton)
-        tile(right,pairButton)
-        listOffer.addView(label("Lista de canais",15f).apply { setTextColor(accent) })
-        listOffer.addView(subscribeButton)
-        listOffer.addView(channelTrialButton)
+        saveRecoveryButton.isEnabled = false
+        gridCell(gridTop,subscribeButton)
+        gridCell(gridTop,channelTrialButton)
+        tile(right,gridTop)
+        tile(right,gridBottom)
+        tile(right,refreshButton)
+        // Approved recovery notice; keep the existing entry grid unchanged.
+        val recoveryNotice = LinearLayout(context).apply {
+            orientation=HORIZONTAL
+            gravity=Gravity.CENTER_VERTICAL
+            background=surface()
+            setPadding(dp(8),dp(6),dp(8),dp(6))
+        }
+        val recoveryIcon = label("↻",30f).apply { setTextColor(accent); gravity=Gravity.CENTER }
+        recoveryNotice.addView(recoveryIcon,LayoutParams(dp(36),-2))
+        val recoveryText = LinearLayout(context).apply { orientation=VERTICAL }
+        recoveryText.addView(label("Já possui uma ativação?",14f).apply {
+            setTextColor(accent)
+            setTypeface(typeface,android.graphics.Typeface.BOLD)
+        })
+        recoveryText.addView(label("Se você reinstalou o aplicativo e já possui uma ativação, entre em contato com seu fornecedor pelo WhatsApp para recuperar o acesso e continuar utilizando seu plano.",11f))
+        recoveryNotice.addView(recoveryText,LayoutParams(0,-2,1f).apply { leftMargin=dp(4); rightMargin=dp(4) })
+        val recoverySupport = action("Suporte WhatsApp") { supportButton.performClick() }.apply {
+            textSize=11f
+            isEnabled=supportButton.isEnabled
+            alpha=0.88f
+            setCompoundDrawables(null,tileIcon("whatsapp"),null,null)
+        }
+        recoveryNotice.addView(recoverySupport,LayoutParams(dp(88),-2))
+        tile(right,recoveryNotice)
         listOffer.addView(listPrice)
         listOffer.addView(listAvailability)
         tile(right,listOffer)
-        tile(right,action("SUPORTE WHATSAPP") {}.apply { isEnabled=false; alpha=0.55f })
+
         portalButton.isEnabled = false
         trialButton.isEnabled = false
+        trialButton.visibility = View.GONE
     }
     /** Called on the main thread with verified status; never enable trial on network error. */
-    fun render(mac: String?, state: String, address: String?, trialAvailable: Boolean, busy: Boolean) {
+    fun render(mac: String?, state: String, address: String?, trialAvailable: Boolean, busy: Boolean, trialExpired: Boolean = false) {
         val validMac = mac?.takeIf { it.matches(Regex("02(?::[0-9A-F]{2}){5}")) }
         macLabel.text = "MAC: " + (validMac ?: "aguardando identificação")
         stateLabel.text = state
@@ -146,7 +300,13 @@ class IveActivationPanel(context: Context, private val accent: Int,
         urlLabel.text = portalUrl ?: "Endereço ainda indisponível"
         updateQr(portalUrl)
         portalButton.isEnabled = !busy && portalUrl != null
+        trialAlreadyUsed = trialExpired
+        // Legacy manual trial is visible only for a verified eligible installation.
+        // Automatic-trial servers already activate eligible installations before rendering.
+        trialButton.visibility = if (!busy && validMac != null && trialAvailable) View.VISIBLE else View.GONE
         trialButton.isEnabled = !busy && validMac != null && trialAvailable
         refreshButton.isEnabled = !busy
+        recoverButton.isEnabled = !busy
+        saveRecoveryButton.isEnabled = !busy && validMac != null
     }
 }
