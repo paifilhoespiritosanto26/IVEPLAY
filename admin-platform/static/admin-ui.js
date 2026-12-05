@@ -366,7 +366,9 @@ async function refresh(){
  $("financeMetrics").replaceChildren(metric("Ativações",finance.activations,"↗"),metric("Faturamento registrado",money(finance.revenue_cents),"▥"),metric("Margem bruta registrada",money(finance.gross_margin_cents),"◇"));
  options("targets",panels);options("ultras",panels.filter(p=>p.role==="ultra_master"));
  rows("panels",panels,(row,p)=>{row.append(element("strong",p.username+" • "+(titles[p.role]||p.role)),element("p",p.status+" • "+date(p.expires_at)),action(p.status==="blocked"?"Desbloquear":"Bloquear",async()=>{if(!confirm("Alterar situação deste painel?"))return;await api("/api/panels/"+p.id,"PATCH",{status:p.status==="blocked"?"active":"blocked"});await refresh();}));});
+ const clientSearch=element("input");clientSearch.type="search";clientSearch.placeholder="Buscar por MAC ou aplicativo";clientSearch.setAttribute("aria-label","Buscar clientes por MAC ou aplicativo");
  rows("clients",[...clients].sort((a,b)=>Number(!!a.retired)-Number(!!b.retired)),(row,c)=>{
+  row.dataset.clientSearch=(c.mac+" "+c.app+" "+licenseNotice(c)).toLowerCase();
   row.classList.add("client-card");
   const summary=element("button");summary.type="button";summary.className="client-card-summary";
   summary.append(element("strong",c.mac+" • "+c.app),element("span",licenseNotice(c)));
@@ -382,6 +384,8 @@ async function refresh(){
    document.body.append(dialog);dialog.addEventListener("close",()=>dialog.remove(),{once:true});dialog.showModal();
   };
  });
+ clientSearch.oninput=()=>{const query=clientSearch.value.trim().toLowerCase();for(const card of $("clients").querySelectorAll(".client-card"))card.hidden=!card.dataset.clientSearch.includes(query);};
+ $("clients").prepend(clientSearch);
  $("clients").prepend(action("Exportar relatório CSV",exportClientReport));
  $("clients").prepend(action("Comprovantes de ativação",showActivationReceipts));
  $("clients").prepend(action("Central de suporte",showSupport));
