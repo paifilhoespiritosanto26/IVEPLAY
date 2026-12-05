@@ -430,7 +430,7 @@ def request_seller_recovery_preview(client, ident, key, seller_id):
     def apply(tx):
         doc,row=authenticated_device(client,tx,ident,key)
         seller=ref(client,"accounts",seller_id).get(transaction=tx).to_dict()
-        if not seller or seller.get("status")!="active" or seller.get("role") not in ("super_admin","chef_master","ultra_master","master_revenda"):
+        if not seller or seller.get("status")!="active" or seller.get("role") not in ("super_admin","chef_master","ultra_master","master_revenda") or (seller.get("expires_at") is not None and seller["expires_at"]<=t):
             raise DeviceError("Recovery unavailable")
         if row.get("owner_id") is not None or row.get("blocked") or row.get("retired") or row.get("trial_started_at") is not None or row.get("expires_at") is not None:
             raise DeviceError("Recovery unavailable")
