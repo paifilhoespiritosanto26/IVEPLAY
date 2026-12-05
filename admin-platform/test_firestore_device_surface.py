@@ -302,8 +302,15 @@ class SurfaceTests(unittest.TestCase):
             self.assertEqual(approval.json["mac"],source["mac"])
             self.assertEqual(approval.json["expires_at"],first["expires_at"])
             self.assertEqual(http.get(listing,headers=panel_headers).json,[])
-            self.assertEqual(devices.recovered_identity(db,target["id"],new_key)["id"],source["id"])
-            self.assertEqual(devices.status(db,source["id"],new_key)["expires_at"],first["expires_at"])
+            recovery_path = "/api/device/"+target["id"]+"/recovery-identity"
+            self.assertEqual(http.get(recovery_path,headers={"Authorization":"Bearer "+old_key}).status_code,400)
+            restored = http.get(recovery_path,headers=device_headers)
+            self.assertEqual(restored.status_code,200)
+            self.assertEqual(restored.json,{"id":source["id"],"mac":source["mac"],"app":"pro"})
+            status = http.get("/api/device/"+source["id"],headers=device_headers)
+            self.assertEqual(status.status_code,200)
+            self.assertEqual(status.json["expires_at"],first["expires_at"])
+            self.assertFalse(status.json["trial_available"])
             with self.assertRaises(devices.DeviceError):
                 devices.status(db,source["id"],old_key)
         finally:
