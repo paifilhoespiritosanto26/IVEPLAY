@@ -152,6 +152,11 @@ async function recoverClientInstallation(c){
  dialog.append(element("h2","Autorizar acesso"),element("p","Cliente selecionado: "+c.mac+" • "+c.app),
   element("p","Confirme a identidade do cliente por um contato já cadastrado antes de autorizar. Uma solicitação não comprova que o aparelho pertence a este cliente."));
  if(!pending.length)dialog.append(element("p","Nenhuma solicitação pendente para este aplicativo."));
+ const termLabel=element("label","Prazo de reativação");
+ const term=element("select");term.setAttribute("aria-label","Prazo de reativação");
+ const original=element("option","Manter vencimento original");original.value="";term.append(original);
+ for(let month=1;month<=12;month++){const option=element("option",month===1?"1 mês":month+" meses");option.value=String(month);term.append(option);}
+ termLabel.append(term);dialog.append(termLabel);
  const close=element("button","Fechar");close.type="button";close.onclick=()=>dialog.close();
  for(const request of pending){
   const row=element("div",undefined,"entry");
@@ -159,13 +164,18 @@ async function recoverClientInstallation(c){
   const approve=element("button","Autorizar acesso");approve.type="button";
   approve.onclick=async()=>{
    if(g!==generation||!token||request.expires_at<=Date.now()/1000)return;
-   if(!confirm("Você confirmou a identidade do cliente por um contato cadastrado? Autorizar este aparelho para "+c.mac+" revogará a chave anterior e preservará a validade."))return;
+   const months=term.value===""?null:Number(term.value);
+   if(months!==null&&(!Number.isInteger(months)||months<1||months>12))return;
+   const period=months===null?"manterá a validade original":"reativará por "+months+(months===1?" mês":" meses")+", sem reduzir a validade vigente";
+   if(!confirm("Você confirmou a identidade do cliente por um contato cadastrado? Autorizar este aparelho para "+c.mac+" revogará a chave anterior e "+period+"."))return;
    approve.disabled=true;
    try{
-    await api("/api/clients/"+encodeURIComponent(c.id)+"/recover-installation","POST",{target_mac:request.target_mac,claim_code:request.request_id});
+    const payload={target_mac:request.target_mac,claim_code:request.request_id};
+    if(months!==null)payload.reactivation_months=months;
+    await api("/api/clients/"+encodeURIComponent(c.id)+"/recover-installation","POST",payload);
     if(g!==generation)return;
     dialog.close();await refresh();
-    if(g===generation)$("notice").textContent="Acesso autorizado. MAC original e validade preservados.";
+    if(g===generation)$("notice").textContent="Acesso autorizado. MAC original preservado e validade confirmada pelo servidor.";
    }catch(e){if(g===generation){approve.disabled=false;alert("Não foi possível autorizar. Atualize as solicitações e tente novamente.");}}
   };
   row.append(approve);dialog.append(row);
