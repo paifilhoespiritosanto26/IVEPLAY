@@ -642,6 +642,15 @@ class ApiTests(unittest.TestCase):
         target_path="/api/device/"+target["id"]
         request_path=target_path+"/recovery-request-preview"
         self.assertNotEqual(self.call("POST",request_path,old_key,{"seller_id":seller}).status_code,201)
+        # A live ordinary pairing must not be replaced by a recovery request.
+        pairing=self.call("POST",target_path+"/claim-code",new_key)
+        self.assertEqual(pairing.status_code,200)
+        proof_doc=self.db.collection("device_claim_codes").document(target["id"])
+        before=proof_doc.get().to_dict()
+        self.assertNotEqual(self.call("POST",request_path,new_key,{"seller_id":seller}).status_code,201)
+        self.assertEqual(proof_doc.get().to_dict(),before)
+        self.assertFalse(self.call("GET",target_path,new_key).json["recovery_pending"])
+        proof_doc.update({"expires_at":1})
         seller_doc=self.db.collection("accounts").document(seller)
         original_expiry=seller_doc.get().to_dict()["expires_at"]
         seller_doc.update({"expires_at":1})
