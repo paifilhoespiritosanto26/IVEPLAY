@@ -31,7 +31,7 @@ def state(row,t):
         kind = "trial" if start is not None and expiry == start+3*86400 else "unknown"
     return dict(recovery_pending=bool(row.get("recovery_pending",False)),license_kind=kind,mac=row["mac"],app=row["app"],active=not row["blocked"] and (row.get("expires_at") or 0)>t,blocked=bool(row["blocked"]),expires_at=row.get("expires_at"),trial_available=not row["blocked"] and not row.get("trial_restricted",False) and not row.get("recovery_pending",False) and row.get("trial_started_at") is None and (row.get("expires_at") or 0)<=t,trial_used=row.get("trial_started_at") is not None,server_time=t)
 
-def register(client,product,key,referral_code=None,*,automatic_trial=False,verified_device_subject=None,registration_hint=None, registration_trial_preview=False):
+def register(client,product,key,referral_code=None,*,automatic_trial=False,verified_device_subject=None,registration_hint=None, registration_trial_preview=False, clean_install_pilot=False):
     # Opt-in until reinstall identity and admission are verified.
     if type(automatic_trial) is not bool:
         raise DeviceError("Invalid trial policy")
@@ -52,6 +52,8 @@ def register(client,product,key,referral_code=None,*,automatic_trial=False,verif
     # Untrusted correlation hint: trial restriction only, never authentication.
     if registration_hint is not None and (product != 'pro' or automatic_trial or verified_device_subject is not None or not isinstance(registration_hint,str) or not re.fullmatch(r'[0-9a-f]{64}',registration_hint)):
         raise DeviceError('Invalid registration hint')
+    if type(clean_install_pilot) is not bool or (clean_install_pilot and (registration_hint is None or registration_trial_preview or referral_code is not None or product != 'pro')):
+        raise DeviceError('Invalid clean installation pilot')
     ident=uuid.uuid4().hex
     mac="02:"+":".join(f"{b:02X}" for b in secrets.token_bytes(5))
     t=int(time.time())
@@ -74,6 +76,16 @@ def register(client,product,key,referral_code=None,*,automatic_trial=False,verif
             hint_index = ref(client,'registration_hint_index',digest('v1:'+product+':'+registration_hint))
             hint_record = hint_index.get(transaction=tx).to_dict()
             hint_seen = hint_record is not None
+        pilot_guard = None
+        pilot_grant = False
+        if clean_install_pilot:
+            marker = ref(client,'system','homologation_guard').get(transaction=tx).to_dict()
+            if marker != {'purpose':'iveplay-homologation','project':'iveplay','database':'(default)','synthetic_data_only':True}:
+                raise DeviceError('Synthetic pilot required')
+            pilot_guard = ref(client,'system','clean_install_pro_trial_v1')
+            previous = pilot_guard.get(transaction=tx).exists
+            scoped = ref(client,'system','scoped_pro_trial_grant_v1').get(transaction=tx).exists
+            pilot_grant = not previous and not scoped and not (hint_record or {}).get('trial_started_at')
         trial_index = None
         if verified_device_subject is not None:
             trial_index = ref(client,"persistent_trial_index",digest("v1:"+product+":"+verified_device_subject))
@@ -92,14 +104,18 @@ def register(client,product,key,referral_code=None,*,automatic_trial=False,verif
             # Registration-only pilot: no installation may start a trial yet.
             # A repeated hint never grants access to another installation.
             record.update(trial_restricted=True, repeat_registration=hint_seen)
-            if registration_trial_preview and not hint_seen:
+            if (registration_trial_preview and not hint_seen) or pilot_grant:
                 record.update(trial_started_at=t, expires_at=t+3*86400, license_kind='trial')
         if automatic_trial:
             record.update(trial_started_at=t,expires_at=t+3*86400,license_kind="trial")
         tx.create(ref(client,"installations",ident),record)
+        if pilot_grant:
+            tx.create(pilot_guard, {'installation_id':ident,'started_at':t,'expires_at':t+3*86400})
+            if hint_seen:
+                tx.update(hint_index, {'trial_started_at':t,'trial_expires_at':t+3*86400})
         if hint_index is not None and not hint_seen:
             hint_data = {'app':product}
-            if registration_trial_preview:
+            if registration_trial_preview or pilot_grant:
                 hint_data.update(trial_started_at=t, trial_expires_at=t+3*86400)
             tx.create(hint_index,hint_data)
         if trial_index is not None:
