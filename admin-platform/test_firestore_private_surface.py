@@ -65,3 +65,32 @@ class PrivateSurfaceTests(unittest.TestCase):
                 self.assertEqual(http.post("/activation-preview",json={}).status_code,405)
                 self.assertEqual(http.post("/api/login",json={}).status_code,404)
             db.collection.assert_not_called()
+
+
+    def test_registration_only_denies_activation_and_unverified_registration(self):
+        from firestore_device_surface import _build_device_app
+        db = Mock()
+        verifier = Mock(return_value=False)
+        with patch("firestore_device_surface.PersistentPilotBudget") as budget, patch("firestore_device_surface.devices.register") as register:
+            budget.return_value.reserve.return_value = True
+            http = _build_device_app(db, persistent=True, enrollment_hash=None,
+                                     private=True, app_check_verifier=verifier,
+                                     registration_only=True).test_client()
+            config = http.get("/api/device/portal-config").json
+            self.assertTrue(config["automatic_registration_enabled"])
+            self.assertTrue(config["app_check_registration_required"])
+            self.assertFalse(config["automatic_app_trial_enabled"])
+            self.assertFalse(config["customer_recovery_enabled"])
+            self.assertEqual(http.post("/api/device/register", json={"app":"pro","device_key":"b"*64}).status_code,403)
+            register.assert_not_called()
+            for endpoint in ("trial","claim-code"):
+                self.assertEqual(http.post("/api/device/id/"+endpoint).status_code,403)
+            self.assertEqual(http.get("/api/device/id/recovery-identity").status_code,403)
+            self.assertEqual(http.post("/api/device/recover").status_code,404)
+            verifier.return_value = True
+            register.return_value = {"mac":"02:12:34:56:78:90"}
+            with patch("firestore_device_surface.reserve",return_value=(True,0)):
+                response = http.post("/api/device/register",json={"app":"pro","device_key":"b"*64},headers={"X-Firebase-AppCheck":"test"})
+            self.assertEqual(response.status_code,201)
+            self.assertEqual(response.json["mac"],"02:12:34:56:78:90")
+            register.assert_called_once_with(db,"pro","b"*64,automatic_trial=False)
