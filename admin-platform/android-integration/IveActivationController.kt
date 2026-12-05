@@ -279,6 +279,11 @@ class IveActivationController(
                     }
                     foundAddress = config.optString("portal_url").takeIf { it.isNotBlank() }
                     canRecover = !blocked && config.optBoolean("customer_recovery_enabled", false)
+                    if (config.optBoolean("registration_only_enabled", false)) {
+                        trialAvailable = false
+                        canPair = false
+                        canRecover = false
+                    }
                 }
                 catch (_: Exception) { /* Status remains authoritative; portal may be unavailable. */ }
             } catch (_: LicenseUnavailableException) {
