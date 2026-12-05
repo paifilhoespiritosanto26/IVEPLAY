@@ -644,6 +644,10 @@ class ApiTests(unittest.TestCase):
         self.assertEqual(len(requests),1)
         self.assertEqual(requests[0]["target_mac"],target["mac"])
         transfer="/api/clients/"+source["id"]+"/transfer-license-request-preview"
+        contact={"name":"Cliente teste","whatsapp":"27999990000","notes":"Histórico de atendimento"}
+        old_contact="/api/clients/"+source["id"]+"/contact"
+        new_contact="/api/clients/"+target["id"]+"/contact"
+        self.assertEqual(self.call("PUT",old_contact,st,contact).status_code,200)
         payload={"target_mac":target["mac"],"request_id":requests[0]["request_id"]}
         self.assertNotEqual(self.call("POST",transfer,ot,payload).status_code,200)
         self.assertNotEqual(self.call("POST",transfer,st,{**payload,"request_id":secrets.token_urlsafe(18)}).status_code,200)
@@ -651,6 +655,8 @@ class ApiTests(unittest.TestCase):
         result=self.call("POST",transfer,st,payload)
         self.assertEqual(result.status_code,200)
         self.assertEqual(result.json["expires_at"],paid.json["expires_at"])
+        self.assertEqual(self.call("GET",new_contact,st).json,contact)
+        self.assertNotEqual(self.call("GET",new_contact,ot).status_code,200)
         current=self.call("GET",target_path,new_key).json
         self.assertTrue(current["active"])
         self.assertEqual(current["mac"],target["mac"])
