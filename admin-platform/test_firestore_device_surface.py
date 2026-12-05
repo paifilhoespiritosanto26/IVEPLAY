@@ -922,22 +922,29 @@ class SurfaceTests(unittest.TestCase):
             db.close()
 
 
-    def test_registration_hint_suppresses_duplicate_without_revealing_mac(self):
-        from firestore_devices import register, DeviceError, status
+    def test_reinstallation_generates_new_mac_without_granting_trial(self):
+        from firestore_devices import register, DeviceError, status, trial
         db = firestore.Client(project="demo-hint-"+uuid.uuid4().hex[:10])
         try:
             key = secrets.token_hex(32)
             hint = secrets.token_hex(32)
             first = register(db,"pro",key,registration_hint=hint)
             self.assertEqual(register(db,"pro",key,registration_hint=hint),first)
-            with self.assertRaisesRegex(DeviceError,"contact seller"):
-                register(db,"pro",secrets.token_hex(32),registration_hint=hint)
-            self.assertEqual(len(list(db.collection("installations").stream())),1)
-            self.assertEqual(len(list(db.collection("device_macs").stream())),1)
-            self.assertFalse(status(db,first["id"],key)["active"])
-            second = register(db,"pro",secrets.token_hex(32),registration_hint=secrets.token_hex(32))
+            new_key = secrets.token_hex(32)
+            second = register(db,"pro",new_key,registration_hint=hint)
             self.assertNotEqual(first["mac"],second["mac"])
+            self.assertEqual(register(db,"pro",new_key,registration_hint=hint),second)
             self.assertEqual(len(list(db.collection("installations").stream())),2)
+            self.assertEqual(len(list(db.collection("device_macs").stream())),2)
+            self.assertEqual(len(list(db.collection("registration_hint_index").stream())),1)
+            for installation, secret in ((first,key),(second,new_key)):
+                current = status(db,installation["id"],secret)
+                self.assertFalse(current["active"])
+                self.assertFalse(current["trial_available"])
+                with self.assertRaises(DeviceError):
+                    trial(db,installation["id"],secret)
+            self.assertTrue(db.collection("installations").document(second["id"]).get().to_dict()["repeat_registration"])
+            self.assertFalse(db.collection("installations").document(first["id"]).get().to_dict()["repeat_registration"])
         finally:
             for col in db.collections():
                 for doc in col.list_documents():
