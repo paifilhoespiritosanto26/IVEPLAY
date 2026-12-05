@@ -167,6 +167,13 @@ def create_app(client):
         # only requests review; it never grants a license or starts a trial.
         return jsonify(devices.request_seller_recovery_preview(client,ident,token(),d["seller_id"])),201
 
+    @app.get("/api/clients/recovery-requests-preview")
+    def recovery_requests_preview():
+        import os
+        if not os.environ.get("FIRESTORE_EMULATOR_HOST") or not client.project.startswith("demo-"):
+            return jsonify(error="Not found"),404
+        return jsonify(devices.list_seller_recovery_preview(client,token()))
+
     @app.post("/api/clients/claim")
     def claim():
         d=body()
