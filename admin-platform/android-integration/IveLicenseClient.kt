@@ -180,11 +180,15 @@ class IveLicenseClient(context: Context, private val base: String, private val p
             ?: throw IllegalStateException("Existing temporary installation required")
         if (!portalConfig().optBoolean("seller_recovery_preview_enabled", false))
             throw IllegalStateException("Seller recovery preview unavailable")
+        // Persist before sending: a lost HTTP response may still mean the request exists.
+        check(prefs.edit().putBoolean("seller_recovery_pending_v1", true).commit())
         return call("/api/device/" + ident + "/recovery-request-preview",
             "POST", JSONObject().put("seller_id", sellerId))
     }
 
-    private fun id(): String = prefs.getString("id",null)?.takeIf { it.matches(Regex("[a-f0-9]{32}")) } ?: register().getString("id")
+    private fun id(): String = prefs.getString("id",null)?.takeIf { it.matches(Regex("[a-f0-9]{32}")) }
+        ?: if (prefs.getBoolean("seller_recovery_pending_v1", false)) throw LicenseUnavailableException()
+        else register().getString("id")
     fun streamingOffer(): JSONObject {
         val path = "/api/device/" + id()
         return try { call(path + "/streaming-offer") }
@@ -220,7 +224,7 @@ class IveLicenseClient(context: Context, private val base: String, private val p
             require(recovered.getString("app") == product)
             val state = call("/api/device/" + originalId)
             check(state.getString("mac") == originalMac && state.getString("app") == product)
-            check(prefs.edit().putString("id",originalId).putString("mac",originalMac).commit())
+            check(prefs.edit().putString("id",originalId).putString("mac",originalMac).remove("seller_recovery_pending_v1").commit())
             return verifiedState(state)
         }
     }
@@ -249,7 +253,10 @@ class IveLicenseClient(context: Context, private val base: String, private val p
         check(prefs.edit().putString("id",originalId).putString("mac",expectedMac).commit())
         return verifiedState(state)
     }
-    fun startTrial(): JSONObject = verifiedState(call("/api/device/" + id() + "/trial","POST"))
+    @Synchronized fun startTrial(): JSONObject {
+        check(!prefs.getBoolean("seller_recovery_pending_v1", false)) { "Recovery pending" }
+        return verifiedState(call("/api/device/" + id() + "/trial","POST"))
+    }
     fun claimCode(): JSONObject = call("/api/device/" + id() + "/claim-code","POST")
     /** Restricted diagnostic: never registers a device or changes a license. */
     fun verifyAppCheckProbe(): Boolean {
