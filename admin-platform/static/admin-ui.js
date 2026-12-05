@@ -183,6 +183,35 @@ async function recoverClientInstallation(c){
  dialog.append(close);document.body.append(dialog);
  dialog.addEventListener("close",()=>dialog.remove(),{once:true});dialog.showModal();
 }
+async function approveClientMacRequest(c){
+ const g=generation;
+ const requests=await api("/api/clients/recovery-requests-preview");
+ if(g!==generation||!token)return;
+ const pending=requests.filter(r=>r.app===c.app&&r.expires_at>Date.now()/1000);
+ const dialog=element("dialog");
+ dialog.append(element("h2","Reativar licença em novo MAC"),element("p","MAC atual: "+c.mac+" • "+c.app),element("p","A validade restante será mantida. Nenhum crédito adicional será consumido."),element("p","Confirme a identidade do cliente e o novo MAC por um contato já cadastrado. A solicitação isolada não comprova titularidade."));
+ if(!pending.length)dialog.append(element("p","Nenhuma solicitação pendente para este aplicativo."));
+ const close=element("button","Fechar");close.type="button";close.onclick=()=>dialog.close();
+ for(const request of pending){
+  const row=element("div");
+  row.append(element("strong","Novo MAC: "+request.target_mac));
+  const approve=element("button","Confirmar reativação");approve.type="button";
+  approve.onclick=async()=>{
+   if(g!==generation||!token)return;
+   if(!confirm("Você confirmou a identidade do cliente e o novo MAC por um contato cadastrado? O MAC anterior será desativado definitivamente."))return;
+   approve.disabled=true;
+   try{
+    await api("/api/clients/"+encodeURIComponent(c.id)+"/transfer-license-request-preview","POST",{target_mac:request.target_mac,request_id:request.request_id});
+    if(g!==generation)return;
+    dialog.close();await refresh();
+    if(g===generation)$("notice").textContent="Licença reativada no novo MAC. Validade preservada, sem consumo de crédito.";
+   }catch(e){if(g===generation){approve.disabled=false;alert("Não foi possível reativar. Atualize as solicitações e tente novamente.");}}
+  };
+  row.append(approve);dialog.append(row);
+ }
+ dialog.append(close);document.body.append(dialog);
+ dialog.addEventListener("close",()=>dialog.remove(),{once:true});dialog.showModal();
+}
 async function transferClientLicense(c){
  const g=generation;
  const mac=prompt("MAC virtual do novo aparelho:");
@@ -336,7 +365,7 @@ async function refresh(){
  $("financeMetrics").replaceChildren(metric("Ativações",finance.activations,"↗"),metric("Faturamento registrado",money(finance.revenue_cents),"▥"),metric("Margem bruta registrada",money(finance.gross_margin_cents),"◇"));
  options("targets",panels);options("ultras",panels.filter(p=>p.role==="ultra_master"));
  rows("panels",panels,(row,p)=>{row.append(element("strong",p.username+" • "+(titles[p.role]||p.role)),element("p",p.status+" • "+date(p.expires_at)),action(p.status==="blocked"?"Desbloquear":"Bloquear",async()=>{if(!confirm("Alterar situação deste painel?"))return;await api("/api/panels/"+p.id,"PATCH",{status:p.status==="blocked"?"active":"blocked"});await refresh();}));});
- rows("clients",clients,(row,c)=>{row.append(element("strong",c.mac+" • "+c.app),element("p",licenseNotice(c)+" • Validade: "+date(c.expires_at)),action("Ativar / renovar 365 dias",async()=>{if(!confirm("Consumir um crédito e acrescentar 365 dias?"))return;const sale=prompt("Valor recebido em centavos (ex.: 3000 = R$ 30,00)","0");if(sale===null)return;const cost=prompt("Custo do crédito em centavos","0");if(cost===null)return;if(!/^\d+$/.test(sale)||!/^\d+$/.test(cost))throw Error("Informe valores inteiros em centavos.");await api("/api/clients/"+c.id+"/activate","POST",{request_id:requestId(),sale_cents:Number(sale),cost_cents:Number(cost)});await refresh();}),action(c.blocked?"Desbloquear":"Bloquear",async()=>{if(!confirm("Alterar situação deste MAC?"))return;await api("/api/clients/"+c.id,"PATCH",{blocked:!c.blocked});await refresh();}));if(c.owner_id===me.id)row.append(action("Contato e anotações",()=>editClientContact(c)));if(config.seller_recovery_preview_enabled===true&&c.owner_id===me.id&&!c.blocked&&!c.retired)row.append(action("Autorizar acesso",()=>recoverClientInstallation(c)));if(c.owner_id===me.id&&!c.blocked&&c.expires_at>Date.now()/1000)row.append(action("Transferir licença / MAC",()=>transferClientLicense(c)));});
+ rows("clients",clients,(row,c)=>{row.append(element("strong",c.mac+" • "+c.app),element("p",licenseNotice(c)+" • Validade: "+date(c.expires_at)),action("Ativar / renovar 365 dias",async()=>{if(!confirm("Consumir um crédito e acrescentar 365 dias?"))return;const sale=prompt("Valor recebido em centavos (ex.: 3000 = R$ 30,00)","0");if(sale===null)return;const cost=prompt("Custo do crédito em centavos","0");if(cost===null)return;if(!/^\d+$/.test(sale)||!/^\d+$/.test(cost))throw Error("Informe valores inteiros em centavos.");await api("/api/clients/"+c.id+"/activate","POST",{request_id:requestId(),sale_cents:Number(sale),cost_cents:Number(cost)});await refresh();}),action(c.blocked?"Desbloquear":"Bloquear",async()=>{if(!confirm("Alterar situação deste MAC?"))return;await api("/api/clients/"+c.id,"PATCH",{blocked:!c.blocked});await refresh();}));if(c.owner_id===me.id)row.append(action("Contato e anotações",()=>editClientContact(c)));if(config.seller_recovery_preview_enabled===true&&c.owner_id===me.id&&!c.blocked&&!c.retired)row.append(action("Autorizar acesso",()=>recoverClientInstallation(c)));if(c.owner_id===me.id&&!c.blocked&&!c.retired&&c.expires_at>Date.now()/1000){if(config.seller_recovery_preview_enabled===true)row.append(action("Reativar licença em novo MAC",()=>approveClientMacRequest(c)));else row.append(action("Transferir licença / MAC",()=>transferClientLicense(c)));}});
  $("clients").prepend(action("Exportar relatório CSV",exportClientReport));
  $("clients").prepend(action("Comprovantes de ativação",showActivationReceipts));
  $("clients").prepend(action("Central de suporte",showSupport));
