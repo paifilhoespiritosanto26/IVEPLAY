@@ -105,6 +105,14 @@ class IveActivationController(
                     }
                 } catch (_: Exception) { /* Hide unverified commercial information. */ }
 
+            } catch (e: EnrollmentDiagnosticException) {
+                allowed = false
+                trialAvailable = false
+                message = "Falha de identificação (" + e.category + "). Consulte novamente."
+            } catch (e: LicenseHttpException) {
+                allowed = false
+                trialAvailable = false
+                message = "Registro ou consulta recusada (HTTP " + e.status + "). Consulte novamente."
             } catch (_: LicenseUnavailableException) {
                 allowed = false
                 trialAvailable = false
