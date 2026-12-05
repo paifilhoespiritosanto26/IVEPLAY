@@ -31,6 +31,9 @@ def create_private_device_app(client):
     original_trial_mac = os.environ.get("IVEPLAY_PRIVATE_ORIGINAL_TRIAL_MAC") or None
     clean_trial = os.environ.get('IVEPLAY_PRIVATE_CLEAN_INSTALL_TRIAL','no')
     repeat_trial = os.environ.get('IVEPLAY_PRIVATE_REPEAT_CLEAN_TRIAL','no')
+    customer_preview = os.environ.get('IVEPLAY_PRIVATE_CUSTOMER_TRIAL_PREVIEW','no')
+    if customer_preview not in ('yes','no') or (customer_preview == 'yes' and (os.environ.get('IVEPLAY_PRIVATE_REGISTRATION_ONLY') != 'yes' or os.environ.get('IVEPLAY_PRIVATE_MULTI_APP_REGISTRATION') != 'yes' or trial_mac is not None)):
+        raise RuntimeError('Invalid customer trial preview configuration')
     if repeat_trial not in ('yes','no') or (repeat_trial == 'yes' and clean_trial != 'yes'):
         raise RuntimeError('Invalid repeat clean trial configuration')
     if clean_trial not in ('yes','no') or (clean_trial == 'yes' and (trial_mac is not None or os.environ.get('IVEPLAY_PRIVATE_REGISTRATION_ONLY') != 'yes')):
@@ -62,7 +65,7 @@ def create_private_device_app(client):
         extra_verifiers = {product: firebase_enrollment_verifier(firebase_app, app_id)
                            for product, app_id in app_ids.items() if product != "pro"} if multi_app == "yes" else {}
         return _build_device_app(client, persistent=True, enrollment_hash=None, private=True,
-                                 app_check_verifier=verifier, extra_app_verifiers=extra_verifiers, original_trial_mac=original_trial_mac, registration_only=True, scoped_trial_mac=trial_mac, clean_install_pilot=clean_trial == 'yes', repeat_clean_pilot=repeat_trial == 'yes')
+                                 app_check_verifier=verifier, extra_app_verifiers=extra_verifiers, original_trial_mac=original_trial_mac, registration_only=True, scoped_trial_mac=trial_mac, clean_install_pilot=clean_trial == 'yes', repeat_clean_pilot=repeat_trial == 'yes', customer_trial_preview=customer_preview == 'yes')
     if recovery_anchor is not None:
         devices.verify_private_recovery_anchor(client, recovery_anchor, enrollment_hash)
         # Explicit single-installation pilot; no new registration or public enrollment.
@@ -82,7 +85,7 @@ def create_private_device_app(client):
     return _build_device_app(client, persistent=True, enrollment_hash=enrollment_hash, private=True, second_enrollment_hash=second_hash)
 
 
-def _build_device_app(client, *, persistent, enrollment_hash, private=False, recovery_installation_id=None, second_enrollment_hash=None, app_check_verifier=None, automatic_trial=False, registration_only=False, scoped_trial_mac=None, clean_install_pilot=False, repeat_clean_pilot=False, extra_app_verifiers=None, original_trial_mac=None):
+def _build_device_app(client, *, persistent, enrollment_hash, private=False, recovery_installation_id=None, second_enrollment_hash=None, app_check_verifier=None, automatic_trial=False, registration_only=False, scoped_trial_mac=None, clean_install_pilot=False, repeat_clean_pilot=False, extra_app_verifiers=None, original_trial_mac=None, customer_trial_preview=False):
     # Private scoped recovery requires persistent quota; real startup remains gated.
     if recovery_installation_id is not None:
         import re
@@ -118,6 +121,8 @@ def _build_device_app(client, *, persistent, enrollment_hash, private=False, rec
         raise RuntimeError('Clean installation trial requires exclusive registration pilot')
     if type(repeat_clean_pilot) is not bool or (repeat_clean_pilot and not clean_install_pilot):
         raise RuntimeError('Repeat pilot requires clean install pilot')
+    if type(customer_trial_preview) is not bool or (customer_trial_preview and (not private or not persistent or not registration_only or scoped_trial_mac is not None or not callable((extra_app_verifiers or {}).get('original')))):
+        raise RuntimeError('Customer trial preview requires verified private ORIGINAL registration')
     budget = PilotBudget()
     persistent_budget = PersistentPilotBudget(lambda: reserve_block(client)) if persistent else None
     costs = {"register": 12, "status": 2, "trial": 12, "claim_code": 8, "offer": 6, "recovery_identity": 4, "issue_recovery": 8, "redeem_recovery": 16, "private_identity": 4}
@@ -214,7 +219,9 @@ def _build_device_app(client, *, persistent, enrollment_hash, private=False, rec
             return jsonify(devices.private_recovery_registration(client, recovery_installation_id, data["device_key"])), 201
         if registration_only:
             options = {"registration_hint": data["device_hint"]}
-            if clean_install_pilot and (data["app"] == "pro" or data["app"] in (extra_app_verifiers or {})):
+            if customer_trial_preview and data["app"] == "original":
+                options["customer_trial_preview"] = True
+            elif clean_install_pilot and (data["app"] == "pro" or data["app"] in (extra_app_verifiers or {})):
                 options["clean_install_pilot"] = True
                 if repeat_clean_pilot and data["app"] == "pro":
                     options["repeat_clean_pilot"] = True
