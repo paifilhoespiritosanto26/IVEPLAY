@@ -252,6 +252,30 @@ class IveActivationPanel(context: Context, private val accent: Int,
         tile(right,gridTop)
         tile(right,gridBottom)
         tile(right,refreshButton)
+        // Approved recovery notice; keep the existing entry grid unchanged.
+        val recoveryNotice = LinearLayout(context).apply {
+            orientation=HORIZONTAL
+            gravity=Gravity.CENTER_VERTICAL
+            background=surface()
+            setPadding(dp(8),dp(6),dp(8),dp(6))
+        }
+        val recoveryIcon = label("↻",30f).apply { setTextColor(accent); gravity=Gravity.CENTER }
+        recoveryNotice.addView(recoveryIcon,LayoutParams(dp(36),-2))
+        val recoveryText = LinearLayout(context).apply { orientation=VERTICAL }
+        recoveryText.addView(label("Já possui uma ativação?",14f).apply {
+            setTextColor(accent)
+            setTypeface(typeface,android.graphics.Typeface.BOLD)
+        })
+        recoveryText.addView(label("Se você reinstalou o aplicativo e já possui uma ativação, entre em contato com seu fornecedor pelo WhatsApp para recuperar o acesso e continuar utilizando seu plano.",11f))
+        recoveryNotice.addView(recoveryText,LayoutParams(0,-2,1f).apply { leftMargin=dp(4); rightMargin=dp(4) })
+        val recoverySupport = action("Suporte WhatsApp") { supportButton.performClick() }.apply {
+            textSize=11f
+            isEnabled=supportButton.isEnabled
+            alpha=0.88f
+            setCompoundDrawables(null,tileIcon("whatsapp"),null,null)
+        }
+        recoveryNotice.addView(recoverySupport,LayoutParams(dp(88),-2))
+        tile(right,recoveryNotice)
         listOffer.addView(listPrice)
         listOffer.addView(listAvailability)
         tile(right,listOffer)
