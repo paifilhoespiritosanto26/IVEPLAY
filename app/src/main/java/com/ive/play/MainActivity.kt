@@ -38,7 +38,7 @@ class MainActivity : Activity() {
                 licenseWorker.execute {
                     val started = android.os.SystemClock.elapsedRealtime()
                     val deadline = try {
-                        val state = IveLicenseClient(this@MainActivity, BuildConfig.LICENSE_PILOT_URL, "original").status()
+                        val state = licensingClient().status()
                         IveLicensePolicy.deadline(state.getString("mac"), state.getBoolean("active"),
                             state.getBoolean("blocked"), state.getLong("expires_at"), state.getLong("server_time"), started)
                     } catch (_: Exception) { 0L }
@@ -85,6 +85,41 @@ class MainActivity : Activity() {
     private var streamCredentials = ""
 
     data class MediaEntry(val name: String, val url: String, val group: String, val kind: String = "TV ao Vivo", val seriesId: String = "", val streamId: String = "", val artwork: String = "", val description: String = "")
+
+    private val enrollmentProvider by lazy {
+        val appId = BuildConfig.ENROLLMENT_FIREBASE_APP_ID
+        val apiKey = BuildConfig.ENROLLMENT_FIREBASE_API_KEY
+        val senderId = BuildConfig.ENROLLMENT_FIREBASE_SENDER_ID
+        if (!BuildConfig.DEBUG || appId.isBlank() || apiKey.isBlank() || senderId.isBlank()) {
+            throw LicenseUnavailableException()
+        }
+        val app = synchronized(com.google.firebase.FirebaseApp::class.java) {
+            com.google.firebase.FirebaseApp.getApps(applicationContext)
+                .firstOrNull { it.name == "iveplay-enrollment" }
+                ?: com.google.firebase.FirebaseApp.initializeApp(
+                    applicationContext,
+                    com.google.firebase.FirebaseOptions.Builder()
+                        .setProjectId("iveplay")
+                        .setApplicationId(appId)
+                        .setApiKey(apiKey)
+                        .setGcmSenderId(senderId)
+                        .build(),
+                    "iveplay-enrollment"
+                )
+        }
+        require(app.options.projectId == "iveplay" &&
+            app.options.applicationId == appId &&
+            app.options.apiKey == apiKey &&
+            app.options.gcmSenderId == senderId) { "Unexpected Firebase configuration" }
+        com.google.firebase.appcheck.FirebaseAppCheck.getInstance(app)
+            .installAppCheckProviderFactory(
+                com.google.firebase.appcheck.playintegrity.PlayIntegrityAppCheckProviderFactory.getInstance()
+            )
+        firebaseLimitedUseEnrollmentProvider(app)
+    }
+
+    private fun licensingClient(): IveLicenseClient =
+        IveLicenseClient(this, BuildConfig.LICENSE_PILOT_URL, "original") { enrollmentProvider.invoke() }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -573,7 +608,7 @@ class MainActivity : Activity() {
                 return
             }
             val controller = IveActivationController(this,
-                IveLicenseClient(this, BuildConfig.LICENSE_PILOT_URL, "original"), orange) { allowed, deadline ->
+                licensingClient(), orange) { allowed, deadline ->
                 licenseUntil = if (allowed) deadline else 0L
             }
             activationController = controller
