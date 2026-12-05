@@ -94,3 +94,24 @@ class PrivateSurfaceTests(unittest.TestCase):
             self.assertEqual(response.status_code,201)
             self.assertEqual(response.json["mac"],"02:12:34:56:78:90")
             register.assert_called_once_with(db,"pro","b"*64,registration_hint="c"*64)
+
+
+    def test_multi_app_registration_requires_matching_verifier_and_isolated_trial(self):
+        from firestore_device_surface import _build_device_app
+        db = Mock()
+        pro = Mock(return_value=True)
+        original = Mock(side_effect=lambda token: token == "original-token")
+        with patch("firestore_device_surface.PersistentPilotBudget"), patch("firestore_device_surface.reserve", return_value=(True,0)), patch("firestore_device_surface.devices.register", return_value={"mac":"02:12:34:56:78:90"}) as register:
+            http = _build_device_app(db, persistent=True, enrollment_hash=None,
+                                     private=True, app_check_verifier=pro,
+                                     extra_app_verifiers={"original":original},
+                                     registration_only=True, clean_install_pilot=True,
+                                     repeat_clean_pilot=True).test_client()
+            payload = {"app":"original","device_key":"b"*64,"device_hint":"c"*64}
+            self.assertEqual(http.post("/api/device/register",json=payload,headers={"X-Firebase-AppCheck":"pro-token"}).status_code,403)
+            self.assertEqual(http.post("/api/device/register",json={**payload,"app":"premium"},headers={"X-Firebase-AppCheck":"original-token"}).status_code,403)
+            register.assert_not_called()
+            pro.assert_not_called()
+            self.assertEqual(http.post("/api/device/register",json=payload,headers={"X-Firebase-AppCheck":"original-token"}).status_code,201)
+            register.assert_called_once_with(db,"original","b"*64,registration_hint="c"*64,clean_install_pilot=True)
+            self.assertEqual(http.post("/api/login",json={}).status_code,404)
