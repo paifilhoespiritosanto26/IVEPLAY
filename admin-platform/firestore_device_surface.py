@@ -28,6 +28,7 @@ def create_private_device_app(client):
     recovery_anchor = private_recovery_anchor_configuration()
     verify_private_database(client)
     trial_mac = os.environ.get("IVEPLAY_PRIVATE_SCOPED_TRIAL_MAC") or None
+    original_trial_mac = os.environ.get("IVEPLAY_PRIVATE_ORIGINAL_TRIAL_MAC") or None
     clean_trial = os.environ.get('IVEPLAY_PRIVATE_CLEAN_INSTALL_TRIAL','no')
     repeat_trial = os.environ.get('IVEPLAY_PRIVATE_REPEAT_CLEAN_TRIAL','no')
     if repeat_trial not in ('yes','no') or (repeat_trial == 'yes' and clean_trial != 'yes'):
@@ -35,7 +36,7 @@ def create_private_device_app(client):
     if clean_trial not in ('yes','no') or (clean_trial == 'yes' and (trial_mac is not None or os.environ.get('IVEPLAY_PRIVATE_REGISTRATION_ONLY') != 'yes')):
         raise RuntimeError('Invalid clean installation trial scope')
     registration_mode = os.environ.get("IVEPLAY_PRIVATE_REGISTRATION_ONLY", "no")
-    if trial_mac is not None and registration_mode != "yes":
+    if (trial_mac is not None or original_trial_mac is not None) and registration_mode != "yes":
         raise RuntimeError("Scoped trial requires registration pilot")
     if registration_mode not in ("yes", "no"):
         raise RuntimeError("Invalid registration mode")
@@ -61,7 +62,7 @@ def create_private_device_app(client):
         extra_verifiers = {product: firebase_enrollment_verifier(firebase_app, app_id)
                            for product, app_id in app_ids.items() if product != "pro"} if multi_app == "yes" else {}
         return _build_device_app(client, persistent=True, enrollment_hash=None, private=True,
-                                 app_check_verifier=verifier, extra_app_verifiers=extra_verifiers, registration_only=True, scoped_trial_mac=trial_mac, clean_install_pilot=clean_trial == 'yes', repeat_clean_pilot=repeat_trial == 'yes')
+                                 app_check_verifier=verifier, extra_app_verifiers=extra_verifiers, original_trial_mac=original_trial_mac, registration_only=True, scoped_trial_mac=trial_mac, clean_install_pilot=clean_trial == 'yes', repeat_clean_pilot=repeat_trial == 'yes')
     if recovery_anchor is not None:
         devices.verify_private_recovery_anchor(client, recovery_anchor, enrollment_hash)
         # Explicit single-installation pilot; no new registration or public enrollment.
@@ -81,7 +82,7 @@ def create_private_device_app(client):
     return _build_device_app(client, persistent=True, enrollment_hash=enrollment_hash, private=True, second_enrollment_hash=second_hash)
 
 
-def _build_device_app(client, *, persistent, enrollment_hash, private=False, recovery_installation_id=None, second_enrollment_hash=None, app_check_verifier=None, automatic_trial=False, registration_only=False, scoped_trial_mac=None, clean_install_pilot=False, repeat_clean_pilot=False, extra_app_verifiers=None):
+def _build_device_app(client, *, persistent, enrollment_hash, private=False, recovery_installation_id=None, second_enrollment_hash=None, app_check_verifier=None, automatic_trial=False, registration_only=False, scoped_trial_mac=None, clean_install_pilot=False, repeat_clean_pilot=False, extra_app_verifiers=None, original_trial_mac=None):
     # Private scoped recovery requires persistent quota; real startup remains gated.
     if recovery_installation_id is not None:
         import re
@@ -105,6 +106,10 @@ def _build_device_app(client, *, persistent, enrollment_hash, private=False, rec
         raise RuntimeError("App Check enrollment preview requires an isolated emulator")
     if type(automatic_trial) is not bool or (automatic_trial and (private or app_check_verifier is None or not os.environ.get("FIRESTORE_EMULATOR_HOST") or not client.project.startswith("demo-"))):
         raise RuntimeError("Automatic trial preview requires isolated verified enrollment")
+    if original_trial_mac is not None:
+        import re
+        if not registration_only or "original" not in (extra_app_verifiers or {}) or not isinstance(original_trial_mac,str) or not re.fullmatch(r"02(?::[0-9A-F]{2}){5}",original_trial_mac):
+            raise RuntimeError("Invalid ORIGINAL trial scope")
     if scoped_trial_mac is not None:
         import re
         if not registration_only or not isinstance(scoped_trial_mac, str) or not re.fullmatch(r"02(?::[0-9A-F]{2}){5}", scoped_trial_mac):
@@ -226,6 +231,8 @@ def _build_device_app(client, *, persistent, enrollment_hash, private=False, rec
     def status(ident):
         if scoped_trial_mac is not None:
             return jsonify(devices.scoped_pilot_trial_status(client, ident, key(), scoped_trial_mac))
+        if original_trial_mac is not None:
+            return jsonify(devices.scoped_original_trial_status(client, ident, key(), original_trial_mac))
         return jsonify(devices.status(client, ident, key()))
 
     @app.post("/api/device/<ident>/trial")
