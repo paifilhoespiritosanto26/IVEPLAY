@@ -28,6 +28,9 @@ def create_private_device_app(client):
     recovery_anchor = private_recovery_anchor_configuration()
     verify_private_database(client)
     trial_mac = os.environ.get("IVEPLAY_PRIVATE_SCOPED_TRIAL_MAC") or None
+    clean_trial = os.environ.get('IVEPLAY_PRIVATE_CLEAN_INSTALL_TRIAL','no')
+    if clean_trial not in ('yes','no') or (clean_trial == 'yes' and (trial_mac is not None or os.environ.get('IVEPLAY_PRIVATE_REGISTRATION_ONLY') != 'yes')):
+        raise RuntimeError('Invalid clean installation trial scope')
     registration_mode = os.environ.get("IVEPLAY_PRIVATE_REGISTRATION_ONLY", "no")
     if trial_mac is not None and registration_mode != "yes":
         raise RuntimeError("Scoped trial requires registration pilot")
@@ -46,7 +49,7 @@ def create_private_device_app(client):
                 {"projectId": "iveplay"}, name="iveplay-registration-only")
         verifier = firebase_enrollment_verifier(firebase_app, "1:370715519704:android:31565b8029db5a335e05ad")
         return _build_device_app(client, persistent=True, enrollment_hash=None, private=True,
-                                 app_check_verifier=verifier, registration_only=True, scoped_trial_mac=trial_mac)
+                                 app_check_verifier=verifier, registration_only=True, scoped_trial_mac=trial_mac, clean_install_pilot=clean_trial == 'yes')
     if recovery_anchor is not None:
         devices.verify_private_recovery_anchor(client, recovery_anchor, enrollment_hash)
         # Explicit single-installation pilot; no new registration or public enrollment.
@@ -66,7 +69,7 @@ def create_private_device_app(client):
     return _build_device_app(client, persistent=True, enrollment_hash=enrollment_hash, private=True, second_enrollment_hash=second_hash)
 
 
-def _build_device_app(client, *, persistent, enrollment_hash, private=False, recovery_installation_id=None, second_enrollment_hash=None, app_check_verifier=None, automatic_trial=False, registration_only=False, scoped_trial_mac=None):
+def _build_device_app(client, *, persistent, enrollment_hash, private=False, recovery_installation_id=None, second_enrollment_hash=None, app_check_verifier=None, automatic_trial=False, registration_only=False, scoped_trial_mac=None, clean_install_pilot=False):
     # Private scoped recovery requires persistent quota; real startup remains gated.
     if recovery_installation_id is not None:
         import re
@@ -94,6 +97,8 @@ def _build_device_app(client, *, persistent, enrollment_hash, private=False, rec
         import re
         if not registration_only or not isinstance(scoped_trial_mac, str) or not re.fullmatch(r"02(?::[0-9A-F]{2}){5}", scoped_trial_mac):
             raise RuntimeError("Invalid scoped trial configuration")
+    if type(clean_install_pilot) is not bool or (clean_install_pilot and (not registration_only or scoped_trial_mac is not None)):
+        raise RuntimeError('Clean installation trial requires exclusive registration pilot')
     budget = PilotBudget()
     persistent_budget = PersistentPilotBudget(lambda: reserve_block(client)) if persistent else None
     costs = {"register": 12, "status": 2, "trial": 12, "claim_code": 8, "offer": 6, "recovery_identity": 4, "issue_recovery": 8, "redeem_recovery": 16, "private_identity": 4}
@@ -187,7 +192,7 @@ def _build_device_app(client, *, persistent, enrollment_hash, private=False, rec
                 raise devices.DeviceError("Recovery unavailable")
             return jsonify(devices.private_recovery_registration(client, recovery_installation_id, data["device_key"])), 201
         if registration_only:
-            return jsonify(devices.register(client, data["app"], data["device_key"], registration_hint=data["device_hint"])), 201
+            return jsonify(devices.register(client, data["app"], data["device_key"], registration_hint=data["device_hint"], clean_install_pilot=clean_install_pilot)), 201
         return jsonify(devices.register(client, data["app"], data["device_key"], automatic_trial=automatic_trial)), 201
 
     if private and recovery_installation_id is not None:
