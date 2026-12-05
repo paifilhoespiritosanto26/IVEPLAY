@@ -2,6 +2,9 @@ package com.ive.play
 
 import android.os.Looper
 
+/** Safe diagnostic category only; never expose tokens, exception messages or device identifiers. */
+class EnrollmentDiagnosticException(val category: String) : java.io.IOException(category)
+
 /**
  * Adapter for the Firebase limited-use token task. No SDK initialization,
  * debug provider, or network calls are enabled by this class alone.
@@ -17,13 +20,17 @@ class IveAppCheckTokenProvider(private val fetchLimitedUseToken: () -> String) :
             fetchLimitedUseToken()
         } catch (e: InterruptedException) {
             Thread.currentThread().interrupt()
-            throw LicenseUnavailableException()
+            throw EnrollmentDiagnosticException("INTERROMPIDO")
+        } catch (e: java.util.concurrent.TimeoutException) {
+            throw EnrollmentDiagnosticException("TEMPO_LIMITE")
         } catch (e: Exception) {
-            throw LicenseUnavailableException()
+            val cause = if (e is java.util.concurrent.ExecutionException) e.cause ?: e else e
+            val category = cause.javaClass.simpleName.takeIf { it.matches(Regex("[A-Za-z0-9_]{1,60}")) } ?: "FALHA"
+            throw EnrollmentDiagnosticException("APP_CHECK_" + category)
         }
         if (token.length !in 1..4096 ||
             !token.matches(Regex("[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+"))) {
-            throw LicenseUnavailableException()
+            throw EnrollmentDiagnosticException("TOKEN_INVALIDO")
         }
         return token
     }
