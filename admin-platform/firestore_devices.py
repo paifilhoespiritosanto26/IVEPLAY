@@ -264,6 +264,11 @@ def request_seller_recovery_preview(client, ident, key, seller_id):
         if row.get("owner_id") is not None or row.get("blocked") or row.get("retired") or row.get("trial_started_at") is not None or row.get("expires_at") is not None:
             raise DeviceError("Recovery unavailable")
         proof=ref(client,"device_claim_codes",ident)
+        existing=proof.get(transaction=tx).to_dict()
+        if existing and existing.get("recovery_preview") is True and existing.get("expires_at",0)>t:
+            if existing.get("recovery_seller_id")!=seller_id:
+                raise DeviceError("Recovery already pending")
+            return {"request_id":existing["request_ref"],"target_mac":row["mac"],"expires_at":existing["expires_at"]}
         tx.set(proof,{"code_hash":digest(request_id),"expires_at":t+600,"recovery_seller_id":seller_id,"recovery_preview":True,"request_ref":request_id,"target_mac":row["mac"],"app":row["app"]})
         tx.update(doc,{"recovery_pending":True})
         return {"request_id":request_id,"target_mac":row["mac"],"expires_at":t+600}
