@@ -623,17 +623,22 @@ class ApiTests(unittest.TestCase):
 
 
     def test_seller_request_transfers_new_mac_without_manual_code(self):
-        seller,st=self.panel(self.chef,"request-transfer-seller","master_revenda")
-        _,ot=self.panel(self.chef,"request-transfer-other","master_revenda")
+        for product in ("original","pro","premium","ultra_hd"):
+            with self.subTest(product=product):
+                self._assert_seller_request_transfer(product)
+
+    def _assert_seller_request_transfer(self,product):
+        seller,st=self.panel(self.chef,"request-transfer-seller-"+product,"master_revenda")
+        _,ot=self.panel(self.chef,"request-transfer-other-"+product,"master_revenda")
         self.assertEqual(self.call("POST","/api/credits/transfer",self.chef,{"target_id":seller,"quantity":1,"request_id":uuid.uuid4().hex}).status_code,200)
         old_key,new_key=secrets.token_hex(32),secrets.token_hex(32)
-        source=self.call("POST","/api/device/register",data={"app":"pro","device_key":old_key}).json
+        source=self.call("POST","/api/device/register",data={"app":product,"device_key":old_key}).json
         old_path="/api/device/"+source["id"]
         proof=self.call("POST",old_path+"/claim-code",old_key).json["claim_code"]
-        self.assertEqual(self.call("POST","/api/clients/claim",st,{"app":"pro","mac":source["mac"],"claim_code":proof}).status_code,200)
+        self.assertEqual(self.call("POST","/api/clients/claim",st,{"app":product,"mac":source["mac"],"claim_code":proof}).status_code,200)
         paid=self.call("POST","/api/clients/"+source["id"]+"/activate",st,{"request_id":uuid.uuid4().hex})
         self.assertEqual(paid.status_code,200)
-        target=self.call("POST","/api/device/register",data={"app":"pro","device_key":new_key}).json
+        target=self.call("POST","/api/device/register",data={"app":product,"device_key":new_key}).json
         target_path="/api/device/"+target["id"]
         request_path=target_path+"/recovery-request-preview"
         self.assertNotEqual(self.call("POST",request_path,old_key,{"seller_id":seller}).status_code,201)
