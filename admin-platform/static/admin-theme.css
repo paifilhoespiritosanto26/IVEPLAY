@@ -40,7 +40,8 @@ body.ultra button[type=submit],body.ultra form button:not([type]),body.ultra .do
 
 /* Compact client records; management is available only after selection. */
 #clients { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,190px),1fr)); gap:10px; align-items:start; }
-#clients > button, #clients > p { grid-column:1 / -1; }
+#clients > button, #clients > p, #clients > input[type="search"] { grid-column:1 / -1; }
+#clients > input[type="search"] { margin:0; }
 #clients .client-card { min-width:0; margin:0; padding:6px; }
 #clients .client-card-summary { display:flex; flex-direction:column; align-items:flex-start; gap:5px; width:100%; min-width:0; padding:10px; text-align:left; white-space:normal; }
 #clients .client-card-summary strong { font-size:0.85rem; overflow-wrap:anywhere; }
