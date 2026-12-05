@@ -279,6 +279,8 @@ def set_blocked(client,token,ident,blocked):
             raise DeviceError("Unknown device")
         if row.get("owner_id")!=actor_id:
             raise AuthError("Forbidden")
+        if row.get("retired"):
+            raise DeviceError("Retired installation cannot be modified")
         tx.update(doc,{"blocked":blocked})
         tx.create(ref(client,"audit_events",uuid.uuid4().hex),{"actor_id":actor_id,"action":"client.block" if blocked else "client.unblock","target_id":ident,"created_at":t})
         return {"ok":True}
@@ -296,7 +298,7 @@ def transfer_license(client,token,source_id,target_mac,code):
         source=source_doc.get(transaction=tx).to_dict()
         if not source or source.get("owner_id")!=actor_id:
             raise AuthError("Forbidden")
-        if source.get("blocked") or (source.get("expires_at") or 0)<=t:
+        if source.get("retired") or source.get("blocked") or (source.get("expires_at") or 0)<=t:
             raise DeviceError("Source license unavailable")
         index=ref(client,"device_macs",digest(source["app"]+":"+target_mac.upper())).get(transaction=tx).to_dict()
         if not index or index["id"]==source_id:
@@ -309,7 +311,7 @@ def transfer_license(client,token,source_id,target_mac,code):
         if not target or target.get("recovery_pending") is True or target.get("retired") or (proof and proof.get("recovery_preview") is True) or target["app"]!=source["app"] or target.get("owner_id") is not None or target.get("blocked") or target.get("trial_started_at") is not None or (target.get("expires_at") or 0)>t or not proof or proof["expires_at"]<=t or not hmac.compare_digest(proof["code_hash"],digest(code)):
             raise DeviceError("Target unavailable")
         expiry=source["expires_at"]
-        tx.update(source_doc,{"expires_at":None,"blocked":True,"trial_started_at":source.get("trial_started_at") or t,"recovery_secret_hash":firestore.DELETE_FIELD,"last_recovery_hash":firestore.DELETE_FIELD})
+        tx.update(source_doc,{"expires_at":None,"blocked":True,"retired":True,"transferred_to":target_id,"transferred_expires_at":expiry,"trial_started_at":source.get("trial_started_at") or t,"recovery_secret_hash":firestore.DELETE_FIELD,"last_recovery_hash":firestore.DELETE_FIELD})
         tx.update(target_doc,{"owner_id":actor_id,"expires_at":expiry,"trial_started_at":source.get("trial_started_at") or t,"license_kind":state(source,t)["license_kind"]})
         tx.delete(proof_doc)
         tx.create(ref(client,"audit_events",uuid.uuid4().hex),{"actor_id":actor_id,"action":"client.license_transfer","target_id":target_id,"source_id":source_id,"created_at":t})
