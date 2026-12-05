@@ -580,3 +580,38 @@ class ApiTests(unittest.TestCase):
         self.assertEqual(self.call("GET",path,seller).json["name"],"Fornecedor C")
         self.assertEqual(self.call("PUT",path,seller,{"name":"X","status":"active"}).status_code,400)
         self.assertEqual(self.call("PUT",path,seller,{"name":""}).status_code,400)
+
+
+    def test_pro_annual_activation_from_trial_is_owner_scoped_and_idempotent(self):
+        seller, st = self.panel(self.chef,"pro-annual-seller","master_revenda")
+        other, ot = self.panel(self.chef,"pro-annual-other","master_revenda")
+        for account in (seller,other):
+            self.assertEqual(self.call("POST","/api/credits/transfer",self.chef,{"target_id":account,"quantity":1,"request_id":uuid.uuid4().hex}).status_code,200)
+        key=secrets.token_hex(32)
+        device=self.call("POST","/api/device/register",data={"app":"pro","device_key":key}).json
+        path="/api/device/"+device["id"]
+        trial=self.call("POST",path+"/trial",key)
+        self.assertEqual(trial.status_code,200)
+        code=self.call("POST",path+"/claim-code",key).json["claim_code"]
+        self.assertEqual(self.call("POST","/api/clients/claim",st,{"app":"pro","mac":device["mac"],"claim_code":code}).status_code,200)
+        activate="/api/clients/"+device["id"]+"/activate"
+        payload={"request_id":uuid.uuid4().hex}
+        for unauthorized in (None,ot,self.chef):
+            self.assertNotEqual(self.call("POST",activate,unauthorized,payload).status_code,200)
+        self.assertEqual(self.call("GET","/api/credits",st).json["balance"],1)
+        self.assertEqual(self.call("GET","/api/credits",ot).json["balance"],1)
+        first=self.call("POST",activate,st,payload)
+        self.assertEqual(first.status_code,200)
+        self.assertEqual(first.json["expires_at"],trial.json["expires_at"]+365*86400)
+        replay=self.call("POST",activate,st,payload)
+        self.assertEqual(replay.status_code,200)
+        self.assertTrue(replay.json["replayed"])
+        self.assertEqual(replay.json["expires_at"],first.json["expires_at"])
+        current=self.call("GET",path,key).json
+        self.assertTrue(current["active"])
+        self.assertEqual(current["license_kind"],"paid")
+        self.assertEqual(current["mac"],device["mac"])
+        self.assertEqual(self.call("GET","/api/credits",st).json["balance"],0)
+        self.assertEqual(self.call("GET","/api/credits",ot).json["balance"],1)
+        self.assertNotEqual(self.call("POST",activate,st,{"request_id":uuid.uuid4().hex}).status_code,200)
+        self.assertEqual(self.call("GET",path,key).json["expires_at"],first.json["expires_at"])
