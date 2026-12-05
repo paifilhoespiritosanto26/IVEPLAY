@@ -10,6 +10,12 @@ android {
     buildFeatures { buildConfig = true }
     val pilotUrl = providers.gradleProperty("iveLicensePilotUrl").orElse("").get()
     require(pilotUrl.isEmpty() || Regex("https://[A-Za-z0-9.-]+(:[0-9]+)?").matches(pilotUrl))
+    // Public Firebase Android app identity, restricted to homologation.
+    defaultConfig {
+        buildConfigField("String", "ENROLLMENT_FIREBASE_APP_ID", "\"\"")
+        buildConfigField("String", "ENROLLMENT_FIREBASE_API_KEY", "\"\"")
+        buildConfigField("String", "ENROLLMENT_FIREBASE_SENDER_ID", "\"\"")
+    }
     // Explicit signing for authorized homologation builds only.
     val signingPath = System.getenv("IVEPLAY_SIGNING_FILE")
     val stableSigning = signingPath?.let { path ->
@@ -23,6 +29,9 @@ android {
     buildTypes {
         debug {
             buildConfigField("String", "LICENSE_PILOT_URL", "\"" + pilotUrl + "\"")
+            buildConfigField("String", "ENROLLMENT_FIREBASE_APP_ID", "\"1:370715519704:android:d3fa3dbf6565f91a5e05ad\"")
+            buildConfigField("String", "ENROLLMENT_FIREBASE_API_KEY", "\"AIzaSyC83eX2uZrG0Nm6k87yyCkmT4m6MZYRFkQ\"")
+            buildConfigField("String", "ENROLLMENT_FIREBASE_SENDER_ID", "\"370715519704\"")
             if (stableSigning != null) signingConfig = stableSigning
         }
         release { buildConfigField("String", "LICENSE_PILOT_URL", "\"\"") }
@@ -51,6 +60,8 @@ android {
 }
 
 dependencies {
+    implementation(platform("com.google.firebase:firebase-bom:34.11.0"))
+    implementation("com.google.firebase:firebase-appcheck-playintegrity")
     testImplementation("junit:junit:4.13.2")
     implementation("com.google.zxing:core:3.5.3")
     implementation("androidx.media3:media3-exoplayer-dash:1.4.1")
