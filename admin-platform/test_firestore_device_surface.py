@@ -920,3 +920,26 @@ class SurfaceTests(unittest.TestCase):
                 for doc in col.list_documents():
                     doc.delete()
             db.close()
+
+
+    def test_registration_hint_suppresses_duplicate_without_revealing_mac(self):
+        from firestore_devices import register, DeviceError, status
+        db = firestore.Client(project="demo-hint-"+uuid.uuid4().hex[:10])
+        try:
+            key = secrets.token_hex(32)
+            hint = secrets.token_hex(32)
+            first = register(db,"pro",key,registration_hint=hint)
+            self.assertEqual(register(db,"pro",key,registration_hint=hint),first)
+            with self.assertRaisesRegex(DeviceError,"contact seller"):
+                register(db,"pro",secrets.token_hex(32),registration_hint=hint)
+            self.assertEqual(len(list(db.collection("installations").stream())),1)
+            self.assertEqual(len(list(db.collection("device_macs").stream())),1)
+            self.assertFalse(status(db,first["id"],key)["active"])
+            second = register(db,"pro",secrets.token_hex(32),registration_hint=secrets.token_hex(32))
+            self.assertNotEqual(first["mac"],second["mac"])
+            self.assertEqual(len(list(db.collection("installations").stream())),2)
+        finally:
+            for col in db.collections():
+                for doc in col.list_documents():
+                    doc.delete()
+            db.close()
