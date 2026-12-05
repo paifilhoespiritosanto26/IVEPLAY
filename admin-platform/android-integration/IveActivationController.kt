@@ -167,12 +167,16 @@ class IveActivationController(
 
     private fun showPilotIdentification(enrollmentId: String?) {
         if (!BuildConfig.DEBUG || enrollmentId == null || closed || activity.isFinishing || activity.isDestroyed) return
+        val persistentHint = try { client.persistentDeviceHint() } catch (_: Exception) { null }
+        val diagnostic = "Identificação da instalação (muda após reinstalação):\n" + enrollmentId +
+            "\n\nIdentificação persistente do aparelho (somente diagnóstico):\n" +
+            (persistentHint ?: "Indisponível neste aparelho")
         android.app.AlertDialog.Builder(activity)
             .setTitle("Identificação de homologação PRO")
-            .setMessage("Envie somente este identificador ao administrador para reconhecer o aparelho:\n" + enrollmentId)
+            .setMessage(diagnostic)
             .setPositiveButton("Copiar") { _, _ ->
                 val clipboard = activity.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
-                clipboard.setPrimaryClip(android.content.ClipData.newPlainText("Identificador de homologação", enrollmentId))
+                clipboard.setPrimaryClip(android.content.ClipData.newPlainText("Identificação de homologação", diagnostic))
             }
             .setNegativeButton("Fechar", null).show()
     }
