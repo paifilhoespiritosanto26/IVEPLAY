@@ -134,3 +134,21 @@ class PrivateSurfaceTests(unittest.TestCase):
             self.assertEqual(http.post("/api/login",json={}).status_code,404)
         with self.assertRaises(RuntimeError):
             _build_device_app(db,persistent=True,enrollment_hash=None,private=True,app_check_verifier=pro,registration_only=True,customer_trial_preview=True)
+
+    def test_all_app_customer_preview(self):
+        from firestore_device_surface import _build_device_app
+        db=Mock()
+        products=("original","pro","premium","ultra_hd")
+        verifiers={p:Mock(side_effect=lambda token,p=p: token==p+"-token") for p in products}
+        with patch("firestore_device_surface.PersistentPilotBudget"), patch("firestore_device_surface.reserve",return_value=(True,0)), patch("firestore_device_surface.devices.register",return_value={"mac":"02:12:34:56:78:90"}) as register:
+            http=_build_device_app(db,persistent=True,enrollment_hash=None,private=True,app_check_verifier=verifiers["pro"],extra_app_verifiers={p:verifiers[p] for p in products if p!="pro"},registration_only=True,clean_install_pilot=True,repeat_clean_pilot=True,customer_trial_preview=True,customer_trial_all_apps=True).test_client()
+            for product in products:
+                payload={"app":product,"device_key":"b"*64,"device_hint":"c"*64}
+                register.reset_mock()
+                self.assertEqual(http.post("/api/device/register",json=payload,headers={"X-Firebase-AppCheck":"wrong-token"}).status_code,403)
+                register.assert_not_called()
+                self.assertEqual(http.post("/api/device/register",json=payload,headers={"X-Firebase-AppCheck":product+"-token"}).status_code,201)
+                register.assert_called_once_with(db,product,"b"*64,registration_hint="c"*64,customer_trial_preview=True)
+            self.assertEqual(http.post("/api/login",json={}).status_code,404)
+        with self.assertRaises(RuntimeError):
+            _build_device_app(db,persistent=True,enrollment_hash=None,private=True,app_check_verifier=verifiers["pro"],extra_app_verifiers={"original":verifiers["original"]},registration_only=True,customer_trial_preview=True,customer_trial_all_apps=True)
