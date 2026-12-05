@@ -264,9 +264,39 @@ def request_seller_recovery_preview(client, ident, key, seller_id):
         if row.get("owner_id") is not None or row.get("blocked") or row.get("retired") or row.get("trial_started_at") is not None or row.get("expires_at") is not None:
             raise DeviceError("Recovery unavailable")
         proof=ref(client,"device_claim_codes",ident)
-        tx.set(proof,{"code_hash":digest(request_id),"expires_at":t+600,"recovery_seller_id":seller_id,"recovery_preview":True})
+        tx.set(proof,{"code_hash":digest(request_id),"expires_at":t+600,"recovery_seller_id":seller_id,"recovery_preview":True,"request_ref":request_id,"target_mac":row["mac"],"app":row["app"]})
         return {"request_id":request_id,"target_mac":row["mac"],"expires_at":t+600}
     return apply(client.transaction())
+
+
+def list_seller_recovery_preview(client, token):
+    """Only the authenticated recipient can see pending preview requests.
+    A request is not proof that a particular original customer owns the target.
+    """
+    import os
+    if not os.environ.get("FIRESTORE_EMULATOR_HOST") or not client.project.startswith("demo-"):
+        raise DeviceError("Recovery preview unavailable")
+    t=int(time.time())
+    @firestore.transactional
+    def read(tx):
+        actor_id,_=session_actor(client,tx,token,t)
+        result=[]
+        query=client.collection("device_claim_codes").where("recovery_seller_id","==",actor_id).limit(100)
+        for snap in query.stream(transaction=tx):
+            proof=snap.to_dict()
+            if proof.get("recovery_preview") is not True or proof.get("expires_at",0)<=t:
+                continue
+            request_ref=proof.get("request_ref")
+            if not isinstance(request_ref,str) or not hmac.compare_digest(digest(request_ref),proof.get("code_hash","")):
+                continue
+            target=ref(client,"installations",snap.id).get(transaction=tx).to_dict()
+            if not target or target.get("owner_id") is not None or target.get("blocked") or target.get("retired") or target.get("trial_started_at") is not None or target.get("expires_at") is not None:
+                continue
+            if target.get("mac")!=proof.get("target_mac") or target.get("app")!=proof.get("app"):
+                continue
+            result.append({"request_id":request_ref,"target_mac":target["mac"],"app":target["app"],"expires_at":proof["expires_at"]})
+        return result
+    return read(client.transaction())
 
 
 def recover_installation(client,token,source_id,target_mac,code):
