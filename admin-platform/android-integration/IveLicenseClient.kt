@@ -126,6 +126,7 @@ class IveLicenseClient(context: Context, private val base: String, private val p
         } finally { connection.disconnect() }
     }
     @Synchronized fun register(): JSONObject {
+        check(!prefs.getBoolean("seller_recovery_pending_v1", false)) { "Recovery pending" }
         val token = if (portalConfig().optBoolean("app_check_registration_required", false)) {
             val provider = enrollmentTokenProvider ?: throw LicenseUnavailableException()
             val value = provider()
