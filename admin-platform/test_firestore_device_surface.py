@@ -268,6 +268,50 @@ class SurfaceTests(unittest.TestCase):
                     doc.delete()
             db.close()
 
+    def test_panel_api_recovery_preview_roundtrip(self):
+        import firestore_devices as devices
+        import firestore_auth as auth
+        from firestore_api_pilot import create_app
+        db = firestore.Client(project="demo-panel-rec-"+uuid.uuid4().hex[:10])
+        try:
+            auth.bootstrap(db,"founder","SyntheticPassword123!")
+            token = auth.login(db,"founder","SyntheticPassword123!")["token"]
+            founder_id = db.collection("accounts").get()[0].id
+            panel_headers = {"Authorization":"Bearer "+token}
+            old_key, new_key = secrets.token_hex(32), secrets.token_hex(32)
+            source = devices.register(db,"pro",old_key)
+            first = devices.trial(db,source["id"],old_key)
+            target = devices.register(db,"pro",new_key)
+            device_headers = {"Authorization":"Bearer "+new_key}
+            http = create_app(db).test_client()
+            path = "/api/device/"+target["id"]+"/recovery-request-preview"
+            response = http.post(path,json={"seller_id":founder_id},headers=device_headers)
+            self.assertEqual(response.status_code,201)
+            listing = "/api/clients/recovery-requests-preview"
+            self.assertEqual(http.get(listing).status_code,403)
+            self.assertEqual(http.get(listing,headers=device_headers).status_code,403)
+            pending = http.get(listing,headers=panel_headers)
+            self.assertEqual(pending.status_code,200)
+            self.assertEqual(len(pending.json),1)
+            entry = pending.json[0]
+            self.assertEqual(entry["target_mac"],target["mac"])
+            self.assertEqual(entry["request_id"],response.json["request_id"])
+            approval = http.post("/api/clients/"+source["id"]+"/recover-installation",
+                json={"target_mac":entry["target_mac"],"claim_code":entry["request_id"]},headers=panel_headers)
+            self.assertEqual(approval.status_code,200)
+            self.assertEqual(approval.json["mac"],source["mac"])
+            self.assertEqual(approval.json["expires_at"],first["expires_at"])
+            self.assertEqual(http.get(listing,headers=panel_headers).json,[])
+            self.assertEqual(devices.recovered_identity(db,target["id"],new_key)["id"],source["id"])
+            self.assertEqual(devices.status(db,source["id"],new_key)["expires_at"],first["expires_at"])
+            with self.assertRaises(devices.DeviceError):
+                devices.status(db,source["id"],old_key)
+        finally:
+            for col in db.collections():
+                for doc in col.list_documents():
+                    doc.delete()
+            db.close()
+
     def test_seller_recovery_preview_is_scoped_and_not_ordinary_pairing(self):
         import firestore_devices as devices
         import firestore_auth as auth
