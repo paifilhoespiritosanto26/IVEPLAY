@@ -187,6 +187,15 @@ def create_app(client):
     def claim():
         d=body()
         return jsonify(devices.claim(client,token(),d.get("app"),d.get("mac"),d.get("claim_code")))
+    @app.post("/api/clients/<ident>/transfer-license-request-preview")
+    def transfer_license_request_preview(ident):
+        if not os.environ.get("FIRESTORE_EMULATOR_HOST") or not client.project.startswith("demo-"):
+            return jsonify(error="Not found"),404
+        data=body()
+        if set(data)!={"target_mac","request_id"}:
+            raise ValueError("Invalid transfer request")
+        return jsonify(devices.transfer_license(client,token(),ident,data["target_mac"],data["request_id"],seller_request_preview=True))
+
     @app.post("/api/clients/<ident>/transfer-license")
     def transfer_license(ident):
         d=body()
