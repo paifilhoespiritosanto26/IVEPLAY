@@ -12,7 +12,7 @@ async function api(path,method="GET",data){
 }
 function previewTheme(){const hint=new URLSearchParams(location.search).get("panel");document.body.classList.toggle("master",hint==="master_revenda");document.body.classList.toggle("ultra",hint==="ultra_master");}
 previewTheme();
-function reset(){closePanelHelp();clearIptvOffer();clearPanelSale();clearWallet();operationalRows=[];if($("operationsForm"))$("operationsForm").reset();if($("revokeForm"))$("revokeForm").reset();if($("pixForm"))$("pixForm").reset();if($("pixStatus"))$("pixStatus").textContent="Consulte sua configuração de recebimento.";$("panelLogo").hidden=true;$("panelLogo").removeAttribute("src");generation++;token="";role="";$("dashboard").hidden=true;$("login").hidden=false;$("roleTitle").textContent="ADMIN";previewTheme();$("roleSubtitle").textContent="Central administrativa";}
+function reset(){$("clients").replaceChildren();closePanelHelp();clearIptvOffer();clearPanelSale();clearWallet();operationalRows=[];if($("operationsForm"))$("operationsForm").reset();if($("revokeForm"))$("revokeForm").reset();if($("pixForm"))$("pixForm").reset();if($("pixStatus"))$("pixStatus").textContent="Consulte sua configuração de recebimento.";$("panelLogo").hidden=true;$("panelLogo").removeAttribute("src");generation++;token="";role="";$("dashboard").hidden=true;$("login").hidden=false;$("roleTitle").textContent="ADMIN";previewTheme();$("roleSubtitle").textContent="Central administrativa";}
 function element(tag,text,cls){const el=document.createElement(tag);if(text!==undefined)el.textContent=text;if(cls)el.className=cls;return el;}
 function action(label,fn){const b=element("button",label);b.type="button";b.addEventListener("click",()=>run(fn));return b;}
 async function run(fn){if(busy)return;busy=true;$("notice").textContent="";try{await fn();}catch(e){$("notice").textContent=e.message;}finally{busy=false;}}
@@ -366,7 +366,7 @@ async function refresh(){
  $("financeMetrics").replaceChildren(metric("Ativações",finance.activations,"↗"),metric("Faturamento registrado",money(finance.revenue_cents),"▥"),metric("Margem bruta registrada",money(finance.gross_margin_cents),"◇"));
  options("targets",panels);options("ultras",panels.filter(p=>p.role==="ultra_master"));
  rows("panels",panels,(row,p)=>{row.append(element("strong",p.username+" • "+(titles[p.role]||p.role)),element("p",p.status+" • "+date(p.expires_at)),action(p.status==="blocked"?"Desbloquear":"Bloquear",async()=>{if(!confirm("Alterar situação deste painel?"))return;await api("/api/panels/"+p.id,"PATCH",{status:p.status==="blocked"?"active":"blocked"});await refresh();}));});
- const clientSearch=element("input");clientSearch.type="search";clientSearch.placeholder="Buscar por MAC ou aplicativo";clientSearch.setAttribute("aria-label","Buscar clientes por MAC ou aplicativo");
+ const clientSearch=element("input");clientSearch.type="search";clientSearch.placeholder="Buscar por MAC, aplicativo ou situação";clientSearch.setAttribute("aria-label","Buscar clientes por MAC, aplicativo ou situação");const previousSearch=$("clients").querySelector('input[type="search"]');if(previousSearch)clientSearch.value=previousSearch.value;
  rows("clients",[...clients].sort((a,b)=>Number(!!a.retired)-Number(!!b.retired)),(row,c)=>{
   row.dataset.clientSearch=(c.mac+" "+c.app+" "+licenseNotice(c)).toLowerCase();
   row.classList.add("client-card");
@@ -384,8 +384,9 @@ async function refresh(){
    document.body.append(dialog);dialog.addEventListener("close",()=>dialog.remove(),{once:true});dialog.showModal();
   };
  });
- clientSearch.oninput=()=>{const query=clientSearch.value.trim().toLowerCase();for(const card of $("clients").querySelectorAll(".client-card"))card.hidden=!card.dataset.clientSearch.includes(query);};
- $("clients").prepend(clientSearch);
+ const searchCount=element("p");searchCount.setAttribute("role","status");
+ clientSearch.oninput=()=>{const query=clientSearch.value.trim().toLowerCase();let visible=0;for(const card of $("clients").querySelectorAll(".client-card")){card.hidden=!card.dataset.clientSearch.includes(query);if(!card.hidden)visible++;}searchCount.textContent=visible+" de "+clients.length+" registros";};
+ $("clients").prepend(searchCount);$("clients").prepend(clientSearch);clientSearch.oninput();
  $("clients").prepend(action("Exportar relatório CSV",exportClientReport));
  $("clients").prepend(action("Comprovantes de ativação",showActivationReceipts));
  $("clients").prepend(action("Central de suporte",showSupport));
