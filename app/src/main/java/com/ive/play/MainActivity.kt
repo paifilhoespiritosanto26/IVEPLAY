@@ -1047,9 +1047,7 @@ class MainActivity : Activity() {
         val options = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
         val showPassword = CheckBox(this).apply { text = "Mostrar senha"; setTextColor(Color.WHITE); buttonTintList = ColorStateList.valueOf(orange); setOnCheckedChangeListener { _, checked -> pass.transformationMethod = if (checked) null else android.text.method.PasswordTransformationMethod.getInstance(); pass.setSelection(pass.text.length) } }
         val matching = saved?.let { (it.optString(1) == "__M3U__") == m3u } == true
-        val remember = CheckBox(this).apply { text = "Manter conectado"; setTextColor(Color.WHITE); buttonTintList = ColorStateList.valueOf(orange); isChecked = true; isEnabled = false }
         if (!m3u) options.addView(showPassword)
-        options.addView(remember)
         root.addView(options)
         if (!addingList && matching && saved != null) { server.setText(saved.optString(0)); if (!m3u) { user.setText(saved.optString(1)); pass.setText(saved.optString(2)) } }
         profile.setText(getPreferences(MODE_PRIVATE).getString("profile_name",""))
@@ -1064,7 +1062,6 @@ class MainActivity : Activity() {
             if (m3u) {
                 val link = server.text.toString().trim()
                 if (!validUrl(link)) { toast("Informe uma URL M3U HTTP ou HTTPS válida"); return@button }
-                val keep = remember.isChecked
                 val profileName = profile.text.toString().trim()
                 loading = true; progress.isIndeterminate = true; progress.visibility = View.VISIBLE
                 status.text = "Carregando lista M3U..."
@@ -1095,7 +1092,6 @@ class MainActivity : Activity() {
             }
             val u = URLEncoder.encode(username, "UTF-8")
             val p = URLEncoder.encode(password, "UTF-8")
-            val keep = remember.isChecked
             val profileName = profile.text.toString().trim()
             loading = true
             progress.isIndeterminate = true
