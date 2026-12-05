@@ -642,6 +642,12 @@ class ApiTests(unittest.TestCase):
         target_path="/api/device/"+target["id"]
         request_path=target_path+"/recovery-request-preview"
         self.assertNotEqual(self.call("POST",request_path,old_key,{"seller_id":seller}).status_code,201)
+        seller_doc=self.db.collection("accounts").document(seller)
+        original_expiry=seller_doc.get().to_dict()["expires_at"]
+        seller_doc.update({"expires_at":1})
+        self.assertNotEqual(self.call("POST",request_path,new_key,{"seller_id":seller}).status_code,201)
+        self.assertFalse(self.call("GET",target_path,new_key).json["recovery_pending"])
+        seller_doc.update({"expires_at":original_expiry})
         self.assertEqual(self.call("POST",request_path,new_key,{"seller_id":seller}).status_code,201)
         pending="/api/clients/recovery-requests-preview"
         self.assertEqual(self.call("GET",pending,ot).json,[])
