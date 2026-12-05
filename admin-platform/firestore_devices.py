@@ -29,7 +29,7 @@ def state(row,t):
     kind = row.get("license_kind")
     if kind not in ("trial","paid"):
         kind = "trial" if start is not None and expiry == start+3*86400 else "unknown"
-    return dict(license_kind=kind,mac=row["mac"],app=row["app"],active=not row["blocked"] and (row.get("expires_at") or 0)>t,blocked=bool(row["blocked"]),expires_at=row.get("expires_at"),trial_available=not row["blocked"] and not row.get("recovery_pending",False) and row.get("trial_started_at") is None and (row.get("expires_at") or 0)<=t,trial_used=row.get("trial_started_at") is not None,server_time=t)
+    return dict(recovery_pending=bool(row.get("recovery_pending",False)),license_kind=kind,mac=row["mac"],app=row["app"],active=not row["blocked"] and (row.get("expires_at") or 0)>t,blocked=bool(row["blocked"]),expires_at=row.get("expires_at"),trial_available=not row["blocked"] and not row.get("recovery_pending",False) and row.get("trial_started_at") is None and (row.get("expires_at") or 0)<=t,trial_used=row.get("trial_started_at") is not None,server_time=t)
 
 def register(client,product,key,referral_code=None,*,automatic_trial=False,verified_device_subject=None):
     # Opt-in until reinstall identity and admission are verified.
@@ -259,7 +259,7 @@ def request_seller_recovery_preview(client, ident, key, seller_id):
     def apply(tx):
         doc,row=authenticated_device(client,tx,ident,key)
         seller=ref(client,"accounts",seller_id).get(transaction=tx).to_dict()
-        if not seller or seller.get("status")!="active" or seller.get("role") not in ("super_admin","chef_ultra_master","ultra_master","master_revenda"):
+        if not seller or seller.get("status")!="active" or seller.get("role") not in ("super_admin","chef_master","ultra_master","master_revenda"):
             raise DeviceError("Recovery unavailable")
         if row.get("owner_id") is not None or row.get("blocked") or row.get("retired") or row.get("trial_started_at") is not None or row.get("expires_at") is not None:
             raise DeviceError("Recovery unavailable")
