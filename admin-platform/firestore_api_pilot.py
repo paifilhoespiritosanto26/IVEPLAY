@@ -465,7 +465,9 @@ def create_app(client):
     def device_portal_config():
         # Expose only the founder-configured public activation URL.
         row=auth.ref(client,"config","portal_url").get().to_dict() or {}
-        return jsonify(portal_url=row.get("value",""))
+        import os
+        preview = bool(os.environ.get("FIRESTORE_EMULATOR_HOST") and client.project.startswith("demo-"))
+        return jsonify(portal_url=row.get("value",""), seller_recovery_preview_enabled=preview)
     @app.get("/api/config")
     def config():
         def read(tx,ident,actor):
