@@ -187,6 +187,8 @@ class IveActivationController(
         pairingAllowed = false
         panel.enablePairing(false)
         onVerifiedAccess(false, 0L, false, false)
+        mac = client.cachedDisplayMac() ?: mac
+        address = client.cachedDisplayPortal() ?: address
         panel.render(mac, "Consultando ativação...", address, false, true)
         panel.renderListOffer(null)
         val entryRequested = pendingEntry != null
