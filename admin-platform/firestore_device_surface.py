@@ -158,7 +158,8 @@ def _build_device_app(client, *, persistent, enrollment_hash, private=False, rec
     @app.post("/api/device/register")
     def register():
         data = request.get_json(silent=True)
-        if not isinstance(data, dict) or set(data) != {"app", "device_key"}:
+        expected = {"app", "device_key", "device_hint"} if registration_only else {"app", "device_key"}
+        if not isinstance(data, dict) or set(data) != expected:
             raise ValueError("Invalid registration")
         if app_check_verifier is not None:
             # Validate the application before creating a device or reserving a database mutation.
@@ -178,6 +179,8 @@ def _build_device_app(client, *, persistent, enrollment_hash, private=False, rec
             if data["app"] != "pro":
                 raise devices.DeviceError("Recovery unavailable")
             return jsonify(devices.private_recovery_registration(client, recovery_installation_id, data["device_key"])), 201
+        if registration_only:
+            return jsonify(devices.register(client, data["app"], data["device_key"], registration_hint=data["device_hint"])), 201
         return jsonify(devices.register(client, data["app"], data["device_key"], automatic_trial=automatic_trial)), 201
 
     if private and recovery_installation_id is not None:
