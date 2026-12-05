@@ -86,7 +86,7 @@ class PrivateSurfaceTests(unittest.TestCase):
             for endpoint in ("trial","claim-code"):
                 self.assertEqual(http.post("/api/device/id/"+endpoint).status_code,403)
             self.assertEqual(http.get("/api/device/id/recovery-identity").status_code,403)
-            self.assertEqual(http.post("/api/device/recover").status_code,404)
+            self.assertEqual(http.post("/api/device/recover").status_code,405)
             verifier.return_value = True
             register.return_value = {"mac":"02:12:34:56:78:90"}
             with patch("firestore_device_surface.reserve",return_value=(True,0)):
