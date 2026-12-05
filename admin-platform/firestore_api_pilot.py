@@ -196,9 +196,11 @@ def create_app(client):
     @app.post("/api/clients/<ident>/recover-installation")
     def recover_installation(ident):
         d=body()
-        if set(d) != {"target_mac","claim_code"}:
+        if set(d) not in ({"target_mac","claim_code"},{"target_mac","claim_code","reactivation_months"}):
             raise ValueError("Invalid recovery request")
-        response=jsonify(devices.recover_installation(client,token(),ident,d.get("target_mac"),d.get("claim_code")))
+        if "reactivation_months" in d and (type(d["reactivation_months"]) is not int or not 1 <= d["reactivation_months"] <= 12):
+            raise ValueError("Invalid reactivation period")
+        response=jsonify(devices.recover_installation(client,token(),ident,d.get("target_mac"),d.get("claim_code"),reactivation_months=d.get("reactivation_months")))
         response.headers["Cache-Control"]="no-store"
         return response
     @app.patch("/api/clients/<ident>")
