@@ -184,7 +184,7 @@ def claim(client,token,product,mac,code):
         row=doc.get(transaction=tx).to_dict()
         pair=ref(client,"device_claim_codes",ident)
         proof=pair.get(transaction=tx).to_dict()
-        if not row or row.get("owner_id") is not None or row["blocked"] or not proof or proof["expires_at"]<=t or not hmac.compare_digest(proof["code_hash"],digest(code)):
+        if not row or row.get("owner_id") is not None or row["blocked"] or not proof or proof.get("recovery_preview") is True or proof["expires_at"]<=t or not hmac.compare_digest(proof["code_hash"],digest(code)):
             raise DeviceError("Pairing denied")
         tx.delete(pair)
         tx.update(doc,{"owner_id":actor_id})
@@ -243,6 +243,32 @@ def transfer_license(client,token,source_id,target_mac,code):
     return apply(client.transaction())
 
 
+def request_seller_recovery_preview(client, ident, key, seller_id):
+    """Isolated emulator preview: an authenticated unused installation requests
+    seller review. The opaque request reference is for internal panel use only;
+    it does not establish physical device identity or authorize recovery.
+    """
+    import os
+    if not os.environ.get("FIRESTORE_EMULATOR_HOST") or not client.project.startswith("demo-"):
+        raise DeviceError("Recovery preview unavailable")
+    if not isinstance(seller_id,str) or not re.fullmatch(r"[A-Za-z0-9_-]{1,128}",seller_id):
+        raise DeviceError("Invalid seller")
+    t=int(time.time())
+    request_id=secrets.token_urlsafe(18)
+    @firestore.transactional
+    def apply(tx):
+        _,row=authenticated_device(client,tx,ident,key)
+        seller=ref(client,"accounts",seller_id).get(transaction=tx).to_dict()
+        if not seller or seller.get("status")!="active" or seller.get("role") not in ("super_admin","chef_ultra_master","ultra_master","master_revenda"):
+            raise DeviceError("Recovery unavailable")
+        if row.get("owner_id") is not None or row.get("blocked") or row.get("retired") or row.get("trial_started_at") is not None or row.get("expires_at") is not None:
+            raise DeviceError("Recovery unavailable")
+        proof=ref(client,"device_claim_codes",ident)
+        tx.set(proof,{"code_hash":digest(request_id),"expires_at":t+600,"recovery_seller_id":seller_id,"recovery_preview":True})
+        return {"request_id":request_id,"target_mac":row["mac"],"expires_at":t+600}
+    return apply(client.transaction())
+
+
 def recover_installation(client,token,source_id,target_mac,code):
     """Authorized seller recovery preserving the original MAC and license history.
 
@@ -274,6 +300,10 @@ def recover_installation(client,token,source_id,target_mac,code):
         proof=proof_doc.get(transaction=tx).to_dict()
         if not target or target.get("app")!=product or target.get("owner_id") is not None or target.get("blocked") or target.get("retired") or target.get("trial_started_at") is not None or target.get("expires_at") is not None or not proof or proof["expires_at"]<=t or not hmac.compare_digest(proof["code_hash"],digest(code)):
             raise DeviceError("Target unavailable")
+        if proof.get("recovery_preview") is True:
+            import os
+            if not os.environ.get("FIRESTORE_EMULATOR_HOST") or not client.project.startswith("demo-") or proof.get("recovery_seller_id")!=actor_id:
+                raise AuthError("Forbidden")
         old_key=ref(client,"device_keys",digest(product+":"+source["key_hash"]))
         new_key=ref(client,"device_keys",digest(product+":"+target["key_hash"]))
         old_index=old_key.get(transaction=tx).to_dict()
