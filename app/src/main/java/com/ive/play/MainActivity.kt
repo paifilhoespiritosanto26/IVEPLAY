@@ -631,8 +631,6 @@ class MainActivity : Activity() {
         val showPassword = CheckBox(this).apply { text = "Mostrar senha"; setTextColor(Color.WHITE); buttonTintList = ColorStateList.valueOf(orange); setOnCheckedChangeListener { _, checked -> pass.transformationMethod = if (checked) null else android.text.method.PasswordTransformationMethod.getInstance(); pass.setSelection(pass.text.length) } }
         root.addView(showPassword)
         val saved = savedLogin()
-        val remember = CheckBox(this).apply { text = "Manter conectado"; setTextColor(Color.WHITE); buttonTintList = ColorStateList.valueOf(orange); isChecked = true; isEnabled = false }
-        root.addView(remember)
         if(!addingList) saved?.let { server.setText(it.optString(0)); user.setText(it.optString(1)); pass.setText(it.optString(2)) }
         val status = text("Acesso por Xtream Codes", 14f, false, orange)
         root.addView(status)
@@ -650,7 +648,6 @@ class MainActivity : Activity() {
             }
             val u = URLEncoder.encode(username, "UTF-8")
             val p = URLEncoder.encode(password, "UTF-8")
-            val keep = remember.isChecked
             loading = true
             progress.isIndeterminate = true
             progress.visibility = View.VISIBLE
