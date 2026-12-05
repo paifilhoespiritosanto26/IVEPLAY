@@ -114,7 +114,7 @@ def register(client,product,key,referral_code=None,*,automatic_trial=False,verif
         if registration_hint is not None:
             # Registration-only pilot: no installation may start a trial yet.
             # A repeated hint never grants access to another installation.
-            record.update(trial_restricted=True, repeat_registration=hint_seen)
+            record.update(trial_restricted=True, repeat_registration=hint_seen, registration_hint_index_id=hint_index.id)
             if (registration_trial_preview and not hint_seen) or pilot_grant:
                 record.update(trial_started_at=t, expires_at=t+3*86400, license_kind='trial')
         if automatic_trial:
@@ -251,7 +251,22 @@ def scoped_original_trial_status(client, ident, key, allowed_mac):
             expiry=prior["expires_at"]
             if expiry <= t:
                 return state(row,t)
+        # Keep the correlation index consistent with the explicitly authorized trial.
+        # This index restricts repeat trials; it never authorizes recovery.
+        hint_id=row.get("registration_hint_index_id")
+        hint_doc=None
+        if hint_id is not None:
+            if not isinstance(hint_id,str) or not re.fullmatch(r"[0-9a-f]{64}",hint_id):
+                raise DeviceError("Invalid registration index")
+            hint_doc=ref(client,"registration_hint_index",hint_id)
+            hint_row=hint_doc.get(transaction=tx).to_dict()
+            if not hint_row or hint_row.get("app") != "original":
+                raise DeviceError("Invalid registration index")
+            if hint_row.get("trial_started_at") is not None and (hint_row.get("trial_started_at") != start or hint_row.get("trial_expires_at") != expiry):
+                return state(row,t)
         update={"trial_started_at":start,"expires_at":expiry,"license_kind":"trial"}
+        if hint_doc is not None:
+            tx.update(hint_doc,{"trial_started_at":start,"trial_expires_at":expiry})
         tx.create(guard,{"installation_id":ident,"started_at":start,"expires_at":expiry})
         if old_doc is not None:
             tx.update(old_doc,{"blocked":True})
