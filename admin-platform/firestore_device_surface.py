@@ -50,9 +50,18 @@ def create_private_device_app(client):
             firebase_app = initialize_app(
                 credentials.Certificate("/etc/secrets/firebase-service-account.json"),
                 {"projectId": "iveplay"}, name="iveplay-registration-only")
-        verifier = firebase_enrollment_verifier(firebase_app, "1:370715519704:android:31565b8029db5a335e05ad")
+        app_ids = {"pro": "1:370715519704:android:31565b8029db5a335e05ad",
+                   "original": "1:370715519704:android:09a9230e87260cbb5e05ad",
+                   "premium": "1:370715519704:android:54a44ed465aceb3c5e05ad",
+                   "ultra_hd": "1:370715519704:android:d3fa3dbf6565f91a5e05ad"}
+        verifier = firebase_enrollment_verifier(firebase_app, app_ids["pro"])
+        multi_app = os.environ.get("IVEPLAY_PRIVATE_MULTI_APP_REGISTRATION", "no")
+        if multi_app not in ("yes", "no"):
+            raise RuntimeError("Invalid multi-app registration mode")
+        extra_verifiers = {product: firebase_enrollment_verifier(firebase_app, app_id)
+                           for product, app_id in app_ids.items() if product != "pro"} if multi_app == "yes" else {}
         return _build_device_app(client, persistent=True, enrollment_hash=None, private=True,
-                                 app_check_verifier=verifier, registration_only=True, scoped_trial_mac=trial_mac, clean_install_pilot=clean_trial == 'yes', repeat_clean_pilot=repeat_trial == 'yes')
+                                 app_check_verifier=verifier, extra_app_verifiers=extra_verifiers, registration_only=True, scoped_trial_mac=trial_mac, clean_install_pilot=clean_trial == 'yes', repeat_clean_pilot=repeat_trial == 'yes')
     if recovery_anchor is not None:
         devices.verify_private_recovery_anchor(client, recovery_anchor, enrollment_hash)
         # Explicit single-installation pilot; no new registration or public enrollment.
@@ -72,7 +81,7 @@ def create_private_device_app(client):
     return _build_device_app(client, persistent=True, enrollment_hash=enrollment_hash, private=True, second_enrollment_hash=second_hash)
 
 
-def _build_device_app(client, *, persistent, enrollment_hash, private=False, recovery_installation_id=None, second_enrollment_hash=None, app_check_verifier=None, automatic_trial=False, registration_only=False, scoped_trial_mac=None, clean_install_pilot=False, repeat_clean_pilot=False):
+def _build_device_app(client, *, persistent, enrollment_hash, private=False, recovery_installation_id=None, second_enrollment_hash=None, app_check_verifier=None, automatic_trial=False, registration_only=False, scoped_trial_mac=None, clean_install_pilot=False, repeat_clean_pilot=False, extra_app_verifiers=None):
     # Private scoped recovery requires persistent quota; real startup remains gated.
     if recovery_installation_id is not None:
         import re
@@ -181,11 +190,13 @@ def _build_device_app(client, *, persistent, enrollment_hash, private=False, rec
         if app_check_verifier is not None:
             # Validate the application before creating a device or reserving a database mutation.
             from firestore_app_check import AppCheckDenied
-            if data["app"] != "pro":
+            product = data["app"]
+            verifier = app_check_verifier if product == "pro" else (extra_app_verifiers or {}).get(product) if isinstance(product, str) else None
+            if verifier is None:
                 return jsonify(error="App verification required"), 403
             devices.validate_key(data["device_key"])
             try:
-                if app_check_verifier(request.headers.get("X-Firebase-AppCheck")) is not True:
+                if verifier(request.headers.get("X-Firebase-AppCheck")) is not True:
                     raise AppCheckDenied("App verification rejected")
             except AppCheckDenied:
                 return jsonify(error="App verification required"), 403
@@ -198,7 +209,7 @@ def _build_device_app(client, *, persistent, enrollment_hash, private=False, rec
             return jsonify(devices.private_recovery_registration(client, recovery_installation_id, data["device_key"])), 201
         if registration_only:
             options = {"registration_hint": data["device_hint"]}
-            if clean_install_pilot:
+            if clean_install_pilot and data["app"] == "pro":
                 options["clean_install_pilot"] = True
                 if repeat_clean_pilot:
                     options["repeat_clean_pilot"] = True
