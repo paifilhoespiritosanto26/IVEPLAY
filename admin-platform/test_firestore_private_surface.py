@@ -81,7 +81,7 @@ class PrivateSurfaceTests(unittest.TestCase):
             self.assertTrue(config["app_check_registration_required"])
             self.assertFalse(config["automatic_app_trial_enabled"])
             self.assertFalse(config["customer_recovery_enabled"])
-            self.assertEqual(http.post("/api/device/register", json={"app":"pro","device_key":"b"*64}).status_code,403)
+            self.assertEqual(http.post("/api/device/register", json={"app":"pro","device_key":"b"*64,"device_hint":"c"*64}).status_code,403)
             register.assert_not_called()
             for endpoint in ("trial","claim-code"):
                 self.assertEqual(http.post("/api/device/id/"+endpoint).status_code,403)
@@ -90,7 +90,7 @@ class PrivateSurfaceTests(unittest.TestCase):
             verifier.return_value = True
             register.return_value = {"mac":"02:12:34:56:78:90"}
             with patch("firestore_device_surface.reserve",return_value=(True,0)):
-                response = http.post("/api/device/register",json={"app":"pro","device_key":"b"*64},headers={"X-Firebase-AppCheck":"test"})
+                response = http.post("/api/device/register",json={"app":"pro","device_key":"b"*64,"device_hint":"c"*64},headers={"X-Firebase-AppCheck":"test"})
             self.assertEqual(response.status_code,201)
             self.assertEqual(response.json["mac"],"02:12:34:56:78:90")
-            register.assert_called_once_with(db,"pro","b"*64,automatic_trial=False)
+            register.assert_called_once_with(db,"pro","b"*64,registration_hint="c"*64)
