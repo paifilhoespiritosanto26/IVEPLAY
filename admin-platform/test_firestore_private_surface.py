@@ -140,7 +140,9 @@ class PrivateSurfaceTests(unittest.TestCase):
         db=Mock()
         products=("original","pro","premium","ultra_hd")
         verifiers={p:Mock(side_effect=lambda token,p=p: token==p+"-token") for p in products}
-        with patch("firestore_device_surface.PersistentPilotBudget"), patch("firestore_device_surface.reserve",return_value=(True,0)), patch("firestore_device_surface.devices.register",return_value={"mac":"02:12:34:56:78:90"}) as register:
+        with patch("firestore_device_surface.PilotBudget") as process_budget, patch("firestore_device_surface.PersistentPilotBudget") as persistent_budget, patch("firestore_device_surface.reserve",return_value=(True,0)), patch("firestore_device_surface.devices.register",return_value={"mac":"02:12:34:56:78:90"}) as register:
+            process_budget.return_value.reserve.return_value=True
+            persistent_budget.return_value.reserve.return_value=True
             http=_build_device_app(db,persistent=True,enrollment_hash=None,private=True,app_check_verifier=verifiers["pro"],extra_app_verifiers={p:verifiers[p] for p in products if p!="pro"},registration_only=True,clean_install_pilot=True,repeat_clean_pilot=True,customer_trial_preview=True,customer_trial_all_apps=True).test_client()
             for product in products:
                 payload={"app":product,"device_key":"b"*64,"device_hint":"c"*64}
