@@ -27,6 +27,23 @@ def create_private_device_app(client):
     enrollment_hash = private_configuration()
     recovery_anchor = private_recovery_anchor_configuration()
     verify_private_database(client)
+    registration_mode = os.environ.get("IVEPLAY_PRIVATE_REGISTRATION_ONLY", "no")
+    if registration_mode not in ("yes", "no"):
+        raise RuntimeError("Invalid registration mode")
+    if registration_mode == "yes":
+        if recovery_anchor is not None or os.environ.get("IVEPLAY_PRIVATE_PRO_ROTATE_ENABLED", "no") != "no":
+            raise RuntimeError("Registration mode cannot be combined with recovery or rotation")
+        from firebase_admin import credentials, initialize_app, get_app
+        from firestore_app_check import firebase_enrollment_verifier
+        try:
+            firebase_app = get_app("iveplay-registration-only")
+        except ValueError:
+            firebase_app = initialize_app(
+                credentials.Certificate("/etc/secrets/firebase-service-account.json"),
+                {"projectId": "iveplay"}, name="iveplay-registration-only")
+        verifier = firebase_enrollment_verifier(firebase_app, "1:370715519704:android:31565b8029db5a335e05ad")
+        return _build_device_app(client, persistent=True, enrollment_hash=None, private=True,
+                                 app_check_verifier=verifier, registration_only=True)
     if recovery_anchor is not None:
         devices.verify_private_recovery_anchor(client, recovery_anchor, enrollment_hash)
         # Explicit single-installation pilot; no new registration or public enrollment.
