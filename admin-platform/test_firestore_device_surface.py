@@ -201,6 +201,29 @@ class SurfaceTests(unittest.TestCase):
                     doc.delete()
             db.close()
 
+    def test_first_install_verified_subject_registers_mac_without_trial(self):
+        import firestore_devices as devices
+        db=firestore.Client(project="demo-mac-only-"+uuid.uuid4().hex[:10])
+        try:
+            subject=secrets.token_hex(32)
+            key=secrets.token_hex(32)
+            first=devices.register(db,"pro",key,verified_device_subject=subject)
+            self.assertRegex(first["mac"],r"^02(?::[0-9A-F]{2}){5}$")
+            self.assertEqual(devices.register(db,"pro",key,verified_device_subject=subject),first)
+            row=db.collection("installations").document(first["id"]).get().to_dict()
+            self.assertIsNone(row["trial_started_at"])
+            self.assertIsNone(row["expires_at"])
+            with self.assertRaises(devices.DeviceError):
+                devices.register(db,"pro",secrets.token_hex(32),verified_device_subject=subject)
+            self.assertEqual(len(list(db.collection("installations").stream())),1)
+            second=devices.register(db,"pro",secrets.token_hex(32),verified_device_subject=secrets.token_hex(32))
+            self.assertNotEqual(first["mac"],second["mac"])
+        finally:
+            for col in db.collections():
+                for doc in col.list_documents():
+                    doc.delete()
+            db.close()
+
     def test_automatic_trial_is_atomic_and_idempotent(self):
         import firestore_devices as devices
         db = firestore.Client(project="demo-auto-trial-"+uuid.uuid4().hex[:10])
