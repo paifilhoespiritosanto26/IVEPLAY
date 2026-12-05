@@ -223,19 +223,20 @@ class IveActivationController(
                 var state = if (trial) client.startTrial() else client.status()
                 // Existing eligible installations can start their trial automatically,
                 // but only after the server verifies identity and advertises this policy.
-                if (!trial && !state.getBoolean("blocked") && !state.getBoolean("active") &&
+                if (!trial && !state.optBoolean("recovery_pending", false) && !state.getBoolean("blocked") && !state.getBoolean("active") &&
                     state.getBoolean("trial_available") && client.portalConfig().optBoolean("automatic_app_trial_enabled", false)) {
                     state = client.startTrial()
                 }
                 foundMac = state.getString("mac").takeIf { it.matches(Regex("02(?::[0-9A-F]{2}){5}")) }
                 val blocked = state.getBoolean("blocked")
-                canPair = foundMac != null && !blocked
+                val recoveryPending = state.optBoolean("recovery_pending", false)
+                canPair = foundMac != null && !blocked && !recoveryPending
                 deadline = IveLicensePolicy.deadline(foundMac, state.getBoolean("active"), blocked,
                     if (state.isNull("expires_at")) 0L else state.getLong("expires_at"),
                     state.getLong("server_time"), started)
-                allowed = deadline > android.os.SystemClock.elapsedRealtime()
-                trialAvailable = foundMac != null && !blocked && !allowed && state.getBoolean("trial_available")
-                val expired = foundMac != null && !blocked && !state.getBoolean("active") &&
+                allowed = !recoveryPending && deadline > android.os.SystemClock.elapsedRealtime()
+                trialAvailable = foundMac != null && !blocked && !recoveryPending && !allowed && state.getBoolean("trial_available")
+                val expired = foundMac != null && !blocked && !recoveryPending && !state.getBoolean("active") &&
                     !state.isNull("expires_at") && state.getLong("expires_at") <= state.getLong("server_time")
                 val kind = state.optString("license_kind", "unknown")
                 activeTrial = allowed && kind == "trial"
@@ -244,6 +245,7 @@ class IveActivationController(
                 otherExpired = expired && !trialExpired && !paidExpired
                 message = when {
                     blocked -> "Licença bloqueada. Procure seu revendedor."
+                    recoveryPending -> "Recuperação pendente. Aguarde a autorização do seu revendedor e consulte novamente."
                     allowed && kind == "trial" -> "Período de teste ativo"
                     allowed -> "Licença ativa"
                     trialExpired -> "Teste do aplicativo encerrado. Ative o aplicativo; sua lista tem validade independente."
@@ -252,7 +254,7 @@ class IveActivationController(
                     else -> "Ativação necessária"
                 }
                 // An authorized entry must not wait on optional commercial information.
-                if (!blocked && !(allowed && entryRequested)) try {
+                if (!blocked && !recoveryPending && !(allowed && entryRequested)) try {
                     val offer = client.streamingOffer()
                     if (offer.optBoolean("enabled",false) && offer.optInt("duration_days",0)==30) {
                         priceCents = offer.optInt("monthly_price_cents",0).takeIf { it in 1..10000000 }
