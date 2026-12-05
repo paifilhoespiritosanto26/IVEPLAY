@@ -1,0 +1,117 @@
+name: Build IVEPLAY homologation APK
+on:
+  workflow_dispatch:
+    inputs:
+      application:
+        description: Application pilot to build
+        required: true
+        type: choice
+        options:
+          - original
+          - premium
+          - ultra-hd
+      activation_url:
+        description: Authorized HTTPS homologation endpoint
+        required: true
+        type: string
+      enrollment_only:
+        description: Build identification APK before private API activation
+        required: true
+        default: false
+        type: boolean
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: iveplay-${{ inputs.application }}-ativacao-piloto
+          persist-credentials: false
+      - name: Check approved endpoint
+        env:
+          ACTIVATION_URL: ${{ inputs.activation_url }}
+          APPROVED_URL: ${{ vars.IVEPLAY_HOMOLOGATION_URL }}
+        run: |
+          python - <<'PY'
+          import os,re
+          url=os.environ["ACTIVATION_URL"]
+          approved=os.environ["APPROVED_URL"]
+          if not approved or url != approved or not re.fullmatch(r"https://[A-Za-z0-9.-]+(?::[0-9]+)?",url):
+              raise SystemExit("Configure an approved homologation endpoint before building.")
+          PY
+      - name: Verify HTTPS homologation service before build
+        env:
+          ACTIVATION_URL: ${{ inputs.activation_url }}
+          ENROLLMENT_ONLY: ${{ inputs.enrollment_only }}
+        run: |
+          python - <<'PY'
+          import json, os, urllib.request, urllib.error
+          class NoRedirect(urllib.request.HTTPRedirectHandler):
+              def redirect_request(self, *args, **kwargs):
+                  return None
+          opener = urllib.request.build_opener(NoRedirect())
+          base = os.environ["ACTIVATION_URL"]
+          with opener.open(base + "/health", timeout=90) as response:
+              if response.status != 200 or response.headers.get_content_type() != "application/json":
+                  raise SystemExit("Invalid service health response")
+              data = json.loads(response.read(4096))
+              expected = "hosting-probe" if os.environ["ENROLLMENT_ONLY"] == "true" else "homologation"
+              if data.get("ok") is not True or data.get("mode") != expected:
+                  raise SystemExit("Only explicit homologation service is allowed")
+          for route in ("/api/admin/apps", "/api/wallet", "/api/login"):
+              try:
+                  with opener.open(base + route, timeout=15):
+                      raise SystemExit("Unexpected administrative route")
+              except urllib.error.HTTPError as error:
+                  if error.code != 404:
+                      raise SystemExit("Administrative route isolation not confirmed")
+          PY
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+      - name: Prepare permanent IVEPLAY signing key
+        env:
+          KEYSTORE_B64: ${{ secrets.KEYSTORE_BASE64 }}
+          STORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          set -eu
+          if [ -z "$KEYSTORE_B64" ] || [ -z "$STORE_PASSWORD" ] || [ -z "$KEY_ALIAS" ] || [ -z "$KEY_PASSWORD" ]; then
+            echo "Permanent IVEPLAY signing is not configured; refusing distributable APK."
+            exit 1
+          fi
+          umask 077
+          printf '%s' "$KEYSTORE_B64" | base64 --decode > "$RUNNER_TEMP/iveplay-homologation.jks"
+          keytool -list -keystore "$RUNNER_TEMP/iveplay-homologation.jks" -storepass:env STORE_PASSWORD -alias "$KEY_ALIAS" >/dev/null
+          printf 'IVEPLAY_SIGNING_FILE=%s\n' "$RUNNER_TEMP/iveplay-homologation.jks" >> "$GITHUB_ENV"
+      - name: Run tests and assemble pilot
+        env:
+          IVEPLAY_SIGNING_STORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          IVEPLAY_SIGNING_ALIAS: ${{ secrets.KEY_ALIAS }}
+          IVEPLAY_SIGNING_KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+          ACTIVATION_URL: ${{ inputs.activation_url }}
+        run: gradle :app:testDebugUnitTest :app:assembleDebug --no-daemon "-PiveLicensePilotUrl=$ACTIVATION_URL"
+      - name: Identify APK and checksum
+        run: |
+          mkdir -p pilot-output
+          cp app/build/outputs/apk/debug/app-debug.apk pilot-output/IVEPLAY-HOMOLOGACAO.apk
+          APK_SIGNER="$(find "$ANDROID_HOME/build-tools" -name apksigner -type f | sort -V | tail -1)"
+          test -n "$APK_SIGNER"
+          "$APK_SIGNER" verify --print-certs pilot-output/IVEPLAY-HOMOLOGACAO.apk > pilot-output/SIGNING.txt
+          grep -iF "94c4321f87cf493380f67344629792aafeb296bce585ab32a021a09db05b4d8f" pilot-output/SIGNING.txt
+          cd pilot-output
+          sha256sum IVEPLAY-HOMOLOGACAO.apk > SHA256SUMS.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: IVEPLAY-${{ inputs.application }}-${{ inputs.enrollment_only && 'IDENTIFICACAO' || 'HOMOLOGACAO' }}
+          path: pilot-output/
+          if-no-files-found: error
+          retention-days: 7
