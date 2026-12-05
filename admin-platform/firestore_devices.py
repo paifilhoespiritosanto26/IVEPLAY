@@ -29,7 +29,7 @@ def state(row,t):
     kind = row.get("license_kind")
     if kind not in ("trial","paid"):
         kind = "trial" if start is not None and expiry == start+3*86400 else "unknown"
-    return dict(recovery_pending=bool(row.get("recovery_pending",False)),license_kind=kind,mac=row["mac"],app=row["app"],active=not row["blocked"] and (row.get("expires_at") or 0)>t,blocked=bool(row["blocked"]),expires_at=row.get("expires_at"),trial_available=not row["blocked"] and not row.get("recovery_pending",False) and row.get("trial_started_at") is None and (row.get("expires_at") or 0)<=t,trial_used=row.get("trial_started_at") is not None,server_time=t)
+    return dict(recovery_pending=bool(row.get("recovery_pending",False)),license_kind=kind,mac=row["mac"],app=row["app"],active=not row["blocked"] and (row.get("expires_at") or 0)>t,blocked=bool(row["blocked"]),expires_at=row.get("expires_at"),trial_available=not row["blocked"] and not row.get("trial_restricted",False) and not row.get("recovery_pending",False) and row.get("trial_started_at") is None and (row.get("expires_at") or 0)<=t,trial_used=row.get("trial_started_at") is not None,server_time=t)
 
 def register(client,product,key,referral_code=None,*,automatic_trial=False,verified_device_subject=None,registration_hint=None):
     # Opt-in until reinstall identity and admission are verified.
@@ -46,7 +46,7 @@ def register(client,product,key,referral_code=None,*,automatic_trial=False,verif
             raise DeviceError("Invalid verified device subject")
         if not client.project.startswith("demo-"):
             raise DeviceError("Persistent trial index is emulator preview only")
-    # Untrusted correlation hint: duplicate suppression only, never authentication.
+    # Untrusted correlation hint: trial restriction only, never authentication.
     if registration_hint is not None and (product != 'pro' or automatic_trial or verified_device_subject is not None or not isinstance(registration_hint,str) or not re.fullmatch(r'[0-9a-f]{64}',registration_hint)):
         raise DeviceError('Invalid registration hint')
     ident=uuid.uuid4().hex
@@ -65,10 +65,10 @@ def register(client,product,key,referral_code=None,*,automatic_trial=False,verif
                 raise DeviceError("Invalid device index")
             return {"id":existing["id"],"mac":row["mac"],"attributed":row.get("owner_id") is not None}
         hint_index = None
+        hint_seen = False
         if registration_hint is not None:
             hint_index = ref(client,'registration_hint_index',digest('v1:'+product+':'+registration_hint))
-            if hint_index.get(transaction=tx).exists:
-                raise DeviceError('Registration unavailable; contact seller')
+            hint_seen = hint_index.get(transaction=tx).exists
         trial_index = None
         if verified_device_subject is not None:
             trial_index = ref(client,"persistent_trial_index",digest("v1:"+product+":"+verified_device_subject))
@@ -83,10 +83,14 @@ def register(client,product,key,referral_code=None,*,automatic_trial=False,verif
         tx.create(index,{"id":ident})
         tx.create(mi,{"id":ident})
         record = dict(id=ident,app=product,mac=mac,key_hash=key_hash,owner_id=seller['seller_id'] if seller else None,referral_code=seller['code'] if seller else None,created_at=t,trial_started_at=None,expires_at=None,blocked=False)
+        if registration_hint is not None:
+            # Registration-only pilot: no installation may start a trial yet.
+            # A repeated hint never grants access to another installation.
+            record.update(trial_restricted=True, repeat_registration=hint_seen)
         if automatic_trial:
             record.update(trial_started_at=t,expires_at=t+3*86400,license_kind="trial")
         tx.create(ref(client,"installations",ident),record)
-        if hint_index is not None:
+        if hint_index is not None and not hint_seen:
             tx.create(hint_index,{'app':product})
         if trial_index is not None:
             tx.create(trial_index,{"id":ident,"trial_started_at":record["trial_started_at"],"app":product})
@@ -160,7 +164,7 @@ def trial(client,ident,key):
     @firestore.transactional
     def apply(tx):
         doc,row=authenticated_device(client,tx,ident,key)
-        if row.get("recovery_pending") is True or row.get("trial_started_at") is not None or row["blocked"] or (row.get("expires_at") or 0)>t:
+        if row.get("trial_restricted") is True or row.get("recovery_pending") is True or row.get("trial_started_at") is not None or row["blocked"] or (row.get("expires_at") or 0)>t:
             raise DeviceError("Trial unavailable")
         update={"trial_started_at":t,"expires_at":t+3*86400,"license_kind":"trial"}
         tx.update(doc,update)
