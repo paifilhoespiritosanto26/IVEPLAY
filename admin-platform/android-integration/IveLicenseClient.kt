@@ -127,13 +127,20 @@ class IveLicenseClient(context: Context, private val base: String, private val p
     }
     @Synchronized fun register(): JSONObject {
         check(!prefs.getBoolean("seller_recovery_pending_v1", false)) { "Recovery pending" }
-        val token = if (portalConfig().optBoolean("app_check_registration_required", false)) {
+        val config = portalConfig()
+        val payload = JSONObject().put("app",product).put("device_key",deviceKey())
+        if (config.optBoolean("registration_only_enabled", false)) {
+            if (!BuildConfig.DEBUG || product != "pro") throw LicenseUnavailableException()
+            val hint = persistentDeviceHint() ?: throw LicenseUnavailableException()
+            payload.put("device_hint", hint)
+        }
+        val token = if (config.optBoolean("app_check_registration_required", false)) {
             val provider = enrollmentTokenProvider ?: throw LicenseUnavailableException()
             val value = provider()
             if (value.length !in 1..4096 || !value.matches(Regex("[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+"))) throw LicenseUnavailableException()
             value
         } else null
-        val result = call("/api/device/register","POST",JSONObject().put("app",product).put("device_key",deviceKey()),false,token)
+        val result = call("/api/device/register","POST",payload,false,token)
         val id = result.getString("id")
         val mac = result.getString("mac")
         require(id.matches(Regex("[a-f0-9]{32}")))
