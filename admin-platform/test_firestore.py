@@ -94,3 +94,23 @@ class FirestoreTests(unittest.TestCase):
         self.assertEqual(index["trial_started_at"],row["trial_started_at"])
         self.assertEqual(index["trial_expires_at"],row["expires_at"])
         self.assertEqual(scoped_original_trial_status(self.c,device["id"],key,device["mac"])["expires_at"],state["expires_at"])
+
+    def test_bounded_customer_admission(self):
+        from firestore_devices import register, status, DeviceError
+        def enroll(n, hint=None):
+            return register(self.c,"original",format(n,"064x"),registration_hint=format(n if hint is None else hint,"064x"),customer_trial_preview=True)
+        with self.assertRaises(DeviceError):
+            enroll(1)
+        self.put("system","homologation_guard",{"purpose":"iveplay-homologation","project":"iveplay","database":"(default)","synthetic_data_only":True})
+        first=enroll(1)
+        self.assertTrue(status(self.c,first["id"],format(1,"064x"))["active"])
+        repeat=enroll(9,1)
+        self.assertFalse(status(self.c,repeat["id"],format(9,"064x"))["active"])
+        self.assertEqual(enroll(1)["id"],first["id"])
+        for n in range(2,6):
+            device=enroll(n)
+            row=self.get("installations",device["id"])
+            self.assertEqual(row["expires_at"]-row["trial_started_at"],3*self.day)
+        excess=enroll(6)
+        self.assertFalse(status(self.c,excess["id"],format(6,"064x"))["active"])
+        self.assertEqual(self.get("system","customer_trial_preview_original_v1")["count"],5)
