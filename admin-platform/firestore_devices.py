@@ -42,7 +42,7 @@ def register(client,product,key,referral_code=None,*,automatic_trial=False,verif
     # device subject. A client-supplied Android ID or App Check alone is not proof.
     # No public HTTP route passes this parameter.
     if verified_device_subject is not None:
-        if not automatic_trial or not isinstance(verified_device_subject,str) or not re.fullmatch(r"[0-9a-f]{64}",verified_device_subject):
+        if not isinstance(verified_device_subject,str) or not re.fullmatch(r"[0-9a-f]{64}",verified_device_subject):
             raise DeviceError("Invalid verified device subject")
         if not client.project.startswith("demo-"):
             raise DeviceError("Persistent trial index is emulator preview only")
@@ -79,7 +79,7 @@ def register(client,product,key,referral_code=None,*,automatic_trial=False,verif
             record.update(trial_started_at=t,expires_at=t+3*86400,license_kind="trial")
         tx.create(ref(client,"installations",ident),record)
         if trial_index is not None:
-            tx.create(trial_index,{"id":ident,"trial_started_at":t,"app":product})
+            tx.create(trial_index,{"id":ident,"trial_started_at":record["trial_started_at"],"app":product})
         if seller:
             tx.create(ref(client,"audit_events",uuid.uuid4().hex),{"actor_id":seller["seller_id"],"action":"client.referral","target_id":ident,"created_at":t})
         return {"id":ident,"mac":mac,"attributed":seller is not None}
