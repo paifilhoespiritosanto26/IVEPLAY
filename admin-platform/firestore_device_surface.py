@@ -192,7 +192,10 @@ def _build_device_app(client, *, persistent, enrollment_hash, private=False, rec
                 raise devices.DeviceError("Recovery unavailable")
             return jsonify(devices.private_recovery_registration(client, recovery_installation_id, data["device_key"])), 201
         if registration_only:
-            return jsonify(devices.register(client, data["app"], data["device_key"], registration_hint=data["device_hint"], clean_install_pilot=clean_install_pilot)), 201
+            options = {"registration_hint": data["device_hint"]}
+            if clean_install_pilot:
+                options["clean_install_pilot"] = True
+            return jsonify(devices.register(client, data["app"], data["device_key"], **options)), 201
         return jsonify(devices.register(client, data["app"], data["device_key"], automatic_trial=automatic_trial)), 201
 
     if private and recovery_installation_id is not None:
