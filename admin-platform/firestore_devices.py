@@ -31,7 +31,7 @@ def state(row,t):
         kind = "trial" if start is not None and expiry == start+3*86400 else "unknown"
     return dict(recovery_pending=bool(row.get("recovery_pending",False)),license_kind=kind,mac=row["mac"],app=row["app"],active=not row["blocked"] and (row.get("expires_at") or 0)>t,blocked=bool(row["blocked"]),expires_at=row.get("expires_at"),trial_available=not row["blocked"] and not row.get("recovery_pending",False) and row.get("trial_started_at") is None and (row.get("expires_at") or 0)<=t,trial_used=row.get("trial_started_at") is not None,server_time=t)
 
-def register(client,product,key,referral_code=None,*,automatic_trial=False,verified_device_subject=None):
+def register(client,product,key,referral_code=None,*,automatic_trial=False,verified_device_subject=None,registration_hint=None):
     # Opt-in until reinstall identity and admission are verified.
     if type(automatic_trial) is not bool:
         raise DeviceError("Invalid trial policy")
@@ -46,6 +46,9 @@ def register(client,product,key,referral_code=None,*,automatic_trial=False,verif
             raise DeviceError("Invalid verified device subject")
         if not client.project.startswith("demo-"):
             raise DeviceError("Persistent trial index is emulator preview only")
+    # Untrusted correlation hint: duplicate suppression only, never authentication.
+    if registration_hint is not None and (product != 'pro' or automatic_trial or verified_device_subject is not None or not isinstance(registration_hint,str) or not re.fullmatch(r'[0-9a-f]{64}',registration_hint)):
+        raise DeviceError('Invalid registration hint')
     ident=uuid.uuid4().hex
     mac="02:"+":".join(f"{b:02X}" for b in secrets.token_bytes(5))
     t=int(time.time())
@@ -61,6 +64,11 @@ def register(client,product,key,referral_code=None,*,automatic_trial=False,verif
             if not row:
                 raise DeviceError("Invalid device index")
             return {"id":existing["id"],"mac":row["mac"],"attributed":row.get("owner_id") is not None}
+        hint_index = None
+        if registration_hint is not None:
+            hint_index = ref(client,'registration_hint_index',digest('v1:'+product+':'+registration_hint))
+            if hint_index.get(transaction=tx).exists:
+                raise DeviceError('Registration unavailable; contact seller')
         trial_index = None
         if verified_device_subject is not None:
             trial_index = ref(client,"persistent_trial_index",digest("v1:"+product+":"+verified_device_subject))
@@ -78,6 +86,8 @@ def register(client,product,key,referral_code=None,*,automatic_trial=False,verif
         if automatic_trial:
             record.update(trial_started_at=t,expires_at=t+3*86400,license_kind="trial")
         tx.create(ref(client,"installations",ident),record)
+        if hint_index is not None:
+            tx.create(hint_index,{'app':product})
         if trial_index is not None:
             tx.create(trial_index,{"id":ident,"trial_started_at":record["trial_started_at"],"app":product})
         if seller:
