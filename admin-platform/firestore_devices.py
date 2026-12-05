@@ -232,7 +232,7 @@ def transfer_license(client,token,source_id,target_mac,code):
         target=target_doc.get(transaction=tx).to_dict()
         proof_doc=ref(client,"device_claim_codes",target_id)
         proof=proof_doc.get(transaction=tx).to_dict()
-        if not target or target["app"]!=source["app"] or target.get("owner_id") is not None or target.get("blocked") or target.get("trial_started_at") is not None or (target.get("expires_at") or 0)>t or not proof or proof["expires_at"]<=t or not hmac.compare_digest(proof["code_hash"],digest(code)):
+        if not target or target.get("recovery_pending") is True or target.get("retired") or (proof and proof.get("recovery_preview") is True) or target["app"]!=source["app"] or target.get("owner_id") is not None or target.get("blocked") or target.get("trial_started_at") is not None or (target.get("expires_at") or 0)>t or not proof or proof["expires_at"]<=t or not hmac.compare_digest(proof["code_hash"],digest(code)):
             raise DeviceError("Target unavailable")
         expiry=source["expires_at"]
         tx.update(source_doc,{"expires_at":None,"blocked":True,"trial_started_at":source.get("trial_started_at") or t,"recovery_secret_hash":firestore.DELETE_FIELD,"last_recovery_hash":firestore.DELETE_FIELD})
