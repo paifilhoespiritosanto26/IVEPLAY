@@ -472,7 +472,8 @@ def create_app(client):
     def config():
         def read(tx,ident,actor):
             d=auth.ref(client,"config","portal_url").get(transaction=tx).to_dict() or {}
-            return {"portal_url":d.get("value","")}
+            import os
+            return {"portal_url":d.get("value",""),"seller_recovery_preview_enabled":bool(os.environ.get("FIRESTORE_EMULATOR_HOST") and client.project.startswith("demo-"))}
         return scoped_read(read)
     @app.put("/api/admin/config")
     def config_save():
