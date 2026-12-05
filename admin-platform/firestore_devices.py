@@ -29,7 +29,7 @@ def state(row,t):
     kind = row.get("license_kind")
     if kind not in ("trial","paid"):
         kind = "trial" if start is not None and expiry == start+3*86400 else "unknown"
-    return dict(license_kind=kind,mac=row["mac"],app=row["app"],active=not row["blocked"] and (row.get("expires_at") or 0)>t,blocked=bool(row["blocked"]),expires_at=row.get("expires_at"),trial_available=not row["blocked"] and row.get("trial_started_at") is None and (row.get("expires_at") or 0)<=t,trial_used=row.get("trial_started_at") is not None,server_time=t)
+    return dict(license_kind=kind,mac=row["mac"],app=row["app"],active=not row["blocked"] and (row.get("expires_at") or 0)>t,blocked=bool(row["blocked"]),expires_at=row.get("expires_at"),trial_available=not row["blocked"] and not row.get("recovery_pending",False) and row.get("trial_started_at") is None and (row.get("expires_at") or 0)<=t,trial_used=row.get("trial_started_at") is not None,server_time=t)
 
 def register(client,product,key,referral_code=None,*,automatic_trial=False,verified_device_subject=None):
     # Opt-in until reinstall identity and admission are verified.
@@ -150,7 +150,7 @@ def trial(client,ident,key):
     @firestore.transactional
     def apply(tx):
         doc,row=authenticated_device(client,tx,ident,key)
-        if row.get("trial_started_at") is not None or row["blocked"] or (row.get("expires_at") or 0)>t:
+        if row.get("recovery_pending") is True or row.get("trial_started_at") is not None or row["blocked"] or (row.get("expires_at") or 0)>t:
             raise DeviceError("Trial unavailable")
         update={"trial_started_at":t,"expires_at":t+3*86400,"license_kind":"trial"}
         tx.update(doc,update)
@@ -163,7 +163,7 @@ def claim_code(client,ident,key):
     @firestore.transactional
     def apply(tx):
         _,row=authenticated_device(client,tx,ident,key)
-        if row.get("owner_id") is not None or row["blocked"]:
+        if row.get("recovery_pending") is True or row.get("owner_id") is not None or row["blocked"]:
             raise DeviceError("Pairing unavailable")
         tx.set(ref(client,"device_claim_codes",ident),{"code_hash":digest(code),"expires_at":t+600})
         return {"claim_code":code,"expires_at":t+600}
@@ -257,7 +257,7 @@ def request_seller_recovery_preview(client, ident, key, seller_id):
     request_id=secrets.token_urlsafe(18)
     @firestore.transactional
     def apply(tx):
-        _,row=authenticated_device(client,tx,ident,key)
+        doc,row=authenticated_device(client,tx,ident,key)
         seller=ref(client,"accounts",seller_id).get(transaction=tx).to_dict()
         if not seller or seller.get("status")!="active" or seller.get("role") not in ("super_admin","chef_ultra_master","ultra_master","master_revenda"):
             raise DeviceError("Recovery unavailable")
@@ -265,6 +265,7 @@ def request_seller_recovery_preview(client, ident, key, seller_id):
             raise DeviceError("Recovery unavailable")
         proof=ref(client,"device_claim_codes",ident)
         tx.set(proof,{"code_hash":digest(request_id),"expires_at":t+600,"recovery_seller_id":seller_id,"recovery_preview":True,"request_ref":request_id,"target_mac":row["mac"],"app":row["app"]})
+        tx.update(doc,{"recovery_pending":True})
         return {"request_id":request_id,"target_mac":row["mac"],"expires_at":t+600}
     return apply(client.transaction())
 
