@@ -24,7 +24,8 @@ class LicenseUnavailableException : IOException("Licensing service temporarily u
 class LicenseHttpException(val status: Int) : IOException("Licensing HTTP " + status)
 
 /** Integration module: call network methods off the UI thread. No playback changes. */
-class IveLicenseClient(context: Context, private val base: String, private val product: String) {
+class IveLicenseClient(context: Context, private val base: String, private val product: String, private val enrollmentTokenProvider: (() -> String)? = null) {
+    private val appContext = context.applicationContext
     private val prefs = context.getSharedPreferences("ive_license_v1", Context.MODE_PRIVATE)
     private val alias = "ive_license_device_v1"
     init {
@@ -60,13 +61,25 @@ class IveLicenseClient(context: Context, private val base: String, private val p
         check(prefs.edit().putString("secret",Base64.encodeToString(c.iv+c.doFinal(secret.toByteArray()),Base64.NO_WRAP)).commit())
         return secret
     }
-    private fun call(path: String, method: String = "GET", data: JSONObject? = null, authenticated: Boolean = true): JSONObject {
+    fun persistentDeviceHint(): String? {
+        check(BuildConfig.DEBUG)
+        if (android.os.Build.VERSION.SDK_INT < 26) return null
+        val androidId = android.provider.Settings.Secure.getString(
+            appContext.contentResolver, android.provider.Settings.Secure.ANDROID_ID
+        )?.lowercase(java.util.Locale.ROOT) ?: return null
+        if (!androidId.matches(Regex("[0-9a-f]{16}")) || androidId == "0000000000000000" || androidId == "9774d56d682e549c") return null
+        return java.security.MessageDigest.getInstance("SHA-256")
+            .digest(("iveplay:device-hint:v1:" + product + ":" + androidId).toByteArray(Charsets.US_ASCII))
+            .joinToString("") { "%02x".format(it.toInt() and 255) }
+    }
+
+    private fun call(path: String, method: String = "GET", data: JSONObject? = null, authenticated: Boolean = true, enrollmentToken: String? = null): JSONObject {
         check(Looper.myLooper() != Looper.getMainLooper()) { "Licensing must run off the UI thread" }
         // Retry only read-only requests; never replay trial or pairing mutations.
         val attempts = if (method == "GET") 3 else 1
         for (attempt in 0 until attempts) {
             try {
-                return callOnce(path, method, data, authenticated)
+                return callOnce(path, method, data, authenticated, enrollmentToken)
             } catch (e: IOException) {
                 val temporary = e is LicenseUnavailableException || e is SocketTimeoutException ||
                     e is ConnectException || e is UnknownHostException
@@ -77,7 +90,7 @@ class IveLicenseClient(context: Context, private val base: String, private val p
         }
         throw LicenseUnavailableException()
     }
-    private fun callOnce(path: String, method: String, data: JSONObject?, authenticated: Boolean): JSONObject {
+    private fun callOnce(path: String, method: String, data: JSONObject?, authenticated: Boolean, enrollmentToken: String?): JSONObject {
         val connection = URL(base.trimEnd('/') + path).openConnection() as HttpsURLConnection
         try {
             connection.instanceFollowRedirects = false
@@ -85,6 +98,7 @@ class IveLicenseClient(context: Context, private val base: String, private val p
             connection.readTimeout = 10000
             connection.requestMethod = method
             connection.setRequestProperty("Accept","application/json")
+            if (enrollmentToken != null) connection.setRequestProperty("X-Firebase-AppCheck", enrollmentToken)
             if (authenticated) connection.setRequestProperty("Authorization","Bearer " + deviceKey())
             if (data != null) {
                 connection.doOutput = true
@@ -98,7 +112,20 @@ class IveLicenseClient(context: Context, private val base: String, private val p
         } finally { connection.disconnect() }
     }
     @Synchronized fun register(): JSONObject {
-        val result = call("/api/device/register","POST",JSONObject().put("app",product).put("device_key",deviceKey()),false)
+        val config = portalConfig()
+        val payload = JSONObject().put("app",product).put("device_key",deviceKey())
+        if (config.optBoolean("registration_only_enabled", false)) {
+            if (!BuildConfig.DEBUG) throw LicenseUnavailableException()
+            val hint = persistentDeviceHint() ?: throw LicenseUnavailableException()
+            payload.put("device_hint", hint)
+        }
+        val token = if (config.optBoolean("app_check_registration_required", false)) {
+            val provider = enrollmentTokenProvider ?: throw LicenseUnavailableException()
+            val value = provider()
+            if (value.length !in 1..4096 || !value.matches(Regex("[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+"))) throw LicenseUnavailableException()
+            value
+        } else null
+        val result = call("/api/device/register","POST",payload,false,token)
         val id = result.getString("id")
         val mac = result.getString("mac")
         require(id.matches(Regex("[a-f0-9]{32}")))
