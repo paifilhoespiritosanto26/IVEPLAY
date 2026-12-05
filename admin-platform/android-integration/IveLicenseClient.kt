@@ -170,6 +170,20 @@ class IveLicenseClient(context: Context, private val base: String, private val p
     fun hasLocalIdentity(): Boolean = prefs.getString("id",null)?.matches(Regex("[a-f0-9]{32}")) == true
     /** Public capability query is independent of device registration. */
     fun recoveryAvailable(): Boolean = portalConfig().optBoolean("customer_recovery_enabled",false)
+
+    /** Explicitly advertised isolated recovery preview. Never registers a
+     * replacement installation or starts a trial as a side effect. */
+    @Synchronized fun requestSellerRecoveryPreview(sellerId: String): JSONObject {
+        require(sellerId.matches(Regex("[A-Za-z0-9_-]{1,128}")))
+        val ident = prefs.getString("id", null)
+            ?.takeIf { it.matches(Regex("[a-f0-9]{32}")) }
+            ?: throw IllegalStateException("Existing temporary installation required")
+        if (!portalConfig().optBoolean("seller_recovery_preview_enabled", false))
+            throw IllegalStateException("Seller recovery preview unavailable")
+        return call("/api/device/" + ident + "/recovery-request-preview",
+            "POST", JSONObject().put("seller_id", sellerId))
+    }
+
     private fun id(): String = prefs.getString("id",null)?.takeIf { it.matches(Regex("[a-f0-9]{32}")) } ?: register().getString("id")
     fun streamingOffer(): JSONObject {
         val path = "/api/device/" + id()
