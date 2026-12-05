@@ -321,6 +321,15 @@ def transfer_license(client,token,source_id,target_mac,code,*,seller_request_pre
             raise DeviceError("Target unavailable")
         if not target or target.get("retired") or target["app"]!=source["app"] or target.get("owner_id") is not None or target.get("blocked") or target.get("trial_started_at") is not None or (target.get("expires_at") or 0)>t or not proof or proof["expires_at"]<=t or not hmac.compare_digest(proof["code_hash"],digest(code)):
             raise DeviceError("Target unavailable")
+        source_contact_doc=ref(client,"client_contacts",source_id)
+        target_contact_doc=ref(client,"client_contacts",target_id)
+        source_contact=source_contact_doc.get(transaction=tx).to_dict()
+        target_contact=target_contact_doc.get(transaction=tx).to_dict()
+        if target_contact is not None or (source_contact is not None and source_contact.get("owner_id")!=actor_id):
+            raise DeviceError("Contact ownership conflict")
+        if source_contact is not None:
+            tx.create(target_contact_doc,{**source_contact,"updated_at":t})
+            tx.delete(source_contact_doc)
         expiry=source["expires_at"]
         tx.update(source_doc,{"expires_at":None,"blocked":True,"retired":True,"transferred_to":target_id,"transferred_expires_at":expiry,"trial_started_at":source.get("trial_started_at") or t,"recovery_secret_hash":firestore.DELETE_FIELD,"last_recovery_hash":firestore.DELETE_FIELD})
         tx.update(target_doc,{"owner_id":actor_id,"expires_at":expiry,"trial_started_at":source.get("trial_started_at") or t,"license_kind":state(source,t)["license_kind"],"recovery_pending":False,"transferred_from":source_id})
