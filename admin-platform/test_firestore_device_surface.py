@@ -343,6 +343,10 @@ class SurfaceTests(unittest.TestCase):
             request = devices.request_seller_recovery_preview(db,target["id"],new_key,"other-seller")
             with self.assertRaises(auth.AuthError):
                 devices.recover_installation(db,token,source["id"],target["mac"],request["request_id"])
+            with self.assertRaises(devices.DeviceError):
+                devices.request_seller_recovery_preview(db,target["id"],new_key,founder_id)
+            self.assertEqual(devices.request_seller_recovery_preview(db,target["id"],new_key,"other-seller"),request)
+            db.collection("device_claim_codes").document(target["id"]).update({"expires_at":0})
             request = devices.request_seller_recovery_preview(db,target["id"],new_key,founder_id)
             with self.assertRaises(devices.DeviceError):
                 devices.claim(db,token,"pro",target["mac"],request["request_id"])
