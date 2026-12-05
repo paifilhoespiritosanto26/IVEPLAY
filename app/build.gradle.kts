@@ -10,8 +10,21 @@ android {
     buildFeatures { buildConfig = true }
     val pilotUrl = providers.gradleProperty("iveLicensePilotUrl").orElse("").get()
     require(pilotUrl.isEmpty() || Regex("https://[A-Za-z0-9.-]+(:[0-9]+)?").matches(pilotUrl))
+    // Explicit signing for authorized homologation builds only.
+    val signingPath = System.getenv("IVEPLAY_SIGNING_FILE")
+    val stableSigning = signingPath?.let { path ->
+        signingConfigs.create("stablePilot") {
+            storeFile = file(path)
+            storePassword = requireNotNull(System.getenv("IVEPLAY_SIGNING_STORE_PASSWORD"))
+            keyAlias = requireNotNull(System.getenv("IVEPLAY_SIGNING_ALIAS"))
+            keyPassword = requireNotNull(System.getenv("IVEPLAY_SIGNING_KEY_PASSWORD"))
+        }
+    }
     buildTypes {
-        debug { buildConfigField("String", "LICENSE_PILOT_URL", "\"" + pilotUrl + "\"") }
+        debug {
+            buildConfigField("String", "LICENSE_PILOT_URL", "\"" + pilotUrl + "\"")
+            if (stableSigning != null) signingConfig = stableSigning
+        }
         release { buildConfigField("String", "LICENSE_PILOT_URL", "\"\"") }
     }
 
