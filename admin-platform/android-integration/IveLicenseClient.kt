@@ -283,5 +283,20 @@ class IveLicenseClient(context: Context, private val base: String, private val p
         return verified
     }
 
-    fun portalConfig(): JSONObject = call("/api/device/portal-config",authenticated=false)
+    // Display cache only: never used as proof of activation or playback permission.
+    fun cachedDisplayMac(): String? = if (hasLocalIdentity())
+        prefs.getString("mac", null)?.takeIf { it.matches(Regex("02(?::[0-9A-F]{2}){5}")) }
+        else null
+    fun cachedDisplayPortal(): String? = if (cachedDisplayMac() != null)
+        prefs.getString("display_portal_v1", null)?.takeIf { it == "https://iveplay-activation-homologacao.onrender.com/activation-preview" }
+        else null
+
+    fun portalConfig(): JSONObject {
+        val config = call("/api/device/portal-config",authenticated=false)
+        val url = config.optString("portal_url")
+        if (url == "https://iveplay-activation-homologacao.onrender.com/activation-preview")
+            prefs.edit().putString("display_portal_v1", url).apply()
+        else prefs.edit().remove("display_portal_v1").apply()
+        return config
+    }
 }
