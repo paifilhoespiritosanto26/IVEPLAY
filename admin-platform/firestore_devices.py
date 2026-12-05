@@ -305,7 +305,7 @@ def list_seller_recovery_preview(client, token):
     return read(client.transaction())
 
 
-def recover_installation(client,token,source_id,target_mac,code):
+def recover_installation(client,token,source_id,target_mac,code,reactivation_months=None):
     """Authorized seller recovery preserving the original MAC and license history.
 
     The target must be an unused installation proven by its short-lived pairing
@@ -314,6 +314,8 @@ def recover_installation(client,token,source_id,target_mac,code):
     """
     if not isinstance(source_id,str) or not re.fullmatch(r"[0-9a-f]{32}",source_id) or not isinstance(target_mac,str) or not re.fullmatch(r"02(?::[0-9A-Fa-f]{2}){5}",target_mac) or not isinstance(code,str) or not re.fullmatch(r"[A-Za-z0-9_-]{24}",code):
         raise DeviceError("Invalid recovery parameters")
+    if reactivation_months is not None and (type(reactivation_months) is not int or not 1 <= reactivation_months <= 12):
+        raise DeviceError("Invalid reactivation period")
     t=int(time.time())
     @firestore.transactional
     def apply(tx):
@@ -349,12 +351,26 @@ def recover_installation(client,token,source_id,target_mac,code):
         # Never revive the former key or remove the original license history.
         tx.set(old_key,{"id":source_id,"revoked":True})
         tx.set(new_key,{"id":source_id})
-        tx.update(source_doc,{"key_hash":target["key_hash"],"recovered_at":t,"recovery_secret_hash":firestore.DELETE_FIELD,"last_recovery_hash":firestore.DELETE_FIELD})
+        changes={"key_hash":target["key_hash"],"recovered_at":t,"recovery_secret_hash":firestore.DELETE_FIELD,"last_recovery_hash":firestore.DELETE_FIELD}
+        expiry=source.get("expires_at")
+        if reactivation_months is not None:
+            if state(source,t)["license_kind"] != "paid":
+                raise DeviceError("Paid license required for reactivation")
+            import calendar
+            from datetime import datetime, timezone
+            now=datetime.fromtimestamp(t,timezone.utc)
+            month_index=now.month-1+reactivation_months
+            year=now.year+month_index//12
+            month=month_index%12+1
+            selected=int(now.replace(year=year,month=month,day=min(now.day,calendar.monthrange(year,month)[1])).timestamp())
+            expiry=max(expiry or 0,selected)
+            changes.update(expires_at=expiry,license_kind="paid")
+        tx.update(source_doc,changes)
         tx.update(target_doc,{"key_hash":digest(secrets.token_hex(32)),"blocked":True,"retired":True,"recovered_to":source_id,"recovery_secret_hash":firestore.DELETE_FIELD,"last_recovery_hash":firestore.DELETE_FIELD})
         tx.delete(proof_doc)
         tx.delete(ref(client,"device_claim_codes",source_id))
-        tx.create(ref(client,"audit_events",uuid.uuid4().hex),{"actor_id":actor_id,"action":"client.license_recovery","target_id":source_id,"temporary_id":target_id,"created_at":t})
-        return {"id":source_id,"mac":source["mac"],"expires_at":source.get("expires_at"),"trial_used":source.get("trial_started_at") is not None}
+        tx.create(ref(client,"audit_events",uuid.uuid4().hex),{"actor_id":actor_id,"action":"client.license_recovery","target_id":source_id,"temporary_id":target_id,"created_at":t,"reactivation_months":reactivation_months,"previous_expires_at":source.get("expires_at"),"expires_at":expiry})
+        return {"id":source_id,"mac":source["mac"],"expires_at":expiry,"trial_used":source.get("trial_started_at") is not None}
     return apply(client.transaction())
 
 
