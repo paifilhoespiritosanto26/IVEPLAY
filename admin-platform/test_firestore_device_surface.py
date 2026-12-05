@@ -287,6 +287,9 @@ class SurfaceTests(unittest.TestCase):
             path = "/api/device/"+target["id"]+"/recovery-request-preview"
             response = http.post(path,json={"seller_id":founder_id},headers=device_headers)
             self.assertEqual(response.status_code,201)
+            repeated = http.post(path,json={"seller_id":founder_id},headers=device_headers)
+            self.assertEqual(repeated.status_code,201)
+            self.assertEqual(repeated.json,response.json)
             pending_state = http.get("/api/device/"+target["id"],headers=device_headers)
             self.assertEqual(pending_state.status_code,200)
             self.assertFalse(pending_state.json["trial_available"])
