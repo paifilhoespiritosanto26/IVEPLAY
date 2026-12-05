@@ -657,6 +657,14 @@ class ApiTests(unittest.TestCase):
         self.assertEqual(result.json["expires_at"],paid.json["expires_at"])
         self.assertEqual(self.call("GET",new_contact,st).json,contact)
         self.assertNotEqual(self.call("GET",new_contact,ot).status_code,200)
+        self.assertNotEqual(self.call("PUT",old_contact,st,contact).status_code,200)
+        rows={row["id"]:row for row in self.call("GET","/api/clients",st).json}
+        self.assertTrue(rows[source["id"]]["retired"])
+        self.assertEqual(rows[source["id"]]["transferred_to"],target["id"])
+        self.assertEqual(rows[target["id"]]["transferred_from"],source["id"])
+        self.assertFalse(rows[target["id"]]["retired"])
+        self.assertNotIn(source["id"],{row["id"] for row in self.call("GET","/api/clients",ot).json})
+        self.assertNotIn(target["id"],{row["id"] for row in self.call("GET","/api/clients",ot).json})
         current=self.call("GET",target_path,new_key).json
         self.assertTrue(current["active"])
         self.assertEqual(current["mac"],target["mac"])
