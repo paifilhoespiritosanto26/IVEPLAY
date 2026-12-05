@@ -268,6 +268,40 @@ class SurfaceTests(unittest.TestCase):
                     doc.delete()
             db.close()
 
+    def test_seller_recovery_preview_is_scoped_and_not_ordinary_pairing(self):
+        import firestore_devices as devices
+        import firestore_auth as auth
+        db = firestore.Client(project="demo-seller-rec-"+uuid.uuid4().hex[:10])
+        try:
+            founder = auth.bootstrap(db,"founder","SyntheticPassword123!")
+            token = auth.login(db,"founder","SyntheticPassword123!")["token"]
+            old_key, new_key = secrets.token_hex(32), secrets.token_hex(32)
+            source = devices.register(db,"pro",old_key)
+            first = devices.trial(db,source["id"],old_key)
+            target = devices.register(db,"pro",new_key)
+            founder_id = db.collection("accounts").get()[0].id
+            db.collection("accounts").document("other-seller").set({"role":"master_revenda","status":"active"})
+            request = devices.request_seller_recovery_preview(db,target["id"],new_key,"other-seller")
+            with self.assertRaises(auth.AuthError):
+                devices.recover_installation(db,token,source["id"],target["mac"],request["request_id"])
+            request = devices.request_seller_recovery_preview(db,target["id"],new_key,founder_id)
+            with self.assertRaises(devices.DeviceError):
+                devices.claim(db,token,"pro",target["mac"],request["request_id"])
+            with self.assertRaises(devices.DeviceError):
+                devices.request_seller_recovery_preview(db,target["id"],old_key,founder_id)
+            recovered = devices.recover_installation(db,token,source["id"],target["mac"],request["request_id"])
+            self.assertEqual(recovered["mac"],source["mac"])
+            self.assertEqual(recovered["expires_at"],first["expires_at"])
+            self.assertTrue(recovered["trial_used"])
+            self.assertEqual(devices.recovered_identity(db,target["id"],new_key)["id"],source["id"])
+            with self.assertRaises(devices.DeviceError):
+                devices.recover_installation(db,token,source["id"],target["mac"],request["request_id"])
+        finally:
+            for col in db.collections():
+                for doc in col.list_documents():
+                    doc.delete()
+            db.close()
+
     def test_recovery_preserves_original_license_and_revokes_old_key(self):
         import firestore_devices as devices
         import firestore_auth as auth
