@@ -67,10 +67,10 @@ jobs:
           gradle-version: '8.9'
       - name: Prepare permanent ULTRA-HD signing key
         env:
-          KEYSTORE_B64: ${{ secrets.ULTRA_HD_KEYSTORE_BASE64 }}
-          STORE_PASSWORD: ${{ secrets.ULTRA_HD_KEYSTORE_PASSWORD }}
-          KEY_ALIAS: ${{ secrets.ULTRA_HD_KEY_ALIAS }}
-          KEY_PASSWORD: ${{ secrets.ULTRA_HD_KEY_PASSWORD }}
+          KEYSTORE_B64: ${{ secrets.KEYSTORE_BASE64 }}
+          STORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: |
           set -eu
           if [ -z "$KEYSTORE_B64" ] || [ -z "$STORE_PASSWORD" ] || [ -z "$KEY_ALIAS" ] || [ -z "$KEY_PASSWORD" ]; then
@@ -83,14 +83,14 @@ jobs:
           printf 'IVEPLAY_SIGNING_FILE=%s\n' "$RUNNER_TEMP/iveplay-ultra-hd.jks" >> "$GITHUB_ENV"
       - name: Run tests and assemble pilot
         env:
-          IVEPLAY_SIGNING_STORE_PASSWORD: ${{ secrets.ULTRA_HD_KEYSTORE_PASSWORD }}
-          IVEPLAY_SIGNING_ALIAS: ${{ secrets.ULTRA_HD_KEY_ALIAS }}
-          IVEPLAY_SIGNING_KEY_PASSWORD: ${{ secrets.ULTRA_HD_KEY_PASSWORD }}
+          IVEPLAY_SIGNING_STORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          IVEPLAY_SIGNING_ALIAS: ${{ secrets.KEY_ALIAS }}
+          IVEPLAY_SIGNING_KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
           ACTIVATION_URL: ${{ inputs.activation_url }}
         run: gradle :app:testDebugUnitTest :app:assembleDebug --no-daemon "-PiveLicensePilotUrl=$ACTIVATION_URL"
       - name: Identify APK and checksum
         env:
-          EXPECTED_CERT: ${{ vars.ULTRA_HD_SIGNING_CERT_SHA256 }}
+          EXPECTED_CERT: "94c4321f87cf493380f67344629792aafeb296bce585ab32a021a09db05b4d8f"
         run: |
           mkdir -p pilot-output
           cp app/build/outputs/apk/debug/app-debug.apk pilot-output/IVEPLAY-ULTRA-HD-HOMOLOGACAO.apk
