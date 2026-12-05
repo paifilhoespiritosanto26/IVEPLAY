@@ -219,6 +219,49 @@ def scoped_pilot_trial_status(client, ident, key, allowed_mac):
         return state({**row, **update}, t)
     return apply(client.transaction())
 
+def scoped_original_trial_status(client, ident, key, allowed_mac):
+    """Explicit synthetic ORIGINAL recovery; preserve any existing trial deadline."""
+    if not isinstance(allowed_mac,str) or not re.fullmatch(r"02(?::[0-9A-F]{2}){5}",allowed_mac):
+        raise DeviceError("Invalid pilot trial scope")
+    t=int(time.time())
+    @firestore.transactional
+    def apply(tx):
+        doc,row=authenticated_device(client,tx,ident,key)
+        if row.get("app") != "original" or row.get("mac") != allowed_mac:
+            return state(row,t)
+        if row.get("blocked") or row.get("retired") or row.get("recovery_pending") or row.get("owner_id") is not None or row.get("trial_started_at") is not None or row.get("expires_at") is not None:
+            return state(row,t)
+        marker=ref(client,"system","homologation_guard").get(transaction=tx).to_dict()
+        if marker != {"purpose":"iveplay-homologation","project":"iveplay","database":"(default)","synthetic_data_only":True}:
+            raise DeviceError("Synthetic pilot required")
+        guard=ref(client,"system","scoped_original_trial_grant_v1")
+        if guard.get(transaction=tx).exists:
+            return state(row,t)
+        initial=ref(client,"system","clean_install_original_trial_v1")
+        prior=initial.get(transaction=tx).to_dict()
+        old_doc=None
+        start=t
+        expiry=t+3*86400
+        if prior:
+            old_doc=ref(client,"installations",prior["installation_id"])
+            old=old_doc.get(transaction=tx).to_dict()
+            if not old or old.get("app") != "original" or old.get("owner_id") is not None or old.get("license_kind") != "trial" or old.get("blocked") or old.get("retired") or old.get("recovery_pending") or old.get("trial_started_at") != prior.get("started_at") or old.get("expires_at") != prior.get("expires_at"):
+                return state(row,t)
+            start=prior["started_at"]
+            expiry=prior["expires_at"]
+            if expiry <= t:
+                return state(row,t)
+        update={"trial_started_at":start,"expires_at":expiry,"license_kind":"trial"}
+        tx.create(guard,{"installation_id":ident,"started_at":start,"expires_at":expiry})
+        if old_doc is not None:
+            tx.update(old_doc,{"blocked":True})
+        else:
+            tx.create(initial,{"installation_id":ident,"started_at":start,"expires_at":expiry})
+        tx.update(doc,update)
+        return state({**row,**update},t)
+    return apply(client.transaction())
+
+
 def trial(client,ident,key):
     t=int(time.time())
     @firestore.transactional
