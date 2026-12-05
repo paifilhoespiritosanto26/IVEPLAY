@@ -3,7 +3,8 @@
 Envie os arquivos PNG, preferencialmente com fundo transparente, com estes nomes:
 
 - `ativacao.png` — portal público IVEPLAY ATIVAÇÃO
-- `super-admin.png` — CHEF ULTRA MASTER (proprietário)
+- `chef-fundador.png` — CHEF FUNDADOR (proprietário da plataforma; arte exclusiva aprovada, ainda pendente de inclusão)
+- `super-admin.png` — CHEF ULTRA MASTER
 - `ultra-master.png` — ULTRA MASTER
 - `master-revenda.png` — MASTER REVENDAS
 
