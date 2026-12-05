@@ -209,9 +209,9 @@ def _build_device_app(client, *, persistent, enrollment_hash, private=False, rec
             return jsonify(devices.private_recovery_registration(client, recovery_installation_id, data["device_key"])), 201
         if registration_only:
             options = {"registration_hint": data["device_hint"]}
-            if clean_install_pilot and data["app"] == "pro":
+            if clean_install_pilot and (data["app"] == "pro" or data["app"] in (extra_app_verifiers or {})):
                 options["clean_install_pilot"] = True
-                if repeat_clean_pilot:
+                if repeat_clean_pilot and data["app"] == "pro":
                     options["repeat_clean_pilot"] = True
             return jsonify(devices.register(client, data["app"], data["device_key"], **options)), 201
         return jsonify(devices.register(client, data["app"], data["device_key"], automatic_trial=automatic_trial)), 201
