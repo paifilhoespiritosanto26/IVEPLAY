@@ -27,7 +27,10 @@ def create_private_device_app(client):
     enrollment_hash = private_configuration()
     recovery_anchor = private_recovery_anchor_configuration()
     verify_private_database(client)
+    trial_mac = os.environ.get("IVEPLAY_PRIVATE_SCOPED_TRIAL_MAC") or None
     registration_mode = os.environ.get("IVEPLAY_PRIVATE_REGISTRATION_ONLY", "no")
+    if trial_mac is not None and registration_mode != "yes":
+        raise RuntimeError("Scoped trial requires registration pilot")
     if registration_mode not in ("yes", "no"):
         raise RuntimeError("Invalid registration mode")
     if registration_mode == "yes":
@@ -43,7 +46,7 @@ def create_private_device_app(client):
                 {"projectId": "iveplay"}, name="iveplay-registration-only")
         verifier = firebase_enrollment_verifier(firebase_app, "1:370715519704:android:31565b8029db5a335e05ad")
         return _build_device_app(client, persistent=True, enrollment_hash=None, private=True,
-                                 app_check_verifier=verifier, registration_only=True)
+                                 app_check_verifier=verifier, registration_only=True, scoped_trial_mac=trial_mac)
     if recovery_anchor is not None:
         devices.verify_private_recovery_anchor(client, recovery_anchor, enrollment_hash)
         # Explicit single-installation pilot; no new registration or public enrollment.
@@ -63,7 +66,7 @@ def create_private_device_app(client):
     return _build_device_app(client, persistent=True, enrollment_hash=enrollment_hash, private=True, second_enrollment_hash=second_hash)
 
 
-def _build_device_app(client, *, persistent, enrollment_hash, private=False, recovery_installation_id=None, second_enrollment_hash=None, app_check_verifier=None, automatic_trial=False, registration_only=False):
+def _build_device_app(client, *, persistent, enrollment_hash, private=False, recovery_installation_id=None, second_enrollment_hash=None, app_check_verifier=None, automatic_trial=False, registration_only=False, scoped_trial_mac=None):
     # Private scoped recovery requires persistent quota; real startup remains gated.
     if recovery_installation_id is not None:
         import re
@@ -87,6 +90,10 @@ def _build_device_app(client, *, persistent, enrollment_hash, private=False, rec
         raise RuntimeError("App Check enrollment preview requires an isolated emulator")
     if type(automatic_trial) is not bool or (automatic_trial and (private or app_check_verifier is None or not os.environ.get("FIRESTORE_EMULATOR_HOST") or not client.project.startswith("demo-"))):
         raise RuntimeError("Automatic trial preview requires isolated verified enrollment")
+    if scoped_trial_mac is not None:
+        import re
+        if not registration_only or not isinstance(scoped_trial_mac, str) or not re.fullmatch(r"02(?::[0-9A-F]{2}){5}", scoped_trial_mac):
+            raise RuntimeError("Invalid scoped trial configuration")
     budget = PilotBudget()
     persistent_budget = PersistentPilotBudget(lambda: reserve_block(client)) if persistent else None
     costs = {"register": 12, "status": 2, "trial": 12, "claim_code": 8, "offer": 6, "recovery_identity": 4, "issue_recovery": 8, "redeem_recovery": 16, "private_identity": 4}
@@ -191,6 +198,8 @@ def _build_device_app(client, *, persistent, enrollment_hash, private=False, rec
 
     @app.get("/api/device/<ident>")
     def status(ident):
+        if scoped_trial_mac is not None:
+            return jsonify(devices.scoped_pilot_trial_status(client, ident, key(), scoped_trial_mac))
         return jsonify(devices.status(client, ident, key()))
 
     @app.post("/api/device/<ident>/trial")
