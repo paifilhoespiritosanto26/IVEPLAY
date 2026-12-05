@@ -81,6 +81,8 @@ class IveActivationController(
             var canPair = false
             var message = "Não foi possível verificar a ativação. Consulte novamente."
             try {
+                try { foundAddress = client.portalConfig().optString("portal_url").takeIf { it.isNotBlank() } }
+                catch (_: Exception) { /* Portal discovery is independent of license verification. */ }
                 val state = if (trial) client.startTrial() else client.status()
                 foundMac = state.getString("mac").takeIf { it.matches(Regex("02(?::[0-9A-F]{2}){5}")) }
                 val blocked = state.getBoolean("blocked")
@@ -92,7 +94,7 @@ class IveActivationController(
                 trialAvailable = foundMac != null && !blocked && !allowed && state.getBoolean("trial_available")
                 message = when {
                     blocked -> "Licença bloqueada. Procure seu revendedor."
-                    allowed -> "Licença ativa"
+                    allowed -> if (state.optString("license_kind") == "trial") "Período de teste ativo" else "Licença ativa"
                     else -> "Ativação necessária"
                 }
                 if (!blocked) try {
@@ -102,8 +104,7 @@ class IveActivationController(
                         listTrialState = offer.optJSONObject("trial")?.optString("state")
                     }
                 } catch (_: Exception) { /* Hide unverified commercial information. */ }
-                try { foundAddress = client.portalConfig().optString("portal_url").takeIf { it.isNotBlank() } }
-                catch (_: Exception) { /* Status remains authoritative; portal may be unavailable. */ }
+
             } catch (_: LicenseUnavailableException) {
                 allowed = false
                 trialAvailable = false
