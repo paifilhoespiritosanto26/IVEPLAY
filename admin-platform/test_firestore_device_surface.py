@@ -1046,3 +1046,36 @@ class SurfaceTests(unittest.TestCase):
                 for doc in col.list_documents():
                     doc.delete()
             db.close()
+
+
+    def test_second_clean_install_pilot_preserves_history_and_blocks_previous(self):
+        from firestore_devices import register, status
+        db = firestore.Client(project="demo-repeatclean-"+uuid.uuid4().hex[:10])
+        try:
+            db.collection("system").document("homologation_guard").set({"purpose":"iveplay-homologation","project":"iveplay","database":"(default)","synthetic_data_only":True})
+            hint=secrets.token_hex(32)
+            first_key=secrets.token_hex(32)
+            second_key=secrets.token_hex(32)
+            with patch("firestore_devices.time") as clock:
+                clock.time.return_value=1700000000
+                first=register(db,"pro",first_key,registration_hint=hint,clean_install_pilot=True)
+                self.assertTrue(status(db,first["id"],first_key)["active"])
+                clock.time.return_value+=3600
+                other_key=secrets.token_hex(32)
+                other=register(db,"pro",other_key,registration_hint=secrets.token_hex(32),clean_install_pilot=True,repeat_clean_pilot=True)
+                self.assertFalse(status(db,other["id"],other_key)["active"])
+                second=register(db,"pro",second_key,registration_hint=hint,clean_install_pilot=True,repeat_clean_pilot=True)
+                self.assertNotEqual(first["mac"],second["mac"])
+                self.assertTrue(status(db,second["id"],second_key)["active"])
+                self.assertEqual(status(db,second["id"],second_key)["expires_at"],1700003600+3*86400)
+                self.assertFalse(status(db,first["id"],first_key)["active"])
+                self.assertEqual(db.collection("installations").document(first["id"]).get().to_dict()["expires_at"],1700000000+3*86400)
+                self.assertEqual(register(db,"pro",second_key,registration_hint=hint,clean_install_pilot=True,repeat_clean_pilot=True),second)
+                third_key=secrets.token_hex(32)
+                third=register(db,"pro",third_key,registration_hint=hint,clean_install_pilot=True,repeat_clean_pilot=True)
+                self.assertFalse(status(db,third["id"],third_key)["active"])
+        finally:
+            for col in db.collections():
+                for doc in col.list_documents():
+                    doc.delete()
+            db.close()
