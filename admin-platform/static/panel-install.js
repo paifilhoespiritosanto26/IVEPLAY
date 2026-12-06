@@ -6,9 +6,10 @@
  const [name,logo]=variants[key];
  document.getElementById("panelManifest").href="/static/manifest-"+key+".webmanifest";
  document.title=name+" • IVEPLAY";
- for(const rel of ["icon","apple-touch-icon"]){const link=document.createElement("link");link.rel=rel;link.href="/static/logos/"+logo;document.head.append(link);}
+ for(const rel of ["icon","apple-touch-icon"]){const link=document.createElement("link");link.rel=rel;link.href="/static/icons/"+key+"-192.png";document.head.append(link);}
 })();
 
+if("serviceWorker" in navigator && window.isSecureContext){navigator.serviceWorker.register("/static/panel-worker.js",{scope:"/admin"}).catch(()=>{});}
 let installPrompt=null;
 window.addEventListener("beforeinstallprompt",event=>{event.preventDefault();installPrompt=event;});
 window.addEventListener("appinstalled",()=>{installPrompt=null;const status=document.getElementById("installStatus");if(status)status.textContent="Aplicativo instalado.";});
