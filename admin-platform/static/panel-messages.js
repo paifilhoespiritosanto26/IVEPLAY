@@ -2,7 +2,7 @@
 (()=>{
  const dialog=$("messagesWindow"),contact=$("messagesContact"),history=$("messagesHistory"),status=$("messagesStatus"),input=$("messagesText"),send=$("messagesSend"),bubble=$("messagesBubble");
  let serial=0,sending=false;
- function clear(){serial++;sending=false;contact.replaceChildren(new Option("Selecionar contato",""));history.replaceChildren();input.value="";send.disabled=true;status.textContent="";if(dialog.open)dialog.close();}
+ function clear(){serial++;sending=false;$("chatChoices").hidden=true;bubble.setAttribute("aria-expanded","false");contact.disabled=false;contact.replaceChildren(new Option("Selecionar contato",""));history.replaceChildren();input.value="";send.disabled=true;status.textContent="";if(dialog.open)dialog.close();}
  window.clearPanelMessages=clear;
  function valid(s,g){return s===serial&&g===generation&&!!token&&dialog.open;}
  async function refresh(){
@@ -19,7 +19,11 @@
    send.disabled=sending;
   }catch{if(valid(s,g))status.textContent="Conversa indisponível.";}
  }
- bubble.onclick=async()=>{
+ const choices=$("chatChoices");
+ bubble.onclick=()=>{if(!token||dialog.open)return;choices.hidden=!choices.hidden;bubble.setAttribute("aria-expanded",String(!choices.hidden));};
+ $("chatHelp").onclick=()=>{choices.hidden=true;bubble.setAttribute("aria-expanded","false");openPanelHelp();};
+ $("chatPrivate").onclick=async()=>{
+  choices.hidden=true;
   if(!token||dialog.open)return;
   clear();dialog.showModal();bubble.setAttribute("aria-expanded","true");
   const s=++serial,g=generation;status.textContent="Carregando contatos...";
@@ -32,6 +36,7 @@
  };
  dialog.addEventListener("close",()=>{bubble.setAttribute("aria-expanded","false");if(!dialog.open)clear();});
  $("messagesClose").onclick=()=>dialog.close();
+ $("helpClose").addEventListener("click",()=>bubble.focus());
  contact.onchange=()=>{input.value="";refresh();};
  $("messagesRefresh").onclick=refresh;
  $("messagesForm").onsubmit=async e=>{
