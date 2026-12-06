@@ -28,6 +28,9 @@ PANEL_RULES = {
     "/api/session/revoke-all": {"POST"},
     "/api/config": {"GET"},
     "/api/operations": {"GET"},
+    "/api/founder/drive/start": {"POST"},
+    "/api/founder/drive/complete": {"POST"},
+    "/oauth/google/callback": {"GET"},
 }
 
 def create_panel_homologation_app(client):
@@ -37,6 +40,9 @@ def create_panel_homologation_app(client):
         raise RuntimeError("Real homologation requires real isolated database")
     verify_private_database(client)
     app = create_app(client)
+    if os.environ.get("IVEPLAY_DRIVE_OAUTH_ENABLED") == "yes":
+        from drive_oauth_routes import register_drive_routes
+        register_drive_routes(app, client)
 
     # Explicit operator-controlled, short-lived, high-entropy setup authorization.
     # Never enable by default or disclose whether a founder already exists.
