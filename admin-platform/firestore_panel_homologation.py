@@ -12,6 +12,7 @@ PANEL_RULES = {
     "/api/login": {"POST"},
     "/api/founder/setup": {"POST"},
     "/api/logout": {"POST"},
+    "/api/session/resume": {"POST"},
     "/api/me": {"GET"},
     "/api/panels": {"GET", "POST"},
     "/api/panels/<ident>": {"PATCH"},
