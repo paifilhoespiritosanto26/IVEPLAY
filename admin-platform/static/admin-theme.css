@@ -106,3 +106,5 @@ button.wallet-row{width:100%;margin:0;color:var(--accent);font-size:16px}button.
 .wallet-form .fee-note{font-size:12px;color:var(--accent);line-height:1.5}
 .remember-login{display:flex;align-items:center;gap:8px}.remember-login input{width:auto;margin:0}
 @media(prefers-reduced-motion:reduce){.metric,.wallet-balance{transition:none}}
+
+.wallet-icon svg{width:100%;height:100%;display:block}#quickNav .wallet-icon,.toolbar .wallet-icon,#installPanel .wallet-icon{width:19px;height:19px;flex:none}#quickNav a,.toolbar button,#installPanel{display:flex;align-items:center;gap:6px}#quickNav a[aria-current="page"] .wallet-icon{color:inherit;filter:none}.bottom-nav .wallet-icon{width:24px;height:24px;margin:auto}.bottom-nav a[aria-current="page"]{color:var(--accent);box-shadow:inset 0 -3px var(--accent),0 0 12px var(--glow)}.toolbar button[hidden]{display:none!important}@media(max-width:760px){#dashboard.menu-open #quickNav .wallet-icon{width:14px;height:14px}}
