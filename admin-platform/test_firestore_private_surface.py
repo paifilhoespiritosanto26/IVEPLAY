@@ -123,6 +123,9 @@ class PrivateSurfaceTests(unittest.TestCase):
         original=Mock(side_effect=lambda token: token=="original-token")
         with patch("firestore_device_surface.PersistentPilotBudget"), patch("firestore_device_surface.reserve",return_value=(True,0)), patch("firestore_device_surface.devices.register",return_value={"mac":"02:12:34:56:78:90"}) as register:
             http=_build_device_app(db,persistent=True,enrollment_hash=None,private=True,app_check_verifier=pro,extra_app_verifiers={"original":original},registration_only=True,clean_install_pilot=True,repeat_clean_pilot=True,customer_trial_preview=True).test_client()
+            config=http.get("/api/device/portal-config").json
+            self.assertTrue(config["customer_trial_preview_enabled"])
+            self.assertEqual(config["customer_trial_preview_apps"],["original"])
             payload={"app":"original","device_key":"b"*64,"device_hint":"c"*64}
             self.assertEqual(http.post("/api/device/register",json=payload,headers={"X-Firebase-AppCheck":"pro-token"}).status_code,403)
             register.assert_not_called()
@@ -144,6 +147,10 @@ class PrivateSurfaceTests(unittest.TestCase):
             process_budget.return_value.reserve.return_value=True
             persistent_budget.return_value.reserve.return_value=True
             http=_build_device_app(db,persistent=True,enrollment_hash=None,private=True,app_check_verifier=verifiers["pro"],extra_app_verifiers={p:verifiers[p] for p in products if p!="pro"},registration_only=True,clean_install_pilot=True,repeat_clean_pilot=True,customer_trial_preview=True,customer_trial_all_apps=True).test_client()
+            config=http.get("/api/device/portal-config").json
+            self.assertTrue(config["customer_trial_preview_enabled"])
+            self.assertEqual(config["customer_trial_preview_apps"],sorted(products))
+            self.assertFalse(config["automatic_app_trial_enabled"])
             for product in products:
                 payload={"app":product,"device_key":"b"*64,"device_hint":"c"*64}
                 register.reset_mock()
