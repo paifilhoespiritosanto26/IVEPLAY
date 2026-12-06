@@ -1,0 +1,25 @@
+import unittest
+from unittest.mock import Mock, patch
+import panel_hosting_entrypoint as entry
+
+class PanelHostingEntrypointTests(unittest.TestCase):
+    def test_disabled_is_unavailable(self):
+        with patch.dict("os.environ",{},clear=True):
+            http=entry.select_app().test_client()
+            self.assertEqual(http.get("/health").status_code,503)
+            self.assertEqual(http.get("/admin").status_code,404)
+
+    def test_failed_preflight_does_not_load_credentials(self):
+        with patch.dict("os.environ",{"IVEPLAY_PRIVATE_PANEL_PREVIEW":"yes"},clear=True), patch("firestore_homologation_preflight.verify_environment",side_effect=RuntimeError("invalid")), patch("google.oauth2.service_account.Credentials.from_service_account_file") as load:
+            self.assertEqual(entry.select_app().test_client().get("/health").status_code,503)
+            load.assert_not_called()
+
+    def test_expected_credentials_and_database(self):
+        credentials=Mock(project_id="iveplay",service_account_email="iveplay-render@iveplay.iam.gserviceaccount.com")
+        with patch.dict("os.environ",{"IVEPLAY_PRIVATE_PANEL_PREVIEW":"yes"},clear=True), patch("firestore_homologation_preflight.verify_environment",return_value=("iveplay","(default)")), patch("google.oauth2.service_account.Credentials.from_service_account_file",return_value=credentials), patch("google.cloud.firestore.Client") as factory, patch("panel_hosting_entrypoint.create_panel_homologation_app") as build:
+            self.assertIs(entry.build_app(),build.return_value)
+            factory.assert_called_once_with(project="iveplay",database="(default)",credentials=credentials)
+            build.assert_called_once_with(factory.return_value)
+            build.side_effect=RuntimeError("invalid database")
+            self.assertEqual(entry.select_app().test_client().get("/health").status_code,503)
+            factory.return_value.close.assert_called_once()
