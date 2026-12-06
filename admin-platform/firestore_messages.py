@@ -30,3 +30,24 @@ def conversation(client, token, peer, message=None):
         rows=messages.order_by("created_at",direction=firestore.Query.DESCENDING).limit(100).stream(transaction=tx)
         return {"peer":peer,"messages":[{"id":row.id,"mine":row.get("sender_id")==actor_id,"text":row.get("text"),"created_at":row.get("created_at")} for row in rows][::-1]}
     return apply(client.transaction())
+
+def contacts(client, token):
+    now=int(time.time())
+    @firestore.transactional
+    def apply(tx):
+        actor_id,actor=auth.session_actor(client,tx,token,now)
+        results=[]
+        parent=actor.get("parent_id")
+        if parent:
+            row=auth.account_chain(client,tx,parent,now)[parent]
+            results.append({"id":parent,"username":row["username"],"role":row["role"]})
+        rows=client.collection("accounts").where(filter=firestore.FieldFilter("parent_id","==",actor_id)).limit(500).stream(transaction=tx)
+        for doc in rows:
+            row=doc.to_dict()
+            if row.get("status")!="active" or (row.get("expires_at") is not None and row["expires_at"]<=now):
+                continue
+            if not auth.valid_parent(actor["role"],row["role"]):
+                continue
+            results.append({"id":doc.id,"username":row["username"],"role":row["role"]})
+        return {"contacts":results}
+    return apply(client.transaction())
