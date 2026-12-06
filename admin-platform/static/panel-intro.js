@@ -1,5 +1,7 @@
 "use strict";
 (()=>{
+ // Native Android already plays the approved bundled introduction.
+ if(navigator.userAgent.includes("IVEPLAYFounderNative/"))return;
  const variants={super_admin:["CHEF FUNDADOR","chef-fundador.png"],chef_master:["CHEF ULTRA MASTER","super-admin.png"],ultra_master:["ULTRA MASTER","ultra-master.png"],master_revenda:["MASTER REVENDAS","master-revenda.png"]};
  const requested=new URLSearchParams(location.search).get("panel");
  const key=Object.prototype.hasOwnProperty.call(variants,requested)?requested:"super_admin";
