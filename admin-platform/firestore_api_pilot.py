@@ -372,7 +372,7 @@ def create_app(client):
             from datetime import datetime, timedelta, timezone
             local=timezone(timedelta(hours=-3))
             today=datetime.now(local).date()
-            days={(today-timedelta(days=i)).isoformat():0 for i in range(6,-1,-1)}
+            days={(today-timedelta(days=i)).isoformat():{"count":0,"revenue_cents":0,"margin_cents":0} for i in range(6,-1,-1)}
             for doc in client.collection("activation_sales").where("seller_id","==",ident).limit(5001).stream(transaction=tx):
                 d=doc.to_dict()
                 count+=1
@@ -383,8 +383,11 @@ def create_app(client):
                 stamp=d.get("created_at")
                 if isinstance(stamp,(int,float)) and 0<stamp<253402214400:
                     day=datetime.fromtimestamp(stamp,local).date().isoformat()
-                    if day in days: days[day]+=1
-            return dict(activations=count,revenue_cents=revenue,cost_cents=cost,gross_margin_cents=revenue-cost,manual_values=True,activation_days=[{"date":day,"count":value} for day,value in days.items()])
+                    if day in days:
+                        days[day]["count"]+=1
+                        days[day]["revenue_cents"]+=d.get("sale_cents",0)
+                        days[day]["margin_cents"]+=d.get("sale_cents",0)-d.get("cost_cents",0)
+            return dict(activations=count,revenue_cents=revenue,cost_cents=cost,gross_margin_cents=revenue-cost,manual_values=True,activation_days=[{"date":day,**value} for day,value in days.items()])
         return scoped_read(read)
     @app.get("/api/finance/receipts")
     def activation_receipts():
