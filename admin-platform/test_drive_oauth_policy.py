@@ -1,0 +1,31 @@
+import unittest
+import hashlib
+import base64
+from urllib.parse import urlsplit, parse_qs
+from drive_oauth_policy import authorization_request, REDIRECT_URI, SCOPE
+
+class DriveOAuthPolicyTests(unittest.TestCase):
+    def test_scope_and_pkce(self):
+        result = authorization_request("test.apps.googleusercontent.com", REDIRECT_URI)
+        url = urlsplit(result["url"])
+        params = parse_qs(url.query)
+        self.assertEqual(url.netloc, "accounts.google.com")
+        self.assertEqual(params["scope"], [SCOPE])
+        self.assertEqual(SCOPE, "https://www.googleapis.com/auth/drive.file")
+        self.assertEqual(params["redirect_uri"], [REDIRECT_URI])
+        self.assertEqual(params["state"], [result["state"]])
+        self.assertEqual(params["code_challenge_method"], ["S256"])
+        expected = base64.urlsafe_b64encode(hashlib.sha256(result["verifier"].encode("ascii")).digest()).rstrip(b"=").decode("ascii")
+        self.assertEqual(params["code_challenge"], [expected])
+        self.assertNotIn(result["verifier"], result["url"])
+
+    def test_unique_attempts(self):
+        a = authorization_request("test.apps.googleusercontent.com", REDIRECT_URI)
+        b = authorization_request("test.apps.googleusercontent.com", REDIRECT_URI)
+        self.assertNotEqual(a["state"], b["state"])
+        self.assertNotEqual(a["verifier"], b["verifier"])
+
+    def test_reject_unexpected_configuration(self):
+        for client, redirect in [("invalid", REDIRECT_URI), ("test.apps.googleusercontent.com", "https://example.com/callback"), ("bad id.apps.googleusercontent.com", REDIRECT_URI)]:
+            with self.assertRaises(ValueError):
+                authorization_request(client, redirect)
