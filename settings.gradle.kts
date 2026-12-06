@@ -16,3 +16,5 @@ dependencyResolutionManagement {
 
 rootProject.name = "IVE_PLAY"
 include(":app")
+
+include(":panel-android")
