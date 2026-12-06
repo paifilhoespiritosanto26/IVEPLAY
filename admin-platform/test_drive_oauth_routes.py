@@ -44,3 +44,21 @@ class DriveRouteTests(unittest.TestCase):
                 self.assertEqual(self.http.post("/api/founder/drive/"+suffix,headers={"Authorization":"Bearer fake"}).status_code,403)
             exchange.assert_not_called()
             begin.assert_not_called()
+
+
+    def test_mobile_callback_rejects_missing_session(self):
+        with patch.dict(os.environ, {"IVEPLAY_DRIVE_OAUTH_ENABLED":"yes","IVEPLAY_DRIVE_PROVISIONING":"yes"}), patch("drive_oauth_routes.authorize_drive_session",side_effect=auth.AuthError("Invalid session")), patch("drive_oauth_routes.exchange_authorization_code") as exchange:
+            result=self.http.get("/oauth/google/callback?code=fake&state=fake")
+            self.assertEqual(result.status_code,303)
+            self.assertTrue(result.location.endswith("?result=failed"))
+            exchange.assert_not_called()
+
+    def test_mobile_callback_success(self):
+        with patch.dict(os.environ, {"IVEPLAY_DRIVE_OAUTH_ENABLED":"yes","IVEPLAY_DRIVE_PROVISIONING":"yes","GOOGLE_DRIVE_CLIENT_ID":"test.apps.googleusercontent.com","GOOGLE_DRIVE_CLIENT_SECRET":"fake"}), patch("drive_oauth_routes.authorize_drive_session"), patch("drive_oauth_routes.consume_attempt",return_value="verifier") as consume, patch("drive_oauth_routes.exchange_authorization_code",return_value={"refresh_token":"fake-refresh"}), patch("drive_oauth_routes.DriveTokenVault") as vault:
+            self.http.set_cookie("drive_provision_session","fake-session",path="/oauth/google/callback")
+            result=self.http.get("/oauth/google/callback?code=fake&state=fake",base_url="https://localhost")
+            self.assertEqual(result.status_code,303)
+            self.assertTrue(result.location.endswith("?result=success"))
+            consume.assert_called_once_with(self.db,"fake-session","fake")
+            vault.return_value.save_refresh_token.assert_called_once_with("fake-refresh")
+            self.assertIn("Max-Age=0",result.headers["Set-Cookie"])
