@@ -451,7 +451,7 @@ function showChangePassword(){
  for(const [key,label,autocomplete] of [["current_password","Senha atual","current-password"],["new_password","Nova senha","new-password"],["confirm_password","Confirme a nova senha","new-password"]]){
   const wrapper=element("label",label),input=element("input");
   input.type="password";input.required=true;input.autocomplete=autocomplete;input.maxLength=512;
-  if(key!=="current_password")input.minLength=16;
+  if(key!=="current_password")input.minLength=role==="super_admin"?8:16;
   wrapper.append(input);frm.append(wrapper);fields[key]=input;
  }
  const status=element("p",""),save=element("button","Alterar senha"),cancel=element("button","Cancelar");
