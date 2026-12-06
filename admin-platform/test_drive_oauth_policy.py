@@ -43,3 +43,27 @@ class DriveOAuthPolicyTests(unittest.TestCase):
             invalid[index] = value
             with self.assertRaises(ValueError):
                 token_exchange_parameters(*invalid)
+
+    def test_exchange_http_response(self):
+        import json
+        from unittest.mock import patch, MagicMock
+        from drive_oauth_policy import exchange_authorization_code, TOKEN_ENDPOINT
+        client = "test.apps.googleusercontent.com"
+        attempt = authorization_request(client, REDIRECT_URI)
+        args = (client, "fake-secret", REDIRECT_URI, "fake-code", attempt["state"], attempt["state"], attempt["verifier"])
+        payload = {"access_token": "fake-token", "token_type": "Bearer", "scope": SCOPE}
+        with patch("urllib.request.build_opener") as builder:
+            response = builder.return_value.open.return_value.__enter__.return_value
+            response.read.return_value = json.dumps(payload).encode()
+            self.assertEqual(exchange_authorization_code(*args), payload)
+            request = builder.return_value.open.call_args.args[0]
+            self.assertEqual(request.full_url, TOKEN_ENDPOINT)
+            self.assertEqual(request.get_method(), "POST")
+            self.assertEqual(builder.return_value.open.call_args.kwargs["timeout"], 15)
+            for invalid in ({}, {**payload, "scope": SCOPE + " extra"}, {**payload, "token_type": "invalid"}):
+                response.read.return_value = json.dumps(invalid).encode()
+                with self.assertRaises(RuntimeError):
+                    exchange_authorization_code(*args)
+            response.read.return_value = b"x" * 65537
+            with self.assertRaises(RuntimeError):
+                exchange_authorization_code(*args)
