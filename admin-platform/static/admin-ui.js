@@ -397,9 +397,26 @@ async function loadWallet(){
   section.hidden=false;
  }catch(e){if(g===generation){$("walletStatus").textContent="Carteira indisponível neste ambiente.";section.hidden=false;}}
 }
+function renderActivationChart(finance){
+ const overview=$("overview");let chart=$("activationChart");
+ if(!chart){chart=element("div",undefined,"overview-chart");chart.id="activationChart";overview.append(chart);}
+ chart.replaceChildren(element("h3","Ativações registradas • últimos 7 dias"));
+ const days=finance.activation_days;
+ if(!Array.isArray(days)||days.length!==7){chart.append(element("p","Histórico indisponível."));return;}
+ const maximum=Math.max(1,...days.map(d=>d.count));
+ const plot=element("div",undefined,"activation-plot");
+ for(const day of days){
+  const column=element("div",undefined,"activation-column");
+  const track=element("div",undefined,"activation-track");
+  const bar=element("div",undefined,"activation-bar");bar.style.height=(100*day.count/maximum)+"%";
+  track.append(bar);column.append(element("strong",String(day.count)),track,element("small",day.date.slice(8,10)+"/"+day.date.slice(5,7)));plot.append(column);
+ }
+ chart.append(plot,element("small","Registros reais da sua conta • horário de Brasília"));
+}
 async function refresh(){
  const g=generation;const [credits,finance,panels,clients,history,config,me]=await Promise.all([api("/api/credits"),api("/api/finance"),api("/api/panels"),api("/api/clients"),api("/api/credits/history"),api("/api/config"),api("/api/me")]);if(g!==generation)return;
  $("metrics").replaceChildren(metric("Créditos",credits.unlimited?"∞ Ilimitados":credits.balance,"∞"),...(panelSaleRoles[role]||[]).map(r=>metric(titles[r],panels.filter(p=>p.role===r).length,"♛")),metric("MACs ativos",clients.filter(c=>!c.blocked&&c.expires_at>Date.now()/1000).length,"▣"),metric("Vencem em 7 dias",clients.filter(c=>!c.blocked&&c.expires_at>Date.now()/1000&&c.expires_at<=Date.now()/1000+7*86400).length,"◷"),metric("Licenças vencidas",clients.filter(c=>!c.blocked&&c.expires_at&&c.expires_at<=Date.now()/1000).length,"!"));
+ renderActivationChart(finance);
  $("financeMetrics").replaceChildren(metric("Ativações",finance.activations,"↗"),metric("Faturamento registrado",money(finance.revenue_cents),"▥"),metric("Margem bruta registrada",money(finance.gross_margin_cents),"◇"));
  options("targets",panels);options("ultras",panels.filter(p=>p.role==="ultra_master"));
  rows("panels",panels,(row,p)=>{row.append(element("strong",p.username+" • "+(titles[p.role]||p.role)),element("p",p.status+" • "+date(p.expires_at)),action(p.status==="blocked"?"Desbloquear":"Bloquear",async()=>{if(!confirm("Alterar situação deste painel?"))return;await api("/api/panels/"+p.id,"PATCH",{status:p.status==="blocked"?"active":"blocked"});await refresh();}));});
