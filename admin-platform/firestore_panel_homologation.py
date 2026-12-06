@@ -31,6 +31,7 @@ PANEL_RULES = {
     "/api/session/revoke-all": {"POST"},
     "/api/config": {"GET"},
     "/api/operations": {"GET"},
+    "/api/founder/foguetinho/test": {"POST"},
     "/api/messages": {"GET"},
     "/api/messages/<peer>": {"GET", "POST"},
     "/api/support/history": {"GET", "POST", "DELETE"},
@@ -91,6 +92,42 @@ def create_panel_homologation_app(client):
             return jsonify(error="Invalid operation"), 400
         auth.bootstrap(client, data["username"], data["password"], require_new=True, email=data["email"])
         return jsonify(ok=True), 201
+
+    @app.post("/api/founder/foguetinho/test")
+    def foguetinho_test():
+        import time
+        from google.cloud import firestore
+        import firestore_auth as auth
+        from drive_founder_access import require_drive_founder
+        from foguetinho_gemini import test_connection
+        header = request.headers.get("Authorization", "")
+        if not header.startswith("Bearer ") or len(header) > 300:
+            raise auth.AuthError("Invalid session")
+        if request.get_json(silent=True) != {"confirm": "GEMINI_TEST"}:
+            return jsonify(error="Explicit confirmation required"), 400
+        token = header[7:]
+        now = int(time.time())
+        day = now // 86400
+        @firestore.transactional
+        def reserve(tx):
+            require_drive_founder(client, tx, token, now)
+            doc = client.collection("private_integrations").document("founder_gemini_test_limit")
+            row = doc.get(transaction=tx).to_dict() or {}
+            count = row.get("count", 0) if row.get("day") == day else 0
+            if type(count) is not int or count < 0 or count >= 3:
+                return False
+            tx.set(doc, {"day": day, "count": count + 1})
+            return True
+        if not reserve(client.transaction()):
+            return jsonify(error="Daily pilot limit reached"), 429
+        try:
+            result = test_connection()
+        except (RuntimeError, ValueError, KeyError, TypeError):
+            app.logger.warning("foguetinho_gemini_test_failed")
+            return jsonify(error="Gemini test unavailable"), 502
+        from drive_founder_access import authorize_drive_session
+        authorize_drive_session(client, token)
+        return jsonify(ok=True, **result)
 
     @app.before_request
     def panel_scope():
