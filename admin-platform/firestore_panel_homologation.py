@@ -10,6 +10,7 @@ PANEL_RULES = {
     "/health": {"GET"},
     "/admin": {"GET"},
     "/api/login": {"POST"},
+    "/api/founder/setup": {"POST"},
     "/api/logout": {"POST"},
     "/api/me": {"GET"},
     "/api/panels": {"GET", "POST"},
@@ -35,6 +36,39 @@ def create_panel_homologation_app(client):
         raise RuntimeError("Real homologation requires real isolated database")
     verify_private_database(client)
     app = create_app(client)
+
+    # Explicit operator-controlled, short-lived, high-entropy setup authorization.
+    # Never enable by default or disclose whether a founder already exists.
+    @app.post("/api/founder/setup")
+    def founder_setup():
+        import hashlib
+        import hmac
+        import re
+        import time
+        import firestore_auth as auth
+        expected = os.environ.get("IVEPLAY_FOUNDER_SETUP_HASH", "")
+        expires = os.environ.get("IVEPLAY_FOUNDER_SETUP_EXPIRES", "")
+        if not re.fullmatch(r"[0-9a-f]{64}", expected):
+            return jsonify(error="Not found"), 404
+        try:
+            deadline = int(expires)
+        except ValueError:
+            return jsonify(error="Not found"), 404
+        now = int(time.time())
+        if not now < deadline <= now + 3600:
+            return jsonify(error="Not found"), 404
+        data = request.get_json(silent=True)
+        if not isinstance(data, dict) or set(data) != {"code", "username", "password", "confirm_password"}:
+            return jsonify(error="Invalid operation"), 400
+        code = data["code"]
+        if not isinstance(code, str) or not re.fullmatch(r"[0-9a-f]{64}", code):
+            return jsonify(error="Access denied"), 403
+        if not hmac.compare_digest(hashlib.sha256(code.encode("ascii")).hexdigest(), expected):
+            return jsonify(error="Access denied"), 403
+        if data["password"] != data["confirm_password"]:
+            return jsonify(error="Invalid operation"), 400
+        auth.bootstrap(client, data["username"], data["password"], require_new=True)
+        return jsonify(ok=True), 201
 
     @app.before_request
     def panel_scope():
