@@ -35,8 +35,10 @@ public final class MainActivity extends Activity {
     private final Runnable introTimeout = () -> finishIntro();
     private void revealPanel() {
         if (!introFinished || (!pageReady && error == null)) return;
+        if (intro != null) { VideoView finished = intro; intro = null; finished.setOnCompletionListener(null); finished.setOnErrorListener(null); finished.stopPlayback(); stage.removeView(finished); }
         root.setVisibility(android.view.View.VISIBLE);
-        if (intro != null) { intro.stopPlayback(); stage.removeView(intro); intro = null; }
+        web.setFocusableInTouchMode(true);
+        web.requestFocus();
     }
     private void finishIntro() {
         introFinished = true;
@@ -57,7 +59,7 @@ public final class MainActivity extends Activity {
         web.setBackgroundColor(Color.BLACK);
         WebSettings settings = web.getSettings();
         settings.setJavaScriptEnabled(true);
-        settings.setUserAgentString(settings.getUserAgentString() + " IVEPLAYFounderNative/1.1");
+        settings.setUserAgentString(settings.getUserAgentString() + " IVEPLAYFounderNative/1.2");
         settings.setDomStorageEnabled(true);
         settings.setAllowFileAccess(false);
         settings.setAllowContentAccess(false);
@@ -101,7 +103,7 @@ public final class MainActivity extends Activity {
         FrameLayout.LayoutParams videoLayout=new FrameLayout.LayoutParams(-1,-1,Gravity.CENTER);
         stage.addView(intro,videoLayout);
         setContentView(stage);
-        intro.setOnPreparedListener(player -> { player.setVolume(0f,0f); intro.start(); });
+        intro.setOnPreparedListener(player -> { if (intro != null && !introFinished) { player.setVolume(0f,0f); intro.start(); } });
         intro.setOnCompletionListener(player -> finishIntro());
         intro.setOnErrorListener((player,what,extra) -> {finishIntro();return true;});
         intro.setVideoURI(Uri.parse("android.resource://"+getPackageName()+"/"+R.raw.founder_intro));
