@@ -57,7 +57,7 @@ def refresh_access_token(client_id, client_secret, refresh_token):
 def _token_request(params):
     import json
     from urllib.request import Request, build_opener, HTTPRedirectHandler
-    from urllib.error import URLError
+    from urllib.error import URLError, HTTPError
     class RejectRedirect(HTTPRedirectHandler):
         def redirect_request(self, req, fp, code, msg, headers, newurl):
             return None
@@ -69,8 +69,21 @@ def _token_request(params):
         if len(raw) > 65536:
             raise ValueError("Oversized OAuth response")
         result = json.loads(raw)
-    except (URLError, OSError, ValueError):
-        raise RuntimeError("Google OAuth exchange failed") from None
+    except HTTPError as exc:
+        allowed = {"invalid_client", "invalid_grant", "invalid_request", "unauthorized_client", "unsupported_grant_type", "invalid_scope", "access_denied", "server_error", "temporarily_unavailable"}
+        reason = "http_error"
+        try:
+            payload = json.loads(exc.read(8192))
+            candidate = payload.get("error") if isinstance(payload, dict) else None
+            if isinstance(candidate, str) and candidate in allowed:
+                reason = candidate
+        except (ValueError, OSError):
+            pass
+        raise RuntimeError("Google OAuth exchange failed: " + reason) from None
+    except (URLError, OSError):
+        raise RuntimeError("Google OAuth exchange failed: transport") from None
+    except ValueError:
+        raise RuntimeError("Google OAuth exchange failed: invalid_response") from None
     if not isinstance(result, dict) or not isinstance(result.get("access_token"), str) or not result["access_token"] or str(result.get("token_type", "")).lower() != "bearer":
         raise RuntimeError("Invalid Google OAuth token response")
     if set(str(result.get("scope", "")).split()) != {SCOPE}:
