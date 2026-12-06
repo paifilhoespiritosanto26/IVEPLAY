@@ -67,3 +67,16 @@ class DriveOAuthPolicyTests(unittest.TestCase):
             response.read.return_value = b"x" * 65537
             with self.assertRaises(RuntimeError):
                 exchange_authorization_code(*args)
+
+
+    def test_refresh_access_token(self):
+        from unittest.mock import patch
+        from drive_oauth_policy import refresh_access_token
+        with patch("drive_oauth_policy._token_request") as send:
+            send.return_value = {"access_token": "fake"}
+            self.assertEqual(refresh_access_token("test.apps.googleusercontent.com", "secret", "refresh"), {"access_token": "fake"})
+            self.assertEqual(send.call_args.args[0], {"client_id": "test.apps.googleusercontent.com", "client_secret": "secret", "refresh_token": "refresh", "grant_type": "refresh_token"})
+            for args in (("invalid", "secret", "refresh"), ("test.apps.googleusercontent.com", "", "refresh"), ("test.apps.googleusercontent.com", "secret", "")):
+                with self.assertRaises(ValueError):
+                    refresh_access_token(*args)
+            self.assertEqual(send.call_count, 1)
