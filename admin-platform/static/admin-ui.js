@@ -5,7 +5,7 @@ const panelViews={
  top:[],resellers:["resellers"],subscriptions:["subscriptions"],
  transfers:["transfers","creditHistory"],clientSection:["clientSection"],
  applications:["applications"],salesSection:["salesSection"],
- financeSection:["financeSection"],portalSection:["portalSection"],
+ financeSection:["financeSection"],walletSection:["walletSection"],portalSection:["portalSection"],
  settingsSection:["settingsSection"],foguetinhoSection:["foguetinhoSection"]
 };
 function openPanelView(view,scroll=true){
@@ -395,7 +395,7 @@ async function loadWallet(){
   $("walletMetrics").append(action("Simular saque",()=>showWalletPreview(w)));
   $("walletMetrics").append(action("Extrato financeiro",showWalletHistory));
   section.hidden=false;
- }catch(e){if(g===generation){$("walletStatus").textContent="Carteira indisponível neste ambiente.";section.hidden=false;}}
+ }catch(e){if(g===generation){$("walletTitle").textContent="Minha carteira";$("walletMetrics").replaceChildren(metric("Saldo disponível real","Indisponível","R$"),metric("Saldo demonstrativo",money(0),"R$"));$("walletStatus").textContent="Carteira em homologação. R$ 0,00 é apenas demonstração; saldo real e saques ainda não habilitados.";section.hidden=false;}}
 }
 function overviewChart(id,title,entries,format=String){
  const overview=$("overview");let chart=$(id);
