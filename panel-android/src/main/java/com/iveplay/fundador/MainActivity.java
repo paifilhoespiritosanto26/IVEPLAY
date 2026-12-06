@@ -1,0 +1,90 @@
+package com.iveplay.fundador;
+
+import android.app.Activity;
+import android.os.Bundle;
+import android.graphics.Color;
+import android.net.Uri;
+import android.webkit.WebView;
+import android.webkit.WebViewClient;
+import android.webkit.WebChromeClient;
+import android.webkit.WebResourceRequest;
+import android.webkit.WebResourceError;
+import android.webkit.SslErrorHandler;
+import android.net.http.SslError;
+import android.webkit.CookieManager;
+import android.webkit.WebSettings;
+import android.widget.LinearLayout;
+import android.widget.Button;
+import android.widget.TextView;
+import android.view.Gravity;
+import android.view.ViewGroup;
+
+public final class MainActivity extends Activity {
+    private static final String HOST = "iveplay-painel-homologacao.onrender.com";
+    private static final String URL = "https://" + HOST + "/admin?panel=super_admin";
+    private WebView web;
+    private LinearLayout root, error;
+    private boolean allowed(Uri uri) {
+        return "https".equals(uri.getScheme()) && HOST.equals(uri.getHost())
+            && (uri.getPort() == -1 || uri.getPort() == 443) && uri.getUserInfo() == null;
+    }
+    @Override public void onCreate(Bundle state) {
+        super.onCreate(state);
+        root = new LinearLayout(this);
+        root.setOrientation(LinearLayout.VERTICAL);
+        root.setBackgroundColor(Color.BLACK);
+        root.setFitsSystemWindows(true);
+        web = new WebView(this);
+        web.setBackgroundColor(Color.BLACK);
+        WebSettings settings = web.getSettings();
+        settings.setJavaScriptEnabled(true);
+        settings.setDomStorageEnabled(true);
+        settings.setAllowFileAccess(false);
+        settings.setAllowContentAccess(false);
+        settings.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
+        settings.setJavaScriptCanOpenWindowsAutomatically(false);
+        settings.setSupportMultipleWindows(false);
+        settings.setGeolocationEnabled(false);
+        if (android.os.Build.VERSION.SDK_INT >= 26) settings.setSafeBrowsingEnabled(true);
+        CookieManager.getInstance().setAcceptCookie(true);
+        CookieManager.getInstance().setAcceptThirdPartyCookies(web,false);
+        web.setWebChromeClient(new WebChromeClient());
+        web.setWebViewClient(new WebViewClient() {
+            @Override public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest req) {
+                return !allowed(req.getUrl());
+            }
+            @Override public boolean shouldOverrideUrlLoading(WebView view, String url) {
+                return !allowed(Uri.parse(url));
+            }
+            @Override public void onReceivedSslError(WebView view, SslErrorHandler handler, SslError failure) {
+                handler.cancel();
+                showError();
+            }
+            @Override public void onReceivedError(WebView view, WebResourceRequest req, WebResourceError failure) {
+                if(req.isForMainFrame()) showError();
+            }
+        });
+        root.addView(web,new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,0,1));
+        setContentView(root);
+        web.loadUrl(URL);
+    }
+    private void showError() {
+        if(error != null) return;
+        web.setVisibility(android.view.View.GONE);
+        error=new LinearLayout(this);
+        error.setOrientation(LinearLayout.VERTICAL);
+        error.setGravity(Gravity.CENTER);
+        TextView message=new TextView(this);
+        message.setText("Não foi possível conectar ao CHEF FUNDADOR. Confira sua conexão.");
+        message.setTextColor(Color.WHITE);
+        message.setGravity(Gravity.CENTER);
+        Button retry=new Button(this);
+        retry.setText("Tentar novamente");
+        retry.setOnClickListener(v->{root.removeView(error);error=null;web.setVisibility(android.view.View.VISIBLE);web.loadUrl(URL);});
+        error.addView(message);
+        error.addView(retry);
+        root.addView(error,new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,0,1));
+    }
+    @Override protected void onPause(){super.onPause();CookieManager.getInstance().flush();}
+    @Override protected void onDestroy(){if(web!=null){root.removeView(web);web.destroy();}super.onDestroy();}
+}
