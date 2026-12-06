@@ -5,6 +5,8 @@
 <form id="founderForm" method="post" action="/api/founder/setup">
 <label>Código de autorização<input name="code" type="password" pattern="[0-9a-f]{64}" minlength="64" maxlength="64" autocomplete="off" required></label>
 <label>Usuário<input name="username" pattern="[A-Za-z0-9_.@\-]{1,80}" maxlength="80" autocomplete="username" required></label>
+<label>E-mail para recuperação<input name="email" type="email" maxlength="254" autocomplete="email" required></label>
+<small>A recuperação será habilitada somente após verificação do e-mail.</small>
 <label>Senha (mínimo 16 caracteres)<input name="password" type="password" minlength="16" maxlength="512" autocomplete="new-password" required></label>
 <label>Confirmar senha<input name="confirm_password" type="password" minlength="16" maxlength="512" autocomplete="new-password" required></label>
 <button type="submit" disabled>Cadastrar fundador</button></form>
