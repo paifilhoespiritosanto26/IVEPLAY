@@ -50,7 +50,7 @@ class DriveRouteTests(unittest.TestCase):
         with patch.dict(os.environ, {"IVEPLAY_DRIVE_OAUTH_ENABLED":"yes","IVEPLAY_DRIVE_PROVISIONING":"yes"}), patch("drive_oauth_routes.authorize_drive_session",side_effect=auth.AuthError("Invalid session")), patch("drive_oauth_routes.exchange_authorization_code") as exchange:
             result=self.http.get("/oauth/google/callback?code=fake&state=fake")
             self.assertEqual(result.status_code,303)
-            self.assertTrue(result.location.endswith("?result=failed"))
+            self.assertTrue(result.location.endswith("?result=failed&stage=session"))
             exchange.assert_not_called()
 
     def test_mobile_callback_success(self):
