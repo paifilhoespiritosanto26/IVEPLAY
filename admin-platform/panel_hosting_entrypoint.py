@@ -1,5 +1,8 @@
 """Separate guarded WSGI entrypoint for administrative homologation."""
+import logging
 from flask import Flask, jsonify
+
+logger = logging.getLogger(__name__)
 from firestore_panel_homologation import create_panel_homologation_app
 
 def build_app():
@@ -32,5 +35,7 @@ def unavailable_app():
 def select_app():
     try:
         return build_app()
-    except Exception:
+    except Exception as exc:
+        # Never log exception messages: they may contain credential or database details.
+        logger.warning("Administrative preview unavailable (%s)", type(exc).__name__)
         return unavailable_app()
