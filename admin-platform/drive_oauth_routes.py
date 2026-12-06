@@ -39,7 +39,7 @@ def register_drive_routes(app, client):
 
     @app.get("/oauth/google/callback")
     def drive_callback():
-        if not enabled():
+        if not enabled() or os.environ.get("IVEPLAY_DRIVE_PROVISIONING") != "yes":
             return jsonify(error="Unavailable"), 404
         # No token exchange on an unauthenticated browser redirect.
         # Same-origin provisioning UI must submit code/state with its bearer session.
@@ -51,7 +51,7 @@ def register_drive_routes(app, client):
 
     @app.post("/api/founder/drive/complete")
     def drive_complete():
-        if not enabled():
+        if not enabled() or os.environ.get("IVEPLAY_DRIVE_PROVISIONING") != "yes":
             return jsonify(error="Unavailable"), 404
         token = session()
         authorize_drive_session(client, token)
