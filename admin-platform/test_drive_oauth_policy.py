@@ -29,3 +29,17 @@ class DriveOAuthPolicyTests(unittest.TestCase):
         for client, redirect in [("invalid", REDIRECT_URI), ("test.apps.googleusercontent.com", "https://example.com/callback"), ("bad id.apps.googleusercontent.com", REDIRECT_URI)]:
             with self.assertRaises(ValueError):
                 authorization_request(client, redirect)
+
+    def test_token_exchange_parameters(self):
+        from drive_oauth_policy import token_exchange_parameters
+        client = "test.apps.googleusercontent.com"
+        attempt = authorization_request(client, REDIRECT_URI)
+        args = [client, "fake-secret", REDIRECT_URI, "fake-code", attempt["state"], attempt["state"], attempt["verifier"]]
+        params = token_exchange_parameters(*args)
+        self.assertEqual(params["grant_type"], "authorization_code")
+        self.assertEqual(params["code_verifier"], attempt["verifier"])
+        for index, value in [(2, "https://example.com"), (3, ""), (4, "wrong-state"), (6, "short")]:
+            invalid = args.copy()
+            invalid[index] = value
+            with self.assertRaises(ValueError):
+                token_exchange_parameters(*invalid)
