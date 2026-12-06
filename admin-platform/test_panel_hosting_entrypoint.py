@@ -23,3 +23,23 @@ class PanelHostingEntrypointTests(unittest.TestCase):
             build.side_effect=RuntimeError("invalid database")
             self.assertEqual(entry.select_app().test_client().get("/health").status_code,503)
             factory.return_value.close.assert_called_once()
+
+    def test_wrong_credential_identity_never_constructs_client(self):
+        for project, email in (
+            ("other-project", "iveplay-render@iveplay.iam.gserviceaccount.com"),
+            ("iveplay", "other@iveplay.iam.gserviceaccount.com"),
+        ):
+            with self.subTest(project=project, email=email):
+                credentials = Mock(project_id=project, service_account_email=email)
+                with patch.dict("os.environ", {"IVEPLAY_PRIVATE_PANEL_PREVIEW": "yes"}, clear=True), patch("firestore_homologation_preflight.verify_environment", return_value=("iveplay", "(default)")), patch("google.oauth2.service_account.Credentials.from_service_account_file", return_value=credentials), patch("google.cloud.firestore.Client") as factory:
+                    http = entry.select_app().test_client()
+                    self.assertEqual(http.get("/health").status_code, 503)
+                    self.assertEqual(http.get("/admin").status_code, 404)
+                    factory.assert_not_called()
+
+    def test_missing_secret_does_not_construct_client(self):
+        with patch.dict("os.environ", {"IVEPLAY_PRIVATE_PANEL_PREVIEW": "yes"}, clear=True), patch("firestore_homologation_preflight.verify_environment", return_value=("iveplay", "(default)")), patch("google.oauth2.service_account.Credentials.from_service_account_file", side_effect=FileNotFoundError), patch("google.cloud.firestore.Client") as factory:
+            http = entry.select_app().test_client()
+            self.assertEqual(http.get("/health").status_code, 503)
+            self.assertEqual(http.get("/admin").status_code, 404)
+            factory.assert_not_called()
