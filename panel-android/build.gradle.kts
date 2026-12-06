@@ -14,3 +14,11 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
 }
+
+val founderIcon = tasks.register<Copy>("prepareFounderIcon") {
+    from(rootProject.file("admin-platform/static/logos/chef-fundador.png"))
+    into(layout.buildDirectory.dir("generated/founder-res/drawable-nodpi"))
+    rename { "panel_icon.png" }
+}
+android.sourceSets.getByName("main").res.srcDir(layout.buildDirectory.dir("generated/founder-res"))
+tasks.named("preBuild").configure { dependsOn(founderIcon) }
