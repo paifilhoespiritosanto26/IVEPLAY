@@ -25,6 +25,10 @@ class DriveRouteTests(unittest.TestCase):
         with patch.dict(os.environ, {"IVEPLAY_DRIVE_OAUTH_ENABLED":"yes","IVEPLAY_DRIVE_PROVISIONING":"no"}):
             self.assertEqual(self.http.get("/founder/drive/provision").status_code,404)
 
+            self.assertEqual(self.http.get("/oauth/google/callback").status_code,404)
+            for suffix in ("start","complete"):
+                self.assertEqual(self.http.post("/api/founder/drive/"+suffix).status_code,404)
+
     def test_page_and_missing_bearer(self):
         with patch.dict(os.environ, {"IVEPLAY_DRIVE_OAUTH_ENABLED":"yes","IVEPLAY_DRIVE_PROVISIONING":"yes"}):
             page=self.http.get("/founder/drive/provision")
