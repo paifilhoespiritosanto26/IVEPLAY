@@ -26,6 +26,9 @@ def create_app(client):
         response.headers.setdefault("X-Frame-Options","DENY")
         response.headers.setdefault("Referrer-Policy","no-referrer")
         response.headers.setdefault("Permissions-Policy","camera=(), microphone=(), geolocation=()")
+        if request.path=="/static/panel-worker.js":
+            response.headers["Service-Worker-Allowed"]="/admin"
+            response.headers["Cache-Control"]="no-cache"
         if request.path.startswith("/api/") or request.path=="/admin":
             response.headers["Cache-Control"]="no-store"
         return response
