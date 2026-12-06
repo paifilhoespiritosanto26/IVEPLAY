@@ -103,6 +103,29 @@ def register_drive_routes(app, client):
         response.headers["Cache-Control"] = "no-store"
         return response
 
+    @app.post("/api/founder/drive/catalog-backup")
+    def drive_catalog_backup():
+        if not enabled() or os.environ.get("IVEPLAY_DRIVE_PROVISIONING") != "yes":
+            return jsonify(error="Unavailable"), 404
+        token = session()
+        authorize_drive_session(client, token)
+        if request.get_json(silent=True) != {"confirm": "CATALOGO"}:
+            return jsonify(error="Explicit confirmation required"), 400
+        try:
+            from drive_backup_snapshot import catalog_snapshot
+            from drive_client import FounderDriveClient
+            payload = catalog_snapshot(client, token)
+            drive = FounderDriveClient(client)
+            authorize_drive_session(client, token)
+            result = drive.save_catalog_snapshot(client, payload)
+            authorize_drive_session(client, token)
+        except (RuntimeError, ValueError, KeyError):
+            app.logger.warning("drive_catalog_backup_failed")
+            return jsonify(error="Catalog backup unavailable"), 502
+        response = jsonify(ok=True, readback_verified=True, **result)
+        response.headers["Cache-Control"] = "no-store"
+        return response
+
     @app.post("/api/founder/drive/start")
     def drive_start():
         if not enabled() or os.environ.get("IVEPLAY_DRIVE_PROVISIONING") != "yes":
