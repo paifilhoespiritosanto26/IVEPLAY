@@ -1,0 +1,12 @@
+<!doctype html>
+<html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="referrer" content="no-referrer"><title>IVEPLAY • Cadastro do Fundador</title><link rel="stylesheet" href="/static/admin-theme.css"></head><body><main>
+<header><h1>♛ CHEF FUNDADOR</h1><p>Cadastro inicial protegido • Homologação</p></header>
+<section id="login"><h2>Criar conta do fundador</h2><p>Utilize exclusivamente a autorização temporária fornecida pelo responsável pela implantação.</p>
+<form id="founderForm" method="post" action="/api/founder/setup">
+<label>Código de autorização<input name="code" type="password" pattern="[0-9a-f]{64}" minlength="64" maxlength="64" autocomplete="off" required></label>
+<label>Usuário<input name="username" pattern="[A-Za-z0-9_.@\-]{1,80}" maxlength="80" autocomplete="username" required></label>
+<label>Senha (mínimo 16 caracteres)<input name="password" type="password" minlength="16" maxlength="512" autocomplete="new-password" required></label>
+<label>Confirmar senha<input name="confirm_password" type="password" minlength="16" maxlength="512" autocomplete="new-password" required></label>
+<button type="submit" disabled>Cadastrar fundador</button></form>
+<p id="setupNotice" role="status" aria-live="polite"></p><a href="/admin">Voltar ao login</a></section>
+</main><script src="/static/founder-setup.js" defer></script></body></html>
