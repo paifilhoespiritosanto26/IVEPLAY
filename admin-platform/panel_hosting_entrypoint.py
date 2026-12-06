@@ -1,0 +1,36 @@
+"""Separate guarded WSGI entrypoint for administrative homologation."""
+from flask import Flask, jsonify
+from firestore_panel_homologation import create_panel_homologation_app
+
+def build_app():
+    from google.oauth2 import service_account
+    from google.cloud import firestore
+    import os
+    if os.environ.get("IVEPLAY_PRIVATE_PANEL_PREVIEW") != "yes":
+        raise RuntimeError("Panel preview disabled")
+    from firestore_homologation_preflight import verify_environment
+    if verify_environment() != ("iveplay", "(default)"):
+        raise RuntimeError("Unexpected homologation database")
+    credentials = service_account.Credentials.from_service_account_file(
+        "/etc/secrets/firebase-service-account.json")
+    if credentials.project_id != "iveplay" or credentials.service_account_email != "iveplay-render@iveplay.iam.gserviceaccount.com":
+        raise RuntimeError("Unexpected homologation credential")
+    client = firestore.Client(project="iveplay", database="(default)", credentials=credentials)
+    try:
+        return create_panel_homologation_app(client)
+    except Exception:
+        client.close()
+        raise
+
+def unavailable_app():
+    app = Flask(__name__, static_folder=None)
+    @app.get("/health")
+    def health():
+        return jsonify(ok=False, mode="panel-unavailable"), 503
+    return app
+
+def select_app():
+    try:
+        return build_app()
+    except Exception:
+        return unavailable_app()
