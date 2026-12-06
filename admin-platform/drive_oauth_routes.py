@@ -64,6 +64,45 @@ def register_drive_routes(app, client):
         response.headers["Cache-Control"] = "no-store"
         return response
 
+    @app.post("/api/founder/drive/pilot-test")
+    def drive_pilot_test():
+        if not enabled() or os.environ.get("IVEPLAY_DRIVE_PROVISIONING") != "yes":
+            return jsonify(error="Unavailable"), 404
+        token = session()
+        authorize_drive_session(client, token)
+        data = request.get_json(silent=True)
+        folders = {"backups": "Backups", "apps": "Aplicativos", "panels": "Painéis",
+                   "projects": "Projetos", "reports": "Relatórios", "tests": "Testes"}
+        if not isinstance(data, dict) or set(data) != {"confirm", "step"} or data["confirm"] != "CHEF NA TOCA":
+            return jsonify(error="Explicit confirmation required"), 400
+        step = data["step"]
+        if not isinstance(step, str) or step not in {*folders, "probe"}:
+            return jsonify(error="Invalid pilot step"), 400
+        try:
+            from drive_client import FounderDriveClient
+            drive = FounderDriveClient(client)
+            roots = drive.list_pilot_folders()
+            root_doc = client.collection("private_integrations").document("founder_drive_pilot").get().to_dict() or {}
+            if len(roots) != 1 or roots[0]["id"] != root_doc.get("folder_id"):
+                raise RuntimeError("Pilot root unavailable")
+            parent_id = roots[0]["id"]
+            authorize_drive_session(client, token)
+            if step == "probe":
+                tests = drive.ensure_pilot_child(client, parent_id, "tests", "Testes",
+                                                  "application/vnd.google-apps.folder")
+                authorize_drive_session(client, token)
+                drive.ensure_pilot_child(client, tests["id"], "probe", "conexao-teste.txt", "text/plain")
+            else:
+                drive.ensure_pilot_child(client, parent_id, step, folders[step],
+                                         "application/vnd.google-apps.folder")
+            authorize_drive_session(client, token)
+        except (RuntimeError, ValueError, KeyError):
+            app.logger.warning("drive_pilot_test_failed step=%s", step)
+            return jsonify(error="Drive pilot operation unavailable"), 502
+        response = jsonify(ok=True, step=step, readback_verified=(step == "probe"))
+        response.headers["Cache-Control"] = "no-store"
+        return response
+
     @app.post("/api/founder/drive/start")
     def drive_start():
         if not enabled() or os.environ.get("IVEPLAY_DRIVE_PROVISIONING") != "yes":
