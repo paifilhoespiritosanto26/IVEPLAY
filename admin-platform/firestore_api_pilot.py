@@ -62,7 +62,23 @@ def create_app(client):
             response=jsonify(error="Too many login attempts")
             response.headers["Retry-After"]=str(retry)
             return response,429
-        return jsonify(auth.login(client,d.get("username"),d.get("password")))
+        try:
+            result=auth.login(client,d.get("username"),d.get("password"))
+        except auth.AuthError as error:
+            # Fixed diagnostic labels only: never log credentials or identifiers.
+            reason={
+                "Invalid username":"username_format",
+                "Invalid password":"password_format",
+                "Invalid credentials":"credentials_rejected",
+                "Inactive account":"account_inactive",
+                "Invalid hierarchy":"hierarchy_invalid",
+                "Invalid parent role":"parent_role_invalid",
+                "Invalid root":"root_invalid",
+                "Expired account":"account_expired",
+            }.get(str(error),"other_auth_rejection")
+            app.logger.warning("login_rejected reason=%s",reason)
+            raise
+        return jsonify(result)
     @app.get("/api/support/history")
     def support_history():
         from firestore_support_history import history
