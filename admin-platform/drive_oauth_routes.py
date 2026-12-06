@@ -43,6 +43,27 @@ def register_drive_routes(app, client):
         response.headers["Cache-Control"] = "no-store"
         return response
 
+    @app.post("/api/founder/drive/create-folder")
+    def drive_create_folder():
+        if not enabled() or os.environ.get("IVEPLAY_DRIVE_PROVISIONING") != "yes":
+            return jsonify(error="Unavailable"), 404
+        token = session()
+        authorize_drive_session(client, token)
+        if request.get_json(silent=True) != {"confirm": "CHEF NA TOCA"}:
+            return jsonify(error="Explicit confirmation required"), 400
+        try:
+            from drive_client import FounderDriveClient
+            drive = FounderDriveClient(client)
+            authorize_drive_session(client, token)
+            folder = drive.ensure_pilot_folder(client)
+            authorize_drive_session(client, token)
+        except (RuntimeError, ValueError, KeyError):
+            app.logger.warning("drive_pilot_folder_failed")
+            return jsonify(error="Drive folder operation unavailable"), 502
+        response = jsonify(ok=True, folder_name=folder["name"])
+        response.headers["Cache-Control"] = "no-store"
+        return response
+
     @app.post("/api/founder/drive/start")
     def drive_start():
         if not enabled() or os.environ.get("IVEPLAY_DRIVE_PROVISIONING") != "yes":
