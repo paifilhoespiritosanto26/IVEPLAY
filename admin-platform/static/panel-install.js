@@ -16,7 +16,7 @@ window.addEventListener("appinstalled",()=>{installPrompt=null;const status=docu
 document.addEventListener("DOMContentLoaded",()=>{
  const button=document.getElementById("installPanel"),status=document.getElementById("installStatus");
  if(!button||!status)return;
- if(matchMedia("(display-mode: standalone)").matches||navigator.standalone===true){button.hidden=true;return;}
+ if(navigator.userAgent.includes("IVEPLAYFounderNative/")||matchMedia("(display-mode: standalone)").matches||navigator.standalone===true){button.hidden=true;return;}
  button.addEventListener("click",async()=>{
  if(!installPrompt){status.textContent="Abra o menu do navegador e escolha Instalar aplicativo ou Adicionar à tela inicial, se disponível.";return;}
  const prompt=installPrompt;installPrompt=null;
