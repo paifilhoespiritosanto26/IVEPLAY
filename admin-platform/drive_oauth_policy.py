@@ -86,6 +86,9 @@ def _token_request(params):
         raise RuntimeError("Google OAuth exchange failed: invalid_response") from None
     if not isinstance(result, dict) or not isinstance(result.get("access_token"), str) or not result["access_token"] or str(result.get("token_type", "")).lower() != "bearer":
         raise RuntimeError("Invalid Google OAuth token response")
-    if set(str(result.get("scope", "")).split()) != {SCOPE}:
+    # A refresh response may omit scope when it is unchanged (RFC 6749).
+    # Only the refresh token stored after the exact-scope consent is used.
+    scope_unchanged = params.get("grant_type") == "refresh_token" and "scope" not in result
+    if not scope_unchanged and set(str(result.get("scope", "")).split()) != {SCOPE}:
         raise RuntimeError("Unexpected Google OAuth scope")
     return result
