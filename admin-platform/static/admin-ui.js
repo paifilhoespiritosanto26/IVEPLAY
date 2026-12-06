@@ -795,6 +795,25 @@ function sendHelpQuestion(question,guide){
  if(guide&&guide.topic&&helpHistoryReady&&!helpHistoryBusy)supportHistoryRequest("POST",guide.topic);
  appendHelpMessage(match?match.answer:"Ainda não tenho uma orientação específica sobre essa dúvida. Selecione um assunto ou consulte seu revendedor responsável.","helpAssistant");
 }
+let foguetinhoPilotBusy=false;
+async function foguetinhoGeminiPilot(button){
+ if(role!=="super_admin"||!token||foguetinhoPilotBusy)return;
+ if(!confirm("Enviar uma saudação de teste fixa ao Gemini? Nenhuma mensagem privada ou dado do projeto será enviado."))return;
+ const g=generation,session=token;
+ foguetinhoPilotBusy=true;button.disabled=true;
+ appendHelpMessage("Testar inteligência artificial","helpUser");
+ try{
+  const result=await api("/api/founder/foguetinho/test","POST",{confirm:"GEMINI_TEST"});
+  if(g!==generation||session!==token)return;
+  if(result.ok!==true||typeof result.answer!=="string"||!result.answer.trim()||result.answer.length>1000)throw Error("Invalid test response");
+  appendHelpMessage("Gemini conectado: "+result.answer,"helpAssistant");
+ }catch(_){
+  if(g===generation&&session===token)appendHelpMessage("Teste Gemini não confirmado. Verifique a configuração ou o limite diário de três testes.","helpAssistant");
+ }finally{
+  foguetinhoPilotBusy=false;
+  button.disabled=false;
+ }
+}
 function openPanelHelp(){
  if(!token||!Object.hasOwn(titles,role))return;
  const w=$("helpWindow");if(!w.hidden)return;
@@ -807,6 +826,12 @@ function openPanelHelp(){
   b.append(window.walletIcon(symbols[guide.label]||"info"),document.createTextNode(guide.label));
   b.onclick=()=>sendHelpQuestion(guide.label,guide);
   $("helpTopics").append(b);
+ }
+ if(role==="super_admin"){
+  const pilot=element("button","Testar inteligência artificial");pilot.type="button";
+  pilot.disabled=foguetinhoPilotBusy;
+  pilot.onclick=()=>foguetinhoGeminiPilot(pilot);
+  $("helpTopics").append(pilot);
  }
  w.hidden=false;$("helpBubble").setAttribute("aria-expanded","true");
 }
