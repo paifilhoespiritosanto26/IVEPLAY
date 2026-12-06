@@ -357,8 +357,10 @@ def create_app(client):
         def read(tx,ident,actor):
             rows={}
             for field in ("actor_id","source_id","destination_id"):
-                query=client.collection("credit_events").where(field,"==",ident).order_by("created_at",direction=firestore.Query.DESCENDING).limit(500)
-                for doc in query.stream(transaction=tx):
+                query=client.collection("credit_events").where(field,"==",ident).limit(5001)
+                for count,doc in enumerate(query.stream(transaction=tx),1):
+                    if count>5000:
+                        raise ValueError("Credit history scope exceeds pilot limit")
                     d=doc.to_dict()
                     rows[doc.id]={"id":doc.id,**{k:d.get(k) for k in ("actor_id","source_id","destination_id","installation_id","quantity","action","created_at")}}
             return sorted(rows.values(),key=lambda d:d.get("created_at") or 0,reverse=True)[:500]
