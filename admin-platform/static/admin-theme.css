@@ -114,3 +114,23 @@ button.wallet-row{width:100%;margin:0;color:var(--accent);font-size:16px}button.
 #messagesBubble{position:fixed;right:18px;bottom:140px;width:54px;height:54px;border-radius:50%;z-index:90;border:1px solid var(--accent);box-shadow:0 0 16px var(--accent);font-size:24px;background:#101014;color:var(--accent)}#messagesWindow{width:min(94vw,440px);max-height:85dvh;overflow:auto;background:#101014;color:inherit;border:1px solid var(--accent);border-radius:18px;box-shadow:0 0 20px var(--accent)}#messagesWindow::backdrop{background:#0009}#messagesHistory{max-height:32dvh;overflow:auto;display:grid;gap:8px;padding:8px}#messagesHistory p{margin:0;padding:10px;border:1px solid #666;border-radius:12px;white-space:pre-wrap;overflow-wrap:anywhere}#messagesHistory .mine{border-color:var(--accent);margin-left:15%}#messagesHistory .theirs{margin-right:15%}
 
 #helpBubble{display:none!important}#messagesBubble{bottom:82px;display:grid;place-items:center}#chatChoices{position:fixed;right:18px;bottom:145px;z-index:91;padding:10px;background:#101014;border:1px solid var(--accent);border-radius:14px;box-shadow:0 0 14px var(--glow)}#chatChoices:not([hidden]){display:grid;gap:8px}#chatChoices[hidden]{display:none}#messagesWindow #messagesForm{display:grid;gap:10px}#messagesForm label{display:grid;gap:8px}#messagesText{box-sizing:border-box;width:100%;min-height:88px;resize:vertical;background:#0e1013;color:#fff;border:1px solid var(--edge);border-radius:12px;padding:12px;font:inherit}#messagesSend:disabled{opacity:.5;cursor:not-allowed}body:has(#helpWindow:not([hidden])) #messagesBubble,body:has(#helpWindow:not([hidden])) #chatChoices{display:none!important}
+
+/* Approved light conversation layout, scoped to the help window. */
+#helpWindow:not([hidden]){display:flex;flex-direction:column;gap:0;padding:0;overflow:hidden;width:min(460px,calc(100vw - 16px));height:min(740px,calc(100dvh - 92px));max-height:calc(100dvh - 92px);bottom:calc(76px + env(safe-area-inset-bottom));background:#101010;border:1px solid var(--accent)}
+#helpWindow .helpHeader{padding:14px;background:linear-gradient(135deg,#080808,#222018);border-bottom:1px solid var(--accent);flex-shrink:0}
+#helpWindow .helpChatSurface{flex:1;min-height:0;overflow-y:auto;background-color:#faf9f5;background-image:radial-gradient(#dedbd5 0.8px,transparent 0.8px);background-size:18px 18px;color:#202020;padding:12px;display:flex;flex-direction:column;gap:12px;overscroll-behavior:contain}
+#helpWindow #helpMessages{height:auto;max-height:none;min-height:0;overflow:visible;flex:none;padding:0;gap:12px}
+#helpWindow .helpMessage{max-width:88%;padding:12px 14px;border-radius:13px;line-height:1.45;font-size:14px;white-space:pre-wrap;overflow-wrap:anywhere;box-shadow:0 1px 4px #0002}
+#helpWindow .helpAssistant{background:#fff;color:#222;border:1px solid #e3e0da;border-top-left-radius:3px}
+#helpWindow .helpUser{background:#d9fdd3;color:#18341a;border:1px solid #caeac3;border-top-right-radius:3px}
+#helpWindow .helpTopics{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+#helpWindow .helpTopics button{display:flex;align-items:center;gap:8px;text-align:left;min-height:46px;padding:8px;background:#fff;color:#322819;border:1px solid #b48b32;border-radius:10px;font-size:12px}
+#helpWindow #helpForm{flex-shrink:0;background:#f4f3ef;padding:10px;margin:0;border-top:1px solid #dedbd5}
+#helpWindow #helpForm>label{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+#helpWindow .helpComposer{gap:8px}
+#helpWindow .helpComposer input{background:#fff;color:#222;border:1px solid #ddd;border-radius:25px;padding:12px 16px;min-height:48px;box-shadow:none}
+#helpWindow .helpComposer input::placeholder{color:#737373}
+#helpWindow .helpComposer .helpSend{width:48px;height:48px;min-height:48px;flex:none;display:grid;place-items:center;border:0;border-radius:50%;background:#008c69;color:#fff;padding:0;box-shadow:none}
+#helpWindow #helpHistoryStatus,#helpWindow>small:last-child{padding:4px 10px;font-size:10px;line-height:1.3;color:#ddd;background:#111;flex-shrink:0}
+#helpWindow #helpClear{margin:2px 10px;font-size:11px;flex-shrink:0}
+#helpWindow .helpTopics .wallet-icon{width:25px;height:25px;color:#a77b20;filter:none}
