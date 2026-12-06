@@ -6,6 +6,9 @@
  const check=document.createElement("button");
  check.type="submit";check.textContent="Testar conexão Google Drive";
  form.appendChild(check);
+ const create=document.createElement("button");
+ create.type="submit";create.textContent="Criar pasta CHEF NA TOCA";
+ form.appendChild(create);
  let busy=false;
  async function post(path,data,token){
   const response=await fetch(path,{method:"POST",cache:"no-store",credentials:"same-origin",headers:{"Content-Type":"application/json",...(token?{Authorization:"Bearer "+token}:{})},body:JSON.stringify(data)});
@@ -13,7 +16,10 @@
   return response.json();
  }
  form.addEventListener("submit",async event=>{
-  event.preventDefault();if(busy)return;busy=true;
+  event.preventDefault();if(busy)return;
+  const creating=event.submitter===create;
+  if(creating&&!window.confirm("Criar a pasta CHEF NA TOCA no Google Drive? Nenhum backup será iniciado."))return;
+  busy=true;
   const buttons=Array.from(form.querySelectorAll("button"));buttons.forEach(b=>b.disabled=true);
   const checking=event.submitter===check;
   let token="", stage="login";
@@ -22,6 +28,15 @@
    const login=await post("/api/login",{...credentials,remember:false});token=login.token;
    stage="perfil";
    if(login.role!=="super_admin")throw Error("Forbidden");
+   if(creating){
+    stage="pasta";
+    status.textContent="Criando pasta piloto…";
+    const folder=await post("/api/founder/drive/create-folder",{confirm:"CHEF NA TOCA"},token);
+    if(folder.ok!==true)throw Error("Folder operation failed");
+    status.textContent="Pasta "+folder.folder_name+" confirmada. Nenhum backup iniciado.";
+    await post("/api/logout",{},token).catch(()=>{});
+    busy=false;buttons.forEach(b=>b.disabled=false);return;
+   }
    if(checking){
     stage="drive";
     status.textContent="Verificando conexão…";
@@ -39,7 +54,7 @@
    location.assign(url.href);
   }catch(error){
    if(token)post("/api/logout",{},token).catch(()=>{});
-   const labels={login:"Login do Fundador",perfil:"Perfil do Fundador",drive:"Conexão Google Drive",autorizacao:"Autorização Google"};
+   const labels={login:"Login do Fundador",perfil:"Perfil do Fundador",drive:"Conexão Google Drive",pasta:"Criação da pasta piloto",autorizacao:"Autorização Google"};
    status.textContent="Falha: "+labels[stage]+(Number.isInteger(error.httpStatus)?" (HTTP "+error.httpStatus+")":".")+" — tente novamente.";busy=false;buttons.forEach(b=>b.disabled=false);
   }
  });
