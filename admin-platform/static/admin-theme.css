@@ -47,3 +47,12 @@ body.ultra button[type=submit],body.ultra form button:not([type]),body.ultra .do
 #clients .client-card-summary strong { font-size:0.85rem; overflow-wrap:anywhere; }
 #clients .client-card-summary span { font-size:0.78rem; }
 #clients .client-card-summary:focus-visible { outline:2px solid currentColor; outline-offset:2px; }
+
+/* Responsive side navigation, shared by all four role themes. */
+#dashboard{grid-template-columns: minmax(180px,220px) minmax(0,1fr);align-items:start}
+#dashboard > section:not(#helpWindow){grid-column:2;grid-row:auto}
+#dashboard > #quickNav{grid-column:1;grid-row:2 / span 8;display:flex;flex-direction:column;position:sticky;top:12px;align-self:start;padding:10px;border:1px solid var(--edge);border-radius:14px;background:var(--surface)}
+#quickNav a{justify-content:flex-start;text-align:left;padding:12px;min-height:44px}
+#quickNav a[aria-current="page"]{border-color:var(--accent);color:var(--accent);box-shadow:inset 3px 0 var(--accent)}
+#panelMenu{display:none}
+@media(max-width:760px){#dashboard{grid-template-columns:minmax(0,1fr)}#dashboard > section:not(#helpWindow){grid-column:1}#dashboard > #quickNav{display:none;grid-column:1;grid-row:2;position:static}#dashboard.menu-open > #quickNav{display:flex}#panelMenu{display:inline-flex}.toolbar{flex-wrap:wrap}}
