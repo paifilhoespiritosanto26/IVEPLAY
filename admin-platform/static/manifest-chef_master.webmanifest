@@ -1,0 +1,19 @@
+{
+  "id": "/admin?panel=chef_master",
+  "name": "CHEF ULTRA MASTER",
+  "short_name": "Chef Ultra",
+  "start_url": "/admin?panel=chef_master",
+  "scope": "/admin",
+  "display": "standalone",
+  "background_color": "#000000",
+  "theme_color": "#08090c",
+  "lang": "pt-BR",
+  "icons": [
+    {
+      "src": "/static/logos/super-admin.png",
+      "sizes": "any",
+      "type": "image/png",
+      "purpose": "any"
+    }
+  ]
+}
