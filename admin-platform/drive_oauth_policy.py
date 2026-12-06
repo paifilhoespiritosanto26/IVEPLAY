@@ -43,13 +43,24 @@ TOKEN_ENDPOINT = "https://oauth2.googleapis.com/token"
 
 def exchange_authorization_code(client_id, client_secret, redirect_uri, code, returned_state, expected_state, verifier):
     """Exchange a consumed session-bound attempt; never persist or log credentials."""
+    params = token_exchange_parameters(client_id, client_secret, redirect_uri, code, returned_state, expected_state, verifier)
+    return _token_request(params)
+
+def refresh_access_token(client_id, client_secret, refresh_token):
+    """Refresh access without interactive consent; fail closed on unexpected scopes."""
+    if not isinstance(client_id, str) or not client_id.endswith(".apps.googleusercontent.com") or any(c.isspace() for c in client_id):
+        raise ValueError("Invalid OAuth client ID")
+    if not all(isinstance(v, str) and v for v in (client_secret, refresh_token)):
+        raise ValueError("Missing OAuth parameters")
+    return _token_request({"client_id": client_id, "client_secret": client_secret, "refresh_token": refresh_token, "grant_type": "refresh_token"})
+
+def _token_request(params):
     import json
     from urllib.request import Request, build_opener, HTTPRedirectHandler
     from urllib.error import URLError
     class RejectRedirect(HTTPRedirectHandler):
         def redirect_request(self, req, fp, code, msg, headers, newurl):
             return None
-    params = token_exchange_parameters(client_id, client_secret, redirect_uri, code, returned_state, expected_state, verifier)
     request = Request(TOKEN_ENDPOINT, data=urlencode(params).encode("ascii"),
                       headers={"Content-Type": "application/x-www-form-urlencoded", "Accept": "application/json"}, method="POST")
     try:
