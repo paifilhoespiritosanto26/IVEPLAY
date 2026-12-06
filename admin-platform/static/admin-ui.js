@@ -835,3 +835,60 @@ $("helpClear").addEventListener("click",()=>{
 
 // Restore only through the server-validated HttpOnly cookie, never local storage.
 (async()=>{let out;try{out=await api("/api/session/resume","POST",{});}catch{return;}if(!token&&!busy)await run(()=>enterPanel(out));})();
+
+
+/* Founder-only Drive OAuth popup. Credentials remain on the server. */
+if ($("driveConnect")) {
+ $("driveConnect").addEventListener("click", async () => {
+  if (role !== "super_admin" || !token || $("driveConnect").disabled) return;
+  const button = $("driveConnect"), status = $("driveStatus"), g = generation;
+  const popup = window.open("about:blank", "_blank", "popup,width=560,height=720");
+  if (!popup) { status.textContent = "Permita janelas pop-up e tente novamente."; return; }
+  button.disabled = true;
+  status.textContent = "Preparando autorização…";
+  let timer, expectedState, completing = false;
+  function cleanup() {
+   window.removeEventListener("message", receive);
+   clearInterval(timer);
+   try { popup.close(); } catch (_) {}
+   button.disabled = false;
+  }
+  async function receive(event) {
+   if (event.origin !== location.origin || event.source !== popup ||
+       event.data?.type !== "iveplay-drive-oauth" || completing) return;
+   if (g !== generation || role !== "super_admin" || !token) { cleanup(); return; }
+   const {code, state} = event.data;
+   if (typeof code !== "string" || !code || code.length > 4096 || state !== expectedState) return;
+   completing = true;
+   status.textContent = "Validando autorização…";
+   try {
+    await api("/api/founder/drive/complete", "POST", {code,state});
+    if (g === generation) status.textContent = "Google Drive conectado. Nenhum backup iniciado.";
+   } catch (_) {
+    if (g === generation) status.textContent = "Não foi possível concluir a conexão. Tente novamente.";
+   } finally { cleanup(); }
+  }
+  const deadline = Date.now() + 300000;
+  window.addEventListener("message", receive);
+  timer = setInterval(() => {
+   if (completing) return;
+   if (popup.closed || g !== generation || Date.now() >= deadline) {
+    cleanup();
+    if (g === generation) status.textContent = "Autorização cancelada ou expirada. Tente novamente.";
+   }
+  }, 500);
+  try {
+   const result = await api("/api/founder/drive/start", "POST", {});
+   if (g !== generation || popup.closed || Date.now() >= deadline) { cleanup(); return; }
+   const url = new URL(result.url);
+   if (url.origin !== "https://accounts.google.com" || url.pathname !== "/o/oauth2/v2/auth") throw Error("Invalid authorization URL");
+   expectedState = url.searchParams.get("state");
+   if (!/^[A-Za-z0-9_-]{43}$/.test(expectedState || "")) throw Error("Invalid state");
+   popup.location.replace(url.href);
+   status.textContent = "Autorize o acesso na janela do Google.";
+  } catch (_) {
+   cleanup();
+   if (g === generation) status.textContent = "Conexão indisponível. Verifique a configuração do painel.";
+  }
+ });
+}
