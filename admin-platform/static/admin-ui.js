@@ -1,6 +1,41 @@
 "use strict";
 const $=id=>document.getElementById(id);
 let token="", role="", generation=0, busy=false;
+const panelViews={
+ top:[],resellers:["resellers"],subscriptions:["subscriptions"],
+ transfers:["transfers","creditHistory"],clientSection:["clientSection"],
+ applications:["applications"],salesSection:["salesSection"],
+ financeSection:["financeSection"],portalSection:["portalSection"],
+ settingsSection:["settingsSection"],foguetinhoSection:["foguetinhoSection"]
+};
+function openPanelView(view,scroll=true){
+ if(!role||!Object.prototype.hasOwnProperty.call(panelViews,view))return;
+ const link=[...$("quickNav").querySelectorAll("a")].find(a=>a.getAttribute("href")==="#"+view);
+ if(view!=="top"&&(!link||link.hidden))return;
+ const active=panelViews[view];
+ for(const section of $("dashboard").querySelectorAll(":scope > section")){
+  if(section.id==="helpWindow")continue;
+  if(section.id==="overview"){section.style.display=view==="top"?"":"none";continue;}
+  const allowed=!section.dataset.roles||section.dataset.roles.split(" ").includes(role);
+  section.style.display=allowed&&active.includes(section.id)?"":"none";
+ }
+ $("quickNav").style.display=view==="top"?"":"none";
+ const back=$("panelBack");back.hidden=view==="top";
+ for(const a of $("dashboard").querySelectorAll("nav a")){
+  if(a.getAttribute("href")==="#"+view)a.setAttribute("aria-current","page");
+  else a.removeAttribute("aria-current");
+ }
+ if(scroll)window.scrollTo({top:0,behavior:"instant"});
+}
+$("dashboard").addEventListener("click",e=>{
+ const a=e.target.closest("nav a[href^='#']");
+ if(!a)return;
+ const view=a.getAttribute("href").slice(1);
+ if(!Object.prototype.hasOwnProperty.call(panelViews,view))return;
+ e.preventDefault();openPanelView(view);
+});
+$("panelBack").addEventListener("click",()=>openPanelView("top"));
+
 const titles={super_admin:"CHEF FUNDADOR",chef_master:"CHEF ULTRA MASTER",ultra_master:"ULTRA MASTER",master_revenda:"MASTER REVENDA"};
 const money=n=>(n/100).toLocaleString("pt-BR",{style:"currency",currency:"BRL"});
 const date=n=>n?new Date(n*1000).toLocaleDateString("pt-BR"):"—";
@@ -473,7 +508,7 @@ form("revokeForm",async(d,f)=>{
  if(!confirm("Encerrar todas as sessões desta conta?"))return;
  try{await api("/api/session/revoke-all","POST",{password:d.password});reset();$("notice").textContent="Sessões encerradas. Entre novamente.";}finally{f.reset();}
 });
-form("loginForm",async(d,f)=>{const out=await api("/api/login","POST",d);token=out.token;role=out.role;generation++;closePanelHelp();const logo={super_admin:"chef-fundador.png",chef_master:"super-admin.png",ultra_master:"ultra-master.png",master_revenda:"master-revenda.png"}[role];if(logo){const img=$("panelLogo");img.onerror=()=>{img.hidden=true;};img.onload=()=>{if(role===out.role)img.hidden=false;};img.alt=titles[role]||"Painel administrativo";img.hidden=true;img.src="/static/logos/"+logo;}f.reset();$("roleTitle").textContent=titles[role]||"ADMIN";document.body.classList.toggle("master",role==="master_revenda");document.body.classList.toggle("ultra",role==="ultra_master");$("roleSubtitle").textContent=role==="super_admin"?"Controle geral da plataforma":role==="chef_master"?"Administração da própria rede":role==="ultra_master"?"Painel de revenda":"Painel do revendedor";for(const a of document.querySelectorAll("[data-roles]"))a.hidden=!a.dataset.roles.split(" ").includes(role);const roleSelect=$("panelForm").elements.role;roleSelect.replaceChildren();for(const key of (panelSaleRoles[role]||[])){const opt=element("option",titles[key]);opt.value=key;roleSelect.append(opt);}$("appForm").hidden=role!=="super_admin";$("login").hidden=true;$("dashboard").hidden=false;await refresh();});
+form("loginForm",async(d,f)=>{const out=await api("/api/login","POST",d);token=out.token;role=out.role;generation++;closePanelHelp();const logo={super_admin:"chef-fundador.png",chef_master:"super-admin.png",ultra_master:"ultra-master.png",master_revenda:"master-revenda.png"}[role];if(logo){const img=$("panelLogo");img.onerror=()=>{img.hidden=true;};img.onload=()=>{if(role===out.role)img.hidden=false;};img.alt=titles[role]||"Painel administrativo";img.hidden=true;img.src="/static/logos/"+logo;}f.reset();$("roleTitle").textContent=titles[role]||"ADMIN";document.body.classList.toggle("master",role==="master_revenda");document.body.classList.toggle("ultra",role==="ultra_master");$("roleSubtitle").textContent=role==="super_admin"?"Controle geral da plataforma":role==="chef_master"?"Administração da própria rede":role==="ultra_master"?"Painel de revenda":"Painel do revendedor";for(const a of document.querySelectorAll("[data-roles]"))a.hidden=!a.dataset.roles.split(" ").includes(role);const roleSelect=$("panelForm").elements.role;roleSelect.replaceChildren();for(const key of (panelSaleRoles[role]||[])){const opt=element("option",titles[key]);opt.value=key;roleSelect.append(opt);}$("appForm").hidden=role!=="super_admin";$("login").hidden=true;$("dashboard").hidden=false;openPanelView("top");await refresh();});
 if($("pixForm"))form("pixForm",async(d,f)=>{
  await api("/api/storefront/pix-settings","PUT",{key_type:d.key_type,key:d.key.trim(),holder:d.holder.trim(),city:d.city.trim()});
  f.elements.key.value="";
