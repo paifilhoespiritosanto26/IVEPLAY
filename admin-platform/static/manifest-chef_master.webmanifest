@@ -10,8 +10,14 @@
   "lang": "pt-BR",
   "icons": [
     {
-      "src": "/static/logos/super-admin.png",
-      "sizes": "any",
+      "src": "/static/icons/chef_master-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/static/icons/chef_master-512.png",
+      "sizes": "512x512",
       "type": "image/png",
       "purpose": "any"
     }
