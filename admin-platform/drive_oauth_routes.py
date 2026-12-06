@@ -27,6 +27,22 @@ def register_drive_routes(app, client):
         response.headers["Content-Security-Policy"] = "default-src 'none'; script-src 'self'; connect-src 'self'; form-action 'none'; frame-ancestors 'none'; base-uri 'none'"
         return response
 
+    @app.post("/api/founder/drive/check")
+    def drive_check():
+        if not enabled() or os.environ.get("IVEPLAY_DRIVE_PROVISIONING") != "yes":
+            return jsonify(error="Unavailable"), 404
+        token = session()
+        authorize_drive_session(client, token)
+        try:
+            from drive_client import FounderDriveClient
+            folders = FounderDriveClient(client).list_pilot_folders()
+            authorize_drive_session(client, token)
+        except (RuntimeError, ValueError, KeyError):
+            return jsonify(error="Drive connection unavailable"), 502
+        response = jsonify(ok=True, pilot_folder_count=len(folders))
+        response.headers["Cache-Control"] = "no-store"
+        return response
+
     @app.post("/api/founder/drive/start")
     def drive_start():
         if not enabled() or os.environ.get("IVEPLAY_DRIVE_PROVISIONING") != "yes":
