@@ -25,3 +25,23 @@ def validate_metadata(filename, mime, size):
     if type(size) is not int or not 1 <= size <= rule[1]:
         raise ValueError("Invalid attachment size")
     return {"filename": filename, "mime": mime, "size": size}
+
+def validate_content(filename, mime, payload):
+    """Preliminary signature check, not a malware scan or full format parser."""
+    if not isinstance(payload, bytes):
+        raise ValueError("Invalid attachment content")
+    metadata = validate_metadata(filename, mime, len(payload))
+    if mime == "image/jpeg":
+        valid = len(payload) >= 4 and payload.startswith(bytes.fromhex("ffd8ff")) and payload.endswith(bytes.fromhex("ffd9"))
+    elif mime == "image/png":
+        valid = len(payload) >= 33 and payload.startswith(bytes.fromhex("89504e470d0a1a0a0000000d49484452")) and payload.endswith(bytes.fromhex("0000000049454e44ae426082"))
+    elif mime == "application/pdf":
+        valid = payload.startswith(b"%PDF-") and payload.rstrip().endswith(b"%%EOF")
+    elif mime == "video/mp4":
+        box_size = int.from_bytes(payload[:4], "big")
+        valid = len(payload) >= 16 and payload[4:8] == b"ftyp" and 16 <= box_size <= len(payload) and box_size % 4 == 0
+    else:
+        valid = False
+    if not valid:
+        raise ValueError("Attachment signature mismatch")
+    return metadata
