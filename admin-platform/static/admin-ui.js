@@ -400,7 +400,7 @@ async function loadWallet(){
 function overviewChart(id,title,entries,format=String){
  const overview=$("overview");let chart=$(id);
  if(!chart){chart=element("div",undefined,"overview-chart");chart.id=id;overview.append(chart);}
- chart.replaceChildren(element("h3",title));
+ chart.hidden=false;chart.replaceChildren(element("h3",title));
  if(!Array.isArray(entries)||!entries.length||entries.some(d=>!Number.isFinite(d.value))){chart.append(element("p","Dados indisponíveis."));return;}
  const maximum=Math.max(1,...entries.map(d=>Math.abs(d.value)));
  const plot=element("div",undefined,"activation-plot");plot.style.gridTemplateColumns="repeat("+entries.length+",minmax(0,1fr))";
