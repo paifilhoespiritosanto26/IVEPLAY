@@ -39,7 +39,13 @@ class AdminStructureTests(unittest.TestCase):
         for target in targets:
             self.assertTrue(target.startswith("#"))
             self.assertIn(target[1:],self.markup.ids)
-        self.assertNotIn("#walletSection",targets)
+        # Wallet is now an approved independent navigation page for every role.
+        self.assertIn("#walletSection",targets)
+        wallet=next(a for a in self.markup.nav if a["href"]=="#walletSection")
+        self.assertNotIn("data-roles",wallet)
+        self.assertIn('walletSection:["walletSection"]',self.js)
+        self.assertIn("Valores demonstrativos.",self.js)
+        self.assertIn("confirm.disabled=true",self.js)
         self.assertNotIn("#panelSalesSection",targets)
         self.assertIn("#financeSection",targets)
         self.assertIn("#salesSection",targets)
