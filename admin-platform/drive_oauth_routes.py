@@ -74,8 +74,19 @@ def register_drive_routes(app, client):
             stage = "vault_write"
             vault.save_refresh_token(refresh)
             success = True
-        except Exception:
-            app.logger.warning("drive_provision_failed stage=%s", stage)
+        except Exception as exc:
+            reason = "unknown"
+            if stage == "token_exchange":
+                allowed = {"invalid_client", "invalid_grant", "invalid_request", "unauthorized_client", "unsupported_grant_type", "invalid_scope", "access_denied", "server_error", "temporarily_unavailable", "http_error", "transport", "invalid_response"}
+                if isinstance(exc, RuntimeError):
+                    candidate = str(exc).removeprefix("Google OAuth exchange failed: ")
+                    if candidate in allowed:
+                        reason = candidate
+                    elif str(exc) == "Unexpected Google OAuth scope":
+                        reason = "scope_mismatch"
+                    elif str(exc) == "Invalid Google OAuth token response":
+                        reason = "invalid_response"
+            app.logger.warning("drive_provision_failed stage=%s reason=%s", stage, reason)
         response = redirect("/founder/drive/provision?result=" + ("success" if success else "failed") + ("" if success else "&stage=" + stage), code=303)
         response.delete_cookie("drive_provision_session", path="/oauth/google/callback", secure=True, httponly=True, samesite="Lax")
         response.headers["Cache-Control"] = "no-store"
