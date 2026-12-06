@@ -51,21 +51,32 @@ def register_drive_routes(app, client):
         token = request.cookies.get("drive_provision_session", "")
         code, state = request.args.get("code", ""), request.args.get("state", "")
         success = False
+        stage = "google_response"
         try:
             if request.args.get("error") or not code or len(code) > 4096:
                 raise ValueError("Authorization denied")
+            stage = "session"
             authorize_drive_session(client, token)
+            stage = "vault_configuration"
             vault = DriveTokenVault(client)
+            stage = "state"
             verifier = consume_attempt(client, token, state)
+            stage = "token_exchange"
             result = exchange_authorization_code(os.environ["GOOGLE_DRIVE_CLIENT_ID"],
                 os.environ["GOOGLE_DRIVE_CLIENT_SECRET"], REDIRECT_URI,
                 code, state, state, verifier)
+            stage = "session_recheck"
             authorize_drive_session(client, token)
-            vault.save_refresh_token(result.get("refresh_token"))
+            stage = "refresh_token"
+            refresh = result.get("refresh_token")
+            if not isinstance(refresh, str) or not refresh:
+                raise ValueError("Missing refresh token")
+            stage = "vault_write"
+            vault.save_refresh_token(refresh)
             success = True
-        except (auth.AuthError, RuntimeError, ValueError, KeyError):
-            pass
-        response = redirect("/founder/drive/provision?result=" + ("success" if success else "failed"), code=303)
+        except Exception:
+            app.logger.warning("drive_provision_failed stage=%s", stage)
+        response = redirect("/founder/drive/provision?result=" + ("success" if success else "failed") + ("" if success else "&stage=" + stage), code=303)
         response.delete_cookie("drive_provision_session", path="/oauth/google/callback", secure=True, httponly=True, samesite="Lax")
         response.headers["Cache-Control"] = "no-store"
         response.headers["Referrer-Policy"] = "no-referrer"
