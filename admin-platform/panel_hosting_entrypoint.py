@@ -6,6 +6,8 @@ logger = logging.getLogger(__name__)
 from firestore_panel_homologation import create_panel_homologation_app
 
 def build_app():
+    from panel_icons import build_icons
+    build_icons()
     from google.oauth2 import service_account
     from google.cloud import firestore
     import os
