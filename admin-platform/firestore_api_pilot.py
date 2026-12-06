@@ -97,6 +97,11 @@ def create_app(client):
             ident,actor=auth.session_actor(client,tx,session,int(time.time()))
             return {"token":session,"role":actor["role"]}
         return jsonify(resume(client.transaction()))
+    @app.get("/api/messages")
+    def messages_contacts():
+        from firestore_messages import contacts
+        return jsonify(contacts(client,token()))
+
     @app.get("/api/messages/<peer>")
     def messages_read(peer):
         from firestore_messages import conversation
