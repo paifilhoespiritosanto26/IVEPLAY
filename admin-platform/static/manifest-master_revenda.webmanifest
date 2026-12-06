@@ -1,0 +1,19 @@
+{
+  "id": "/admin?panel=master_revenda",
+  "name": "MASTER REVENDAS",
+  "short_name": "Master Revendas",
+  "start_url": "/admin?panel=master_revenda",
+  "scope": "/admin",
+  "display": "standalone",
+  "background_color": "#000000",
+  "theme_color": "#08090c",
+  "lang": "pt-BR",
+  "icons": [
+    {
+      "src": "/static/logos/master-revenda.png",
+      "sizes": "any",
+      "type": "image/png",
+      "purpose": "any"
+    }
+  ]
+}
