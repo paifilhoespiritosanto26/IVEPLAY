@@ -33,8 +33,13 @@ def register_drive_routes(app, client):
             return jsonify(error="Unavailable"), 404
         token = session()
         authorize_drive_session(client, token)
-        DriveTokenVault(client)  # Fail before consent if encryption is unavailable.
-        url = begin_attempt(client, token, os.environ["GOOGLE_DRIVE_CLIENT_ID"])
+        try:
+            DriveTokenVault(client)
+            if os.environ.get("GOOGLE_DRIVE_REDIRECT_URI") != REDIRECT_URI or not os.environ.get("GOOGLE_DRIVE_CLIENT_SECRET"):
+                raise ValueError("Invalid configuration")
+            url = begin_attempt(client, token, os.environ["GOOGLE_DRIVE_CLIENT_ID"])
+        except (KeyError, ValueError):
+            return jsonify(error="Drive configuration unavailable"), 503
         return jsonify(url=url)
 
     @app.get("/oauth/google/callback")
