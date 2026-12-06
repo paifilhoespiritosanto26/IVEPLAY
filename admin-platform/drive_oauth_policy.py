@@ -22,3 +22,19 @@ def authorization_request(client_id, redirect_uri):
               "code_challenge_method": "S256"}
     return {"url": "https://accounts.google.com/o/oauth2/v2/auth?" + urlencode(params),
             "state": state, "verifier": verifier}
+
+def token_exchange_parameters(client_id, client_secret, redirect_uri, code, returned_state, expected_state, verifier):
+    """Build a token request only after the caller validates and consumes its session-bound attempt."""
+    if not isinstance(client_id, str) or not client_id.endswith(".apps.googleusercontent.com") or any(c.isspace() for c in client_id):
+        raise ValueError("Invalid OAuth client ID")
+    if redirect_uri != REDIRECT_URI:
+        raise ValueError("Unexpected redirect URI")
+    if not all(isinstance(v, str) and v for v in (client_secret, code, returned_state, expected_state, verifier)):
+        raise ValueError("Missing OAuth parameters")
+    if not returned_state.isascii() or not expected_state.isascii() or not secrets.compare_digest(returned_state, expected_state):
+        raise ValueError("Invalid OAuth state")
+    if not 43 <= len(verifier) <= 128 or any(c not in "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~" for c in verifier):
+        raise ValueError("Invalid PKCE verifier")
+    return {"client_id": client_id, "client_secret": client_secret,
+            "redirect_uri": redirect_uri, "code": code,
+            "code_verifier": verifier, "grant_type": "authorization_code"}
