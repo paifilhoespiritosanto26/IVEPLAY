@@ -80,3 +80,18 @@ class DriveOAuthPolicyTests(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     refresh_access_token(*args)
             self.assertEqual(send.call_count, 1)
+
+    def test_refresh_response_scope(self):
+        import json
+        from unittest.mock import patch
+        from drive_oauth_policy import refresh_access_token
+        with patch("urllib.request.build_opener") as builder:
+            response = builder.return_value.open.return_value.__enter__.return_value
+            payload = {"access_token": "fake-token", "token_type": "Bearer"}
+            for valid in (payload, {**payload, "scope": SCOPE}):
+                response.read.return_value = json.dumps(valid).encode()
+                self.assertEqual(refresh_access_token("test.apps.googleusercontent.com", "secret", "refresh"), valid)
+            for scope in ("", SCOPE + " extra", "other"):
+                response.read.return_value = json.dumps({**payload, "scope": scope}).encode()
+                with self.assertRaises(RuntimeError):
+                    refresh_access_token("test.apps.googleusercontent.com", "secret", "refresh")
