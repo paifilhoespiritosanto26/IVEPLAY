@@ -86,3 +86,23 @@ body.ultra button[type=submit],body.ultra form button:not([type]),body.ultra .do
 .overview-chart h3{font-size:14px;margin:0 0 12px}.activation-plot{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:4px;margin-bottom:8px}.activation-column{display:flex;flex-direction:column;align-items:center;gap:5px;min-width:0}.activation-column strong{font-size:11px;color:var(--accent)}.activation-column small{font-size:9px;white-space:nowrap}.activation-track{height:90px;width:70%;display:flex;align-items:flex-end;border-bottom:1px solid var(--edge);background:repeating-linear-gradient(to top,transparent 0 29px,#ffffff12 29px 30px)}.activation-bar{width:100%;background:linear-gradient(to top,var(--edge),var(--accent));border-radius:3px 3px 0 0;box-shadow:0 0 8px var(--glow)}
 
 .activation-column strong,.activation-column small{max-width:100%;white-space:normal;overflow-wrap:anywhere;text-align:center}.activation-column strong{min-height:2.7em;display:flex;align-items:flex-end;justify-content:center}.overview-chart[hidden]{display:none!important}
+
+/* Approved luminous panel theme; role colors remain independent. */
+#dashboard>section:not(#helpWindow),#login,.overview-chart{border-color:var(--accent);background:radial-gradient(ellipse at 100% 100%,var(--glow),transparent 48%),linear-gradient(145deg,#171717,#080808);box-shadow:0 0 13px var(--glow),inset 0 0 12px var(--glow)}
+.metric,.wallet-balance{position:relative;isolation:isolate;overflow:hidden;border:1px solid var(--accent);border-radius:15px;background:linear-gradient(135deg,#171717,#080808);box-shadow:inset 0 0 14px var(--glow),0 0 9px var(--glow)}
+.metric:after,.wallet-balance:after{content:"";position:absolute;z-index:-1;pointer-events:none;width:110%;height:80%;right:-35%;bottom:-55%;border:2px solid var(--accent);border-radius:50%;transform:rotate(-18deg);box-shadow:0 -3px 14px var(--accent),0 -12px 35px var(--glow)}
+.metric-icon,.wallet-icon{color:var(--accent);filter:drop-shadow(0 0 5px var(--accent))}
+#quickNav a[aria-current="page"],.wallet-primary,#installPanel{background:linear-gradient(135deg,var(--accent),var(--edge));color:#080808;border:1px solid var(--accent);box-shadow:0 0 12px var(--glow);font-weight:750}
+#quickNav a[aria-current="page"]{color:#080808}
+#walletMetrics{display:grid;grid-template-columns:minmax(0,1fr);gap:10px}
+.wallet-balance{display:flex;align-items:center;gap:16px;padding:20px 15px;min-height:110px}
+.wallet-icon{flex:none;width:46px;height:46px;display:grid;place-items:center;font-size:30px}
+.wallet-balance strong{display:block;font-size:clamp(25px,6vw,42px);color:#fff}
+.wallet-row{display:flex;align-items:center;gap:12px;border:1px solid var(--edge);border-radius:12px;padding:12px;background:linear-gradient(145deg,#1a1a1a,#0b0b0b);text-align:left;min-height:62px}
+.wallet-row strong{display:block;color:#fff;font-size:17px}.wallet-row small{color:#eee}.wallet-row .wallet-chevron{margin-left:auto;color:var(--accent)}
+button.wallet-row{width:100%;margin:0;color:var(--accent);font-size:16px}button.wallet-primary{color:#080808;background:linear-gradient(135deg,var(--accent),var(--edge));border-color:var(--accent)}
+.wallet-primary .wallet-icon,.wallet-primary .wallet-chevron{color:#080808;filter:none}
+.wallet-form{display:grid;gap:12px}.wallet-form label{display:grid;gap:6px}.wallet-form select:focus,.wallet-form input:focus{border-color:var(--accent);box-shadow:0 0 9px var(--glow)}
+.wallet-form .fee-note{font-size:12px;color:var(--accent);line-height:1.5}
+.remember-login{display:flex;align-items:center;gap:8px}.remember-login input{width:auto;margin:0}
+@media(prefers-reduced-motion:reduce){.metric,.wallet-balance{transition:none}}
