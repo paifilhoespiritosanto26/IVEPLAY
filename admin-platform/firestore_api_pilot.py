@@ -93,7 +93,7 @@ def create_app(client):
         current=data.get("current_password")
         new=data.get("new_password")
         auth.require_password(current,1)
-        auth.require_password(new,16)
+        auth.require_password(new,8)
         if new!=data.get("confirm_password") or new==current:
             raise ValueError("Invalid new password")
         from werkzeug.security import check_password_hash, generate_password_hash
@@ -101,6 +101,7 @@ def create_app(client):
         @firestore.transactional
         def change(tx):
             ident,actor=auth.session_actor(client,tx,session,t)
+            auth.require_password(new,8 if actor["role"]=="super_admin" else 16)
             if not check_password_hash(actor["password_hash"],current):
                 raise auth.AuthError("Invalid credentials")
             tx.update(auth.ref(client,"accounts",ident),{"password_hash":generate_password_hash(new),"session_epoch":actor.get("session_epoch",0)+1})
