@@ -16,6 +16,10 @@ import android.webkit.WebSettings;
 import android.widget.LinearLayout;
 import android.widget.Button;
 import android.widget.TextView;
+import android.widget.FrameLayout;
+import android.widget.VideoView;
+import android.os.Handler;
+import android.os.Looper;
 import android.view.Gravity;
 import android.view.ViewGroup;
 
@@ -24,6 +28,21 @@ public final class MainActivity extends Activity {
     private static final String URL = "https://" + HOST + "/admin?panel=super_admin";
     private WebView web;
     private LinearLayout root, error;
+    private FrameLayout stage;
+    private VideoView intro;
+    private final Handler launchHandler = new Handler(Looper.getMainLooper());
+    private boolean introFinished, pageReady;
+    private final Runnable introTimeout = () -> finishIntro();
+    private void revealPanel() {
+        if (!introFinished || (!pageReady && error == null)) return;
+        root.setVisibility(android.view.View.VISIBLE);
+        if (intro != null) { intro.stopPlayback(); stage.removeView(intro); intro = null; }
+    }
+    private void finishIntro() {
+        introFinished = true;
+        launchHandler.removeCallbacks(introTimeout);
+        revealPanel();
+    }
     private boolean allowed(Uri uri) {
         return "https".equals(uri.getScheme()) && HOST.equals(uri.getHost())
             && (uri.getPort() == -1 || uri.getPort() == 443) && uri.getUserInfo() == null;
@@ -38,6 +57,7 @@ public final class MainActivity extends Activity {
         web.setBackgroundColor(Color.BLACK);
         WebSettings settings = web.getSettings();
         settings.setJavaScriptEnabled(true);
+        settings.setUserAgentString(settings.getUserAgentString() + " IVEPLAYFounderNative/1.1");
         settings.setDomStorageEnabled(true);
         settings.setAllowFileAccess(false);
         settings.setAllowContentAccess(false);
@@ -56,6 +76,13 @@ public final class MainActivity extends Activity {
             @Override public boolean shouldOverrideUrlLoading(WebView view, String url) {
                 return !allowed(Uri.parse(url));
             }
+            @Override public void onPageFinished(WebView view, String url) {
+                if (!allowed(Uri.parse(url))) return;
+                view.evaluateJavascript("(function(){document.querySelectorAll('.panel-intro').forEach(e=>{e.querySelectorAll('video').forEach(v=>v.pause());e.remove()});var m=document.querySelector('main');if(m)m.inert=false;var b=document.getElementById('installPanel');if(b)b.hidden=true;})()", value -> {
+                    pageReady = true;
+                    revealPanel();
+                });
+            }
             @Override public void onReceivedSslError(WebView view, SslErrorHandler handler, SslError failure) {
                 handler.cancel();
                 showError();
@@ -65,7 +92,20 @@ public final class MainActivity extends Activity {
             }
         });
         root.addView(web,new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,0,1));
-        setContentView(root);
+        stage = new FrameLayout(this);
+        stage.setBackgroundColor(Color.BLACK);
+        stage.setFitsSystemWindows(true);
+        root.setVisibility(android.view.View.INVISIBLE);
+        stage.addView(root,new FrameLayout.LayoutParams(-1,-1));
+        intro = new VideoView(this);
+        FrameLayout.LayoutParams videoLayout=new FrameLayout.LayoutParams(-1,-1,Gravity.CENTER);
+        stage.addView(intro,videoLayout);
+        setContentView(stage);
+        intro.setOnPreparedListener(player -> { player.setVolume(0f,0f); intro.start(); });
+        intro.setOnCompletionListener(player -> finishIntro());
+        intro.setOnErrorListener((player,what,extra) -> {finishIntro();return true;});
+        intro.setVideoURI(Uri.parse("android.resource://"+getPackageName()+"/"+R.raw.founder_intro));
+        launchHandler.postDelayed(introTimeout,11000);
         web.loadUrl(URL);
     }
     private void showError() {
@@ -84,7 +124,8 @@ public final class MainActivity extends Activity {
         error.addView(message);
         error.addView(retry);
         root.addView(error,new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,0,1));
+        revealPanel();
     }
     @Override protected void onPause(){super.onPause();CookieManager.getInstance().flush();}
-    @Override protected void onDestroy(){if(web!=null){root.removeView(web);web.destroy();}super.onDestroy();}
+    @Override protected void onDestroy(){launchHandler.removeCallbacksAndMessages(null);if(intro!=null){intro.stopPlayback();intro=null;}if(web!=null){root.removeView(web);web.destroy();}super.onDestroy();}
 }
