@@ -47,7 +47,7 @@ async function api(path,method="GET",data){
  if(!res.ok){if(res.status===401&&token) reset();throw Error("Operação não concluída (HTTP "+res.status+").");}
  return res.status===204?null:res.json();
 }
-function previewTheme(){const hint=new URLSearchParams(location.search).get("panel");document.body.classList.toggle("master",hint==="master_revenda");document.body.classList.toggle("ultra",hint==="ultra_master");}
+function previewTheme(){const hint=new URLSearchParams(location.search).get("panel");document.body.classList.toggle("master",hint==="master_revenda");document.body.classList.toggle("ultra",hint==="ultra_master");const logo=$("panelLogo");const file=({chef_master:"super-admin.png",ultra_master:"ultra-master.png",master_revenda:"master-revenda.png"})[hint]||"chef-fundador.png";logo.onload=()=>{if(!role)logo.hidden=false;};logo.onerror=()=>{logo.hidden=true;};logo.hidden=true;logo.src="/static/logos/"+file;}
 previewTheme();
 function reset(){closePanelHelp();$("clients").replaceChildren();clearIptvOffer();clearPanelSale();clearWallet();operationalRows=[];if($("operationsForm"))$("operationsForm").reset();if($("revokeForm"))$("revokeForm").reset();if($("pixForm"))$("pixForm").reset();if($("pixStatus"))$("pixStatus").textContent="Consulte sua configuração de recebimento.";$("panelLogo").hidden=true;$("panelLogo").removeAttribute("src");generation++;token="";role="";$("dashboard").hidden=true;$("login").hidden=false;$("roleTitle").textContent="ADMIN";previewTheme();$("roleSubtitle").textContent="Central administrativa";}
 function element(tag,text,cls){const el=document.createElement(tag);if(text!==undefined)el.textContent=text;if(cls)el.className=cls;return el;}
