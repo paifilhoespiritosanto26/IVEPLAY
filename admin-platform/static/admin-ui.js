@@ -380,22 +380,47 @@ function clearWallet(){
  const section=$("walletSection");
  if(section){section.hidden=true;$("walletMetrics").replaceChildren();$("walletStatus").textContent="";}
 }
+function walletTile(name,label,value,fn,primary=false){
+ const row=fn?action("",fn):element("div");
+ row.className="wallet-row"+(primary?" wallet-primary":"");
+ const text=element("div");text.append(element("small",label));
+ if(value!==null)text.append(element("strong",value));
+ row.append(window.walletIcon(name),text);
+ if(fn)row.append(element("span","›","wallet-chevron"));
+ return row;
+}
+function showWithdrawalDesign(){
+ const dialog=element("dialog"),form=element("form",undefined,"wallet-form");
+ dialog.dataset.walletPreview="true";
+ const back=element("button");back.type="button";back.setAttribute("aria-label","Voltar à carteira");back.append(window.walletIcon("arrow"));back.onclick=()=>dialog.close();
+ const title=element("h2");title.append(window.walletIcon("withdraw"),document.createTextNode("Solicitar saque"));
+ const typeLabel=element("label");typeLabel.append(window.walletIcon("pix"),document.createTextNode("Tipo PIX"));
+ const select=element("select");select.required=true;
+ for(const [value,label] of [["","Selecionar"],["cpf","CPF"],["cnpj","CNPJ"],["email","E-mail"],["phone","Telefone"],["random","Chave aleatória"]]){const option=element("option",label);option.value=value;select.append(option);}
+ typeLabel.append(select);
+ const keyLabel=element("label");keyLabel.append(window.walletIcon("key"),document.createTextNode("Digite sua chave"));
+ const key=element("input");key.placeholder="Chave de recebimento";key.disabled=true;keyLabel.append(key);
+ const amountLabel=element("label");amountLabel.append(window.walletIcon("coins"),document.createTextNode("Valor do saque"));
+ const amount=element("input");amount.type="number";amount.min="0.01";amount.step="0.01";amount.placeholder="R$ 0,00";amountLabel.append(amount);
+ const confirm=element("button");confirm.type="submit";confirm.disabled=true;confirm.className="wallet-primary";confirm.append(window.walletIcon("send"),document.createTextNode("Confirmar saque"));
+ const note=element("p",undefined,"fee-note");note.append(window.walletIcon("info"),document.createTextNode("3% de taxa destinada à melhoria do projeto."));
+ const status=element("p","Prévia de homologação. Cadastro de chave e saques reais ainda não habilitados.");
+ form.append(title,typeLabel,keyLabel,amountLabel,confirm,note,status);form.onsubmit=e=>e.preventDefault();
+ dialog.append(back,form);document.body.append(dialog);dialog.addEventListener("close",()=>dialog.remove(),{once:true});dialog.showModal();
+}
 async function loadWallet(){
- const section=$("walletSection");
- if(!section||!token)return;
- const g=generation;
- clearWallet();
- try{
-  const w=await api("/api/wallet");
-  if(g!==generation)return;
-  if(w.mode!=="simulation"||w.real_withdrawals_enabled!==false)throw Error("Modo de carteira não reconhecido");
-  $("walletTitle").textContent=role==="super_admin"?"Carteira CHEF FUNDADOR":"Minha carteira digital";
-  $("walletMetrics").replaceChildren(metric("Saldo disponível (simulado)",money(w.available_cents),"R$"),metric("Saldo reservado (simulado)",money(w.reserved_cents),"◷"));
-  $("walletStatus").textContent="Ambiente de simulação. Nenhum valor representa dinheiro real. Saques indisponíveis.";
-  $("walletMetrics").append(action("Simular saque",()=>showWalletPreview(w)));
-  $("walletMetrics").append(action("Extrato financeiro",showWalletHistory));
-  section.hidden=false;
- }catch(e){if(g===generation){$("walletTitle").textContent="Minha carteira";$("walletMetrics").replaceChildren(metric("Saldo disponível real","Indisponível","R$"),metric("Saldo demonstrativo",money(0),"R$"));$("walletStatus").textContent="Carteira em homologação. R$ 0,00 é apenas demonstração; saldo real e saques ainda não habilitados.";section.hidden=false;}}
+ const section=$("walletSection");if(!section||!token)return;
+ const g=generation;clearWallet();
+ const box=$("walletMetrics");$("walletTitle").textContent="MINHA CARTEIRA";
+ let w=null;try{w=await api("/api/wallet");}catch{}
+ if(g!==generation)return;
+ const simulated=w?.mode==="simulation"&&w.real_withdrawals_enabled===false&&Number.isSafeInteger(w.available_cents);
+ const balance=element("div",undefined,"wallet-balance"),values=element("div");
+ values.append(element("small","Saldo disponível"),element("strong",money(simulated?w.available_cents:0)));
+ balance.append(window.walletIcon("wallet"),values);
+ box.replaceChildren(balance,walletTile("coins","Total recebido",simulated?"Não apurado":money(0)),walletTile("cash","Saques realizados",simulated?"Não apurado":money(0)),walletTile("withdraw","Solicitar saque",null,showWithdrawalDesign,true),walletTile("statement","Extrato",null,async()=>{if(simulated)await showWalletHistory();else $("walletStatus").textContent="Extrato real ainda indisponível neste ambiente.";}));
+ $("walletStatus").textContent=simulated?"Saldo simulado. Nenhuma movimentação representa dinheiro real.":"Valores demonstrativos. Saldo real, recebimentos e saques ainda não integrados.";
+ section.hidden=false;
 }
 function overviewChart(id,title,entries,format=String){
  const overview=$("overview");let chart=$(id);
