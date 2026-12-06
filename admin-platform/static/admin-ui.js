@@ -760,7 +760,9 @@ function appendHelpMessage(value,kind){
  const m=element("div",value,"helpMessage "+kind);
  $("helpMessages").append(m);
  while($("helpMessages").childElementCount>100)$("helpMessages").firstElementChild.remove();
- $("helpMessages").scrollTop=$("helpMessages").scrollHeight;
+ const surface=$("helpMessages").closest(".helpChatSurface");
+ if(surface)surface.scrollTop=surface.scrollHeight;
+ else $("helpMessages").scrollTop=$("helpMessages").scrollHeight;
 }
 async function supportHistoryRequest(method,topic){
  const g=generation,session=token;
@@ -800,11 +802,13 @@ function openPanelHelp(){
  if(!$("helpMessages").childElementCount){appendHelpMessage("Olá! 🚀 Em que posso ajudar com seu painel?","helpAssistant");supportHistoryRequest("GET");}
  $("helpTopics").replaceChildren();
  for(const guide of permittedHelp()){
-  const b=element("button",guide.label);b.type="button";
+  const b=element("button");b.type="button";
+  const symbols={"Vincular cliente / MAC":"users","Baixar aplicativos":"download","Créditos":"coins","Vendas e PIX":"pix","Listas de streaming":"play","Criar revendedores":"crown","Senha e segurança":"key"};
+  b.append(window.walletIcon(symbols[guide.label]||"info"),document.createTextNode(guide.label));
   b.onclick=()=>sendHelpQuestion(guide.label,guide);
   $("helpTopics").append(b);
  }
- w.hidden=false;$("helpBubble").setAttribute("aria-expanded","true");$("helpQuestion").focus();
+ w.hidden=false;$("helpBubble").setAttribute("aria-expanded","true");
 }
 $("helpBubble").addEventListener("click",()=>{if($("helpWindow").hidden)openPanelHelp();else hidePanelHelp();});
 $("founderHelpOpen").addEventListener("click",()=>{if(role==="super_admin")openPanelHelp();});
