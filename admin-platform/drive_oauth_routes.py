@@ -33,10 +33,10 @@ def register_drive_routes(app, client):
             return jsonify(error="Unavailable"), 404
         # No token exchange on an unauthenticated browser redirect.
         # Same-origin panel UI must submit code/state with its bearer session.
-        response = make_response("""<!doctype html><html lang="pt-BR"><meta charset="utf-8"><title>Google Drive</title><p>Retorne ao painel do Fundador para concluir a autorização.</p></html>""")
+        response = make_response("""<!doctype html><html lang="pt-BR"><meta charset="utf-8"><title>Google Drive</title><p id="status">Concluindo autorização no painel…</p><script src="/static/drive-oauth-callback.js" defer></script></html>""")
         response.headers["Cache-Control"] = "no-store"
         response.headers["Referrer-Policy"] = "no-referrer"
-        response.headers["Content-Security-Policy"] = "default-src 'none'; frame-ancestors 'none'; base-uri 'none'"
+        response.headers["Content-Security-Policy"] = "default-src 'none'; script-src 'self'; frame-ancestors 'none'; base-uri 'none'"
         return response
 
     @app.post("/api/founder/drive/complete")
