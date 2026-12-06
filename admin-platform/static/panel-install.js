@@ -8,3 +8,17 @@
  document.title=name+" • IVEPLAY";
  for(const rel of ["icon","apple-touch-icon"]){const link=document.createElement("link");link.rel=rel;link.href="/static/logos/"+logo;document.head.append(link);}
 })();
+
+let installPrompt=null;
+window.addEventListener("beforeinstallprompt",event=>{event.preventDefault();installPrompt=event;});
+window.addEventListener("appinstalled",()=>{installPrompt=null;const status=document.getElementById("installStatus");if(status)status.textContent="Aplicativo instalado.";});
+document.addEventListener("DOMContentLoaded",()=>{
+ const button=document.getElementById("installPanel"),status=document.getElementById("installStatus");
+ if(!button||!status)return;
+ if(matchMedia("(display-mode: standalone)").matches||navigator.standalone===true){button.hidden=true;return;}
+ button.addEventListener("click",async()=>{
+ if(!installPrompt){status.textContent="Abra o menu do navegador e escolha Instalar aplicativo ou Adicionar à tela inicial, se disponível.";return;}
+ const prompt=installPrompt;installPrompt=null;
+ try{await prompt.prompt();const result=await prompt.userChoice;status.textContent=result.outcome==="accepted"?"Solicitação de instalação aceita.":"Instalação cancelada.";}catch{status.textContent="Use o menu do navegador para instalar.";}
+ });
+});
