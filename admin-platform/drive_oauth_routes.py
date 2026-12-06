@@ -1,6 +1,6 @@
 """Staged OAuth routes; register only in explicitly enabled homologation."""
 import os
-from flask import request, jsonify, make_response
+from flask import request, jsonify, make_response, redirect
 import firestore_auth as auth
 from drive_founder_access import authorize_drive_session
 from drive_oauth_attempt import begin_attempt, consume_attempt
@@ -40,18 +40,35 @@ def register_drive_routes(app, client):
             url = begin_attempt(client, token, os.environ["GOOGLE_DRIVE_CLIENT_ID"])
         except (KeyError, ValueError):
             return jsonify(error="Drive configuration unavailable"), 503
-        return jsonify(url=url)
+        response = jsonify(url=url)
+        response.set_cookie("drive_provision_session", token, max_age=300, secure=True, httponly=True, samesite="Lax", path="/oauth/google/callback")
+        return response
 
     @app.get("/oauth/google/callback")
     def drive_callback():
         if not enabled() or os.environ.get("IVEPLAY_DRIVE_PROVISIONING") != "yes":
             return jsonify(error="Unavailable"), 404
-        # No token exchange on an unauthenticated browser redirect.
-        # Same-origin provisioning UI must submit code/state with its bearer session.
-        response = make_response("""<!doctype html><html lang="pt-BR"><meta charset="utf-8"><title>Google Drive</title><p id="status">Concluindo autorização privada…</p><script src="/static/drive-oauth-callback.js" defer></script></html>""")
+        token = request.cookies.get("drive_provision_session", "")
+        code, state = request.args.get("code", ""), request.args.get("state", "")
+        success = False
+        try:
+            if request.args.get("error") or not code or len(code) > 4096:
+                raise ValueError("Authorization denied")
+            authorize_drive_session(client, token)
+            vault = DriveTokenVault(client)
+            verifier = consume_attempt(client, token, state)
+            result = exchange_authorization_code(os.environ["GOOGLE_DRIVE_CLIENT_ID"],
+                os.environ["GOOGLE_DRIVE_CLIENT_SECRET"], REDIRECT_URI,
+                code, state, state, verifier)
+            authorize_drive_session(client, token)
+            vault.save_refresh_token(result.get("refresh_token"))
+            success = True
+        except (auth.AuthError, RuntimeError, ValueError, KeyError):
+            pass
+        response = redirect("/founder/drive/provision?result=" + ("success" if success else "failed"), code=303)
+        response.delete_cookie("drive_provision_session", path="/oauth/google/callback", secure=True, httponly=True, samesite="Lax")
         response.headers["Cache-Control"] = "no-store"
         response.headers["Referrer-Policy"] = "no-referrer"
-        response.headers["Content-Security-Policy"] = "default-src 'none'; script-src 'self'; frame-ancestors 'none'; base-uri 'none'"
         return response
 
     @app.post("/api/founder/drive/complete")
