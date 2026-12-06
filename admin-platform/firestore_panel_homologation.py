@@ -31,6 +31,7 @@ PANEL_RULES = {
     "/api/session/revoke-all": {"POST"},
     "/api/config": {"GET"},
     "/api/operations": {"GET"},
+    "/api/founder/drive/check": {"POST"},
     "/api/founder/drive/start": {"POST"},
     "/api/founder/drive/complete": {"POST"},
     "/oauth/google/callback": {"GET"},
