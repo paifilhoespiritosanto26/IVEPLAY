@@ -78,3 +78,6 @@ body.ultra button[type=submit],body.ultra form button:not([type]),body.ultra .do
 #dashboard.menu-open #quickNav a{font-size:10px;min-height:37px;padding:6px 4px;overflow-wrap:anywhere}
 #helpWindow{right:8px;width:min(430px,calc(100vw - 16px));padding:10px;gap:6px;bottom:calc(115px + env(safe-area-inset-bottom))}
 }
+
+/* Category return arrow */
+#panelBack{order:-2;margin-right:auto;min-width:44px;font-size:25px;line-height:1;color:var(--accent)}
