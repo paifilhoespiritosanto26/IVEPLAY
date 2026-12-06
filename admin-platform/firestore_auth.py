@@ -54,7 +54,7 @@ def account_chain(client, tx, account_id, t):
         account_id=parent
     raise AuthError("Invalid hierarchy")
 
-def bootstrap(client, username, password):
+def bootstrap(client, username, password, *, require_new=False):
     key=username_key(username)
     require_password(password,16)
     password_hash=generate_password_hash(password)
@@ -65,6 +65,8 @@ def bootstrap(client, username, password):
         lock=ref(client,"system","super_admin")
         existing=lock.get(transaction=tx).to_dict()
         if existing:
+            if require_new:
+                raise AuthError("Founder already configured")
             return existing["account_id"]
         index=ref(client,"usernames",key)
         if index.get(transaction=tx).exists:
