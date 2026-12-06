@@ -34,6 +34,7 @@ PANEL_RULES = {
     "/api/founder/drive/check": {"POST"},
     "/api/founder/drive/create-folder": {"POST"},
     "/api/founder/drive/pilot-test": {"POST"},
+    "/api/founder/drive/catalog-backup": {"POST"},
     "/api/founder/drive/start": {"POST"},
     "/api/founder/drive/complete": {"POST"},
     "/oauth/google/callback": {"GET"},
