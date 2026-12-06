@@ -40,3 +40,26 @@ class PanelHomologationTests(unittest.TestCase):
             ):
                 self.assertEqual(http.open(path,method=method,json={}).status_code,404,path)
             db.collection.assert_not_called()
+
+    def test_founder_setup_requires_valid_temporary_authorization(self):
+        import hashlib
+        import time
+        from firestore_auth import AuthError
+        code = "a" * 64
+        payload = {"code": code, "username": "founder_test", "email": "founder@example.invalid", "password": "synthetic-password-123", "confirm_password": "synthetic-password-123"}
+        db = Mock()
+        with patch.dict("os.environ", {"IVEPLAY_PRIVATE_PANEL_PREVIEW": "yes"}, clear=True), patch("firestore_panel_homologation.verify_private_database"), patch("firestore_auth.bootstrap") as bootstrap:
+            http = create_panel_homologation_app(db).test_client()
+            self.assertEqual(http.post("/api/founder/setup", json=payload).status_code, 404)
+            with patch.dict("os.environ", {"IVEPLAY_FOUNDER_SETUP_HASH": hashlib.sha256(code.encode()).hexdigest(), "IVEPLAY_FOUNDER_SETUP_EXPIRES": str(int(time.time())-1)}):
+                self.assertEqual(http.post("/api/founder/setup", json=payload).status_code, 404)
+            with patch.dict("os.environ", {"IVEPLAY_FOUNDER_SETUP_HASH": hashlib.sha256(code.encode()).hexdigest(), "IVEPLAY_FOUNDER_SETUP_EXPIRES": str(int(time.time())+600)}):
+                self.assertEqual(http.post("/api/founder/setup", json=dict(payload, code="b"*64)).status_code, 403)
+                self.assertEqual(http.post("/api/founder/setup", json=dict(payload, email=None)).status_code, 400)
+                self.assertEqual(http.post("/api/founder/setup", json=dict(payload, confirm_password="different")).status_code, 400)
+                bootstrap.assert_not_called()
+                self.assertEqual(http.post("/api/founder/setup", json=payload).status_code, 201)
+                bootstrap.assert_called_once_with(db, payload["username"], payload["password"], require_new=True, email=payload["email"])
+                bootstrap.side_effect = AuthError("Founder already configured")
+                self.assertEqual(http.post("/api/founder/setup", json=payload).status_code, 403)
+            db.collection.assert_not_called()
