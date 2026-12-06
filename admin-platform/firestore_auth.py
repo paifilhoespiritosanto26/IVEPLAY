@@ -54,9 +54,13 @@ def account_chain(client, tx, account_id, t):
         account_id=parent
     raise AuthError("Invalid hierarchy")
 
-def bootstrap(client, username, password, *, require_new=False):
+def bootstrap(client, username, password, *, require_new=False, email=None):
     key=username_key(username)
     require_password(password,16)
+    if email is not None:
+        if not require_new or not isinstance(email,str) or len(email)>254 or not re.fullmatch(r"[^\s@]+@[^\s@]+\.[^\s@]+",email):
+            raise AuthError("Invalid founder email")
+        email=email.lower()
     password_hash=generate_password_hash(password)
     ident=uuid.uuid4().hex
     t=int(time.time())
@@ -71,7 +75,14 @@ def bootstrap(client, username, password, *, require_new=False):
         index=ref(client,"usernames",key)
         if index.get(transaction=tx).exists:
             raise AuthError("Username unavailable")
-        tx.create(ref(client,"accounts",ident),{"id":ident,"parent_id":None,"username":username,"password_hash":password_hash,"role":"super_admin","status":"active","expires_at":None,"created_at":t})
+        account={"id":ident,"parent_id":None,"username":username,"password_hash":password_hash,"role":"super_admin","status":"active","expires_at":None,"created_at":t}
+        if email is not None:
+            email_index=ref(client,"account_emails",digest(email))
+            if email_index.get(transaction=tx).exists:
+                raise AuthError("Account identifier unavailable")
+            account.update(email=email,email_verified=False)
+            tx.create(email_index,{"account_id":ident})
+        tx.create(ref(client,"accounts",ident),account)
         tx.create(index,{"account_id":ident})
         tx.create(lock,{"account_id":ident})
         return ident
