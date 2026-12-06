@@ -20,6 +20,7 @@ PANEL_RULES = {
     "/api/admin/apps": {"GET"},
     "/api/credits": {"GET"},
     "/api/credits/history": {"GET"},
+    "/api/finance": {"GET"},
     "/api/session/history": {"GET"},
     "/api/session/change-password": {"POST"},
     "/api/session/revoke-all": {"POST"},
