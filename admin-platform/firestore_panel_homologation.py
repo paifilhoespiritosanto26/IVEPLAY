@@ -58,7 +58,7 @@ def create_panel_homologation_app(client):
         if not now < deadline <= now + 3600:
             return jsonify(error="Not found"), 404
         data = request.get_json(silent=True)
-        if not isinstance(data, dict) or set(data) != {"code", "username", "password", "confirm_password"}:
+        if not isinstance(data, dict) or set(data) != {"code", "username", "email", "password", "confirm_password"}:
             return jsonify(error="Invalid operation"), 400
         code = data["code"]
         if not isinstance(code, str) or not re.fullmatch(r"[0-9a-f]{64}", code):
@@ -67,7 +67,9 @@ def create_panel_homologation_app(client):
             return jsonify(error="Access denied"), 403
         if data["password"] != data["confirm_password"]:
             return jsonify(error="Invalid operation"), 400
-        auth.bootstrap(client, data["username"], data["password"], require_new=True)
+        if not isinstance(data["email"], str) or not data["email"]:
+            return jsonify(error="Invalid operation"), 400
+        auth.bootstrap(client, data["username"], data["password"], require_new=True, email=data["email"])
         return jsonify(ok=True), 201
 
     @app.before_request
