@@ -155,3 +155,73 @@ class FounderDriveClient:
         if key == "probe" and self._request(path + "?alt=media") != probe:
             raise RuntimeError("Pilot readback mismatch")
         return result
+
+    def save_catalog_snapshot(self, db, payload):
+        """Write a bounded catalog snapshot and verify exact readback; never overwrite."""
+        import hashlib
+        import re
+        import secrets
+        from datetime import datetime, timezone
+        from google.cloud import firestore
+        from drive_backup_snapshot import SCHEMA, MAX_BYTES
+        if not isinstance(payload, bytes) or not 0 < len(payload) <= MAX_BYTES:
+            raise ValueError("Invalid backup size")
+        snapshot = json.loads(payload)
+        if snapshot.get("schema") != SCHEMA:
+            raise ValueError("Invalid backup schema")
+        root = db.collection("private_integrations").document("founder_drive_pilot").get().to_dict() or {}
+        child = db.collection("private_integrations").document("founder_drive_child_backups").get().to_dict() or {}
+        parent_id = child.get("file_id", "")
+        if not re.fullmatch(r"[A-Za-z0-9_-]+", parent_id) or child.get("parent_id") != root.get("folder_id"):
+            raise RuntimeError("Backup folder unavailable")
+        roots = self.list_pilot_folders()
+        if len(roots) != 1 or roots[0]["id"] != root.get("folder_id"):
+            raise RuntimeError("Backup root mismatch")
+        path = "/drive/v3/files/" + quote(parent_id, safe="")
+        fields = urlencode({"fields": "id,name,mimeType,parents,trashed,appProperties,shared"})
+        folder = json.loads(self._request(path + "?" + fields))
+        if (folder.get("name") != "Backups" or folder.get("mimeType") != "application/vnd.google-apps.folder"
+                or folder.get("trashed") is not False or folder.get("shared") is not False
+                or folder.get("parents") != [root["folder_id"]]
+                or folder.get("appProperties", {}).get("iveplayPurpose") != "pilot-backups"):
+            raise RuntimeError("Backup folder verification failed")
+        digest = hashlib.sha256(payload).hexdigest()
+        stamp = datetime.fromtimestamp(snapshot["created_at"], timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+        name = "catalogo-" + stamp + "-" + digest[:12] + ".json"
+        doc = db.collection("private_integrations").document("founder_catalog_backup_" + digest)
+        candidate = self.reserve_folder_id()
+        @firestore.transactional
+        def reserve(tx):
+            current = doc.get(transaction=tx).to_dict() or {}
+            if current.get("file_id"):
+                if current.get("parent_id") != parent_id:
+                    raise RuntimeError("Backup parent mismatch")
+                return current["file_id"]
+            tx.set(doc, {"file_id": candidate, "parent_id": parent_id, "sha256": digest})
+            return candidate
+        file_id = reserve(db.transaction())
+        metadata = {"id": file_id, "name": name, "mimeType": "application/json",
+                    "parents": [parent_id], "appProperties": {"iveplayPurpose": "catalogBackup", "sha256": digest}}
+        boundary = "iveplay_" + secrets.token_hex(16)
+        body = (("--" + boundary + "\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n").encode()
+                + json.dumps(metadata).encode()
+                + ("\r\n--" + boundary + "\r\nContent-Type: application/json\r\n\r\n").encode()
+                + payload + ("\r\n--" + boundary + "--\r\n").encode())
+        try:
+            self._request("/upload/drive/v3/files?uploadType=multipart&fields=id",
+                          "POST", body, "multipart/related; boundary=" + boundary)
+        except RuntimeError:
+            # An earlier attempt may have created the reserved ID.
+            pass
+        file_path = "/drive/v3/files/" + quote(file_id, safe="")
+        result = json.loads(self._request(file_path + "?" + fields))
+        if (result.get("id") != file_id or result.get("name") != name
+                or result.get("mimeType") != "application/json"
+                or result.get("trashed") is not False or result.get("shared") is not False
+                or result.get("parents") != [parent_id]
+                or result.get("appProperties", {}).get("sha256") != digest):
+            raise RuntimeError("Backup metadata verification failed")
+        if self._request(file_path + "?alt=media") != payload:
+            raise RuntimeError("Backup readback mismatch")
+        doc.set({"verified_at": firestore.SERVER_TIMESTAMP, "name": name}, merge=True)
+        return {"name": name, "sha256": digest, "bytes": len(payload), "apps": len(snapshot["apps"])}
