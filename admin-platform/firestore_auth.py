@@ -56,7 +56,7 @@ def account_chain(client, tx, account_id, t):
 
 def bootstrap(client, username, password, *, require_new=False, email=None):
     key=username_key(username)
-    require_password(password,16)
+    require_password(password,8 if require_new else 16)
     if email is not None:
         if not require_new or not isinstance(email,str) or len(email)>254 or not re.fullmatch(r"[^\s@]+@[^\s@]+\.[^\s@]+",email):
             raise AuthError("Invalid founder email")
