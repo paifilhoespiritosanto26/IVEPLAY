@@ -90,3 +90,13 @@ class AdminStructureTests(unittest.TestCase):
         self.assertIn('else hidePanelHelp();', self.js)
         self.assertIn('if(!token||!Object.hasOwn(titles,role)', self.js)
         self.assertIn('helpGuides.filter(g=>!g.roles||g.roles.includes(role))', self.js)
+
+    def test_install_worker_scope_and_no_cache(self):
+        root=Path(__file__).resolve().parent
+        install=(root/"static"/"panel-install.js").read_text(encoding="utf-8")
+        worker=(root/"static"/"panel-worker.js").read_text(encoding="utf-8")
+        api=(root/"firestore_api_pilot.py").read_text(encoding="utf-8")
+        self.assertIn('register("/static/panel-worker.js",{scope:"/admin"})',install)
+        self.assertIn('response.headers["Service-Worker-Allowed"]="/admin"',api)
+        self.assertNotIn("caches.",worker)
+        self.assertIn("fetch(event.request)",worker)
