@@ -97,3 +97,61 @@ class FounderDriveClient:
                 or result.get("appProperties", {}).get("iveplayPurpose") != "founderPilot"):
             raise RuntimeError("Pilot folder verification failed")
         return result
+
+    def ensure_pilot_child(self, db, parent_id, key, name, mime_type):
+        """Reserve one stable file ID per child; never share or overwrite files."""
+        from google.cloud import firestore
+        import re
+        if not re.fullmatch(r"[A-Za-z0-9_-]+", parent_id):
+            raise RuntimeError("Invalid parent")
+        allowed = {"backups": "Backups", "apps": "Aplicativos", "panels": "Painéis",
+                   "projects": "Projetos", "reports": "Relatórios", "tests": "Testes",
+                   "probe": "conexao-teste.txt"}
+        if allowed.get(key) != name:
+            raise RuntimeError("Invalid pilot child")
+        expected = "text/plain" if key == "probe" else "application/vnd.google-apps.folder"
+        if mime_type != expected:
+            raise RuntimeError("Invalid child type")
+        doc = db.collection("private_integrations").document("founder_drive_child_" + key)
+        candidate = self.reserve_folder_id()
+
+        @firestore.transactional
+        def reserve(tx):
+            current = doc.get(transaction=tx).to_dict() or {}
+            if current.get("file_id"):
+                if current.get("parent_id") != parent_id:
+                    raise RuntimeError("Pilot parent mismatch")
+                return current["file_id"]
+            tx.set(doc, {"file_id": candidate, "parent_id": parent_id})
+            return candidate
+
+        file_id = reserve(db.transaction())
+        metadata = {"id": file_id, "name": name, "mimeType": mime_type,
+                    "parents": [parent_id], "appProperties": {"iveplayPurpose": "pilot-" + key}}
+        probe = b"IVEPLAY CHEF NA TOCA - teste de conexao sem dados reais.\n"
+        try:
+            if key == "probe":
+                import secrets
+                boundary = "iveplay_" + secrets.token_hex(16)
+                body = (("--" + boundary + "\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n").encode()
+                        + json.dumps(metadata).encode()
+                        + ("\r\n--" + boundary + "\r\nContent-Type: text/plain\r\n\r\n").encode()
+                        + probe + ("\r\n--" + boundary + "--\r\n").encode())
+                self._request("/upload/drive/v3/files?uploadType=multipart&fields=id",
+                              "POST", body, "multipart/related; boundary=" + boundary)
+            else:
+                self._request("/drive/v3/files?fields=id", "POST", json.dumps(metadata).encode())
+        except RuntimeError:
+            # Retry may have encountered an already created reserved ID.
+            pass
+        path = "/drive/v3/files/" + quote(file_id, safe="")
+        fields = urlencode({"fields": "id,name,mimeType,parents,trashed,appProperties"})
+        result = json.loads(self._request(path + "?" + fields))
+        if (result.get("id") != file_id or result.get("name") != name
+                or result.get("mimeType") != mime_type or result.get("trashed") is not False
+                or result.get("parents") != [parent_id]
+                or result.get("appProperties", {}).get("iveplayPurpose") != "pilot-" + key):
+            raise RuntimeError("Pilot child verification failed")
+        if key == "probe" and self._request(path + "?alt=media") != probe:
+            raise RuntimeError("Pilot readback mismatch")
+        return result
