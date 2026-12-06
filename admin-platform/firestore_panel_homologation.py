@@ -33,6 +33,7 @@ PANEL_RULES = {
     "/api/operations": {"GET"},
     "/api/founder/drive/check": {"POST"},
     "/api/founder/drive/create-folder": {"POST"},
+    "/api/founder/drive/pilot-test": {"POST"},
     "/api/founder/drive/start": {"POST"},
     "/api/founder/drive/complete": {"POST"},
     "/oauth/google/callback": {"GET"},
