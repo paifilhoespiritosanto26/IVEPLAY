@@ -813,8 +813,17 @@ function openPanelHelp(){
 $("helpBubble").addEventListener("click",()=>{if($("helpWindow").hidden)openPanelHelp();else hidePanelHelp();});
 $("founderHelpOpen").addEventListener("click",()=>{if(role==="super_admin")openPanelHelp();});
 $("helpClose").addEventListener("click",()=>{hidePanelHelp();$("helpBubble").focus();});
+const helpEmojiPicker=$("helpEmojiPicker");
+function closeHelpEmoji(){helpEmojiPicker.hidden=true;$("helpEmoji").setAttribute("aria-expanded","false");}
+for(const emoji of ["😀","😊","😂","👍","🙏","❤️","🚀","✅","👏","🤔","😃","🎉"]){
+ const button=element("button",emoji);button.type="button";button.setAttribute("aria-label","Inserir "+emoji);
+ button.onclick=()=>{const field=$("helpQuestion");const start=field.selectionStart??field.value.length;const end=field.selectionEnd??start;if(field.value.length-(end-start)+emoji.length<=field.maxLength)field.setRangeText(emoji,start,end,"end");closeHelpEmoji();field.focus();};
+ helpEmojiPicker.append(button);
+}
+$("helpEmoji").onclick=()=>{helpEmojiPicker.hidden=!helpEmojiPicker.hidden;$("helpEmoji").setAttribute("aria-expanded",String(!helpEmojiPicker.hidden));};
+$("helpClose").addEventListener("click",closeHelpEmoji);
 $("helpForm").addEventListener("submit",e=>{
- e.preventDefault();sendHelpQuestion($("helpQuestion").value.trim());$("helpQuestion").value="";
+ e.preventDefault();closeHelpEmoji();sendHelpQuestion($("helpQuestion").value.trim());$("helpQuestion").value="";
 });
 document.addEventListener("keydown",e=>{if(e.key==="Escape"&&!$("helpWindow").hidden){hidePanelHelp();$("helpBubble").focus();}});
 
