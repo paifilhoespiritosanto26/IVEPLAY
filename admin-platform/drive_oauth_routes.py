@@ -17,9 +17,19 @@ def register_drive_routes(app, client):
     def enabled():
         return os.environ.get("IVEPLAY_DRIVE_OAUTH_ENABLED") == "yes"
 
+    @app.get("/founder/drive/provision")
+    def drive_provision():
+        if not enabled() or os.environ.get("IVEPLAY_DRIVE_PROVISIONING") != "yes":
+            return jsonify(error="Unavailable"), 404
+        response = make_response("""<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>CHEF NA TOCA</title></head><body><main><h1>CHEF NA TOCA</h1><p>Autorização privada do Google Drive. Use a conta do Fundador.</p><form id="driveLogin"><p><label>Usuário <input name="username" autocomplete="username" required maxlength="80"></label></p><p><label>Senha <input name="password" type="password" autocomplete="current-password" required maxlength="512"></label></p><button type="submit">Autorizar Google Drive</button></form><p id="driveStatus" role="status"></p></main><script src="/static/drive-provision.js" defer></script></body></html>""")
+        response.headers["Cache-Control"] = "no-store"
+        response.headers["Referrer-Policy"] = "no-referrer"
+        response.headers["Content-Security-Policy"] = "default-src 'none'; script-src 'self'; connect-src 'self'; form-action 'none'; frame-ancestors 'none'; base-uri 'none'"
+        return response
+
     @app.post("/api/founder/drive/start")
     def drive_start():
-        if not enabled():
+        if not enabled() or os.environ.get("IVEPLAY_DRIVE_PROVISIONING") != "yes":
             return jsonify(error="Unavailable"), 404
         token = session()
         authorize_drive_session(client, token)
@@ -32,8 +42,8 @@ def register_drive_routes(app, client):
         if not enabled():
             return jsonify(error="Unavailable"), 404
         # No token exchange on an unauthenticated browser redirect.
-        # Same-origin panel UI must submit code/state with its bearer session.
-        response = make_response("""<!doctype html><html lang="pt-BR"><meta charset="utf-8"><title>Google Drive</title><p id="status">Concluindo autorização no painel…</p><script src="/static/drive-oauth-callback.js" defer></script></html>""")
+        # Same-origin provisioning UI must submit code/state with its bearer session.
+        response = make_response("""<!doctype html><html lang="pt-BR"><meta charset="utf-8"><title>Google Drive</title><p id="status">Concluindo autorização privada…</p><script src="/static/drive-oauth-callback.js" defer></script></html>""")
         response.headers["Cache-Control"] = "no-store"
         response.headers["Referrer-Policy"] = "no-referrer"
         response.headers["Content-Security-Policy"] = "default-src 'none'; script-src 'self'; frame-ancestors 'none'; base-uri 'none'"
