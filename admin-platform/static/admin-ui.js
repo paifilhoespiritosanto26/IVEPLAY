@@ -428,7 +428,7 @@ function renderOverviewCharts(finance,clients,panels){
  if(!(panelSaleRoles[role]||[]).length)$("resellerChart").hidden=true;else $("resellerChart").hidden=false;
 }
 async function refresh(){
- const g=generation;const [credits,finance,panels,clients,history,config,me]=await Promise.all([api("/api/credits"),api("/api/finance"),api("/api/panels"),api("/api/clients"),api("/api/credits/history"),api("/api/config"),api("/api/me")]);if(g!==generation)return;
+ const g=generation;const historyRequest=api("/api/credits/history").then(value=>({value}),()=>({error:true}));const [credits,finance,panels,clients,config,me]=await Promise.all([api("/api/credits"),api("/api/finance"),api("/api/panels"),api("/api/clients"),api("/api/config"),api("/api/me")]);if(g!==generation)return;
  $("metrics").replaceChildren(metric("Créditos",credits.unlimited?"∞ Ilimitados":credits.balance,"∞"),...(panelSaleRoles[role]||[]).map(r=>metric(titles[r],panels.filter(p=>p.role===r).length,"♛")),metric("MACs ativos",clients.filter(c=>!c.blocked&&c.expires_at>Date.now()/1000).length,"▣"),metric("Vencem em 7 dias",clients.filter(c=>!c.blocked&&c.expires_at>Date.now()/1000&&c.expires_at<=Date.now()/1000+7*86400).length,"◷"),metric("Licenças vencidas",clients.filter(c=>!c.blocked&&c.expires_at&&c.expires_at<=Date.now()/1000).length,"!"));
  renderOverviewCharts(finance,clients,panels);
  $("financeMetrics").replaceChildren(metric("Ativações",finance.activations,"↗"),metric("Faturamento registrado",money(finance.revenue_cents),"▥"),metric("Margem bruta registrada",money(finance.gross_margin_cents),"◇"));
@@ -458,19 +458,13 @@ async function refresh(){
  $("clients").prepend(action("Exportar relatório CSV",exportClientReport));
  $("clients").prepend(action("Comprovantes de ativação",showActivationReceipts));
  $("clients").prepend(action("Central de suporte",showSupport));
- rows("history",history,(row,h)=>row.append(element("strong",h.action+" • "+h.quantity),element("p",date(h.created_at))));
+ $("history").textContent="Carregando histórico…";
+ historyRequest.then(result=>{if(g!==generation)return;if(result.error){$("history").textContent="Histórico temporariamente indisponível. Atualize para tentar novamente.";return;}rows("history",result.value,(row,h)=>row.append(element("strong",h.action+" • "+h.quantity),element("p",date(h.created_at))));});
  $("portalForm").hidden=role!=="super_admin";$("portalForm").elements.portal_url.value=config.portal_url||"";
  $("portal").replaceChildren();if(config.portal_url&&config.portal_url.startsWith("https://")){const link=element("a",config.portal_url);link.href=config.portal_url;link.rel="noopener noreferrer";link.target="_blank";$("portal").append(link,action("Copiar",()=>copy(config.portal_url)));}else $("portal").textContent="Endereço ainda não configurado.";
- await catalog();
- await loadStore();
- await loadPixSettings();
- await loadOperations();
- await loadIptvOffer();
- await loadIptvSupplier();
- await loadWallet();
  setupPanelSale();
- await loadPanelOrders();
- await loadPanelOffers();
+ const secondary=await Promise.allSettled([catalog(),loadStore(),loadPixSettings(),loadOperations(),loadIptvOffer(),loadIptvSupplier(),loadWallet(),loadPanelOrders(),loadPanelOffers()]);
+ if(g===generation&&secondary.some(result=>result.status==="rejected"))$("notice").textContent="Algumas áreas estão temporariamente indisponíveis. A visão geral permanece disponível.";
 }
 let operationalRows=[];
 async function loadOperations(){
