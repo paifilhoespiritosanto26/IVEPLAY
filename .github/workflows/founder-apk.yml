@@ -1,0 +1,39 @@
+name: Founder Android APK pilot
+on:
+  push:
+    branches: [iveplay-firestore-migracao]
+    paths:
+      - 'panel-android/**'
+      - 'admin-platform/static/logos/chef-fundador.png'
+      - 'settings.gradle.kts'
+      - 'build.gradle.kts'
+      - '.github/workflows/founder-apk.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+      - name: Build signed debug APK for private testing
+        run: gradle :panel-android:assembleDebug --no-daemon
+      - name: Verify APK signature
+        run: |
+          SDK="${ANDROID_HOME:?}"
+          SIGNER="$(find "$SDK/build-tools" -name apksigner -type f | sort -V | tail -1)"
+          "$SIGNER" verify --verbose panel-android/build/outputs/apk/debug/panel-android-debug.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: CHEF-FUNDADOR-TESTE
+          path: panel-android/build/outputs/apk/debug/panel-android-debug.apk
+          if-no-files-found: error
+          retention-days: 7
