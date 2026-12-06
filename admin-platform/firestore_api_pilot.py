@@ -97,6 +97,19 @@ def create_app(client):
             ident,actor=auth.session_actor(client,tx,session,int(time.time()))
             return {"token":session,"role":actor["role"]}
         return jsonify(resume(client.transaction()))
+    @app.get("/api/messages/<peer>")
+    def messages_read(peer):
+        from firestore_messages import conversation
+        return jsonify(conversation(client,token(),peer))
+
+    @app.post("/api/messages/<peer>")
+    def messages_send(peer):
+        from firestore_messages import conversation
+        data=body()
+        if set(data)!={"text"} or not isinstance(data["text"],str):
+            raise ValueError("Invalid message")
+        return jsonify(conversation(client,token(),peer,data["text"])),201
+
     @app.get("/api/support/history")
     def support_history():
         from firestore_support_history import history
