@@ -12,6 +12,9 @@
  const pilot=document.createElement("button");
  pilot.type="submit";pilot.textContent="Organizar TOCA e testar arquivo";
  form.appendChild(pilot);
+ const backup=document.createElement("button");
+ backup.type="submit";backup.textContent="Backup do catálogo";
+ form.appendChild(backup);
 
  let busy=false;
  async function post(path,data,token){
@@ -23,6 +26,8 @@
   event.preventDefault();if(busy)return;
   const creating=event.submitter===create;
   const piloting=event.submitter===pilot;
+  const backing=event.submitter===backup;
+  if(backing&&!window.confirm("Salvar no Google Drive um backup parcial do catálogo (identificador, nome, versão e publicação), sem senhas ou dados de clientes?"))return;
   if(piloting&&!window.confirm("Criar as seis subpastas e gravar um arquivo de teste sem dados reais?"))return;
   if(creating&&!window.confirm("Criar a pasta CHEF NA TOCA no Google Drive? Nenhum backup será iniciado."))return;
   busy=true;
@@ -34,6 +39,15 @@
    const login=await post("/api/login",{...credentials,remember:false});token=login.token;
    stage="perfil";
    if(login.role!=="super_admin")throw Error("Forbidden");
+   if(backing){
+    stage="backup";
+    status.textContent="Gravando e verificando backup do catálogo…";
+    const verified=await post("/api/founder/drive/catalog-backup",{confirm:"CATALOGO"},token);
+    if(verified.ok!==true||verified.readback_verified!==true||!Number.isInteger(verified.apps)||!Number.isInteger(verified.bytes)||!/^[a-f0-9]{64}$/.test(verified.sha256||""))throw Error("Backup verification failed");
+    status.textContent="Backup parcial do catálogo confirmado. Aplicativos: "+verified.apps+". Tamanho: "+verified.bytes+" bytes. Arquivo: "+verified.name+". SHA-256: "+verified.sha256+". Leitura verificada.";
+    await post("/api/logout",{},token).catch(()=>{});
+    busy=false;buttons.forEach(b=>b.disabled=false);return;
+   }
    if(piloting){
     const steps=[["backups","Backups"],["apps","Aplicativos"],["panels","Painéis"],["projects","Projetos"],["reports","Relatórios"],["tests","Testes"],["probe","Leitura e gravação"]];
     for(const [step,label] of steps){
@@ -72,7 +86,7 @@
    location.assign(url.href);
   }catch(error){
    if(token)post("/api/logout",{},token).catch(()=>{});
-   const labels={login:"Login do Fundador",perfil:"Perfil do Fundador",drive:"Conexão Google Drive",pasta:"Criação da pasta piloto",autorizacao:"Autorização Google"};
+   const labels={backup:"Backup do catálogo",login:"Login do Fundador",perfil:"Perfil do Fundador",drive:"Conexão Google Drive",pasta:"Criação da pasta piloto",autorizacao:"Autorização Google"};
    status.textContent="Falha: "+(stage.startsWith("piloto:")?stage.slice(7):labels[stage])+(Number.isInteger(error.httpStatus)?" (HTTP "+error.httpStatus+")":".")+" — tente novamente.";busy=false;buttons.forEach(b=>b.disabled=false);
   }
  });
