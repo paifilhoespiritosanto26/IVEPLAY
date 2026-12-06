@@ -130,7 +130,7 @@ def _build_device_app(client, *, persistent, enrollment_hash, private=False, rec
         raise RuntimeError('All-app preview requires all app-specific verifiers')
     budget = PilotBudget()
     persistent_budget = PersistentPilotBudget(lambda: reserve_block(client)) if persistent else None
-    costs = {"register": 12, "status": 2, "trial": 12, "claim_code": 8, "offer": 6, "recovery_identity": 4, "issue_recovery": 8, "redeem_recovery": 16, "private_identity": 4}
+    costs = {"register": 12, "status": 2, "trial": 12, "claim_code": 8, "offer": 6, "recovery_identity": 4, "issue_recovery": 8, "redeem_recovery": 16, "private_identity": 4, "seller_recovery_request": 12}
 
     @app.before_request
     def admission():
@@ -262,6 +262,20 @@ def _build_device_app(client, *, persistent, enrollment_hash, private=False, rec
         if denied is not None:
             return denied
         return jsonify(devices.claim_code(client, ident, secret))
+
+    # Exercise the same seller request contract on the isolated device surface.
+    # Never expose the emulator-only operation in a private hosted deployment.
+    if not private and enrollment_hash is None and recovery_installation_id is None and os.environ.get("FIRESTORE_EMULATOR_HOST") and client.project.startswith("demo-"):
+        @app.post("/api/device/<ident>/recovery-request-preview")
+        def seller_recovery_request(ident):
+            data = request.get_json(silent=True)
+            if not isinstance(data, dict) or set(data) != {"seller_id"}:
+                raise ValueError("Invalid recovery request")
+            secret = key()
+            denied = limited("pair")
+            if denied is not None:
+                return denied
+            return jsonify(devices.request_seller_recovery_preview(client, ident, secret, data["seller_id"])), 201
 
     @app.get("/api/device/<ident>/recovery-identity")
     def recovery_identity(ident):
