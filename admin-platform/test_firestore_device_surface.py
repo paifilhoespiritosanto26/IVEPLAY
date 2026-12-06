@@ -14,6 +14,26 @@ class GuardTests(unittest.TestCase):
 
 @unittest.skipUnless(os.environ.get("FIRESTORE_EMULATOR_HOST"), "Requires emulator")
 class SurfaceTests(unittest.TestCase):
+    def test_seller_recovery_device_route(self):
+        from unittest.mock import Mock
+        from firestore_device_surface import _build_device_app
+        db=Mock(project="demo-recovery-route")
+        ident="a"*32
+        headers={"Authorization":"Bearer "+"b"*64}
+        path="/api/device/"+ident+"/recovery-request-preview"
+        with patch("firestore_device_surface.PilotBudget") as budget, patch("firestore_device_surface.reserve",return_value=(True,0)), patch("firestore_device_surface.devices.request_seller_recovery_preview",return_value={"target_mac":"02:12:34:56:78:90"}) as submit:
+            budget.return_value.reserve.return_value=True
+            http=create_device_app(db).test_client()
+            self.assertNotEqual(http.post(path,json={"seller_id":"seller"}).status_code,201)
+            submit.assert_not_called()
+            self.assertEqual(http.post(path,json={"seller_id":"seller"},headers=headers).status_code,201)
+            submit.assert_called_once_with(db,ident,"b"*64,"seller")
+            submit.reset_mock()
+            private=_build_device_app(db,persistent=False,enrollment_hash=None,private=True).test_client()
+            self.assertEqual(private.post(path,json={"seller_id":"seller"},headers=headers).status_code,404)
+            submit.assert_not_called()
+
+
     def test_mutation_limit(self):
         from firestore_device_limit import reserve, LIMITS
         db = firestore.Client(project="demo-limit-"+uuid.uuid4().hex[:10])
