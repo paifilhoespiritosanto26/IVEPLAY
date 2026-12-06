@@ -43,3 +43,12 @@ class PanelHostingEntrypointTests(unittest.TestCase):
             self.assertEqual(http.get("/health").status_code, 503)
             self.assertEqual(http.get("/admin").status_code, 404)
             factory.assert_not_called()
+
+    def test_startup_logs_category_without_exception_message(self):
+        with patch.object(entry, "build_app", side_effect=RuntimeError("synthetic confidential detail")):
+            with self.assertLogs(entry.logger.name, level="WARNING") as captured:
+                http = entry.select_app().test_client()
+            self.assertEqual(http.get("/health").status_code, 503)
+            self.assertEqual(http.get("/admin").status_code, 404)
+            self.assertIn("RuntimeError", " ".join(captured.output))
+            self.assertNotIn("synthetic confidential detail", " ".join(captured.output))
