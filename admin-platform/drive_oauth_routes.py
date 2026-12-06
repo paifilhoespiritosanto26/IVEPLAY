@@ -1,0 +1,66 @@
+"""Staged OAuth routes; register only in explicitly enabled homologation."""
+import os
+from flask import request, jsonify, make_response
+import firestore_auth as auth
+from drive_founder_access import authorize_drive_session
+from drive_oauth_attempt import begin_attempt, consume_attempt
+from drive_oauth_policy import exchange_authorization_code, REDIRECT_URI
+from drive_token_vault import DriveTokenVault
+
+def register_drive_routes(app, client):
+    def session():
+        header = request.headers.get("Authorization", "")
+        if not header.startswith("Bearer ") or len(header) > 300:
+            raise auth.AuthError("Invalid session")
+        return header[7:]
+
+    def enabled():
+        return os.environ.get("IVEPLAY_DRIVE_OAUTH_ENABLED") == "yes"
+
+    @app.post("/api/founder/drive/start")
+    def drive_start():
+        if not enabled():
+            return jsonify(error="Unavailable"), 404
+        token = session()
+        authorize_drive_session(client, token)
+        DriveTokenVault(client)  # Fail before consent if encryption is unavailable.
+        url = begin_attempt(client, token, os.environ["GOOGLE_DRIVE_CLIENT_ID"])
+        return jsonify(url=url)
+
+    @app.get("/oauth/google/callback")
+    def drive_callback():
+        if not enabled():
+            return jsonify(error="Unavailable"), 404
+        # No token exchange on an unauthenticated browser redirect.
+        # Same-origin panel UI must submit code/state with its bearer session.
+        response = make_response("""<!doctype html><html lang="pt-BR"><meta charset="utf-8"><title>Google Drive</title><p>Retorne ao painel do Fundador para concluir a autorização.</p></html>""")
+        response.headers["Cache-Control"] = "no-store"
+        response.headers["Referrer-Policy"] = "no-referrer"
+        response.headers["Content-Security-Policy"] = "default-src 'none'; frame-ancestors 'none'; base-uri 'none'"
+        return response
+
+    @app.post("/api/founder/drive/complete")
+    def drive_complete():
+        if not enabled():
+            return jsonify(error="Unavailable"), 404
+        token = session()
+        authorize_drive_session(client, token)
+        data = request.get_json(silent=True)
+        if not isinstance(data, dict) or set(data) != {"code", "state"}:
+            return jsonify(error="Invalid operation"), 400
+        if not isinstance(data["code"], str) or not 1 <= len(data["code"]) <= 4096:
+            return jsonify(error="Invalid operation"), 400
+        vault = DriveTokenVault(client)
+        verifier = consume_attempt(client, token, data["state"])
+        try:
+            result = exchange_authorization_code(os.environ["GOOGLE_DRIVE_CLIENT_ID"],
+                os.environ["GOOGLE_DRIVE_CLIENT_SECRET"], REDIRECT_URI,
+                data["code"], data["state"], data["state"], verifier)
+            refresh = result.get("refresh_token")
+            if not refresh:
+                return jsonify(error="Google did not issue an offline token"), 409
+            authorize_drive_session(client, token)
+            vault.save_refresh_token(refresh)
+        except (RuntimeError, ValueError):
+            return jsonify(error="Authorization failed"), 502
+        return jsonify(ok=True)
