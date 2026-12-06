@@ -38,3 +38,30 @@ def token_exchange_parameters(client_id, client_secret, redirect_uri, code, retu
     return {"client_id": client_id, "client_secret": client_secret,
             "redirect_uri": redirect_uri, "code": code,
             "code_verifier": verifier, "grant_type": "authorization_code"}
+
+TOKEN_ENDPOINT = "https://oauth2.googleapis.com/token"
+
+def exchange_authorization_code(client_id, client_secret, redirect_uri, code, returned_state, expected_state, verifier):
+    """Exchange a consumed session-bound attempt; never persist or log credentials."""
+    import json
+    from urllib.request import Request, build_opener, HTTPRedirectHandler
+    from urllib.error import URLError
+    class RejectRedirect(HTTPRedirectHandler):
+        def redirect_request(self, req, fp, code, msg, headers, newurl):
+            return None
+    params = token_exchange_parameters(client_id, client_secret, redirect_uri, code, returned_state, expected_state, verifier)
+    request = Request(TOKEN_ENDPOINT, data=urlencode(params).encode("ascii"),
+                      headers={"Content-Type": "application/x-www-form-urlencoded", "Accept": "application/json"}, method="POST")
+    try:
+        with build_opener(RejectRedirect()).open(request, timeout=15) as response:
+            raw = response.read(65537)
+        if len(raw) > 65536:
+            raise ValueError("Oversized OAuth response")
+        result = json.loads(raw)
+    except (URLError, OSError, ValueError):
+        raise RuntimeError("Google OAuth exchange failed") from None
+    if not isinstance(result, dict) or not isinstance(result.get("access_token"), str) or not result["access_token"] or str(result.get("token_type", "")).lower() != "bearer":
+        raise RuntimeError("Invalid Google OAuth token response")
+    if set(str(result.get("scope", "")).split()) != {SCOPE}:
+        raise RuntimeError("Unexpected Google OAuth scope")
+    return result
