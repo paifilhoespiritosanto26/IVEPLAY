@@ -78,7 +78,22 @@ def create_app(client):
             }.get(str(error),"other_auth_rejection")
             app.logger.warning("login_rejected reason=%s",reason)
             raise
-        return jsonify(result)
+        response=jsonify(result)
+        if d.get("remember") is True and request.headers.get("Origin")==("https://"+request.host):
+            response.set_cookie("iveplay_panel_session",result["token"],max_age=auth.SESSION_SECONDS,secure=True,httponly=True,samesite="Strict",path="/api/")
+        elif d.get("remember") is False:
+            response.delete_cookie("iveplay_panel_session",path="/api/",secure=True,httponly=True,samesite="Strict")
+        return response
+    @app.post("/api/session/resume")
+    def resume_session():
+        if request.headers.get("Origin")!=("https://"+request.host):
+            raise auth.AuthError("Invalid origin")
+        session=request.cookies.get("iveplay_panel_session","")
+        @firestore.transactional
+        def resume(tx):
+            ident,actor=auth.session_actor(client,tx,session,int(time.time()))
+            return {"token":session,"role":actor["role"]}
+        return jsonify(resume(client.transaction()))
     @app.get("/api/support/history")
     def support_history():
         from firestore_support_history import history
@@ -101,7 +116,9 @@ def create_app(client):
     @app.post("/api/logout")
     def logout():
         auth.logout(client,token())
-        return "",204
+        response=app.make_response(("",204))
+        response.delete_cookie("iveplay_panel_session",path="/api/",secure=True,httponly=True,samesite="Strict")
+        return response
     @app.post("/api/session/change-password")
     def change_password():
         session=token()
