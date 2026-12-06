@@ -447,7 +447,7 @@ async function showLoginHistory(){
 $("revokeForm").parentElement.append(action("Histórico de acessos",showLoginHistory));
 function showChangePassword(){
  const g=generation,dialog=element("dialog"),frm=element("form"),fields={};
- frm.append(element("h2","Alterar senha"),element("p","A nova senha deve ter pelo menos 16 caracteres. Todos os acessos serão encerrados após a alteração."));
+ frm.append(element("h2","Alterar senha"),element("p","A nova senha deve ter pelo menos 8 caracteres para o fundador (16 para revendedores). Todos os acessos serão encerrados após a alteração."));
  for(const [key,label,autocomplete] of [["current_password","Senha atual","current-password"],["new_password","Nova senha","new-password"],["confirm_password","Confirme a nova senha","new-password"]]){
   const wrapper=element("label",label),input=element("input");
   input.type="password";input.required=true;input.autocomplete=autocomplete;input.maxLength=512;
