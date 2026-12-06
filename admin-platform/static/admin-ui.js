@@ -19,7 +19,8 @@ function openPanelView(view,scroll=true){
   const allowed=!section.dataset.roles||section.dataset.roles.split(" ").includes(role);
   section.style.display=allowed&&active.includes(section.id)?"":"none";
  }
- $("quickNav").style.display=view==="top"?"":"none";
+ $("dashboard").classList.remove("menu-open");
+ $("panelMenu").setAttribute("aria-expanded","false");
  const back=$("panelBack");back.hidden=view==="top";
  for(const a of $("dashboard").querySelectorAll("nav a")){
   if(a.getAttribute("href")==="#"+view)a.setAttribute("aria-current","page");
@@ -35,6 +36,7 @@ $("dashboard").addEventListener("click",e=>{
  e.preventDefault();openPanelView(view);
 });
 $("panelBack").addEventListener("click",()=>openPanelView("top"));
+$("panelMenu").addEventListener("click",()=>{const opened=$("dashboard").classList.toggle("menu-open");$("panelMenu").setAttribute("aria-expanded",String(opened));});
 
 const titles={super_admin:"CHEF FUNDADOR",chef_master:"CHEF ULTRA MASTER",ultra_master:"ULTRA MASTER",master_revenda:"MASTER REVENDA"};
 const money=n=>(n/100).toLocaleString("pt-BR",{style:"currency",currency:"BRL"});
