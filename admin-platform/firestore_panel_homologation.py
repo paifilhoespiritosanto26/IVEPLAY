@@ -31,6 +31,7 @@ PANEL_RULES = {
     "/api/founder/drive/start": {"POST"},
     "/api/founder/drive/complete": {"POST"},
     "/oauth/google/callback": {"GET"},
+    "/founder/drive/provision": {"GET"},
 }
 
 def create_panel_homologation_app(client):
