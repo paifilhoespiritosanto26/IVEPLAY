@@ -29,6 +29,30 @@ class ApiTests(unittest.TestCase):
         r=self.call("POST","/api/panels",token,{"username":name,"password":"test-password-123456","role":role,"days":365})
         self.assertEqual(r.status_code,201)
         return r.json["id"],self.login(name,"test-password-123456")
+    def test_private_direct_messages(self):
+        child,ct=self.panel(self.chef,"chat-child","chef_master")
+        grandchild,gt=self.panel(ct,"chat-grandchild","ultra_master")
+        sibling,st=self.panel(self.chef,"chat-sibling","master_revenda")
+        self.assertEqual({x["id"] for x in self.call("GET","/api/messages",ct).json["contacts"]},{self.root,grandchild})
+        path="/api/messages/"+child
+        self.assertEqual(self.call("POST",path,self.chef,{"text":"Olá, revendedor!"}).status_code,201)
+        incoming=self.call("GET","/api/messages/"+self.root,ct)
+        self.assertEqual(incoming.status_code,200)
+        self.assertEqual(incoming.json["messages"][0]["text"],"Olá, revendedor!")
+        self.assertFalse(incoming.json["messages"][0]["mine"])
+        self.assertTrue(self.call("GET",path,self.chef).json["messages"][0]["mine"])
+        self.assertEqual(self.call("POST","/api/messages/"+self.root,ct,{"text":"Recebido"}).status_code,201)
+        self.assertEqual(len(self.call("GET",path,self.chef).json["messages"]),2)
+        for token,peer in ((st,child),(gt,self.root),(self.chef,grandchild),(ct,child)):
+            self.assertEqual(self.call("GET","/api/messages/"+peer,token).status_code,403)
+            self.assertEqual(self.call("POST","/api/messages/"+peer,token,{"text":"denied"}).status_code,403)
+        self.assertEqual(self.call("GET",path).status_code,403)
+        self.assertEqual(self.call("POST",path,self.chef,{"text":" "}).status_code,400)
+        self.assertEqual(self.call("POST",path,self.chef,{"text":"x"*1001}).status_code,400)
+        self.db.collection("accounts").document(child).update({"status":"blocked"})
+        self.assertEqual(self.call("GET",path,self.chef).status_code,403)
+        self.assertEqual(self.call("GET","/api/messages/"+self.root,ct).status_code,403)
+
     def test_credit_distribution_across_four_levels(self):
         chef_id,ct=self.panel(self.chef,"credit-chef","chef_master")
         ultra_id,ut=self.panel(ct,"credit-ultra","ultra_master")
