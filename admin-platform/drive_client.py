@@ -41,7 +41,7 @@ class FounderDriveClient:
             raise RuntimeError("Ambiguous pilot folders")
         return result["files"]
 
-    def create_pilot_folder(self):
+    def create_pilot_folder(self, reserved_id=None):
         """Explicit operator action only; caller must serialize concurrent operations."""
         existing = self.list_pilot_folders()
         if len(existing) > 1:
@@ -50,5 +50,50 @@ class FounderDriveClient:
             return existing[0]
         payload = {"name": "CHEF NA TOCA", "mimeType": "application/vnd.google-apps.folder",
                    "appProperties": {"iveplayPurpose": "founderPilot"}}
+        if reserved_id:
+            payload["id"] = reserved_id
         return json.loads(self._request("/drive/v3/files?fields=id,name", "POST",
                                         json.dumps(payload).encode("utf-8")))
+
+    def reserve_folder_id(self):
+        result = json.loads(self._request("/drive/v3/files/generateIds?count=1&space=drive&type=files"))
+        ids = result.get("ids", [])
+        if len(ids) != 1 or not isinstance(ids[0], str) or not ids[0]:
+            raise RuntimeError("Drive ID unavailable")
+        return ids[0]
+
+    def ensure_pilot_folder(self, db):
+        """Persist a pre-generated ID before creation so retries cannot create duplicates."""
+        from google.cloud import firestore
+        doc = db.collection("private_integrations").document("founder_drive_pilot")
+        existing = self.list_pilot_folders()
+        if len(existing) > 1:
+            raise RuntimeError("Ambiguous pilot folders")
+        candidate = existing[0]["id"] if existing else self.reserve_folder_id()
+
+        @firestore.transactional
+        def reserve(tx):
+            snapshot = doc.get(transaction=tx)
+            current = snapshot.to_dict() or {}
+            if current.get("folder_id"):
+                return current["folder_id"]
+            tx.set(doc, {"folder_id": candidate})
+            return candidate
+
+        folder_id = reserve(db.transaction())
+        if existing and existing[0]["id"] != folder_id:
+            raise RuntimeError("Pilot folder mismatch")
+        if existing:
+            return existing[0]
+        try:
+            self.create_pilot_folder(folder_id)
+        except RuntimeError:
+            # A concurrent request may have created the reserved ID.
+            pass
+        query = urlencode({"fields": "id,name,mimeType,trashed,appProperties"})
+        result = json.loads(self._request("/drive/v3/files/" + quote(folder_id, safe="") + "?" + query))
+        if (result.get("id") != folder_id or result.get("trashed") is not False
+                or result.get("mimeType") != "application/vnd.google-apps.folder"
+                or result.get("appProperties", {}).get("iveplayPurpose") != "founderPilot"):
+            raise RuntimeError("Pilot folder verification failed")
+        return result
