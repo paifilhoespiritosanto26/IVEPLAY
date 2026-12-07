@@ -18,6 +18,7 @@ PANEL_RULES = {
     "/api/session/resume": {"POST"},
     "/api/me": {"GET"},
     "/api/panels": {"GET", "POST"},
+    "/api/panel-invites": {"POST"},
     "/api/panels/<ident>": {"PATCH"},
     "/api/clients": {"GET"},
     "/api/clients/<client_id>/contact": {"GET", "PUT"},
