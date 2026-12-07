@@ -18,7 +18,7 @@ document.addEventListener("DOMContentLoaded",()=>{
  if(!button||!status)return;
  const alreadyInstalled=()=>navigator.userAgent.includes("IVEPLAYFounderNative/")||matchMedia("(display-mode: standalone)").matches||navigator.standalone===true;
  button.hidden=false;
- button.textContent="↓ Instalar painel";
+ button.textContent="↓ Baixar aplicativo";
  if(alreadyInstalled())status.textContent="Painel aberto em modo aplicativo.";
 
  button.addEventListener("click",async()=>{
