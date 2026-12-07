@@ -148,3 +148,38 @@ button.wallet-row{width:100%;margin:0;color:var(--accent);font-size:16px}button.
 #helpWindow #helpEmojiPicker[hidden]{display:none}
 #helpWindow #helpEmojiPicker button{margin:0;padding:5px;min-height:34px;background:transparent;color:#222;border:0;box-shadow:none;font-size:21px}
 @media(max-width:360px){#helpWindow .helpComposer{gap:2px}#helpWindow .helpComposer #helpEmoji,#helpWindow .helpComposer #helpAttachment{width:26px}#helpWindow .helpComposer .helpSend{width:42px;height:42px;min-height:42px}}
+
+
+/* Expanded Foguetinho chat: compact top shortcuts, full conversation, multiline composer. */
+#helpWindow:not([hidden]){
+ inset:0; width:100%; height:100dvh; max-height:100dvh; max-width:none;
+ margin:0; border-radius:0; z-index:120; box-sizing:border-box;
+ padding-top:env(safe-area-inset-top); padding-bottom:env(safe-area-inset-bottom);
+}
+body:has(#helpWindow:not([hidden])){overflow:hidden}
+#helpWindow .helpHeader{padding:8px 12px;gap:8px}
+#helpWindow .helpHeader h2{font-size:16px}
+#helpWindow .helpHeader p{margin:2px 0}
+#helpWindow .helpAvatar{width:36px;height:36px}
+#helpWindow .helpAvatar svg{width:36px;height:36px}
+#helpWindow .helpTopics{display:flex;flex-wrap:nowrap;overflow-x:auto;overscroll-behavior-x:contain;
+ flex:none;gap:5px;padding:7px 9px;background:#171713;scrollbar-width:thin}
+#helpWindow .helpTopics button{flex:none;width:auto;min-height:30px;padding:4px 8px;
+ font-size:11px;gap:4px;white-space:nowrap;border-radius:20px}
+#helpWindow .helpTopics .wallet-icon{width:15px;height:15px}
+#helpWindow .helpChatSurface{flex:1 1 0;min-height:0;padding:10px 12px}
+#helpWindow #helpHistoryStatus{padding:3px 10px}
+#helpWindow #helpClear{min-height:26px;padding:3px 8px;margin:2px 10px}
+#helpWindow #helpForm{padding:8px 10px}
+#helpWindow .helpComposer{align-items:flex-end;gap:8px}
+#helpWindow .helpComposer #helpEmoji,#helpWindow .helpComposer #helpAttachment{display:none}
+#helpWindow .helpComposer #helpQuestion{
+ flex:1 1 0;min-width:0;width:100%;box-sizing:border-box;margin:0;
+ min-height:96px;max-height:min(180px,28dvh);resize:none;overflow-y:auto;
+ background:#fff;color:#222;border:1px solid #d6d6d6;border-radius:20px;
+ padding:12px 14px;font:inherit;font-size:16px;line-height:1.4;box-shadow:none;
+}
+#helpWindow .helpComposer #helpQuestion::placeholder{color:#737373}
+#helpWindow .helpComposer .helpSend{width:48px;height:48px;min-height:48px}
+@media(max-height:480px){#helpWindow .helpComposer #helpQuestion{min-height:64px;max-height:25dvh}
+#helpWindow .helpHeader p{display:none}#helpWindow .helpHeader{padding:4px 10px}}
