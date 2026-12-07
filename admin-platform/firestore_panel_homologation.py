@@ -45,6 +45,7 @@ PANEL_RULES = {
     "/api/notifications/preferences": {"GET", "PUT"},
     "/api/notifications/inbox": {"GET"},
     "/api/notifications/device": {"PUT", "DELETE"},
+    "/api/notifications/web-config": {"GET"},
     "/api/notifications/read": {"POST"},
     "/api/founder/foguetinho/chat": {"POST"},
     "/api/messages": {"GET"},
@@ -112,6 +113,38 @@ def create_panel_homologation_app(client):
     if os.environ.get("IVEPLAY_NOTIFICATION_DEVICE_REGISTRY") == "yes":
         from notification_devices import register_device_routes
         register_device_routes(app, client)
+
+    @app.get("/api/notifications/web-config")
+    def notification_web_config():
+        import json
+        import re
+        import time
+        from google.cloud import firestore
+        import firestore_auth as auth
+        header = request.headers.get("Authorization", "")
+        if not header.startswith("Bearer ") or len(header) > 300:
+            raise auth.AuthError("Invalid session")
+        @firestore.transactional
+        def verify(tx):
+            auth.session_actor(client, tx, header[7:], int(time.time()))
+        verify(client.transaction())
+        config = {}
+        vapid = os.environ.get("IVEPLAY_FCM_VAPID_PUBLIC_KEY", "")
+        try:
+            raw = json.loads(os.environ.get("IVEPLAY_FCM_WEB_CONFIG", "{}"))
+            keys = ("apiKey", "appId", "projectId", "messagingSenderId")
+            if isinstance(raw, dict):
+                config = {k: raw.get(k) for k in keys}
+        except (ValueError, TypeError):
+            pass
+        ready = (os.environ.get("IVEPLAY_NOTIFICATION_DEVICE_REGISTRY") == "yes"
+                 and config.get("projectId") == "iveplay"
+                 and all(isinstance(v, str) and 1 <= len(v) <= 256 for v in config.values())
+                 and len(config) == 4
+                 and re.fullmatch(r"[A-Za-z0-9_-]{87}", vapid) is not None)
+        response = jsonify(ready=bool(ready), **({"config": config, "vapidKey": vapid} if ready else {}))
+        response.headers["Cache-Control"] = "no-store"
+        return response
 
     @app.get("/api/notifications/inbox")
     def notification_inbox():
