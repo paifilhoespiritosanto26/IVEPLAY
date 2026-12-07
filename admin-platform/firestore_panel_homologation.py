@@ -47,6 +47,7 @@ PANEL_RULES = {
     "/api/notifications/inbox": {"GET"},
     "/api/notifications/device": {"PUT", "DELETE"},
     "/api/notifications/web-config": {"GET"},
+    "/api/founder/notifications/test": {"POST"},
     "/api/notifications/read": {"POST"},
     "/api/founder/foguetinho/chat": {"POST"},
     "/api/messages": {"GET"},
@@ -114,6 +115,39 @@ def create_panel_homologation_app(client):
     if os.environ.get("IVEPLAY_NOTIFICATION_DEVICE_REGISTRY") == "yes":
         from notification_devices import register_device_routes
         register_device_routes(app, client)
+
+    @app.post("/api/founder/notifications/test")
+    def notification_remote_test():
+        import time
+        from google.cloud import firestore
+        import firestore_auth as auth
+        from drive_founder_access import require_drive_founder
+        from notification_fcm import send_notice
+        header = request.headers.get("Authorization", "")
+        if not header.startswith("Bearer ") or len(header) > 300:
+            raise auth.AuthError("Invalid session")
+        if request.content_length is None or request.content_length > 1024 or request.get_json(silent=True) != {"confirm": "FCM_TEST"}:
+            return jsonify(error="Explicit confirmation required"), 400
+        now = int(time.time())
+        @firestore.transactional
+        def reserve(tx):
+            ident = require_drive_founder(client, tx, header[7:], now)
+            doc = client.collection("private_integrations").document("founder_fcm_test_limit")
+            row = doc.get(transaction=tx).to_dict() or {}
+            if now - row.get("last", 0) < 60:
+                return None
+            tx.set(doc, {"last": now})
+            return ident
+        ident = reserve(client.transaction())
+        if ident is None:
+            return jsonify(error="Rate limit reached"), 429
+        try:
+            result = send_notice(client, ident, "sales")
+        except (RuntimeError, ValueError, OSError):
+            return jsonify(error="FCM unavailable"), 502
+        response = jsonify(ok=True, **result)
+        response.headers["Cache-Control"] = "no-store"
+        return response
 
     @app.get("/api/notifications/web-config")
     def notification_web_config():
