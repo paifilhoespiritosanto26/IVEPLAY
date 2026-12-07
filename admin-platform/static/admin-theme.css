@@ -220,3 +220,15 @@ dialog.panel-customer-detail h2{color:var(--accent)}
 dialog.panel-customer-detail small{display:block;color:#c9c9c9;margin-top:12px}
 dialog.panel-customer-detail p{margin:4px 0 10px;overflow-wrap:anywhere}
 dialog.panel-customer-detail button,dialog.panel-customer-detail a{display:block;width:100%;box-sizing:border-box;margin:8px 0}
+
+/* Shared compact customer tiles: fixed small columns, no stretching for sparse lists. */
+#clients,#panelCustomers .panel-customer-grid{grid-template-columns:repeat(auto-fill,minmax(min(100%,108px),1fr));gap:7px;align-items:start}
+#clients .client-card,#panelCustomers .panel-customer-grid>.entry{margin:0;padding:0;min-width:0;border:0;border-radius:10px;background:transparent}
+#clients .customer-tile,#panelCustomers .panel-customer-grid>.entry .customer-tile{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:5px;width:100%;min-width:0;min-height:116px;box-sizing:border-box;margin:0;padding:8px 5px;border:1px solid var(--accent);border-radius:10px;background:linear-gradient(145deg,#202024,#101010);color:#fff;text-align:center;white-space:normal}
+#clients .customer-tile strong,#panelCustomers .customer-tile strong{font-size:12px;line-height:1.25;color:var(--accent);overflow-wrap:anywhere;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+#clients .customer-tile .customer-tile-icon,#panelCustomers .customer-tile .customer-tile-icon{font-size:23px;color:var(--accent);line-height:1}
+#clients .customer-tile .customer-tile-status,#panelCustomers .customer-tile .customer-tile-status{font-size:10px;line-height:1.2;overflow-wrap:anywhere}
+#clients .customer-tile small,#panelCustomers .customer-tile small{font-size:10px;color:var(--accent)}
+#clients .customer-tile:focus-visible,#panelCustomers .customer-tile:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+#panelCustomers .panel-customer-grid>p{grid-column:1/-1}
+#clients .client-card[hidden],#panelCustomers .panel-customer-grid>.entry[hidden]{display:none}
