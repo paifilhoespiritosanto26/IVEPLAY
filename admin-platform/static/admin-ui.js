@@ -264,7 +264,24 @@ async function showStoreQr(){
  d.addEventListener("close",()=>{URL.revokeObjectURL(objectUrl);d.remove();},{once:true});
  document.body.append(d);d.showModal();
 }
+function setupAsaasTest(){
+ const old=document.getElementById("asaasSandboxTest");if(old)old.remove();
+ if(role!=="super_admin")return;
+ const f=$("pixForm");if(!f)return;
+ const box=element("div");box.id="asaasSandboxTest";
+ const status=element("p","Nenhuma cobrança real será criada.");status.setAttribute("role","status");
+ const g=generation;
+ const button=action("Testar conexão Asaas Sandbox",async()=>{
+  if(g!==generation||!confirm("Consultar conexão Asaas Sandbox sem movimentar dinheiro?"))return;
+  button.disabled=true;status.textContent="Consultando Asaas...";
+  try{const out=await api("/api/founder/asaas/test","POST",{confirm:"ASAAS_SANDBOX_TEST"});if(g!==generation)return;if(out.ok!==true||out.environment!=="sandbox")throw Error("Conexão não confirmada.");status.textContent="Asaas Sandbox conectado com sucesso.";}
+  catch(e){if(g===generation)status.textContent="Teste não confirmado: "+e.message;}
+  finally{button.disabled=false;}
+ });
+ box.append(element("h3","Integração Asaas — testes"),button,status);f.after(box);
+}
 async function loadPixSettings(){
+ setupAsaasTest();
  const g=generation;
  const f=$("pixForm");
  if(!f)return;
