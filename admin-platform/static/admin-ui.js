@@ -57,7 +57,16 @@ function form(id,fn){$(id).addEventListener("submit",e=>{e.preventDefault();cons
 function rows(id,items,render){const box=$(id);box.replaceChildren();if(!items.length)box.append(element("p","Nenhum registro disponível."));for(const item of items){const row=element("div",undefined,"entry");render(row,item);box.append(row);}}
 let panelCustomerRows=[];
 function panelCustomerStatus(p){
- return p.status==="blocked"?"Bloqueado":p.status==="pending_email"?"E-mail pendente":p.status==="active"?(p.expires_at&&p.expires_at<=Date.now()/1000?"Vencido":"Ativo"):"Situação indisponível";
+ if(p.status==="blocked")return "Bloqueado";
+ if(p.status==="pending_email")return "E-mail pendente";
+ if(p.status!=="active")return "Situação indisponível";
+ const remaining=p.expires_at?Number(p.expires_at)-Date.now()/1000:null;
+ if(remaining!==null&&remaining<=0)return "Vencido";
+ if(p.mode==="monthly"&&remaining!==null){
+  if(remaining<=86400)return "Renovação: vence em até 24 horas";
+  if(remaining<=7*86400)return "Renovação: vence em até 7 dias";
+ }
+ return "Ativo";
 }
 let panelCustomerActorId="";
 function resetPanelCustomerPassword(p){
