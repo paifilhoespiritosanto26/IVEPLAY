@@ -8,7 +8,8 @@ self.addEventListener("fetch",event=>{if(event.request.method==="GET"&&event.req
 self.addEventListener("push",event=>{
  if(!event.data)return;
  let payload;try{payload=event.data.json();}catch{return;}
- if(!payload||payload.kind!=="iveplay_inbox_v1")return;
+ const kind=payload?.data?.kind??payload?.kind;
+ if(kind!=="iveplay_inbox_v1")return;
  event.waitUntil(self.registration.showNotification("IVEPLAY — Nova notificação",{
   body:"Abra seu painel para consultar os avisos da sua conta.",
   icon:"/static/icons/super_admin-192.png",tag:"iveplay-inbox",renotify:false,
