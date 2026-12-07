@@ -124,7 +124,29 @@ def logout(client,token):
         raise AuthError("Invalid session")
     ref(client,"sessions",digest(token)).delete()
 
-def create_panel(client, token, username, password, role, days, mode="monthly"):
+def create_panel(client, token, username, password, role, days, mode="monthly", *, full_name=None, email=None, whatsapp=None):
+    # Optional contact metadata; this is not proof of email ownership.
+    contact={}
+    for field,value,limit in (("full_name",full_name,120),("email",email,254),("whatsapp",whatsapp,32)):
+        if value is None:
+            continue
+        if not isinstance(value,str) or len(value)>limit or any(ord(c)<32 for c in value):
+            raise AuthError("Invalid contact details")
+        value=value.strip()
+        if not value:
+            continue
+        if field=="email" and not re.fullmatch(r"[^\s@]+@[^\s@]+\.[^\s@]+",value):
+            raise AuthError("Invalid contact email")
+        if field=="whatsapp":
+            if not re.fullmatch(r"[+0-9 ()-]+",value):
+                raise AuthError("Invalid contact phone")
+            value=re.sub(r"\D","",value)
+            if not 10<=len(value)<=15:
+                raise AuthError("Invalid contact phone")
+        contact[field]=value
+    # Store contact email separately from verified identity email.
+    if "email" in contact:
+        contact["contact_email"]=contact.pop("email")
     key=username_key(username)
     require_password(password,6)
     if role not in ("chef_master","ultra_master","master_revenda") or mode not in ("monthly","credits") or (mode=="monthly" and (type(days) is not int or not 1<=days<=3650)) or (mode=="credits" and days is not None):
@@ -148,7 +170,7 @@ def create_panel(client, token, username, password, role, days, mode="monthly"):
         if index.get(transaction=tx).exists:
             raise AuthError("Username unavailable")
         tx.create(index,{"account_id":ident})
-        tx.create(ref(client,"accounts",ident),{"id":ident,"parent_id":actor_id,"username":username,"password_hash":password_hash,"role":role,"mode":mode,"status":"active","expires_at":effective_expiry,"created_at":t})
+        tx.create(ref(client,"accounts",ident),{"id":ident,"parent_id":actor_id,"username":username,"password_hash":password_hash,"role":role,"mode":mode,"status":"active","expires_at":effective_expiry,"created_at":t,**contact})
         tx.create(ref(client,"credit_wallets",ident),{"account_id":ident,"balance":0,"unlimited_until":effective_expiry if mode=="monthly" else None})
         tx.create(ref(client,"audit_events",uuid.uuid4().hex),{"actor_id":actor_id,"action":"panel.create","target_id":ident,"created_at":t})
         return {"id":ident,"expires_at":effective_expiry,"mode":mode}
