@@ -44,7 +44,7 @@ const date=n=>n?new Date(n*1000).toLocaleDateString("pt-BR"):"—";
 const requestId=()=>crypto.randomUUID();
 async function api(path,method="GET",data){
  const res=await fetch(path,{method,cache:"no-store",headers:{...(token?{Authorization:"Bearer "+token}:{}),...(data?{"Content-Type":"application/json"}:{})},...(data?{body:JSON.stringify(data)}:{})});
- if(!res.ok){if(res.status===401&&token) reset();const error=Error("Operação não concluída (HTTP "+res.status+").");if(res.status===429&&path==="/api/founder/foguetinho/chat"){const info=await res.json().catch(()=>null);if(["interval","personal_daily","platform_daily"].includes(info?.reason))error.quotaReason=info.reason;}throw error;}
+ if(!res.ok){if(res.status===401&&token) reset();const error=Error("Operação não concluída (HTTP "+res.status+").");if(res.status===429&&path==="/api/founder/foguetinho/chat"){const info=await res.json().catch(()=>null);if(["interval","personal_daily","platform_daily"].includes(info?.reason))error.quotaReason=info.reason;}if(method==="POST"&&path==="/api/panels"&&res.status===403){const info=await res.json().catch(()=>null);if(typeof info?.reason==="string")error.creationReason=info.reason;}error.httpStatus=res.status;throw error;}
  return res.status===204?null:res.json();
 }
 function previewTheme(){const hint=new URLSearchParams(location.search).get("panel");document.body.classList.toggle("master",hint==="master_revenda");document.body.classList.toggle("ultra",hint==="ultra_master");const logo=$("panelLogo");const file=({chef_master:"super-admin.png",ultra_master:"ultra-master.png",master_revenda:"master-revenda.png"})[hint]||"chef-fundador.png";logo.onload=()=>{if(!role)logo.hidden=false;};logo.onerror=()=>{logo.hidden=true;};logo.hidden=true;logo.src="/static/logos/"+file;}
@@ -53,6 +53,49 @@ function reset(){closePanelHelp();window.clearPanelMessages?.();$("clients").rep
 function element(tag,text,cls){const el=document.createElement(tag);if(text!==undefined)el.textContent=text;if(cls)el.className=cls;return el;}
 function action(label,fn){const b=element("button",label);b.type="button";b.addEventListener("click",()=>run(fn));return b;}
 async function run(fn){if(busy)return;busy=true;$("notice").textContent="";try{await fn();}catch(e){$("notice").textContent=e.message;}finally{busy=false;}}
+const creationWarnings={
+ username_format:["username","Use letras sem acentos, números, ponto, hífen, @ ou underline, sem espaços."],
+ password_format:["password","A senha precisa ter de 6 a 512 caracteres."],
+ username_unavailable:["username","Este usuário não está disponível. Escolha outro."],
+ insufficient_credits:["initial_credits","Saldo insuficiente de créditos. Informe uma quantidade menor."],
+ credits_format:["initial_credits","Informe um número inteiro de 0 a 1.000.000."],
+ email_format:["email","Informe um e-mail válido."],
+ phone_format:["whatsapp","Informe um WhatsApp válido com DDD (10 a 15 dígitos)."],
+ contact_format:["full_name","Confira os dados de contato e seus limites de tamanho."],
+ panel_format:["role","Confira a categoria, modalidade e validade."],
+ plan_period:["days","A validade solicitada supera o período permitido pelo seu plano."]
+};
+function fieldWarning(field,message){
+ const id=field.form.id+"-"+field.name+"-warning";
+ let note=$(id);
+ if(!note){note=element("small");note.id=id;note.className="field-warning";note.setAttribute("aria-live","polite");field.after(note);}
+ note.textContent=message;note.hidden=!message;
+ field.setAttribute("aria-invalid",message?"true":"false");
+ const descriptions=(field.getAttribute("aria-describedby")||"").split(/\s+/).filter(Boolean).filter(x=>x!==id);
+ if(message)descriptions.push(id);
+ if(descriptions.length)field.setAttribute("aria-describedby",descriptions.join(" "));else field.removeAttribute("aria-describedby");
+ field.setCustomValidity(message);
+}
+function checkAccountField(field){
+ if(field.disabled){fieldWarning(field,"");return true;}
+ const value=field.value,create=field.form.id==="panelForm";let warning="";
+ if(field.required&&!value.trim())warning="Preencha este campo obrigatório.";
+ else if(field.name==="username"&&value&&!/^[A-Za-z0-9_.@-]{1,80}$/.test(value.trim()))warning=creationWarnings.username_format[1];
+ else if(create&&field.name==="password"&&(value.length<6||value.length>512))warning=creationWarnings.password_format[1];
+ else if(field.name==="email"&&value.trim()&&(field.validity.typeMismatch||!/^\S+@[^\s@]+\.[^\s@]+$/.test(value.trim())))warning=creationWarnings.email_format[1];
+ else if(field.name==="whatsapp"&&value.trim()&&(!/^[+0-9 ()-]+$/.test(value.trim())||!/^\d{10,15}$/.test(value.replace(/\D/g,""))))warning=creationWarnings.phone_format[1];
+ else if(field.name==="initial_credits"&&(field.validity.badInput||!Number.isInteger(Number(value))||Number(value)<0||Number(value)>1000000))warning=creationWarnings.credits_format[1];
+ fieldWarning(field,warning);return !warning;
+}
+for(const id of ["loginForm","panelForm"]){
+ const f=$(id);
+ for(const field of f.querySelectorAll("input:not([type=checkbox]),select")){
+  field.addEventListener("input",()=>checkAccountField(field));
+  field.addEventListener("blur",()=>checkAccountField(field));
+  field.addEventListener("invalid",()=>checkAccountField(field));
+ }
+ f.addEventListener("reset",()=>{for(const field of f.querySelectorAll("input:not([type=checkbox]),select"))fieldWarning(field,"");});
+}
 function form(id,fn){$(id).addEventListener("submit",e=>{e.preventDefault();const f=e.currentTarget;run(()=>fn(Object.fromEntries(new FormData(f)),f));});}
 function rows(id,items,render){const box=$(id);box.replaceChildren();if(!items.length)box.append(element("p","Nenhum registro disponível."));for(const item of items){const row=element("div",undefined,"entry");render(row,item);box.append(row);}}
 let panelCustomerRows=[];
@@ -701,7 +744,11 @@ form("revokeForm",async(d,f)=>{
  try{await api("/api/session/revoke-all","POST",{password:d.password});reset();$("notice").textContent="Sessões encerradas. Entre novamente.";}finally{f.reset();}
 });
 async function enterPanel(out){token=out.token;role=out.role;generation++;closePanelHelp();window.clearPanelMessages?.();const logo={super_admin:"chef-fundador.png",chef_master:"super-admin.png",ultra_master:"ultra-master.png",master_revenda:"master-revenda.png"}[role];if(logo){const img=$("panelLogo");img.onerror=()=>{img.hidden=true;};img.onload=()=>{if(role===out.role)img.hidden=false;};img.alt=titles[role]||"Painel administrativo";img.hidden=true;img.src="/static/logos/"+logo;}$("loginForm").reset();$("roleTitle").textContent=titles[role]||"ADMIN";document.body.classList.toggle("master",role==="master_revenda");document.body.classList.toggle("ultra",role==="ultra_master");$("roleSubtitle").textContent=role==="super_admin"?"Controle geral da plataforma":role==="chef_master"?"Administração da própria rede":role==="ultra_master"?"Painel de revenda":"Painel do revendedor";for(const a of document.querySelectorAll("[data-roles]"))a.hidden=!a.dataset.roles.split(" ").includes(role);const roleSelect=$("panelForm").elements.role;roleSelect.replaceChildren();for(const key of (panelSaleRoles[role]||[])){const opt=element("option",titles[key]);opt.value=key;roleSelect.append(opt);}$("appForm").hidden=role!=="super_admin";$("login").hidden=true;$("dashboard").hidden=false;openPanelView("top");await refresh();}
-form("loginForm",async(d,f)=>{const out=await api("/api/login","POST",{...d,username:d.username.trim(),remember:$("rememberLogin").checked});await enterPanel(out);});
+form("loginForm",async(d,f)=>{
+ if(!checkAccountField(f.elements.username)||!checkAccountField(f.elements.password)){f.reportValidity();return;}
+ try{const out=await api("/api/login","POST",{...d,username:d.username.trim(),remember:$("rememberLogin").checked});await enterPanel(out);}
+ catch(e){$("notice").textContent=e.httpStatus===429?"Muitas tentativas. Tente novamente mais tarde.":e.httpStatus===403?"Não foi possível entrar. Confira usuário e senha ou consulte seu responsável.":"Não foi possível conectar. Tente novamente.";}
+});
 if($("pixForm"))form("pixForm",async(d,f)=>{
  await api("/api/storefront/pix-settings","PUT",{key_type:d.key_type,key:d.key.trim(),holder:d.holder.trim(),city:d.city.trim()});
  f.elements.key.value="";
@@ -722,6 +769,7 @@ $("directPanelMode").addEventListener("change",syncDirectPanelMode);
 syncDirectPanelMode();
 form("panelForm",async(d,f)=>{
  const status=$("directPanelStatus"),g=generation;
+ const valid=[...f.querySelectorAll("input:not([type=checkbox]),select")].map(checkAccountField).every(Boolean);if(!valid){status.textContent="Corrija os campos indicados.";f.reportValidity();return;}
  if(!/^[A-Za-z0-9_.@-]{1,80}$/.test(d.username.trim())){status.textContent="Usuário de login inválido. Use letras sem acentos, números, ponto, hífen ou underline, sem espaços. Informe o nome completo no campo Nome.";return;}
  status.textContent="Criando painel...";
  try{
@@ -732,7 +780,7 @@ form("panelForm",async(d,f)=>{
   status.textContent="Painel criado com sucesso.";
   try{await refresh();}catch(_){if(g===generation)status.textContent="Painel criado. Atualize a lista de revendedores.";}
  }catch(e){
-  if(g===generation)status.textContent="Não foi possível criar o painel: "+e.message;
+  if(g===generation){const warning=creationWarnings[e.creationReason];if(warning){const field=f.elements[warning[0]];if(field&&!field.disabled){fieldWarning(field,warning[1]);field.focus();}status.textContent=warning[1];}else status.textContent=e.httpStatus===403?"Cadastro não autorizado. Confira sua sessão e permissões.":"Não foi possível criar o painel. Tente novamente.";}
  }
 });
 form("creditForm",async(d,f)=>{if(!confirm("Confirmar transferência?"))return;await api("/api/credits/transfer","POST",{...d,quantity:Number(d.quantity),request_id:requestId()});f.reset();await refresh();});
