@@ -44,7 +44,7 @@ const date=n=>n?new Date(n*1000).toLocaleDateString("pt-BR"):"—";
 const requestId=()=>crypto.randomUUID();
 async function api(path,method="GET",data){
  const res=await fetch(path,{method,cache:"no-store",headers:{...(token?{Authorization:"Bearer "+token}:{}),...(data?{"Content-Type":"application/json"}:{})},...(data?{body:JSON.stringify(data)}:{})});
- if(!res.ok){if(res.status===401&&token) reset();throw Error("Operação não concluída (HTTP "+res.status+").");}
+ if(!res.ok){if(res.status===401&&token) reset();const error=Error("Operação não concluída (HTTP "+res.status+").");if(res.status===429&&path==="/api/founder/foguetinho/chat"){const info=await res.json().catch(()=>null);if(["interval","personal_daily","platform_daily"].includes(info?.reason))error.quotaReason=info.reason;}throw error;}
  return res.status===204?null:res.json();
 }
 function previewTheme(){const hint=new URLSearchParams(location.search).get("panel");document.body.classList.toggle("master",hint==="master_revenda");document.body.classList.toggle("ultra",hint==="ultra_master");const logo=$("panelLogo");const file=({chef_master:"super-admin.png",ultra_master:"ultra-master.png",master_revenda:"master-revenda.png"})[hint]||"chef-fundador.png";logo.onload=()=>{if(!role)logo.hidden=false;};logo.onerror=()=>{logo.hidden=true;};logo.hidden=true;logo.src="/static/logos/"+file;}
@@ -971,7 +971,7 @@ async function sendHelpQuestion(question,guide){
  }catch(e){
   if(valid()){
    pending.remove();
-   appendHelpMessage(String(e.message).includes("429")?"Limite de teste atingido ou intervalo muito curto. Aguarde alguns segundos ou tente no próximo dia UTC.":"Não consegui conectar ao Gemini agora. Verifique a integração e tente novamente.","helpAssistant");
+   const notices={interval:"Envie a próxima pergunta após 5 segundos.",personal_daily:"Você atingiu sua cota diária de perguntas à IA. Os atalhos de orientação continuam disponíveis.",platform_daily:"A cota compartilhada da IA foi atingida hoje. Os atalhos de orientação continuam disponíveis."};appendHelpMessage(notices[e.quotaReason]||(String(e.message).includes("429")?"Limite de teste atingido. Os atalhos de orientação continuam disponíveis.":"Não consegui conectar ao Gemini agora. Verifique a integração e tente novamente."),"helpAssistant");
   }
  }finally{
   if(epoch===helpChatEpoch){foguetinhoChatBusy=false;button.disabled=false;}
