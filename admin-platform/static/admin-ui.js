@@ -367,7 +367,19 @@ function setupAsaasTest(){
   }catch(e){if(g===generation)reconcileStatus.textContent="Verificação indisponível: "+e.message;}
   finally{if(g===generation)reconcileButton.disabled=false;}
  });
- box.append(element("h3","Integração Asaas — testes"),button,status,webhookButton,webhookStatus,events,backoffButton,backoffStatus,reconcileButton,reconcileStatus);f.after(box);
+ const chargeStatus=element("p","Somente Sandbox: boleto simulado de R$ 5,00, sem pagamento real.");chargeStatus.setAttribute("role","status");
+ const chargeButton=action("Gerar cobrança de teste",async()=>{
+  if(g!==generation||chargeButton.disabled||!confirm("Criar boleto Sandbox de R$ 5,00? Não pague com dinheiro real."))return;
+  chargeButton.disabled=true;chargeStatus.textContent="Solicitando cobrança Sandbox...";
+  try{
+   const requestId=Array.from(crypto.getRandomValues(new Uint8Array(16)),v=>v.toString(16).padStart(2,"0")).join("");
+   const out=await api("/api/founder/asaas/test-charge","POST",{confirm:"CREATE_SANDBOX_BOLETO",request_id:requestId});
+   if(g!==generation)return;
+   if(out.ok!==true||out.environment!=="sandbox"||out.amount_cents!==500||typeof out.payment_id!=="string"||!/^pay_[A-Za-z0-9_-]{1,100}$/.test(out.payment_id))throw Error("Resposta inválida.");
+   chargeStatus.textContent="Cobrança Sandbox vinculada: "+out.payment_id+" • R$ 5,00. Confirme a simulação no Asaas Sandbox.";
+  }catch(e){if(g===generation)chargeStatus.textContent="Criação não confirmada. Confira o Asaas Sandbox antes de repetir. "+e.message;}
+ });
+ box.append(element("h3","Integração Asaas — testes"),button,status,webhookButton,webhookStatus,events,backoffButton,backoffStatus,chargeButton,chargeStatus,reconcileButton,reconcileStatus);f.after(box);
 }
 async function loadPixSettings(){
  setupAsaasTest();
