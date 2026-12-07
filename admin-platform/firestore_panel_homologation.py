@@ -135,13 +135,25 @@ def create_panel_homologation_app(client):
         import time
         from google.cloud import firestore
         import firestore_auth as auth
-        from drive_founder_access import require_drive_founder, authorize_drive_session
+        from firestore_permissions import ROLES, FOUNDER
+        from drive_founder_access import require_drive_founder
         from foguetinho_gemini import chat
         header = request.headers.get("Authorization", "")
         if not header.startswith("Bearer ") or len(header) > 300:
             raise auth.AuthError("Invalid session")
         token = header[7:]
-        authorize_drive_session(client, token)
+        def verified_actor(tx, now):
+            ident, actor = auth.session_actor(client, tx, token, now)
+            role = actor.get("role")
+            if role not in ROLES:
+                raise auth.AuthError("Forbidden")
+            if role == FOUNDER:
+                require_drive_founder(client, tx, token, now)
+            return ident, role
+        @firestore.transactional
+        def verify(tx):
+            return verified_actor(tx, int(time.time()))
+        verify(client.transaction())
         if request.content_length is None or request.content_length > 40000:
             return jsonify(error="Invalid conversation size"), 400
         data = request.get_json(silent=True)
@@ -160,7 +172,7 @@ def create_panel_homologation_app(client):
         now = int(time.time())
         @firestore.transactional
         def reserve(tx):
-            require_drive_founder(client, tx, token, now)
+            ident, role = verified_actor(tx, now)
             doc = client.collection("private_integrations").document("founder_gemini_chat_limit")
             row = doc.get(transaction=tx).to_dict() or {}
             count = row.get("count", 0) if row.get("day") == now // 86400 else 0
@@ -169,16 +181,26 @@ def create_panel_homologation_app(client):
                 return False
             if type(last) is not int or now - last < 5:
                 return False
+            personal = client.collection("private_integrations").document("gemini_quota_" + ident)
+            usage = personal.get(transaction=tx).to_dict() or {}
+            used = usage.get("count", 0) if usage.get("day") == now // 86400 else 0
+            if type(used) is not int or used < 0 or used >= (20 if role == FOUNDER else 3):
+                return False
+            if role != FOUNDER and count >= 15:
+                return False
             tx.set(doc, {"day": now // 86400, "count": count + 1, "last": now})
-            return True
-        if not reserve(client.transaction()):
+            tx.set(personal, {"day": now // 86400, "count": used + 1})
+            return ident, role
+        reserved = reserve(client.transaction())
+        if not reserved:
             return jsonify(error="Conversation limit reached"), 429
         try:
-            result = chat(messages)
+            result = chat(messages, role=reserved[1])
         except (RuntimeError, ValueError, KeyError, TypeError, AttributeError):
             app.logger.warning("foguetinho_gemini_chat_failed")
             return jsonify(error="Gemini chat unavailable"), 502
-        authorize_drive_session(client, token)
+        if verify(client.transaction()) != reserved:
+            raise auth.AuthError("Session changed")
         return jsonify(ok=True, **result)
 
     @app.before_request
