@@ -185,7 +185,7 @@ def create_app(client):
     @app.post("/api/panels")
     def panel():
         d=body()
-        return jsonify(auth.create_panel(client,token(),d.get("username"),d.get("password"),d.get("role"),d.get("days"),d.get("mode","monthly"))),201
+        return jsonify(auth.create_panel(client,token(),d.get("username"),d.get("password"),d.get("role"),d.get("days"),d.get("mode","monthly"),full_name=d.get("full_name"),email=d.get("email"),whatsapp=d.get("whatsapp"))),201
     @app.patch("/api/panels/<ident>")
     def panel_status(ident):
         return jsonify(auth.set_panel_status(client,token(),ident,body().get("status")))
@@ -337,6 +337,7 @@ def create_app(client):
                 found[doc.id]={k:row.get(k) for k in ("parent_id","username","role","status","expires_at")}
                 if actor["role"] in ("super_admin","chef_master","ultra_master"):
                     found[doc.id].update({k:row.get(k) for k in ("full_name","email","whatsapp","email_verified","mode")})
+                    found[doc.id]["email"]=row.get("contact_email") or row.get("email")
                 found[doc.id]["id"]=doc.id
                 queue.append(doc.id)
                 if len(seen)>5000:
