@@ -278,7 +278,18 @@ function setupAsaasTest(){
   catch(e){if(g===generation)status.textContent="Teste não confirmado: "+e.message;}
   finally{button.disabled=false;}
  });
- box.append(element("h3","Integração Asaas — testes"),button,status);f.after(box);
+ const webhookStatus=element("p","Consulte as notificações recebidas.");webhookStatus.setAttribute("role","status");
+ const events=element("div");
+ const webhookButton=action("Consultar notificações Asaas",async()=>{
+  if(g!==generation)return;
+  webhookButton.disabled=true;webhookStatus.textContent="Consultando notificações...";events.replaceChildren();
+  try{const out=await api("/api/founder/asaas/webhook-status");if(g!==generation)return;if(out.ok!==true||out.environment!=="sandbox"||!Array.isArray(out.events)||out.events.length>20)throw Error("Resposta inválida.");
+   webhookStatus.textContent=(out.token_configured?"Token configurado no servidor. ":"Token ausente ou inválido. ")+(out.events.length?out.events.length+" notificações recentes.":"Nenhuma notificação registrada.");
+   for(const row of out.events){events.append(element("p",String(row.event)+" • "+date(row.received_at)+" • "+(row.status==="pending_verification"?"Aguardando verificação":String(row.status))));}
+  }catch(e){if(g===generation)webhookStatus.textContent="Consulta indisponível: "+e.message;}
+  finally{webhookButton.disabled=false;}
+ });
+ box.append(element("h3","Integração Asaas — testes"),button,status,webhookButton,webhookStatus,events);f.after(box);
 }
 async function loadPixSettings(){
  setupAsaasTest();
