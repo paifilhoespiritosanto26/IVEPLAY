@@ -179,27 +179,35 @@ def create_panel_homologation_app(client):
             doc = client.collection("private_integrations").document("founder_gemini_chat_limit")
             row = doc.get(transaction=tx).to_dict() or {}
             count = row.get("count", 0) if row.get("day") == now // 86400 else 0
-            # Keep a conservative shared pilot budget. Raising this ceiling
-            # requires checking the provider's actual quota and billing.
-            if type(count) is not int or count < 0 or count >= 20:
+            # Approved free-tier budget: leave 100 of the displayed 500 requests unused.
+            if type(count) is not int or count < 0 or count >= 400:
+                return "platform_daily"
+            recent = row.get("recent", [])
+            if not isinstance(recent, list) or any(type(v) is not int for v in recent):
+                return "interval"
+            recent = [v for v in recent if v > now - 60]
+            if len(recent) >= 10:
+                return "interval"
+            reseller_count = row.get("reseller_count", count) if row.get("day") == now // 86400 else 0
+            if type(reseller_count) is not int or reseller_count < 0:
                 return "platform_daily"
             personal = client.collection("private_integrations").document("gemini_quota_" + ident)
             usage = personal.get(transaction=tx).to_dict() or {}
             used = usage.get("count", 0) if usage.get("day") == now // 86400 else 0
             last = usage.get("last", 0)
-            if type(used) is not int or used < 0 or used >= (20 if role == FOUNDER else 10):
+            if type(used) is not int or used < 0 or used >= (100 if role == FOUNDER else 50):
                 return "personal_daily"
-            if role != FOUNDER and count >= 15:
+            if role != FOUNDER and reseller_count >= 300:
                 return "platform_daily"
             if type(last) is not int or now - last < 5:
                 return "interval"
-            tx.set(doc, {"day": now // 86400, "count": count + 1, "last": now})
+            tx.set(doc, {"day": now // 86400, "count": count + 1, "last": now, "recent": recent + [now], "reseller_count": reseller_count + int(role != FOUNDER)})
             tx.set(personal, {"day": now // 86400, "count": used + 1, "last": now})
             return ident, role
         reserved = reserve(client.transaction())
         if isinstance(reserved, str):
             response = jsonify(error="Conversation limit reached", reason=reserved)
-            response.headers["Retry-After"] = str(5 if reserved == "interval" else 86400 - now % 86400)
+            response.headers["Retry-After"] = str(60 if reserved == "interval" else 86400 - now % 86400)
             return response, 429
         try:
             result = chat(messages, role=reserved[1])
