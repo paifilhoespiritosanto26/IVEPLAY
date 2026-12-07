@@ -49,7 +49,7 @@ async function api(path,method="GET",data){
 }
 function previewTheme(){const hint=new URLSearchParams(location.search).get("panel");document.body.classList.toggle("master",hint==="master_revenda");document.body.classList.toggle("ultra",hint==="ultra_master");const logo=$("panelLogo");const file=({chef_master:"super-admin.png",ultra_master:"ultra-master.png",master_revenda:"master-revenda.png"})[hint]||"chef-fundador.png";logo.onload=()=>{if(!role)logo.hidden=false;};logo.onerror=()=>{logo.hidden=true;};logo.hidden=true;logo.src="/static/logos/"+file;}
 previewTheme();
-function reset(){closePanelHelp();window.clearPanelMessages?.();$("clients").replaceChildren();panelCustomerRows=[];$("panels").replaceChildren();$("panelCustomerSearch").value="";for(const d of document.querySelectorAll("dialog.panel-customer-detail"))d.close();clearIptvOffer();clearPanelSale();clearWallet();operationalRows=[];if($("operationsForm"))$("operationsForm").reset();if($("revokeForm"))$("revokeForm").reset();if($("pixForm"))$("pixForm").reset();if($("pixStatus"))$("pixStatus").textContent="Consulte sua configuração de recebimento.";$("panelLogo").hidden=true;$("panelLogo").removeAttribute("src");generation++;token="";role="";$("dashboard").hidden=true;$("login").hidden=false;$("roleTitle").textContent="ADMIN";previewTheme();$("roleSubtitle").textContent="Central administrativa";}
+function reset(){closePanelHelp();window.clearPanelMessages?.();$("clients").replaceChildren();panelCustomerRows=[];panelCustomerActorId="";$("panels").replaceChildren();$("panelCustomerSearch").value="";for(const d of document.querySelectorAll("dialog.panel-customer-detail"))d.close();clearIptvOffer();clearPanelSale();clearWallet();operationalRows=[];if($("operationsForm"))$("operationsForm").reset();if($("revokeForm"))$("revokeForm").reset();if($("pixForm"))$("pixForm").reset();if($("pixStatus"))$("pixStatus").textContent="Consulte sua configuração de recebimento.";$("panelLogo").hidden=true;$("panelLogo").removeAttribute("src");generation++;token="";role="";$("dashboard").hidden=true;$("login").hidden=false;$("roleTitle").textContent="ADMIN";previewTheme();$("roleSubtitle").textContent="Central administrativa";}
 function element(tag,text,cls){const el=document.createElement(tag);if(text!==undefined)el.textContent=text;if(cls)el.className=cls;return el;}
 function action(label,fn){const b=element("button",label);b.type="button";b.addEventListener("click",()=>run(fn));return b;}
 async function run(fn){if(busy)return;busy=true;$("notice").textContent="";try{await fn();}catch(e){$("notice").textContent=e.message;}finally{busy=false;}}
@@ -58,6 +58,35 @@ function rows(id,items,render){const box=$(id);box.replaceChildren();if(!items.l
 let panelCustomerRows=[];
 function panelCustomerStatus(p){
  return p.status==="blocked"?"Bloqueado":p.status==="pending_email"?"E-mail pendente":p.status==="active"?(p.expires_at&&p.expires_at<=Date.now()/1000?"Vencido":"Ativo"):"Situação indisponível";
+}
+let panelCustomerActorId="";
+function resetPanelCustomerPassword(p){
+ const g=generation,d=element("dialog"),f=element("form"),status=element("p","");
+ d.classList.add("panel-customer-detail");
+ f.append(element("h2","Redefinir senha"),element("p","Revendedor: "+p.username),element("p","As sessões anteriores serão encerradas."));
+ for(const [name,label,min] of [["current_password","Sua senha de administrador",1],["new_password","Nova senha do revendedor (mínimo 16 caracteres)",16],["confirm_password","Confirmar nova senha",16]]){
+  const l=element("label",label),i=element("input");i.type="password";i.name=name;i.required=true;i.minLength=min;i.maxLength=512;i.autocomplete=name==="current_password"?"current-password":"new-password";l.append(i);f.append(l);
+ }
+ const save=element("button","Redefinir senha"),cancel=element("button","Cancelar");
+ save.type="submit";cancel.type="button";cancel.onclick=()=>d.close();status.setAttribute("role","status");
+ f.append(status,save,cancel);d.append(f);document.body.append(d);
+ d.addEventListener("close",()=>{f.reset();d.remove();},{once:true});
+ d.addEventListener("cancel",e=>{if(save.disabled)e.preventDefault();});
+ f.onsubmit=async e=>{
+  e.preventDefault();if(g!==generation||save.disabled)return;
+  const data=Object.fromEntries(new FormData(f));
+  if(data.new_password!==data.confirm_password){status.textContent="As novas senhas não coincidem.";return;}
+  if(!confirm("Redefinir a senha deste revendedor e encerrar suas sessões?"))return;
+  save.disabled=true;cancel.disabled=true;
+  try{
+   const result=await api("/api/panels/"+encodeURIComponent(p.id)+"/reset-password","POST",data);
+   if(g!==generation||!d.open)return;
+   if(result.ok!==true)throw Error("Redefinição não confirmada.");
+   f.reset();status.textContent="Senha redefinida com sucesso.";save.hidden=true;cancel.textContent="Fechar";
+  }catch(e){if(g===generation&&d.open)status.textContent=e.message;}
+  finally{save.disabled=false;cancel.disabled=false;}
+ };
+ d.showModal();
 }
 function showPanelCustomer(p){
  const g=generation,d=element("dialog"),close=element("button","Fechar"),status=element("p","");
@@ -70,6 +99,9 @@ function showPanelCustomer(p){
  const url=new URL("/admin",location.origin);url.searchParams.set("panel",p.role);
  const link=element("a","Abrir página de login");link.href=url.href;link.target="_blank";link.rel="noopener noreferrer";
  d.append(link,action("Copiar link de acesso",async()=>{if(g===generation){await navigator.clipboard.writeText(url.href);status.textContent="Link copiado. Use uma sessão separada para testar o login.";}}));
+ if(p.parent_id===panelCustomerActorId&&p.email_verified!==false&&(p.status==="active"||p.status==="blocked")){
+  d.append(action("Redefinir senha",()=>{if(g===generation)resetPanelCustomerPassword(p);}));
+ }
  if(p.status==="active"||p.status==="blocked"){
   d.append(action(p.status==="blocked"?"Desbloquear":"Bloquear acesso",async()=>{
    if(g!==generation||!confirm("Alterar situação deste painel?"))return;
@@ -492,7 +524,7 @@ async function refresh(){
  renderOverviewCharts(finance,clients,panels);
  $("financeMetrics").replaceChildren(metric("Ativações",finance.activations,"↗"),metric("Faturamento registrado",money(finance.revenue_cents),"▥"),metric("Margem bruta registrada",money(finance.gross_margin_cents),"◇"));
  options("targets",panels);options("ultras",panels.filter(p=>p.role==="ultra_master"));
- renderPanelCustomers(panels);
+ panelCustomerActorId=me.id;renderPanelCustomers(panels);
  const clientSearch=element("input");clientSearch.type="search";clientSearch.placeholder="Buscar por MAC, aplicativo ou situação";clientSearch.setAttribute("aria-label","Buscar clientes por MAC, aplicativo ou situação");const previousSearch=$("clients").querySelector('input[type="search"]');if(previousSearch)clientSearch.value=previousSearch.value;
  rows("clients",[...clients].sort((a,b)=>Number(!!a.retired)-Number(!!b.retired)),(row,c)=>{
   row.dataset.clientSearch=(c.mac+" "+c.app+" "+licenseNotice(c)).toLowerCase();
