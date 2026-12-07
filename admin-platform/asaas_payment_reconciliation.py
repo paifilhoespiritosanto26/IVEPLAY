@@ -1,0 +1,56 @@
+"""Read-only sandbox payment reconciliation; does not grant access or credit wallets."""
+import json
+import os
+import re
+import urllib.request
+import urllib.error
+from decimal import Decimal, InvalidOperation
+
+class ReconciliationError(RuntimeError):
+    pass
+
+class NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, *args, **kwargs):
+        return None
+
+def retrieve_payment(payment_id):
+    if not isinstance(payment_id, str) or not re.fullmatch(r"pay_[A-Za-z0-9_-]{1,100}", payment_id):
+        raise ValueError("Invalid payment identifier")
+    key = os.environ.get("ASAAS_API_KEY", "").strip()
+    if os.environ.get("ASAAS_ENVIRONMENT") != "sandbox" or not key.startswith("$aact_hmlg_"):
+        raise ReconciliationError("Sandbox configuration required")
+    req = urllib.request.Request(
+        "https://api-sandbox.asaas.com/v3/payments/" + payment_id,
+        headers={"access_token": key, "User-Agent": "IVEPLAY/1.0", "Accept": "application/json"},
+        method="GET")
+    try:
+        with urllib.request.build_opener(NoRedirect()).open(req, timeout=10) as response:
+            raw = response.read(131073)
+            if response.status != 200 or len(raw) > 131072:
+                raise ReconciliationError("Unexpected provider response")
+            data = json.loads(raw, parse_float=Decimal)
+    except (OSError, ValueError, TypeError) as exc:
+        raise ReconciliationError("Payment lookup failed") from None
+    if not isinstance(data, dict) or data.get("id") != payment_id:
+        raise ReconciliationError("Payment identity mismatch")
+    return data
+
+def verify_received(payment_id, *, expected_reference, expected_customer, expected_cents):
+    """Expected values must originate from an immutable server-side order, never a webhook."""
+    if not isinstance(expected_reference, str) or not expected_reference or not isinstance(expected_customer, str) or not expected_customer.startswith("cus_") or type(expected_cents) is not int or expected_cents <= 0:
+        raise ValueError("Invalid expected order")
+    data = retrieve_payment(payment_id)
+    try:
+        value = data.get("value")
+        if type(value) not in (int, Decimal):
+            raise ValueError("Invalid amount")
+        cents = Decimal(value) * 100
+        if not cents.is_finite() or cents != cents.to_integral_value():
+            raise ValueError("Invalid amount")
+    except (InvalidOperation, TypeError, ValueError):
+        raise ReconciliationError("Invalid provider amount") from None
+    return (data.get("status") == "RECEIVED"
+            and data.get("deleted") is False
+            and data.get("externalReference") == expected_reference
+            and data.get("customer") == expected_customer
+            and cents == expected_cents)
