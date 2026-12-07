@@ -147,7 +147,7 @@ def create_panel_homologation_app(client):
             return jsonify(error="Invalid event"),400
         event_id=payload.get("id")
         event=payload.get("event")
-        if not isinstance(event_id,str) or not re.fullmatch(r"[A-Za-z0-9_-]{1,200}",event_id) or not isinstance(event,str) or not re.fullmatch(r"[A-Z_]{1,100}",event):
+        if not isinstance(event_id,str) or not re.fullmatch(r"[A-Za-z0-9_&-]{1,200}",event_id) or not isinstance(event,str) or not re.fullmatch(r"[A-Z_]{1,100}",event):
             return jsonify(error="Invalid event"),400
         allowed={"PAYMENT_CREATED","PAYMENT_CONFIRMED","PAYMENT_RECEIVED","PAYMENT_OVERDUE","PAYMENT_DELETED","PAYMENT_REFUNDED","PAYMENT_REFUND_IN_PROGRESS","PAYMENT_CHARGEBACK_REQUESTED"}
         if event not in allowed:
