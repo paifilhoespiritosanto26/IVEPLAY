@@ -571,7 +571,27 @@ if($("pixForm"))form("pixForm",async(d,f)=>{
 form("storeForm",async(d,f)=>{const cents=Math.round(Number(d.price)*100);if(!Number.isSafeInteger(cents)||cents<1)throw Error("Preço inválido.");await api("/api/storefront","PUT",{display_name:d.display_name,annual_price_cents:cents,enabled:f.elements.enabled.checked});await loadStore();$("notice").textContent="Configuração comercial salva.";});
 form("portalForm",async(d)=>{if(!confirm("Atualizar o endereço oficial de ativação para todos os painéis?"))return;await api("/api/admin/config","PUT",d);await refresh();$("notice").textContent="Endereço oficial atualizado.";});
 form("claimForm",async(d,f)=>{await api("/api/clients/claim","POST",d);f.reset();await refresh();$("notice").textContent="Cliente vinculado com sucesso.";});
-form("panelForm",async(d,f)=>{await api("/api/panels","POST",{...d,days:Number(d.days)});f.reset();await refresh();});
+function syncDirectPanelMode(){
+ const monthly=$("directPanelMode").value==="monthly";
+ $("directPanelDays").hidden=!monthly;
+ $("panelForm").elements.days.disabled=!monthly;
+}
+$("directPanelMode").addEventListener("change",syncDirectPanelMode);
+syncDirectPanelMode();
+form("panelForm",async(d,f)=>{
+ const status=$("directPanelStatus"),g=generation;
+ status.textContent="Criando painel...";
+ try{
+  const result=await api("/api/panels","POST",{username:d.username.trim(),password:d.password,role:d.role,mode:d.mode,days:d.mode==="monthly"?Number(d.days):null});
+  if(g!==generation)return;
+  if(!result.id)throw Error("Cadastro não confirmado.");
+  f.reset();syncDirectPanelMode();
+  status.textContent="Painel criado com sucesso.";
+  try{await refresh();}catch(_){if(g===generation)status.textContent="Painel criado. Atualize a lista de revendedores.";}
+ }catch(e){
+  if(g===generation)status.textContent="Não foi possível criar o painel: "+e.message;
+ }
+});
 form("creditForm",async(d,f)=>{if(!confirm("Confirmar transferência?"))return;await api("/api/credits/transfer","POST",{...d,quantity:Number(d.quantity),request_id:requestId()});f.reset();await refresh();});
 form("subscriptionForm",async(d,f)=>{if(!confirm("Confirma recebimento da mensalidade?"))return;await api("/api/subscriptions/"+d.target,"POST",{monthly_price_cents:Number(d.monthly_price_cents),request_id:requestId()});f.reset();await refresh();});
 form("appForm",async(d,f)=>{const {id,...payload}=d;await api("/api/admin/apps/"+encodeURIComponent(id),"PUT",{...payload,published:f.elements.published.checked});f.reset();await catalog();$("notice").textContent="Catálogo atualizado.";});
