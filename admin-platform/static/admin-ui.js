@@ -222,6 +222,7 @@ function showPanelCustomer(p){
    catch(e){status.textContent=e.message;}
   }));
  }
+ if(p.parent_id===panelCustomerActorId){const remove=action("Excluir cliente de painel",async()=>{if(g!==generation||!confirm("Excluir este cliente de painel e revogar seu acesso? O histórico será preservado."))return;try{const result=await api("/api/panels/"+encodeURIComponent(p.id),"DELETE");if(result.ok!==true)throw Error("Exclusão não confirmada.");if(g===generation){d.close();await refresh();$("notice").textContent="Cliente de painel excluído.";}}catch(e){status.textContent=e.httpStatus===409?"Este painel possui clientes, revendas ou saldo. Resolva essas pendências antes de excluir.":e.message;}});remove.style.cssText="background:#9b2323;color:white;border-color:#c44343";d.append(remove);}
  d.append(status,close);document.body.append(d);
  d.addEventListener("close",()=>d.remove(),{once:true});d.showModal();
 }
@@ -656,7 +657,8 @@ async function refresh(){
     controls.append(action("Ativar / renovar 365 dias",async()=>{if(!confirm("Consumir um crédito e acrescentar 365 dias?"))return;const sale=prompt("Valor recebido em centavos (ex.: 3000 = R$ 30,00)","0");if(sale===null)return;const cost=prompt("Custo do crédito em centavos","0");if(cost===null)return;if(!/^\d+$/.test(sale)||!/^\d+$/.test(cost))throw Error("Informe valores inteiros em centavos.");await api("/api/clients/"+c.id+"/activate","POST",{request_id:requestId(),sale_cents:Number(sale),cost_cents:Number(cost)});await refresh();}),action(c.blocked?"Desbloquear":"Bloquear",async()=>{if(!confirm("Alterar situação deste MAC?"))return;await api("/api/clients/"+c.id,"PATCH",{blocked:!c.blocked});await refresh();}));if(c.owner_id===me.id)controls.append(action("Contato e anotações",()=>editClientContact(c)));if(config.seller_recovery_preview_enabled===true&&c.owner_id===me.id&&!c.blocked&&!c.retired)controls.append(action("Autorizar acesso",()=>recoverClientInstallation(c)));if(c.owner_id===me.id&&!c.blocked&&!c.retired&&c.expires_at>Date.now()/1000){if(config.seller_recovery_preview_enabled===true)controls.append(action("Reativar licença em novo MAC",()=>approveClientMacRequest(c)));else controls.append(action("Transferir licença / MAC",()=>transferClientLicense(c)));}
    }else if(c.retired){dialog.append(element("p","MAC substituído. Registro mantido para histórico."));const next=clients.find(x=>x.id===c.transferred_to&&x.owner_id===me.id);if(next)dialog.append(element("p","Transferido para: "+next.mac));}
    const close=element("button","Fechar");close.type="button";close.onclick=()=>dialog.close();dialog.append(close);
-   controls.addEventListener("click",event=>{if(event.target.closest("button"))dialog.close();},true);
+   if(c.owner_id===me.id){const remove=action("Excluir cliente",async()=>{if(g!==generation||!confirm("Excluir este cliente e revogar o acesso deste MAC? O histórico financeiro será preservado."))return;const result=await api("/api/clients/"+encodeURIComponent(c.id),"DELETE");if(result.ok!==true)throw Error("Exclusão não confirmada.");if(g===generation){await refresh();$("notice").textContent="Cliente excluído.";}});remove.style.cssText="background:#9b2323;color:white;border-color:#c44343";controls.append(remove);}
+    controls.addEventListener("click",event=>{if(event.target.closest("button"))dialog.close();},true);
    document.body.append(dialog);dialog.addEventListener("close",()=>dialog.remove(),{once:true});dialog.showModal();
   };
  });
