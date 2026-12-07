@@ -39,6 +39,7 @@ PANEL_RULES = {
     "/api/operations": {"GET"},
     "/api/founder/foguetinho/test": {"POST"},
     "/api/founder/asaas/test": {"POST"},
+    "/api/asaas/sandbox/webhook": {"POST"},
     "/api/founder/foguetinho/chat": {"POST"},
     "/api/messages": {"GET"},
     "/api/messages/<peer>": {"GET", "POST"},
@@ -100,6 +101,48 @@ def create_panel_homologation_app(client):
             return jsonify(error="Invalid operation"), 400
         auth.bootstrap(client, data["username"], data["password"], require_new=True, email=data["email"])
         return jsonify(ok=True), 201
+
+    @app.post("/api/asaas/sandbox/webhook")
+    def asaas_sandbox_webhook():
+        import hmac
+        import hashlib
+        import re
+        import time
+        from google.cloud import firestore
+        expected=os.environ.get("ASAAS_WEBHOOK_TOKEN","")
+        if os.environ.get("ASAAS_ENVIRONMENT")!="sandbox" or not 32<=len(expected)<=255 or any(ch.isspace() for ch in expected) or expected.startswith("$aact_"):
+            return jsonify(error="Webhook unavailable"),503
+        supplied=request.headers.get("asaas-access-token","")
+        if len(supplied)>255 or not hmac.compare_digest(supplied.encode(),expected.encode()):
+            return jsonify(error="Forbidden"),403
+        if request.content_length is None or not 1<=request.content_length<=131072:
+            return jsonify(error="Invalid payload size"),400
+        payload=request.get_json(silent=True)
+        if not isinstance(payload,dict):
+            return jsonify(error="Invalid event"),400
+        event_id=payload.get("id")
+        event=payload.get("event")
+        if not isinstance(event_id,str) or not re.fullmatch(r"[A-Za-z0-9_-]{1,200}",event_id) or not isinstance(event,str) or not re.fullmatch(r"[A-Z_]{1,100}",event):
+            return jsonify(error="Invalid event"),400
+        allowed={"PAYMENT_CREATED","PAYMENT_CONFIRMED","PAYMENT_RECEIVED","PAYMENT_OVERDUE","PAYMENT_DELETED","PAYMENT_REFUNDED","PAYMENT_REFUND_IN_PROGRESS","PAYMENT_CHARGEBACK_REQUESTED"}
+        if event not in allowed:
+            return jsonify(ok=True,ignored=True)
+        payment=payload.get("payment")
+        if not isinstance(payment,dict) or not isinstance(payment.get("id"),str) or not re.fullmatch(r"pay_[A-Za-z0-9_-]{1,100}",payment["id"]):
+            return jsonify(error="Invalid payment"),400
+        key=hashlib.sha256(event_id.encode()).hexdigest()
+        doc=client.collection("asaas_sandbox_inbox").document(key)
+        @firestore.transactional
+        def receive(tx):
+            old=doc.get(transaction=tx).to_dict()
+            if old:
+                return old.get("event")==event and old.get("payment_id")==payment["id"]
+            tx.create(doc,{"event_id":event_id,"event":event,"payment_id":payment["id"],"received_at":int(time.time()),"status":"pending_verification","environment":"sandbox"})
+            return True
+        if not receive(client.transaction()):
+            return jsonify(error="Conflicting event"),409
+        # Receipt only: a separate verified order processor must reconcile the payment via API.
+        return jsonify(ok=True)
 
     @app.post("/api/founder/asaas/test")
     def asaas_test():
