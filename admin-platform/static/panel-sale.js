@@ -80,7 +80,7 @@
       status.textContent=labels[state.status]+" Nenhum pagamento real.";
       failures=0;
       if(state.status==="pending_email_simulation"&&!receiptShown){receiptShown=true;await showReceipt();}
-      if(state.status==="active_simulation"){document.getElementById("panelAccess").hidden=false;stop();if(!receiptShown)await showReceipt();return;}
+      if(state.status==="active_simulation"){const access=document.getElementById("panelAccess");const login="/admin?panel="+encodeURIComponent(o.role);access.querySelector("a").href=login;access.hidden=false;stop();if(!receiptShown)await showReceipt();location.assign(login);return;}
       if(state.status==="access_unavailable_simulation"){stop();return;}
       if(state.status==="expired_simulation"){stop();return;}
      }catch(e){
