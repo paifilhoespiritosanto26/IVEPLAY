@@ -97,6 +97,39 @@ function resetPanelCustomerPassword(p){
  };
  d.showModal();
 }
+function renewPanelCustomer(p){
+ const g=generation,d=element("dialog"),f=element("form"),status=element("p","");
+ d.classList.add("panel-customer-detail");
+ f.append(element("h2","Renovar mensalidade"),element("p","Revendedor: "+p.username),element("p","Acrescenta 30 dias ao período válido. Registre somente pagamentos já recebidos."));
+ const l=element("label","Valor recebido (R$)"),price=element("input");price.type="number";price.min="0.01";price.max="1000000";price.step="0.01";price.required=true;l.append(price);
+ const save=element("button","Confirmar renovação"),cancel=element("button","Cancelar");
+ save.type="submit";cancel.type="button";cancel.onclick=()=>d.close();status.setAttribute("role","status");
+ f.append(l,status,save,cancel);d.append(f);document.body.append(d);
+ d.addEventListener("close",()=>d.remove(),{once:true});
+ d.addEventListener("cancel",e=>{if(save.disabled)e.preventDefault();});
+ let pending=null;
+ f.onsubmit=async e=>{
+  e.preventDefault();if(g!==generation||save.disabled)return;
+  const cents=Math.round(Number(price.value)*100);
+  if(!Number.isSafeInteger(cents)||cents<1||cents>100000000){status.textContent="Informe um valor válido.";return;}
+  if(!pending){
+   if(!confirm("Confirma que recebeu esta mensalidade?"))return;
+   pending={monthly_price_cents:cents,request_id:requestId()};
+   price.disabled=true;
+  }
+  save.disabled=true;cancel.disabled=true;
+  try{
+   const result=await api("/api/subscriptions/"+encodeURIComponent(p.id),"POST",pending);
+   if(g!==generation||!d.open)return;
+   if(result.ok!==true||!Number.isFinite(result.unlimited_until))throw Error("Renovação não confirmada.");
+   save.hidden=true;cancel.textContent="Fechar";
+   status.textContent="Renovação confirmada. Validade: "+date(result.unlimited_until);
+   try{await refresh();}catch(_){status.textContent+=" Atualize a lista para consultar a nova validade.";}
+  }catch(e){if(g===generation&&d.open)status.textContent=e.message+" Confira a situação antes de iniciar outra operação. Você pode tentar novamente nesta janela.";}
+  finally{save.disabled=false;cancel.disabled=false;}
+ };
+ d.showModal();
+}
 function showPanelCustomer(p){
  const g=generation,d=element("dialog"),close=element("button","Fechar"),status=element("p","");
  close.type="button";close.onclick=()=>d.close();
@@ -110,6 +143,9 @@ function showPanelCustomer(p){
  d.append(link,action("Copiar link de acesso",async()=>{if(g===generation){await navigator.clipboard.writeText(url.href);status.textContent="Link copiado. Use uma sessão separada para testar o login.";}}));
  if(p.parent_id===panelCustomerActorId&&p.email_verified!==false&&(p.status==="active"||p.status==="blocked")){
   d.append(action("Redefinir senha",()=>{if(g===generation)resetPanelCustomerPassword(p);}));
+ }
+ if(p.parent_id===panelCustomerActorId&&p.mode==="monthly"&&p.status==="active"&&p.email_verified!==false){
+  d.append(action("Renovar mensalidade",()=>{if(g===generation){d.close();renewPanelCustomer(p);}}));
  }
  if(p.status==="active"||p.status==="blocked"){
   d.append(action(p.status==="blocked"?"Desbloquear":"Bloquear acesso",async()=>{
