@@ -33,6 +33,7 @@ PANEL_RULES = {
     "/api/operations": {"GET"},
     "/api/founder/foguetinho/test": {"POST"},
     "/api/founder/foguetinho/chat": {"POST"},
+    "/api/founder/foguetinho/chat": {"POST"},
     "/api/messages": {"GET"},
     "/api/messages/<peer>": {"GET", "POST"},
     "/api/support/history": {"GET", "POST", "DELETE"},
@@ -177,6 +178,58 @@ def create_panel_homologation_app(client):
         except (RuntimeError, ValueError, KeyError, TypeError):
             app.logger.warning("foguetinho_gemini_chat_failed")
             return jsonify(error="Gemini indisponível"), 502
+        authorize_drive_session(client, token)
+        return jsonify(ok=True, **result)
+
+    @app.post("/api/founder/foguetinho/chat")
+    def foguetinho_chat():
+        import time
+        from google.cloud import firestore
+        import firestore_auth as auth
+        from drive_founder_access import require_drive_founder, authorize_drive_session
+        from foguetinho_gemini import chat
+        header = request.headers.get("Authorization", "")
+        if not header.startswith("Bearer ") or len(header) > 300:
+            raise auth.AuthError("Invalid session")
+        token = header[7:]
+        authorize_drive_session(client, token)
+        if request.content_length is None or request.content_length > 24000:
+            return jsonify(error="Invalid conversation"), 400
+        data = request.get_json(silent=True)
+        if not isinstance(data, dict) or set(data) != {"messages"}:
+            return jsonify(error="Invalid conversation"), 400
+        messages = data["messages"]
+        if not isinstance(messages, list) or len(messages) not in (1, 3, 5, 7):
+            return jsonify(error="Invalid conversation"), 400
+        for i, item in enumerate(messages):
+            expected = "user" if i % 2 == 0 else "model"
+            if not isinstance(item, dict) or set(item) != {"role", "text"} or item["role"] != expected:
+                return jsonify(error="Invalid conversation"), 400
+            value = item["text"]
+            if not isinstance(value, str) or not value.strip() or len(value) > (1000 if expected == "user" else 2000):
+                return jsonify(error="Invalid conversation"), 400
+        now = int(time.time())
+        day = now // 86400
+
+        @firestore.transactional
+        def reserve(tx):
+            require_drive_founder(client, tx, token, now)
+            doc = client.collection("private_integrations").document("founder_gemini_chat_limit")
+            row = doc.get(transaction=tx).to_dict() or {}
+            count = row.get("count", 0) if row.get("day") == day else 0
+            last = row.get("last", 0)
+            if type(count) is not int or count < 0 or count >= 10 or type(last) is not int or now - last < 5:
+                return False
+            tx.set(doc, {"day": day, "count": count + 1, "last": now})
+            return True
+
+        if not reserve(client.transaction()):
+            return jsonify(error="Chat pilot limit reached"), 429
+        try:
+            result = chat(messages)
+        except (RuntimeError, ValueError, KeyError, TypeError):
+            app.logger.warning("foguetinho_gemini_chat_failed")
+            return jsonify(error="Gemini chat unavailable"), 502
         authorize_drive_session(client, token)
         return jsonify(ok=True, **result)
 
