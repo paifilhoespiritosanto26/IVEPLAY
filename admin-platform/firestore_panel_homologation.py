@@ -44,6 +44,7 @@ PANEL_RULES = {
     "/api/founder/asaas/remove-backoff": {"POST"},
     "/api/notifications/preferences": {"GET", "PUT"},
     "/api/notifications/inbox": {"GET"},
+    "/api/notifications/device": {"PUT", "DELETE"},
     "/api/notifications/read": {"POST"},
     "/api/founder/foguetinho/chat": {"POST"},
     "/api/messages": {"GET"},
@@ -106,6 +107,11 @@ def create_panel_homologation_app(client):
             return jsonify(error="Invalid operation"), 400
         auth.bootstrap(client, data["username"], data["password"], require_new=True, email=data["email"])
         return jsonify(ok=True), 201
+
+    # Device enrollment is separately feature-gated; no sending is enabled here.
+    if os.environ.get("IVEPLAY_NOTIFICATION_DEVICE_REGISTRY") == "yes":
+        from notification_devices import register_device_routes
+        register_device_routes(app, client)
 
     @app.get("/api/notifications/inbox")
     def notification_inbox():
