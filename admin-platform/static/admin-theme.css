@@ -183,3 +183,26 @@ body:has(#helpWindow:not([hidden])){overflow:hidden}
 #helpWindow .helpComposer .helpSend{width:48px;height:48px;min-height:48px}
 @media(max-height:480px){#helpWindow .helpComposer #helpQuestion{min-height:64px;max-height:25dvh}
 #helpWindow .helpHeader p{display:none}#helpWindow .helpHeader{padding:4px 10px}}
+
+
+/* Same expanded conversation layout for every reseller's private messages. */
+#messagesWindow[open]{position:fixed;inset:0;display:flex;flex-direction:column;gap:0;
+ width:100%;height:100dvh;max-width:none;max-height:100dvh;box-sizing:border-box;
+ margin:0;padding:env(safe-area-inset-top) 0 env(safe-area-inset-bottom);
+ border-radius:0;overflow:hidden;background:#101010}
+#messagesWindow .helpHeader{flex:none;padding:8px 12px;background:linear-gradient(135deg,#080808,#222018);border-bottom:1px solid var(--accent)}
+#messagesWindow .privateChatTools{display:flex;align-items:center;gap:6px;flex:none;padding:7px 10px;background:#171713}
+#messagesWindow #messagesContact{flex:1;min-width:0;width:auto;margin:0;padding:6px 10px;min-height:36px;font-size:14px}
+#messagesWindow #messagesRefresh{flex:none;width:36px;min-height:36px;margin:0;padding:0;font-size:20px}
+#messagesWindow .privateVisuallyHidden{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+#messagesWindow .privateChatSurface{display:flex;flex-direction:column;flex:1 1 0;min-height:0;background-color:#faf9f5;background-image:radial-gradient(#dedbd5 .8px,transparent .8px);background-size:18px 18px;color:#222;padding:8px 12px}
+#messagesWindow #messagesStatus{flex:none;color:#57534e;background:transparent;font-size:12px;margin:0 0 6px;text-align:center}
+#messagesWindow #messagesStatus:empty{display:none}
+#messagesWindow #messagesHistory{display:flex;flex-direction:column;flex:1 1 0;min-height:0;max-height:none;overflow-y:auto;overscroll-behavior:contain;padding:0;gap:12px}
+#messagesWindow #messagesHistory p{max-width:88%;font-size:14px;line-height:1.45;padding:12px 14px;box-shadow:0 1px 4px #0002}
+#messagesWindow #messagesHistory .mine{align-self:flex-end;margin:0;background:#d9fdd3;color:#18341a;border:1px solid #caeac3;border-top-right-radius:3px}
+#messagesWindow #messagesHistory .theirs{align-self:flex-start;margin:0;background:#fff;color:#222;border:1px solid #e3e0da;border-top-left-radius:3px}
+#messagesWindow #messagesForm{display:flex;flex:none;align-items:flex-end;gap:8px;padding:8px 10px;margin:0;background:#f4f3ef;border-top:1px solid #dedbd5}
+#messagesWindow #messagesText{flex:1 1 0;min-width:0;width:100%;margin:0;min-height:96px;max-height:min(180px,28dvh);resize:none;overflow-y:auto;background:#fff;color:#222;border:1px solid #d6d6d6;border-radius:20px;padding:12px 14px;font:inherit;font-size:16px;line-height:1.4;box-shadow:none}
+#messagesWindow #messagesSend{flex:none;width:48px;height:48px;min-height:48px;display:grid;place-items:center;margin:0;padding:0;border:0;border-radius:50%;background:#008c69;color:#fff;box-shadow:none}
+@media(max-height:480px){#messagesWindow #messagesText{min-height:64px;max-height:25dvh}#messagesWindow .helpHeader{padding:4px 10px}}
