@@ -199,3 +199,28 @@ def set_panel_status(client,token,target_id,status):
         tx.create(ref(client,"audit_events",uuid.uuid4().hex),{"actor_id":actor_id,"action":"panel."+("block" if status=="blocked" else "unblock"),"target_id":target_id,"created_at":t})
         return {"ok":True,"status":status}
     return apply(client.transaction())
+
+
+def reset_child_panel_password(client, token, target_id, current_password, new_password):
+    """Reset a directly owned reseller account; reauthenticate and revoke old sessions."""
+    if not isinstance(target_id,str) or not re.fullmatch(r"[0-9a-f]{32}",target_id):
+        raise AuthError("Invalid panel")
+    require_password(current_password,1)
+    require_password(new_password,16)
+    t=int(time.time())
+    hashed=generate_password_hash(new_password)
+    @firestore.transactional
+    def apply(tx):
+        ident,actor=session_actor(client,tx,token,t)
+        if not check_password_hash(actor["password_hash"],current_password):
+            raise AuthError("Invalid password")
+        target_ref=ref(client,"accounts",target_id)
+        target=target_ref.get(transaction=tx).to_dict()
+        if not target or target.get("parent_id")!=ident or not can_create_panel(actor["role"],target.get("role")):
+            raise AuthError("Forbidden")
+        if target.get("status") not in ("active","blocked") or target.get("email_verified") is False:
+            raise AuthError("Pending verification")
+        tx.update(target_ref,{"password_hash":hashed,"session_epoch":target.get("session_epoch",0)+1})
+        tx.create(ref(client,"audit_events",uuid.uuid4().hex),{"actor_id":ident,"action":"panel.password_reset","target_id":target_id,"created_at":t})
+        return {"ok":True}
+    return apply(client.transaction())
