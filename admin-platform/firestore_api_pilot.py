@@ -185,7 +185,22 @@ def create_app(client):
     @app.post("/api/panels")
     def panel():
         d=body()
-        return jsonify(auth.create_panel(client,token(),d.get("username"),d.get("password"),d.get("role"),d.get("days"),d.get("mode","monthly"),full_name=d.get("full_name"),email=d.get("email"),whatsapp=d.get("whatsapp"),initial_credits=d.get("initial_credits",0))),201
+        session=token()
+        # Authenticate before returning scoped creation feedback.
+        @firestore.transactional
+        def verify(tx):
+            ident,actor=auth.session_actor(client,tx,session,int(time.time()))
+            if not auth.can_create_panel(actor["role"],d.get("role")):
+                raise auth.AuthError("Forbidden")
+        verify(client.transaction())
+        try:
+            return jsonify(auth.create_panel(client,token(),d.get("username"),d.get("password"),d.get("role"),d.get("days"),d.get("mode","monthly"),full_name=d.get("full_name"),email=d.get("email"),whatsapp=d.get("whatsapp"),initial_credits=d.get("initial_credits",0))),201
+        except auth.AuthError as exc:
+            reasons={"Invalid username":"username_format","Invalid password":"password_format","Username unavailable":"username_unavailable","Insufficient credits":"insufficient_credits","Invalid initial credits":"credits_format","Invalid contact email":"email_format","Invalid contact phone":"phone_format","Invalid contact details":"contact_format","Invalid panel parameters":"panel_format","Seller plan does not cover requested period":"plan_period"}
+            reason=reasons.get(str(exc))
+            if not reason:
+                raise
+            return jsonify(error="Panel creation rejected",reason=reason),403
     @app.patch("/api/panels/<ident>")
     def panel_status(ident):
         return jsonify(auth.set_panel_status(client,token(),ident,body().get("status")))
