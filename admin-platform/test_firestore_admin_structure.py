@@ -44,8 +44,8 @@ class AdminStructureTests(unittest.TestCase):
         wallet=next(a for a in self.markup.nav if a["href"]=="#walletSection")
         self.assertNotIn("data-roles",wallet)
         self.assertIn('walletSection:["walletSection"]',self.js)
-        self.assertIn("Valores demonstrativos.",self.js)
-        self.assertIn("confirm.disabled=true",self.js)
+        self.assertIn("Saldo simulado. Nenhuma movimentação representa dinheiro real.", self.js)
+        self.assertIn("confirmButton.disabled=true", self.js)
         self.assertNotIn("#panelSalesSection",targets)
         self.assertIn("#financeSection",targets)
         self.assertIn("#salesSection",targets)
@@ -67,7 +67,12 @@ class AdminStructureTests(unittest.TestCase):
         self.assertEqual([k for k,v in Counter(names).items() if v>1],[])
     def test_literal_dom_references_exist(self):
         refs=set(re.findall(r'\$\("([^"]+)"\)',self.js))
-        self.assertEqual(refs-set(self.markup.ids),set())
+        dynamic_ids = {"mobileNotificationSettings", "notificationBell"}
+        for ident in dynamic_ids:
+            self.assertRegex(self.js, r'\.id\s*=\s*"' + re.escape(ident) + r'"')
+            self.assertIn('$("' + ident + '")?.remove()', self.js)
+        self.assertFalse(dynamic_ids & set(self.markup.ids))
+        self.assertEqual(refs-set(self.markup.ids)-dynamic_ids,set())
 
     def test_internal_help_message_structure(self):
         for ident in ("helpBubble", "helpWindow", "helpMessages", "helpForm",
@@ -84,7 +89,11 @@ class AdminStructureTests(unittest.TestCase):
 
     def test_help_session_lifecycle_wiring(self):
         # Static checks; actual interaction still requires browser testing.
-        self.assertIn("function reset(){closePanelHelp();", self.js)
+        reset = re.search(r"function reset\(\)\{([^\n]*)", self.js)
+        self.assertIsNotNone(reset)
+        self.assertIn("closePanelHelp();", reset.group(1))
+        self.assertIn("clearNotificationInbox();", reset.group(1))
+        self.assertLess(reset.group(1).index("closePanelHelp();"), reset.group(1).index('token=""'))
         self.assertIn("role=out.role;generation++;closePanelHelp();", self.js)
         self.assertIn('$("helpMessages").replaceChildren()', self.js)
         self.assertIn('else closePanelHelp();', self.js)
