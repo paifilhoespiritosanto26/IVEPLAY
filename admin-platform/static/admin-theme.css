@@ -240,3 +240,6 @@ dialog.panel-customer-detail button,dialog.panel-customer-detail a{display:block
 
 /* Fail closed on founder-only operational settings. */
 body:not([data-authenticated-role="super_admin"]) #operationsSection{display:none!important}
+
+/* Fail closed: operational controls are visible only in an authenticated founder session. */
+body:not([data-authenticated-role="super_admin"]) #operationsSection{display:none!important}
