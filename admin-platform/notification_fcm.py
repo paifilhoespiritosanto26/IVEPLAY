@@ -30,39 +30,47 @@ def send_notice(client, account_id, category):
         raise RuntimeError("Unexpected FCM project")
     collection = client.collection("private_notification_devices")
     sent = failed = 0
+    diagnostics = {}
+    def count(reason):
+        diagnostics[reason] = diagnostics.get(reason, 0) + 1
     for candidate in collection.where(filter=firestore.FieldFilter("account_id", "==", account_id)).limit(50).stream():
         @firestore.transactional
         def verify(tx):
             now = int(time.time())
             row = candidate.reference.get(transaction=tx).to_dict() or {}
             if row.get("account_id") != account_id or row.get("expires_at", 0) <= now:
-                return None
+                return None, "device_expired_or_changed"
             key, token = row.get("session_key"), row.get("token")
             if not isinstance(key, str) or not re.fullmatch(r"[0-9a-f]{64}", key):
-                return None
+                return None, "invalid_session_reference"
             if not isinstance(token, str) or not re.fullmatch(r"[A-Za-z0-9_:.-]{20,4096}", token):
-                return None
+                return None, "invalid_device_token"
             if hashlib.sha256(token.encode("ascii")).hexdigest() != candidate.id:
-                return None
+                return None, "token_mismatch"
             session = auth.ref(client, "sessions", key).get(transaction=tx).to_dict() or {}
             if session.get("account_id") != account_id or session.get("expires_at", 0) <= now:
-                return None
+                return None, "session_expired_or_missing"
             try:
                 actor = auth.account_chain(client, tx, account_id, now)[account_id]
             except auth.AuthError:
-                return None
+                return None, "account_inactive"
             if session.get("session_epoch", 0) != actor.get("session_epoch", 0) or row.get("session_epoch") != actor.get("session_epoch", 0):
-                return None
+                return None, "session_revoked"
             prefs = client.collection("notification_preferences").document(account_id).get(transaction=tx).to_dict() or {}
             if prefs.get("enabled") is not True or (prefs.get("categories") or {}).get(category) is not True:
-                return None
-            return token
-        token = verify(client.transaction())
+                return None, "preferences_disabled"
+            return token, None
+        token, reason = verify(client.transaction())
         if token is None:
+            count(reason)
             continue
         try:
             messaging.send(messaging.Message(token=token, data={"kind": "iveplay_inbox_v1"}), app=app)
             sent += 1
-        except (messaging.UnregisteredError, firebase_admin.exceptions.FirebaseError, ValueError):
+        except (firebase_admin.exceptions.FirebaseError, ValueError) as exc:
             failed += 1
-    return {"enabled": True, "sent": sent, "failed": failed}
+            # Only fixed categories are returned; never provider messages or tokens.
+            code = getattr(exc, 'code', '')
+            known = {'PERMISSION_DENIED': 'permission_denied', 'UNAUTHENTICATED': 'authentication_failed', 'NOT_FOUND': 'not_found', 'INVALID_ARGUMENT': 'invalid_argument', 'UNAVAILABLE': 'provider_unavailable', 'RESOURCE_EXHAUSTED': 'quota_exceeded'}
+            count(known.get(str(code).upper(), 'provider_error'))
+    return {"enabled": True, "sent": sent, "failed": failed, "diagnostics": diagnostics}
