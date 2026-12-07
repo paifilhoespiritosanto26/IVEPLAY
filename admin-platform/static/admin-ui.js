@@ -753,7 +753,7 @@ let helpHistoryReady=false,helpHistoryBusy=false;
 function closePanelHelp(){
  helpHistoryReady=false;helpHistoryBusy=false;$("helpHistoryStatus").textContent="Histórico desta sessão.";
  hidePanelHelp();
- $("helpQuestion").value="";$("helpMessages").replaceChildren();$("helpTopics").replaceChildren();$("helpRole").textContent="";
+ $("helpQuestion").value="";$("helpQuestion").style.height="";$("helpMessages").replaceChildren();$("helpTopics").replaceChildren();$("helpRole").textContent="";
 }
 function permittedHelp(){return helpGuides.filter(g=>!g.roles||g.roles.includes(role));}
 function appendHelpMessage(value,kind){
@@ -847,8 +847,15 @@ for(const emoji of ["😀","😊","😂","👍","🙏","❤️","🚀","✅","�
 }
 $("helpEmoji").onclick=()=>{helpEmojiPicker.hidden=!helpEmojiPicker.hidden;$("helpEmoji").setAttribute("aria-expanded",String(!helpEmojiPicker.hidden));};
 $("helpClose").addEventListener("click",closeHelpEmoji);
+const helpComposerField=$("helpQuestion");
+function resizeHelpComposer(){
+ helpComposerField.style.height="auto";
+ const limit=Math.max(64,Math.min(180,Math.floor(window.innerHeight*.28)));
+ helpComposerField.style.height=Math.min(limit,helpComposerField.scrollHeight+2)+"px";
+}
+helpComposerField.addEventListener("input",resizeHelpComposer);
 $("helpForm").addEventListener("submit",e=>{
- e.preventDefault();closeHelpEmoji();sendHelpQuestion($("helpQuestion").value.trim());$("helpQuestion").value="";
+ e.preventDefault();closeHelpEmoji();sendHelpQuestion(helpComposerField.value.trim());helpComposerField.value="";resizeHelpComposer();
 });
 document.addEventListener("keydown",e=>{if(e.key==="Escape"&&!$("helpWindow").hidden){hidePanelHelp();$("helpBubble").focus();}});
 
