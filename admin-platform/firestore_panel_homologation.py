@@ -43,6 +43,8 @@ PANEL_RULES = {
     "/api/founder/asaas/webhook-status": {"GET"},
     "/api/founder/asaas/remove-backoff": {"POST"},
     "/api/notifications/preferences": {"GET", "PUT"},
+    "/api/notifications/inbox": {"GET"},
+    "/api/notifications/read": {"POST"},
     "/api/founder/foguetinho/chat": {"POST"},
     "/api/messages": {"GET"},
     "/api/messages/<peer>": {"GET", "POST"},
@@ -104,6 +106,51 @@ def create_panel_homologation_app(client):
             return jsonify(error="Invalid operation"), 400
         auth.bootstrap(client, data["username"], data["password"], require_new=True, email=data["email"])
         return jsonify(ok=True), 201
+
+    @app.get("/api/notifications/inbox")
+    def notification_inbox():
+        import time
+        from google.cloud import firestore
+        import firestore_auth as auth
+        header=request.headers.get("Authorization","")
+        if not header.startswith("Bearer ") or len(header)>300:
+            raise auth.AuthError("Invalid session")
+        @firestore.transactional
+        def read(tx):
+            ident,_=auth.session_actor(client,tx,header[7:],int(time.time()))
+            col=client.collection("notification_inboxes").document(ident).collection("items")
+            rows=[]
+            for doc in col.order_by("created_at",direction=firestore.Query.DESCENDING).limit(50).stream(transaction=tx):
+                row=doc.to_dict()
+                rows.append({"id":doc.id,"title":row.get("title",""),"body":row.get("body",""),"created_at":row.get("created_at",0),"read":row.get("read") is True})
+            return rows
+        rows=read(client.transaction())
+        response=jsonify(items=rows,unread_recent=sum(not row["read"] for row in rows),limit=50)
+        response.headers["Cache-Control"]="no-store"
+        return response
+
+    @app.post("/api/notifications/read")
+    def notification_read():
+        import time
+        import re
+        from google.cloud import firestore
+        import firestore_auth as auth
+        header=request.headers.get("Authorization","")
+        if not header.startswith("Bearer ") or len(header)>300:
+            raise auth.AuthError("Invalid session")
+        payload=request.get_json(silent=True)
+        if not isinstance(payload,dict) or set(payload)!={"ids"} or not isinstance(payload["ids"],list) or not 1<=len(payload["ids"])<=50 or any(not isinstance(v,str) or not re.fullmatch(r"[A-Za-z0-9_-]{1,128}",v) for v in payload["ids"]):
+            return jsonify(error="Invalid notification IDs"),400
+        @firestore.transactional
+        def apply(tx):
+            ident,_=auth.session_actor(client,tx,header[7:],int(time.time()))
+            col=client.collection("notification_inboxes").document(ident).collection("items")
+            docs=[col.document(v) for v in set(payload["ids"])]
+            existing=[doc for doc in docs if doc.get(transaction=tx).exists]
+            for doc in existing:
+                tx.update(doc,{"read":True})
+            return len(existing)
+        return jsonify(ok=True,updated=apply(client.transaction()))
 
     @app.route("/api/notifications/preferences",methods=["GET","PUT"])
     def notification_preferences():
