@@ -21,6 +21,7 @@ PANEL_RULES = {
     "/api/panel-invites": {"POST"},
     "/api/panels/<ident>": {"PATCH"},
     "/api/panels/<ident>/reset-password": {"POST"},
+    "/api/panels/<ident>/contact": {"PUT"},
     "/api/clients": {"GET"},
     "/api/clients/<client_id>/contact": {"GET", "PUT"},
     "/api/apps": {"GET"},
