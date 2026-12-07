@@ -16,11 +16,25 @@ def grant_monthly_plan(client, seller_id, buyer_id, request_id, monthly_price_ce
         return client.collection(collection).document(key)
     @firestore.transactional
     def apply(tx):
+        # An expired monthly account must be renewable without requiring its own active session.
+        buyer=ref("accounts",buyer_id).get(transaction=tx).to_dict()
+        if not buyer or buyer.get("status")!="active" or buyer.get("email_verified") is False:
+            raise ActivationError("Inactive account")
+        if buyer.get("mode")=="credits":
+            raise ActivationError("Credit account does not have a monthly plan")
+        parent=buyer.get("parent_id")
+        if not parent:
+            raise ActivationError("Forbidden plan")
         try:
-            chain=account_chain(client,tx,buyer_id,t)
+            chain=account_chain(client,tx,parent,t)
         except AuthError as exc:
-            raise ActivationError("Inactive account") from exc
-        buyer=chain[buyer_id]
+            raise ActivationError("Inactive superior account") from exc
+        if buyer_id in chain:
+            raise ActivationError("Invalid hierarchy")
+        from firestore_permissions import valid_parent
+        if not valid_parent(chain[parent]["role"],buyer.get("role")):
+            raise ActivationError("Invalid hierarchy")
+        chain[buyer_id]=buyer
         seller=chain.get(seller_id)
         if not seller or not can_manage_panel(seller_id,seller["role"],buyer_id,buyer["role"],chain):
             raise ActivationError("Forbidden plan")
@@ -34,7 +48,7 @@ def grant_monthly_plan(client, seller_id, buyer_id, request_id, monthly_price_ce
         sw=ref("credit_wallets",seller_id).get(transaction=tx).to_dict() or {}
         bwref=ref("credit_wallets",buyer_id)
         bw=bwref.get(transaction=tx).to_dict() or {}
-        expiry=max(t,bw.get("unlimited_until") or 0)+30*86400
+        expiry=max(t,bw.get("unlimited_until") or 0,buyer.get("expires_at") or 0)+30*86400
         # A superior cannot sell unlimited access beyond its own entitlement.
         if not has_intrinsic_unlimited_credits(seller["role"]) and (sw.get("unlimited_until") or 0)<expiry:
             raise ActivationError("Seller plan does not cover requested period")
@@ -42,7 +56,7 @@ def grant_monthly_plan(client, seller_id, buyer_id, request_id, monthly_price_ce
             if ident!=buyer_id and account.get("expires_at") is not None and account["expires_at"]<expiry:
                 raise ActivationError("Superior account expires before plan")
         tx.set(bwref,{"account_id":buyer_id,"balance":bw.get("balance",0),"unlimited_until":expiry},merge=True)
-        tx.update(ref("accounts",buyer_id),{"expires_at":max(expiry,buyer.get("expires_at") or 0)})
+        tx.update(ref("accounts",buyer_id),{"expires_at":expiry,"mode":"monthly"})
         tx.set(ref("reseller_subscriptions",buyer_id),{"account_id":buyer_id,"seller_id":seller_id,"monthly_price_cents":monthly_price_cents,"paid_until":expiry})
         tx.create(event,{**expected,"source_id":None,"quantity":1,"created_at":t,"unlimited_until":expiry})
         tx.create(ref("audit_events","plan_"+request_id),{"actor_id":seller_id,"action":"subscription.manual_grant","target_id":buyer_id,"created_at":t})
