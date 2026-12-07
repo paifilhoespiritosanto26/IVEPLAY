@@ -124,28 +124,34 @@ def logout(client,token):
         raise AuthError("Invalid session")
     ref(client,"sessions",digest(token)).delete()
 
-def create_panel(client, token, username, password, role, days):
+def create_panel(client, token, username, password, role, days, mode="monthly"):
     key=username_key(username)
     require_password(password)
-    if role not in ("chef_master","ultra_master","master_revenda") or type(days) is not int or not 1<=days<=3650:
+    if role not in ("chef_master","ultra_master","master_revenda") or mode not in ("monthly","credits") or (mode=="monthly" and (type(days) is not int or not 1<=days<=3650)) or (mode=="credits" and days is not None):
         raise AuthError("Invalid panel parameters")
     ident=uuid.uuid4().hex
     t=int(time.time())
-    expiry=t+days*86400
+    expiry=t+days*86400 if mode=="monthly" else None
     password_hash=generate_password_hash(password)
     @firestore.transactional
     def apply(tx):
         actor_id,actor=session_actor(client,tx,token,t)
         if not can_create_panel(actor["role"],role):
             raise AuthError("Forbidden")
-        effective_expiry=min(expiry,actor["expires_at"]) if actor.get("expires_at") is not None else expiry
+        effective_expiry=min(expiry,actor["expires_at"]) if expiry is not None and actor.get("expires_at") is not None else expiry
+        from firestore_permissions import has_intrinsic_unlimited_credits
+        if mode=="monthly" and not has_intrinsic_unlimited_credits(actor["role"]):
+            wallet=ref(client,"credit_wallets",actor_id).get(transaction=tx).to_dict() or {}
+            if (wallet.get("unlimited_until") or 0)<effective_expiry:
+                raise AuthError("Seller plan does not cover requested period")
         index=ref(client,"usernames",key)
         if index.get(transaction=tx).exists:
             raise AuthError("Username unavailable")
         tx.create(index,{"account_id":ident})
-        tx.create(ref(client,"accounts",ident),{"id":ident,"parent_id":actor_id,"username":username,"password_hash":password_hash,"role":role,"status":"active","expires_at":effective_expiry,"created_at":t})
+        tx.create(ref(client,"accounts",ident),{"id":ident,"parent_id":actor_id,"username":username,"password_hash":password_hash,"role":role,"mode":mode,"status":"active","expires_at":effective_expiry,"created_at":t})
+        tx.create(ref(client,"credit_wallets",ident),{"account_id":ident,"balance":0,"unlimited_until":effective_expiry if mode=="monthly" else None})
         tx.create(ref(client,"audit_events",uuid.uuid4().hex),{"actor_id":actor_id,"action":"panel.create","target_id":ident,"created_at":t})
-        return {"id":ident,"expires_at":effective_expiry}
+        return {"id":ident,"expires_at":effective_expiry,"mode":mode}
     return apply(client.transaction())
 
 def set_panel_status(client,token,target_id,status):
