@@ -167,7 +167,8 @@ function renderPanelCustomers(items){
 }
 $("panelCustomerSearch").addEventListener("input",()=>renderPanelCustomers(panelCustomerRows));
 function options(id,items){const el=$(id),prev=el.value;el.replaceChildren();for(const item of items){const o=element("option",item.username);o.value=item.id;el.append(o);}if(items.some(i=>i.id===prev))el.value=prev;}
-function metric(label,value,symbol="◈"){const m=element("div",undefined,"metric");m.append(element("span",symbol,"metric-icon"),element("small",label),element("strong",value));return m;}
+function metric(label,value,symbol="◈",view){const m=element(view?"button":"div",undefined,"metric");if(view){m.type="button";m.onclick=()=>openPanelView(view);m.setAttribute("aria-label",label+" — abrir detalhes");}m.append(element("span",symbol,"metric-icon"),element("small",label),element("strong",value));return m;}
+function whatsappSaleLink(url,message){const a=element("a","Enviar por WhatsApp");a.href="https://wa.me/?text="+encodeURIComponent(message+" "+url);a.target="_blank";a.rel="noopener noreferrer";a.className="whatsapp-sale-link";a.style.cssText="display:inline-flex;align-items:center;justify-content:center;gap:8px;background:#25D366;color:#102d1b;font-weight:700;padding:12px;border-radius:10px;text-decoration:none;margin:4px 0";return a;}
 async function copy(value){await navigator.clipboard.writeText(value);$("notice").textContent="Copiado.";}
 async function catalog(){
  const g=generation;const apps=await api(role==="super_admin"?"/api/admin/apps":"/api/apps");if(g!==generation)return;
@@ -219,6 +220,7 @@ async function loadStore(){
  const link=element("a",url);link.href=url;link.target="_blank";link.rel="noopener noreferrer";
  box.append(element("p",profile.enabled?"Oferta publicada":"Oferta desativada"),link,action("Copiar link",()=>copy(url)));
  if(navigator.share)box.append(action("Compartilhar",()=>navigator.share({title:"IVEPLAY",url})));
+ if(profile.enabled)box.append(whatsappSaleLink(url,"Olá! Segue o link da oferta de ativação IVEPLAY:"));
  if(profile.enabled)box.append(action("Visualizar / salvar QR Code",showStoreQr));
 }
 async function editClientContact(c){
@@ -537,6 +539,8 @@ function overviewChart(id,title,entries,format=String){
  const overview=$("overview");let chart=$(id);
  if(!chart){chart=element("div",undefined,"overview-chart");chart.id=id;overview.append(chart);}
  chart.hidden=false;chart.replaceChildren(element("h3",title));
+ const view=id==="resellerChart"?"panelCustomers":id==="clientChart"?"clientSection":"financeSection";
+ const details=element("button","Abrir detalhes");details.type="button";details.onclick=()=>openPanelView(view);chart.append(details);
  if(!Array.isArray(entries)||!entries.length||entries.some(d=>!Number.isFinite(d.value))){chart.append(element("p","Dados indisponíveis."));return;}
  const maximum=Math.max(1,...entries.map(d=>Math.abs(d.value)));
  const plot=element("div",undefined,"activation-plot");plot.style.gridTemplateColumns="repeat("+entries.length+",minmax(0,1fr))";
@@ -565,7 +569,7 @@ function renderOverviewCharts(finance,clients,panels){
 }
 async function refresh(){
  const g=generation;const historyRequest=api("/api/credits/history").then(value=>({value}),()=>({error:true}));const [credits,finance,panels,clients,config,me]=await Promise.all([api("/api/credits"),api("/api/finance"),api("/api/panels"),api("/api/clients"),api("/api/config"),api("/api/me")]);if(g!==generation)return;
- $("metrics").replaceChildren(metric("Créditos",credits.unlimited?"∞ Ilimitados":credits.balance,"∞"),...(panelSaleRoles[role]||[]).map(r=>metric(titles[r],panels.filter(p=>p.role===r).length,"♛")),metric("MACs ativos",clients.filter(c=>!c.blocked&&c.expires_at>Date.now()/1000).length,"▣"),metric("Vencem em 7 dias",clients.filter(c=>!c.blocked&&c.expires_at>Date.now()/1000&&c.expires_at<=Date.now()/1000+7*86400).length,"◷"),metric("Licenças vencidas",clients.filter(c=>!c.blocked&&c.expires_at&&c.expires_at<=Date.now()/1000).length,"!"));
+ $("metrics").replaceChildren(metric("Créditos",credits.unlimited?"∞ Ilimitados":credits.balance,"∞",role==="master_revenda"?"walletSection":"transfers"),...(panelSaleRoles[role]||[]).map(r=>metric(titles[r],panels.filter(p=>p.role===r).length,"♛","panelCustomers")),metric("MACs ativos",clients.filter(c=>!c.blocked&&c.expires_at>Date.now()/1000).length,"▣","clientSection"),metric("Vencem em 7 dias",clients.filter(c=>!c.blocked&&c.expires_at>Date.now()/1000&&c.expires_at<=Date.now()/1000+7*86400).length,"◷","clientSection"),metric("Licenças vencidas",clients.filter(c=>!c.blocked&&c.expires_at&&c.expires_at<=Date.now()/1000).length,"!","clientSection"));
  renderOverviewCharts(finance,clients,panels);
  $("financeMetrics").replaceChildren(metric("Ativações",finance.activations,"↗"),metric("Faturamento registrado",money(finance.revenue_cents),"▥"),metric("Margem bruta registrada",money(finance.gross_margin_cents),"◇"));
  options("targets",panels);options("ultras",panels.filter(p=>p.role==="ultra_master"));
@@ -672,7 +676,7 @@ form("revokeForm",async(d,f)=>{
  try{await api("/api/session/revoke-all","POST",{password:d.password});reset();$("notice").textContent="Sessões encerradas. Entre novamente.";}finally{f.reset();}
 });
 async function enterPanel(out){token=out.token;role=out.role;generation++;closePanelHelp();window.clearPanelMessages?.();const logo={super_admin:"chef-fundador.png",chef_master:"super-admin.png",ultra_master:"ultra-master.png",master_revenda:"master-revenda.png"}[role];if(logo){const img=$("panelLogo");img.onerror=()=>{img.hidden=true;};img.onload=()=>{if(role===out.role)img.hidden=false;};img.alt=titles[role]||"Painel administrativo";img.hidden=true;img.src="/static/logos/"+logo;}$("loginForm").reset();$("roleTitle").textContent=titles[role]||"ADMIN";document.body.classList.toggle("master",role==="master_revenda");document.body.classList.toggle("ultra",role==="ultra_master");$("roleSubtitle").textContent=role==="super_admin"?"Controle geral da plataforma":role==="chef_master"?"Administração da própria rede":role==="ultra_master"?"Painel de revenda":"Painel do revendedor";for(const a of document.querySelectorAll("[data-roles]"))a.hidden=!a.dataset.roles.split(" ").includes(role);const roleSelect=$("panelForm").elements.role;roleSelect.replaceChildren();for(const key of (panelSaleRoles[role]||[])){const opt=element("option",titles[key]);opt.value=key;roleSelect.append(opt);}$("appForm").hidden=role!=="super_admin";$("login").hidden=true;$("dashboard").hidden=false;openPanelView("top");await refresh();}
-form("loginForm",async(d,f)=>{const out=await api("/api/login","POST",{...d,remember:$("rememberLogin").checked});await enterPanel(out);});
+form("loginForm",async(d,f)=>{const out=await api("/api/login","POST",{...d,username:d.username.trim(),remember:$("rememberLogin").checked});await enterPanel(out);});
 if($("pixForm"))form("pixForm",async(d,f)=>{
  await api("/api/storefront/pix-settings","PUT",{key_type:d.key_type,key:d.key.trim(),holder:d.holder.trim(),city:d.city.trim()});
  f.elements.key.value="";
@@ -756,7 +760,7 @@ async function loadPanelOffers(){
    box.append(element("strong",titles[r.role]+" • "+money(r.price_cents)),element("p",(r.active?"Ativo":"Desativado")+" • "+(r.mode==="monthly"?"Mensal — "+r.days+" dias":"Créditos")),element("small","Criado em "+date(r.created_at)));
    if(!r.active)return;
    const url=new URL("/panel-sale/"+r.offer_id,location.origin).href;
-   box.append(action("Copiar link de teste",()=>{if(g===generation&&token)return copy(url);}),action("Compartilhar",()=>{if(g===generation&&token)return navigator.share?navigator.share({title:"IVEPLAY — Oferta de demonstração",url}):copy(url);}),action("Desativar link",async()=>{
+   box.append(whatsappSaleLink(url,"Olá! Segue o link de demonstração IVEPLAY. Oferta de teste, sem pagamento real:"),action("Copiar link de teste",()=>{if(g===generation&&token)return copy(url);}),action("Compartilhar",()=>{if(g===generation&&token)return navigator.share?navigator.share({title:"IVEPLAY — Oferta de demonstração",url}):copy(url);}),action("Desativar link",async()=>{
     if(g!==generation||!token||!confirm("Desativar esta oferta? Novos pedidos e cobranças ainda não preparadas serão bloqueados. O histórico será preservado."))return;
     const result=await api("/api/panel-sale/offers/"+r.offer_id+"/deactivate","POST",{});
     if(g!==generation)return;
