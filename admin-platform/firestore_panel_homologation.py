@@ -40,6 +40,7 @@ PANEL_RULES = {
     "/api/founder/foguetinho/test": {"POST"},
     "/api/founder/asaas/test": {"POST"},
     "/api/asaas/sandbox/webhook": {"POST"},
+    "/api/founder/asaas/webhook-status": {"GET"},
     "/api/founder/foguetinho/chat": {"POST"},
     "/api/messages": {"GET"},
     "/api/messages/<peer>": {"GET", "POST"},
@@ -101,6 +102,30 @@ def create_panel_homologation_app(client):
             return jsonify(error="Invalid operation"), 400
         auth.bootstrap(client, data["username"], data["password"], require_new=True, email=data["email"])
         return jsonify(ok=True), 201
+
+    @app.get("/api/founder/asaas/webhook-status")
+    def asaas_webhook_status():
+        import time
+        from google.cloud import firestore
+        import firestore_auth as auth
+        from drive_founder_access import require_drive_founder
+        header=request.headers.get("Authorization","")
+        if not header.startswith("Bearer ") or len(header)>300:
+            raise auth.AuthError("Invalid session")
+        expected=os.environ.get("ASAAS_WEBHOOK_TOKEN","")
+        configured=os.environ.get("ASAAS_ENVIRONMENT")=="sandbox" and 32<=len(expected)<=255 and not any(ch.isspace() for ch in expected) and not expected.startswith("$aact_")
+        @firestore.transactional
+        def read(tx):
+            require_drive_founder(client,tx,header[7:],int(time.time()))
+            rows=[]
+            for doc in client.collection("asaas_sandbox_inbox").order_by("received_at",direction=firestore.Query.DESCENDING).limit(20).stream(transaction=tx):
+                row=doc.to_dict()
+                if row.get("environment")=="sandbox":
+                    rows.append({"event":row.get("event"),"received_at":row.get("received_at"),"status":row.get("status")})
+            return rows
+        response=jsonify(ok=True,environment="sandbox",token_configured=configured,events=read(client.transaction()),limit=20)
+        response.headers["Cache-Control"]="no-store"
+        return response
 
     @app.post("/api/asaas/sandbox/webhook")
     def asaas_sandbox_webhook():
