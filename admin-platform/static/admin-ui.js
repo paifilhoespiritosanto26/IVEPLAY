@@ -162,7 +162,7 @@ function renderPanelCustomers(items){
  const q=$("panelCustomerSearch").value.trim().toLocaleLowerCase("pt-BR");
  const filtered=items.filter(p=>[p.username,p.full_name,titles[p.role]].some(v=>String(v||"").toLocaleLowerCase("pt-BR").includes(q)));
  rows("panels",filtered,(row,p)=>{
-  row.append(element("strong",p.username),element("small",titles[p.role]||p.role),element("p",panelCustomerStatus(p)),action("Abrir ficha",()=>showPanelCustomer(p)));
+  const summary=element("button",undefined,"customer-tile");summary.type="button";summary.append(element("span","♙","customer-tile-icon"),element("strong",p.full_name||p.username),element("span",panelCustomerStatus(p),"customer-tile-status"),element("small","Abrir ficha"));summary.onclick=()=>showPanelCustomer(p);row.append(summary);
  });
 }
 $("panelCustomerSearch").addEventListener("input",()=>renderPanelCustomers(panelCustomerRows));
@@ -574,15 +574,15 @@ async function refresh(){
  $("financeMetrics").replaceChildren(metric("Ativações",finance.activations,"↗"),metric("Faturamento registrado",money(finance.revenue_cents),"▥"),metric("Margem bruta registrada",money(finance.gross_margin_cents),"◇"));
  options("targets",panels);options("ultras",panels.filter(p=>p.role==="ultra_master"));
  panelCustomerActorId=me.id;renderPanelCustomers(panels);
- const clientSearch=element("input");clientSearch.type="search";clientSearch.placeholder="Buscar por MAC, aplicativo ou situação";clientSearch.setAttribute("aria-label","Buscar clientes por MAC, aplicativo ou situação");const previousSearch=$("clients").querySelector('input[type="search"]');if(previousSearch)clientSearch.value=previousSearch.value;
+ const clientSearch=element("input");clientSearch.type="search";clientSearch.placeholder="Buscar por nome, MAC, aplicativo ou situação";clientSearch.setAttribute("aria-label","Buscar clientes por nome, MAC, aplicativo ou situação");const previousSearch=$("clients").querySelector('input[type="search"]');if(previousSearch)clientSearch.value=previousSearch.value;
  rows("clients",[...clients].sort((a,b)=>Number(!!a.retired)-Number(!!b.retired)),(row,c)=>{
-  row.dataset.clientSearch=(c.mac+" "+c.app+" "+licenseNotice(c)).toLowerCase();
+  row.dataset.clientSearch=((c.name||"")+" "+c.mac+" "+c.app+" "+licenseNotice(c)).toLowerCase();
   row.classList.add("client-card");
-  const summary=element("button");summary.type="button";summary.className="client-card-summary";
-  summary.append(element("strong",c.mac+" • "+c.app),element("span",licenseNotice(c)));
+  const summary=element("button");summary.type="button";summary.className="client-card-summary customer-tile";
+  summary.append(element("span","▣","customer-tile-icon"),element("strong",c.name||c.mac),element("span",licenseNotice(c),"customer-tile-status"),element("small","Abrir ficha"));
   row.append(summary);
   summary.onclick=()=>{
-   const dialog=element("dialog");dialog.append(element("h2","Gerenciar cliente"),element("p",c.mac+" • "+c.app),element("p",licenseNotice(c)+" • Validade: "+date(c.expires_at)));
+   const dialog=element("dialog");dialog.append(element("h2",c.name||"Gerenciar cliente"),element("p",c.mac+" • "+c.app),element("p",licenseNotice(c)+" • Validade: "+date(c.expires_at)));
    const controls=element("div");dialog.append(controls);
    if(!c.retired&&c.owner_id===me.id){
     controls.append(action("Ativar / renovar 365 dias",async()=>{if(!confirm("Consumir um crédito e acrescentar 365 dias?"))return;const sale=prompt("Valor recebido em centavos (ex.: 3000 = R$ 30,00)","0");if(sale===null)return;const cost=prompt("Custo do crédito em centavos","0");if(cost===null)return;if(!/^\d+$/.test(sale)||!/^\d+$/.test(cost))throw Error("Informe valores inteiros em centavos.");await api("/api/clients/"+c.id+"/activate","POST",{request_id:requestId(),sale_cents:Number(sale),cost_cents:Number(cost)});await refresh();}),action(c.blocked?"Desbloquear":"Bloquear",async()=>{if(!confirm("Alterar situação deste MAC?"))return;await api("/api/clients/"+c.id,"PATCH",{blocked:!c.blocked});await refresh();}));if(c.owner_id===me.id)controls.append(action("Contato e anotações",()=>editClientContact(c)));if(config.seller_recovery_preview_enabled===true&&c.owner_id===me.id&&!c.blocked&&!c.retired)controls.append(action("Autorizar acesso",()=>recoverClientInstallation(c)));if(c.owner_id===me.id&&!c.blocked&&!c.retired&&c.expires_at>Date.now()/1000){if(config.seller_recovery_preview_enabled===true)controls.append(action("Reativar licença em novo MAC",()=>approveClientMacRequest(c)));else controls.append(action("Transferir licença / MAC",()=>transferClientLicense(c)));}
@@ -697,7 +697,7 @@ form("panelForm",async(d,f)=>{
  const status=$("directPanelStatus"),g=generation;
  status.textContent="Criando painel...";
  try{
-  const result=await api("/api/panels","POST",{username:d.username.trim(),password:d.password,role:d.role,mode:d.mode,days:d.mode==="monthly"?Number(d.days):null});
+  const result=await api("/api/panels","POST",{username:d.username.trim(),password:d.password,role:d.role,mode:d.mode,days:d.mode==="monthly"?Number(d.days):null,full_name:d.full_name||"",email:d.email||"",whatsapp:d.whatsapp||""});
   if(g!==generation)return;
   if(!result.id)throw Error("Cadastro não confirmado.");
   f.reset();syncDirectPanelMode();
