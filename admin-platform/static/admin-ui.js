@@ -749,11 +749,13 @@ function hidePanelHelp(){
  const w=$("helpWindow");if(!w)return;
  w.hidden=true;$("helpBubble").setAttribute("aria-expanded","false");
 }
-let helpHistoryReady=false,helpHistoryBusy=false;
+let helpChatEpoch=0;
 function closePanelHelp(){
- helpHistoryReady=false;helpHistoryBusy=false;$("helpHistoryStatus").textContent="Histórico desta sessão.";
+ helpChatEpoch++;
  hidePanelHelp();
- $("helpQuestion").value="";$("helpQuestion").style.height="";$("helpMessages").replaceChildren();$("helpTopics").replaceChildren();$("helpRole").textContent="";
+ $("helpQuestion").value="";$("helpQuestion").style.height="";
+ $("helpMessages").replaceChildren();$("helpTopics").replaceChildren();$("helpRole").textContent="";
+ $("helpEmojiPicker").hidden=true;
 }
 function permittedHelp(){return helpGuides.filter(g=>!g.roles||g.roles.includes(role));}
 function appendHelpMessage(value,kind){
@@ -764,51 +766,26 @@ function appendHelpMessage(value,kind){
  if(surface)surface.scrollTop=surface.scrollHeight;
  else $("helpMessages").scrollTop=$("helpMessages").scrollHeight;
 }
-async function supportHistoryRequest(method,topic){
- const g=generation,session=token;
- if(!session||helpHistoryBusy)return;
- helpHistoryBusy=true;
- try{
-  const response=await fetch("/api/support/history",{method,cache:"no-store",headers:{Authorization:"Bearer "+session,...(topic?{"Content-Type":"application/json"}:{})},...(topic?{body:JSON.stringify({topic})}:{})});
-  if(g!==generation||session!==token)return;
-  if(!response.ok)throw Error("Histórico indisponível");
-  const result=await response.json();
-  if(g!==generation||session!==token)return;
-  if(!Array.isArray(result.messages)||result.messages.length>40||result.messages.some(m=>!m||typeof m.topic!=="string"||typeof m.answer!=="string"||m.answer.length>1000))throw Error("Histórico inválido");
-  helpHistoryReady=true;
-  $("helpHistoryStatus").textContent="Histórico de assuntos disponível. Perguntas livres ficam apenas nesta sessão.";
-  if(method==="GET"&&$("helpMessages").childElementCount===1){
-   for(const m of result.messages){
-    const guide=permittedHelp().find(x=>x.topic===m.topic);
-    if(guide){appendHelpMessage(guide.label,"helpUser");appendHelpMessage(m.answer,"helpAssistant");}
-   }
-  }
-  if(method==="DELETE"){$("helpMessages").replaceChildren();appendHelpMessage("Histórico limpo.","helpAssistant");}
- }catch(_){
-  if(g===generation&&session===token){helpHistoryReady=false;$("helpHistoryStatus").textContent=method==="DELETE"?"Não foi possível confirmar a exclusão no servidor.":"Histórico permanente indisponível; mensagens locais nesta sessão.";}
- }finally{if(g===generation&&session===token)helpHistoryBusy=false;}
-}
 function sendHelpQuestion(question,guide){
  if(!token||!Object.hasOwn(titles,role)||!question.trim())return;
  appendHelpMessage(question,"helpUser");
  const match=guide||permittedHelp().find(g=>g.words.test(question));
- if(guide&&guide.topic&&helpHistoryReady&&!helpHistoryBusy)supportHistoryRequest("POST",guide.topic);
  appendHelpMessage(match?match.answer:"Ainda não tenho uma orientação específica sobre essa dúvida. Selecione um assunto ou consulte seu revendedor responsável.","helpAssistant");
 }
 let foguetinhoPilotBusy=false;
 async function foguetinhoGeminiPilot(button){
  if(role!=="super_admin"||!token||foguetinhoPilotBusy)return;
  if(!confirm("Enviar uma saudação de teste fixa ao Gemini? Nenhuma mensagem privada ou dado do projeto será enviado."))return;
- const g=generation,session=token;
+ const g=generation,session=token,epoch=helpChatEpoch;
  foguetinhoPilotBusy=true;button.disabled=true;
  appendHelpMessage("Testar inteligência artificial","helpUser");
  try{
   const result=await api("/api/founder/foguetinho/test","POST",{confirm:"GEMINI_TEST"});
-  if(g!==generation||session!==token)return;
+  if(g!==generation||session!==token||epoch!==helpChatEpoch)return;
   if(result.ok!==true||typeof result.answer!=="string"||!result.answer.trim()||result.answer.length>1000)throw Error("Invalid test response");
   appendHelpMessage("Gemini conectado: "+result.answer,"helpAssistant");
  }catch(_){
-  if(g===generation&&session===token)appendHelpMessage("Teste Gemini não confirmado. Verifique a configuração ou o limite diário de três testes.","helpAssistant");
+  if(g===generation&&session===token&&epoch===helpChatEpoch)appendHelpMessage("Teste Gemini não confirmado. Verifique a configuração ou o limite diário de três testes.","helpAssistant");
  }finally{
   foguetinhoPilotBusy=false;
   button.disabled=false;
@@ -818,7 +795,7 @@ function openPanelHelp(){
  if(!token||!Object.hasOwn(titles,role))return;
  const w=$("helpWindow");if(!w.hidden)return;
  $("helpRole").textContent=titles[role]+" — guia de uso";
- if(!$("helpMessages").childElementCount){appendHelpMessage("Olá! 🚀 Em que posso ajudar com seu painel?","helpAssistant");supportHistoryRequest("GET");}
+ if(!$("helpMessages").childElementCount){appendHelpMessage("Olá! 🚀 Em que posso ajudar com seu painel?","helpAssistant");}
  $("helpTopics").replaceChildren();
  for(const guide of permittedHelp()){
   const b=element("button");b.type="button";
@@ -835,9 +812,9 @@ function openPanelHelp(){
  }
  w.hidden=false;$("helpBubble").setAttribute("aria-expanded","true");
 }
-$("helpBubble").addEventListener("click",()=>{if($("helpWindow").hidden)openPanelHelp();else hidePanelHelp();});
+$("helpBubble").addEventListener("click",()=>{if($("helpWindow").hidden)openPanelHelp();else closePanelHelp();});
 $("founderHelpOpen").addEventListener("click",()=>{if(role==="super_admin")openPanelHelp();});
-$("helpClose").addEventListener("click",()=>{hidePanelHelp();$("helpBubble").focus();});
+$("helpClose").addEventListener("click",()=>{closePanelHelp();$("helpBubble").focus();});
 const helpEmojiPicker=$("helpEmojiPicker");
 function closeHelpEmoji(){helpEmojiPicker.hidden=true;$("helpEmoji").setAttribute("aria-expanded","false");}
 for(const emoji of ["😀","😊","😂","👍","🙏","❤️","🚀","✅","👏","🤔","😃","🎉"]){
@@ -857,13 +834,7 @@ helpComposerField.addEventListener("input",resizeHelpComposer);
 $("helpForm").addEventListener("submit",e=>{
  e.preventDefault();closeHelpEmoji();sendHelpQuestion(helpComposerField.value.trim());helpComposerField.value="";resizeHelpComposer();
 });
-document.addEventListener("keydown",e=>{if(e.key==="Escape"&&!$("helpWindow").hidden){hidePanelHelp();$("helpBubble").focus();}});
-
-$("helpClear").addEventListener("click",()=>{
- if(!token||helpHistoryBusy||!confirm("Limpar suas mensagens?"))return;
- if(helpHistoryReady)supportHistoryRequest("DELETE");
- else{$("helpMessages").replaceChildren();appendHelpMessage("Mensagens locais limpas.","helpAssistant");$("helpHistoryStatus").textContent="Histórico do servidor não confirmado.";}
-});
+document.addEventListener("keydown",e=>{if(e.key==="Escape"&&!$("helpWindow").hidden){closePanelHelp();$("helpBubble").focus();}});
 
 // Restore only through the server-validated HttpOnly cookie, never local storage.
 (async()=>{let out;try{out=await api("/api/session/resume","POST",{});}catch{return;}if(!token&&!busy)await run(()=>enterPanel(out));})();
