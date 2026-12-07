@@ -41,6 +41,7 @@ PANEL_RULES = {
     "/api/founder/asaas/test": {"POST"},
     "/api/asaas/sandbox/webhook": {"POST"},
     "/api/founder/asaas/webhook-status": {"GET"},
+    "/api/founder/asaas/remove-backoff": {"POST"},
     "/api/founder/foguetinho/chat": {"POST"},
     "/api/messages": {"GET"},
     "/api/messages/<peer>": {"GET", "POST"},
@@ -102,6 +103,72 @@ def create_panel_homologation_app(client):
             return jsonify(error="Invalid operation"), 400
         auth.bootstrap(client, data["username"], data["password"], require_new=True, email=data["email"])
         return jsonify(ok=True), 201
+
+    @app.post("/api/founder/asaas/remove-backoff")
+    def asaas_remove_backoff():
+        import time
+        import json
+        import re
+        import urllib.request
+        import urllib.error
+        from google.cloud import firestore
+        import firestore_auth as auth
+        from drive_founder_access import require_drive_founder
+        header=request.headers.get("Authorization","")
+        if not header.startswith("Bearer ") or len(header)>300:
+            raise auth.AuthError("Invalid session")
+        if request.get_json(silent=True)!={"confirm":"REMOVE_SANDBOX_BACKOFF"}:
+            return jsonify(error="Explicit confirmation required"),400
+        key=os.environ.get("ASAAS_API_KEY","").strip()
+        if os.environ.get("ASAAS_ENVIRONMENT")!="sandbox" or not key.startswith("$aact_hmlg_"):
+            return jsonify(error="Sandbox configuration required"),503
+        now=int(time.time())
+        @firestore.transactional
+        def reserve(tx):
+            require_drive_founder(client,tx,header[7:],now)
+            doc=client.collection("private_integrations").document("asaas_backoff_manual_limit")
+            old=doc.get(transaction=tx).to_dict() or {}
+            if now-old.get("last",0)<300:
+                return False
+            tx.set(doc,{"last":now})
+            return True
+        if not reserve(client.transaction()):
+            return jsonify(error="Manual operation limit reached"),429
+        class NoRedirect(urllib.request.HTTPRedirectHandler):
+            def redirect_request(self,*args,**kwargs):
+                return None
+        opener=urllib.request.build_opener(NoRedirect())
+        base="https://api-sandbox.asaas.com/v3/webhooks"
+        headers={"access_token":key,"User-Agent":"IVEPLAY/1.0","Accept":"application/json"}
+        try:
+            matches=[]
+            for offset in range(0,500,100):
+                req=urllib.request.Request(base+"?limit=100&offset="+str(offset),headers=headers,method="GET")
+                with opener.open(req,timeout=8) as response:
+                    data=json.loads(response.read(262144))
+                if not isinstance(data,dict) or not isinstance(data.get("data"),list):
+                    return jsonify(error="Unexpected provider response"),502
+                matches.extend(row for row in data["data"] if isinstance(row,dict) and row.get("name")=="IVEPLAY FINANCEIRO SANDBOX" and row.get("url")=="https://iveplay-painel-homologacao.onrender.com/api/asaas/sandbox/webhook")
+                if data.get("hasMore") is not True:
+                    break
+            else:
+                return jsonify(error="Webhook list exceeds safe limit"),409
+            if len(matches)!=1 or matches[0].get("enabled") is not True:
+                return jsonify(error="Expected unique enabled webhook not found"),409
+            ident=matches[0].get("id")
+            if not isinstance(ident,str) or not re.fullmatch(r"[A-Za-z0-9_-]{1,100}",ident):
+                return jsonify(error="Invalid webhook identifier"),502
+            from drive_founder_access import authorize_drive_session
+            authorize_drive_session(client,header[7:])
+            req=urllib.request.Request(base+"/"+ident+"/removeBackoff",headers=headers,method="POST")
+            with opener.open(req,timeout=8) as response:
+                if response.status!=204:
+                    return jsonify(error="Unexpected provider status"),502
+        except urllib.error.HTTPError as exc:
+            return jsonify(error="Asaas HTTP "+str(exc.code)),502
+        except (OSError,ValueError,TypeError):
+            return jsonify(error="Asaas unavailable"),502
+        return jsonify(ok=True,provider_status=204,environment="sandbox")
 
     @app.get("/api/founder/asaas/webhook-status")
     def asaas_webhook_status():
