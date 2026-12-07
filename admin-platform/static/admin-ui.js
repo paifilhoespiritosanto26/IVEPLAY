@@ -779,14 +779,14 @@ function appendHelpMessage(value,kind){
 let foguetinhoContext=[],foguetinhoChatBusy=false,foguetinhoConsent=false;
 async function sendHelpQuestion(question,guide){
  if(!token||!Object.hasOwn(titles,role)||!question.trim()||foguetinhoChatBusy)return;
- if(guide||role!=="super_admin"){
+ if(guide){
   appendHelpMessage(question,"helpUser");
   const match=guide||permittedHelp().find(g=>g.words.test(question));
   appendHelpMessage(match?match.answer:"Ainda não tenho uma orientação específica sobre essa dúvida. Selecione um assunto ou consulte seu revendedor responsável.","helpAssistant");
   return;
  }
  if(!foguetinhoConsent){
-  if(!confirm("As perguntas livres serão enviadas ao Google Gemini para gerar respostas. Não envie senhas, chaves, dados de clientes ou informações confidenciais. Continuar?"))return;
+  if(!confirm("As perguntas livres e o contexto recente serão enviados ao Google Gemini para gerar respostas. Não envie senhas, chaves, dados de clientes ou informações confidenciais. Continuar?"))return;
   foguetinhoConsent=true;
  }
  const epoch=helpChatEpoch,g=generation,session=token;
