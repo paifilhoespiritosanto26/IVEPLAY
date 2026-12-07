@@ -41,6 +41,7 @@ PANEL_RULES = {
     "/api/founder/asaas/test": {"POST"},
     "/api/asaas/sandbox/webhook": {"POST"},
     "/api/founder/asaas/webhook-status": {"GET"},
+    "/api/founder/asaas/reconcile": {"POST"},
     "/api/founder/asaas/remove-backoff": {"POST"},
     "/api/notifications/preferences": {"GET", "PUT"},
     "/api/notifications/inbox": {"GET"},
@@ -306,6 +307,53 @@ def create_panel_homologation_app(client):
             return rows
         response=jsonify(ok=True,environment="sandbox",token_configured=configured,events=read(client.transaction()),limit=20)
         response.headers["Cache-Control"]="no-store"
+        return response
+
+    @app.post("/api/founder/asaas/reconcile")
+    def asaas_reconcile():
+        import re
+        import time
+        from google.cloud import firestore
+        import firestore_auth as auth
+        from drive_founder_access import require_drive_founder, authorize_drive_session
+        from asaas_sandbox_event_processor import reconcile_event
+        from asaas_payment_reconciliation import ReconciliationError
+        header = request.headers.get("Authorization", "")
+        if not header.startswith("Bearer ") or len(header) > 300:
+            raise auth.AuthError("Invalid session")
+        if request.content_length is None or request.content_length > 2048:
+            return jsonify(error="Invalid reconciliation request"), 400
+        payload = request.get_json(silent=True)
+        if not isinstance(payload, dict) or set(payload) != {"confirm"} or payload["confirm"] != "RECONCILE_SANDBOX":
+            return jsonify(error="Explicit confirmation required"), 400
+        now = int(time.time())
+        @firestore.transactional
+        def reserve(tx):
+            require_drive_founder(client, tx, header[7:], now)
+            doc = client.collection("private_integrations").document("asaas_reconcile_limit")
+            old = doc.get(transaction=tx).to_dict() or {}
+            if now - old.get("last", 0) < 60:
+                return False
+            tx.set(doc, {"last": now})
+            return True
+        if not reserve(client.transaction()):
+            return jsonify(error="Rate limit reached"), 429
+        if os.environ.get("ASAAS_ENVIRONMENT") != "sandbox" or os.environ.get("IVEPLAY_ASAAS_RECONCILIATION") != "yes":
+            return jsonify(ok=False, reason="sandbox_reconciliation_disabled"), 503
+        # At most three provider requests per invocation. No wallet or account mutation.
+        candidates = client.collection("asaas_sandbox_inbox").where(
+            filter=firestore.FieldFilter("status", "==", "pending_verification")).limit(30).stream()
+        keys = [doc.id for doc in candidates if (doc.to_dict() or {}).get("event") == "PAYMENT_RECEIVED" and re.fullmatch(r"[0-9a-f]{64}", doc.id)][:3]
+        results = []
+        for key in keys:
+            authorize_drive_session(client, header[7:])
+            try:
+                results.append(reconcile_event(client, key)["status"])
+            except (ReconciliationError, ValueError, auth.AuthError):
+                results.append("verification_failed")
+        authorize_drive_session(client, header[7:])
+        response = jsonify(ok=True, environment="sandbox", processed=len(results), results=results)
+        response.headers["Cache-Control"] = "no-store"
         return response
 
     @app.post("/api/asaas/sandbox/webhook")
