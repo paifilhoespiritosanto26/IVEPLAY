@@ -342,7 +342,17 @@ function setupAsaasTest(){
   catch(e){if(g===generation)backoffStatus.textContent="Remoção não confirmada: "+e.message;}
   finally{backoffButton.disabled=false;}
  });
- box.append(element("h3","Integração Asaas — testes"),button,status,webhookButton,webhookStatus,events,backoffButton,backoffStatus);f.after(box);
+ const reconcileStatus=element("p","Verificação exclusiva de cobranças Sandbox vinculadas.");reconcileStatus.setAttribute("role","status");
+ const reconcileButton=action("Verificar pagamentos de teste",async()=>{
+  if(g!==generation||!confirm("Conferir pagamentos Sandbox? Nenhum saldo ou acesso real será liberado."))return;
+  reconcileButton.disabled=true;reconcileStatus.textContent="Verificando pagamentos de teste...";
+  try{const out=await api("/api/founder/asaas/reconcile","POST",{confirm:"RECONCILE_SANDBOX"});if(g!==generation)return;if(out.ok!==true||out.environment!=="sandbox"||!Array.isArray(out.results)||out.results.length>3||out.processed!==out.results.length)throw Error("Resposta inválida.");
+   const labels={verified_sandbox:"Confirmado em teste",already_verified:"Já verificado",unmatched:"Sem cobrança vinculada",not_verified:"Pagamento não confirmado",changed_retry:"Tentar novamente",verification_failed:"Falha de verificação",ignored:"Ignorado",disabled:"Desativado"};
+   reconcileStatus.textContent=out.results.length?out.results.map(v=>labels[v]||"Resultado não reconhecido").join(" • "):"Nenhum pagamento pendente elegível.";
+  }catch(e){if(g===generation)reconcileStatus.textContent="Verificação indisponível: "+e.message;}
+  finally{if(g===generation)reconcileButton.disabled=false;}
+ });
+ box.append(element("h3","Integração Asaas — testes"),button,status,webhookButton,webhookStatus,events,backoffButton,backoffStatus,reconcileButton,reconcileStatus);f.after(box);
 }
 async function loadPixSettings(){
  setupAsaasTest();
