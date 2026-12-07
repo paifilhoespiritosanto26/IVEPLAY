@@ -713,6 +713,8 @@ form("claimForm",async(d,f)=>{await api("/api/clients/claim","POST",d);f.reset()
 function syncDirectPanelMode(){
  const monthly=$("directPanelMode").value==="monthly";
  $("directPanelDays").hidden=!monthly;
+ $("directPanelCredits").hidden=monthly;
+ $("panelForm").elements.initial_credits.disabled=monthly;
  $("panelForm").elements.days.disabled=!monthly;
 }
 $("directPanelMode").addEventListener("change",syncDirectPanelMode);
@@ -721,7 +723,7 @@ form("panelForm",async(d,f)=>{
  const status=$("directPanelStatus"),g=generation;
  status.textContent="Criando painel...";
  try{
-  const result=await api("/api/panels","POST",{username:d.username.trim(),password:d.password,role:d.role,mode:d.mode,days:d.mode==="monthly"?Number(d.days):null,full_name:d.full_name||"",email:d.email||"",whatsapp:d.whatsapp||""});
+  const result=await api("/api/panels","POST",{username:d.username.trim(),password:d.password,role:d.role,mode:d.mode,days:d.mode==="monthly"?Number(d.days):null,full_name:d.full_name||"",email:d.email||"",whatsapp:d.whatsapp||"",initial_credits:d.mode==="credits"?Number(d.initial_credits):0});
   if(g!==generation)return;
   if(!result.id)throw Error("Cadastro não confirmado.");
   f.reset();syncDirectPanelMode();
@@ -944,6 +946,9 @@ async function sendHelpQuestion(question,guide){
   appendHelpMessage(match?match.answer:"Ainda não tenho uma orientação específica sobre essa dúvida. Selecione um assunto ou consulte seu revendedor responsável.","helpAssistant");
   return;
  }
+ const simple=question.trim().toLocaleLowerCase("pt-BR").replace(/[.!?]+$/,"").trim();
+ const local={"ok":"Certo! 🚀 Estou à disposição.","obrigado":"De nada! 🚀","obrigada":"De nada! 🚀","valeu":"Disponha! 🚀","tenho outra dúvida":"Claro! Qual é sua dúvida?"};
+ if(Object.hasOwn(local,simple)){appendHelpMessage(question,"helpUser");appendHelpMessage(local[simple],"helpAssistant");return;}
  if(!foguetinhoConsent){
   if(!confirm("As perguntas livres e o contexto recente serão enviados ao Google Gemini para gerar respostas. Não envie senhas, chaves, dados de clientes ou informações confidenciais. Continuar?"))return;
   foguetinhoConsent=true;
