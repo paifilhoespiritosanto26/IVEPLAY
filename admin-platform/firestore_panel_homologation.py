@@ -30,6 +30,7 @@ PANEL_RULES = {
     "/api/credits": {"GET"},
     "/api/credits/history": {"GET"},
     "/api/finance": {"GET"},
+    "/api/finance/receipts": {"GET"},
     "/api/storefront/pix-settings": {"GET", "PUT"},
     "/api/session/history": {"GET"},
     "/api/session/change-password": {"POST"},
