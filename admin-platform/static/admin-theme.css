@@ -243,3 +243,7 @@ body:not([data-authenticated-role="super_admin"]) #operationsSection{display:non
 
 /* Fail closed: operational controls are visible only in an authenticated founder session. */
 body:not([data-authenticated-role="super_admin"]) #operationsSection{display:none!important}
+
+/* Full-size installation action on the login screen only. */
+#login #installPanel{box-sizing:border-box;width:100%;min-height:52px;padding:12px 16px;justify-content:center;gap:10px;font-size:16px;line-height:1.35}
+#login #installPanel .wallet-icon{width:28px;height:28px;flex:0 0 28px;filter:none;color:inherit}
