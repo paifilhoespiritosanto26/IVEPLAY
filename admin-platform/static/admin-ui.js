@@ -761,7 +761,15 @@ function closePanelHelp(){
 }
 function permittedHelp(){return helpGuides.filter(g=>!g.roles||g.roles.includes(role));}
 function appendHelpMessage(value,kind){
- const m=element("div",value,"helpMessage "+kind);
+ const m=element("div",undefined,"helpMessage "+kind);
+ if(kind==="helpAssistant"){
+  const parts=String(value).split(/(\*\*[^*\n]+\*\*)/g);
+  for(const part of parts){
+   if(part.startsWith("**")&&part.endsWith("**")&&part.length>4){
+    const strong=document.createElement("strong");strong.textContent=part.slice(2,-2);m.append(strong);
+   }else m.append(document.createTextNode(part));
+  }
+ }else m.textContent=String(value);
  $("helpMessages").append(m);
  while($("helpMessages").childElementCount>100)$("helpMessages").firstElementChild.remove();
  const surface=$("helpMessages").closest(".helpChatSurface");
