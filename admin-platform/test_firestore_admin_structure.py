@@ -87,7 +87,9 @@ class AdminStructureTests(unittest.TestCase):
         self.assertIn("function reset(){closePanelHelp();", self.js)
         self.assertIn("role=out.role;generation++;closePanelHelp();", self.js)
         self.assertIn('$("helpMessages").replaceChildren()', self.js)
-        self.assertIn('else hidePanelHelp();', self.js)
+        self.assertIn('else closePanelHelp();', self.js)
+        self.assertIn('foguetinhoContext=[];foguetinhoChatBusy=false;foguetinhoConsent=false;', self.js)
+        self.assertIn('helpChatEpoch++;', self.js)
         self.assertIn('if(!token||!Object.hasOwn(titles,role)', self.js)
         self.assertIn('helpGuides.filter(g=>!g.roles||g.roles.includes(role))', self.js)
 
