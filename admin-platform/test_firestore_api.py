@@ -25,8 +25,8 @@ class ApiTests(unittest.TestCase):
         return r.json["token"]
     def call(self,method,path,token=None,data=None):
         return self.http.open(path,method=method,json=data,headers={"Authorization":"Bearer "+token} if token else {})
-    def panel(self,token,name,role):
-        r=self.call("POST","/api/panels",token,{"username":name,"password":"test-password-123456","role":role,"days":365})
+    def panel(self,token,name,role,mode="credits"):
+        r=self.call("POST","/api/panels",token,{"username":name,"password":"test-password-123456","role":role,"mode":mode,"days":365 if mode=="monthly" else None})
         self.assertEqual(r.status_code,201)
         return r.json["id"],self.login(name,"test-password-123456")
     def test_private_direct_messages(self):
@@ -297,13 +297,33 @@ class ApiTests(unittest.TestCase):
         conflict=self.call("POST",f"/api/clients/{ident}/activate",mt,{**activation_request,"sale_cents":100})
         self.assertEqual(conflict.status_code,409)
         self.assertEqual(self.call("GET","/api/credits",mt).json["balance"],2)
-        self.assertEqual(self.call("POST",f"/api/subscriptions/{master}",self.chef,{"request_id":uuid.uuid4().hex,"monthly_price_cents":10000}).status_code,200)
-        self.assertTrue(self.call("GET","/api/credits",mt).json["unlimited"])
-        self.assertEqual(self.call("POST",f"/api/clients/{ident}/activate",mt,{"request_id":uuid.uuid4().hex}).status_code,200)
+        self.assertNotEqual(self.call("POST",f"/api/subscriptions/{master}",self.chef,{"request_id":uuid.uuid4().hex,"monthly_price_cents":10000}).status_code,200)
+        self.assertFalse(self.call("GET","/api/credits",mt).json["unlimited"])
         self.assertEqual(self.call("GET","/api/credits",mt).json["balance"],2)
         self.assertEqual(self.call("POST","/api/logout",mt).status_code,204)
         self.assertEqual(self.call("GET","/api/credits",mt).status_code,403)
 
+
+    def test_monthly_panel_renewal_preserves_credits(self):
+        import time
+        seller,st=self.panel(self.chef,"monthly-renewal","master_revenda",mode="monthly")
+        self.assertTrue(self.call("GET","/api/credits",st).json["unlimited"])
+        self.assertEqual(self.call("POST","/api/credits/transfer",self.chef,{"target_id":seller,"quantity":2,"request_id":uuid.uuid4().hex}).status_code,200)
+        account=self.db.collection("accounts").document(seller)
+        wallet=self.db.collection("credit_wallets").document(seller)
+        expiry=account.get().to_dict()["expires_at"]
+        request={"request_id":uuid.uuid4().hex,"monthly_price_cents":10000}
+        url=f"/api/subscriptions/{seller}"
+        self.assertEqual(self.call("POST",url,self.chef,request).status_code,200)
+        self.assertEqual(account.get().to_dict()["expires_at"],expiry+30*86400)
+        self.assertEqual(self.call("POST",url,self.chef,request).status_code,200)
+        self.assertEqual(account.get().to_dict()["expires_at"],expiry+30*86400)
+        expired=int(time.time())-60
+        account.update({"expires_at":expired})
+        wallet.update({"unlimited_until":expired})
+        self.assertEqual(self.call("POST",url,self.chef,{**request,"request_id":uuid.uuid4().hex}).status_code,200)
+        self.assertGreater(account.get().to_dict()["expires_at"],int(time.time()))
+        self.assertEqual(wallet.get().to_dict()["balance"],2)
 
     def test_invited_registration(self):
         invite={"role":"master_revenda","mode":"credits"}
