@@ -311,7 +311,9 @@ async function setupNotificationPreferences(){
    remote.disabled=true;remoteStatus.textContent="Solicitando envio ao Firebase...";
    try{const out=await api("/api/founder/notifications/test","POST",{confirm:"FCM_TEST"});if(g!==generation)return;
     if(out.ok!==true||typeof out.enabled!=="boolean"||!Number.isSafeInteger(out.sent)||out.sent<0)throw Error("Resposta inválida.");
-    remoteStatus.textContent=!out.enabled?"Envio remoto ainda desativado no servidor.":out.sent>0?"Firebase aceitou "+out.sent+" envio(s). Confira a notificação no celular.":"Nenhum envio aceito. Confira o registro do aparelho e as preferências.";
+    const reasons={device_expired_or_changed:"Registro vencido ou alterado",invalid_session_reference:"Referência de sessão inválida",invalid_device_token:"Token do aparelho inválido",token_mismatch:"Token incompatível",session_expired_or_missing:"Sessão vencida ou ausente",account_inactive:"Conta inativa",session_revoked:"Sessão revogada",preferences_disabled:"Preferência de Novas vendas desativada",permission_denied:"Permissão de envio negada pelo Firebase",authentication_failed:"Falha de autenticação no Firebase",not_found:"Registro não encontrado pelo Firebase",invalid_argument:"Parâmetro de envio inválido",provider_unavailable:"Firebase indisponível",quota_exceeded:"Limite de envio atingido",provider_error:"Erro de envio no Firebase"};
+    const details=Object.entries(out.diagnostics||{}).filter(([k,v])=>Object.hasOwn(reasons,k)&&Number.isSafeInteger(v)&&v>0&&v<=50).map(([k,v])=>reasons[k]+" ("+v+")");
+    remoteStatus.textContent=!out.enabled?"Envio remoto ainda desativado no servidor.":out.sent>0?"Firebase aceitou "+out.sent+" envio(s). Confira a notificação no celular.":details.length?"Nenhum envio aceito: "+details.join(" • "):"Nenhum aparelho elegível encontrado. Confira o registro e as preferências.";
    }catch(e){if(g===generation)remoteStatus.textContent="Teste remoto não confirmado: "+e.message;}
    finally{if(g===generation)remote.disabled=false;}
   });
