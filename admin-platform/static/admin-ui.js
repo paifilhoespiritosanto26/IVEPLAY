@@ -1021,7 +1021,7 @@ async function sendHelpQuestion(question,guide){
  }catch(e){
   if(valid()){
    pending.remove();
-   const notices={interval:"Envie a próxima pergunta após 5 segundos.",personal_daily:"Você atingiu sua cota diária de perguntas à IA. Os atalhos de orientação continuam disponíveis.",platform_daily:"A cota compartilhada da IA foi atingida hoje. Os atalhos de orientação continuam disponíveis."};appendHelpMessage(notices[e.quotaReason]||(String(e.message).includes("429")?"Limite de teste atingido. Os atalhos de orientação continuam disponíveis.":"Não consegui conectar ao Gemini agora. Verifique a integração e tente novamente."),"helpAssistant");
+   const notices={interval:"Aguarde até 60 segundos e tente novamente. O limite de mensagens por minuto protege a disponibilidade da IA.",personal_daily:"Você atingiu sua cota diária de perguntas à IA. Os atalhos de orientação continuam disponíveis.",platform_daily:"A cota compartilhada da IA foi atingida hoje. Os atalhos de orientação continuam disponíveis."};appendHelpMessage(notices[e.quotaReason]||(String(e.message).includes("429")?"Limite de teste atingido. Os atalhos de orientação continuam disponíveis.":"Não consegui conectar ao Gemini agora. Verifique a integração e tente novamente."),"helpAssistant");
   }
  }finally{
   if(epoch===helpChatEpoch){foguetinhoChatBusy=false;button.disabled=false;}
