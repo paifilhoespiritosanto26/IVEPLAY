@@ -294,6 +294,51 @@ def create_app(client):
         response=jsonify(devices.recover_installation(client,token(),ident,d.get("target_mac"),d.get("claim_code"),reactivation_months=d.get("reactivation_months")))
         response.headers["Cache-Control"]="no-store"
         return response
+    @app.delete("/api/clients/<ident>")
+    def archive_client(ident):
+        identifier(ident)
+        session=token()
+        t=int(time.time())
+        @firestore.transactional
+        def apply(tx):
+            actor_id,_=auth.session_actor(client,tx,session,t)
+            doc=auth.ref(client,"installations",ident)
+            row=doc.get(transaction=tx).to_dict()
+            if not row or row.get("owner_id")!=actor_id:
+                raise auth.AuthError("Forbidden")
+            if row.get("archived_at"):
+                return {"ok":True}
+            tx.update(doc,{"archived_at":t,"blocked":True,"retired":True})
+            tx.create(auth.ref(client,"audit_events",uuid.uuid4().hex),{"actor_id":actor_id,"action":"client.archive","target_id":ident,"created_at":t})
+            return {"ok":True}
+        return jsonify(apply(client.transaction()))
+
+    @app.delete("/api/panels/<ident>")
+    def archive_panel(ident):
+        identifier(ident)
+        session=token()
+        t=int(time.time())
+        @firestore.transactional
+        def apply(tx):
+            actor_id,actor=auth.session_actor(client,tx,session,t)
+            doc=auth.ref(client,"accounts",ident)
+            row=doc.get(transaction=tx).to_dict()
+            if not row or row.get("parent_id")!=actor_id or row.get("role")=="super_admin":
+                raise auth.AuthError("Forbidden")
+            if row.get("archived_at"):
+                return {"ok":True}
+            children=list(client.collection("accounts").where("parent_id","==",ident).limit(1).stream(transaction=tx))
+            devices_owned=list(client.collection("installations").where("owner_id","==",ident).limit(1).stream(transaction=tx))
+            credits=auth.ref(client,"credit_wallets",ident).get(transaction=tx).to_dict() or {}
+            wallet=auth.ref(client,"sim_wallets",ident).get(transaction=tx).to_dict() or {}
+            if children or devices_owned or credits.get("balance",0)!=0 or wallet.get("available",0)!=0 or wallet.get("reserved",0)!=0:
+                return {"ok":False,"reason":"dependencies"}
+            tx.update(doc,{"archived_at":t,"status":"archived","session_epoch":row.get("session_epoch",0)+1})
+            tx.create(auth.ref(client,"audit_events",uuid.uuid4().hex),{"actor_id":actor_id,"action":"panel.archive","target_id":ident,"created_at":t})
+            return {"ok":True}
+        result=apply(client.transaction())
+        return jsonify(result),200 if result["ok"] else 409
+
     @app.patch("/api/clients/<ident>")
     def blocked(ident):
         d=body()
@@ -355,6 +400,8 @@ def create_app(client):
                     raise auth.AuthError("Invalid hierarchy")
                 seen.add(doc.id)
                 row=doc.to_dict()
+                if row.get("archived_at"):
+                    continue
                 found[doc.id]={k:row.get(k) for k in ("parent_id","username","role","status","expires_at")}
                 if actor["role"] in ("super_admin","chef_master","ultra_master"):
                     found[doc.id].update({k:row.get(k) for k in ("full_name","email","whatsapp","email_verified","mode")})
@@ -379,6 +426,8 @@ def create_app(client):
             rows=[]
             for doc in docs:
                 d=doc.to_dict()
+                if d.get("archived_at"):
+                    continue
                 contact=auth.ref(client,"client_contacts",doc.id).get(transaction=tx).to_dict() or {}
                 name=contact.get("name","") if contact.get("owner_id")==ident else ""
                 rows.append({"id":doc.id,"name":name,**{k:d.get(k) for k in ("app","mac","owner_id","expires_at","blocked","retired","transferred_to","transferred_from")}})
