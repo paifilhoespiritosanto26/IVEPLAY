@@ -752,6 +752,8 @@ function hidePanelHelp(){
 let helpChatEpoch=0;
 function closePanelHelp(){
  helpChatEpoch++;
+ foguetinhoContext=[];foguetinhoChatBusy=false;foguetinhoConsent=false;
+ $("helpForm").querySelector(".helpSend").disabled=false;
  hidePanelHelp();
  $("helpQuestion").value="";$("helpQuestion").style.height="";
  $("helpMessages").replaceChildren();$("helpTopics").replaceChildren();$("helpRole").textContent="";
@@ -766,11 +768,42 @@ function appendHelpMessage(value,kind){
  if(surface)surface.scrollTop=surface.scrollHeight;
  else $("helpMessages").scrollTop=$("helpMessages").scrollHeight;
 }
-function sendHelpQuestion(question,guide){
- if(!token||!Object.hasOwn(titles,role)||!question.trim())return;
+let foguetinhoContext=[],foguetinhoChatBusy=false,foguetinhoConsent=false;
+async function sendHelpQuestion(question,guide){
+ if(!token||!Object.hasOwn(titles,role)||!question.trim()||foguetinhoChatBusy)return;
+ if(guide||role!=="super_admin"){
+  appendHelpMessage(question,"helpUser");
+  const match=guide||permittedHelp().find(g=>g.words.test(question));
+  appendHelpMessage(match?match.answer:"Ainda não tenho uma orientação específica sobre essa dúvida. Selecione um assunto ou consulte seu revendedor responsável.","helpAssistant");
+  return;
+ }
+ if(!foguetinhoConsent){
+  if(!confirm("As perguntas livres serão enviadas ao Google Gemini para gerar respostas. Não envie senhas, chaves, dados de clientes ou informações confidenciais. Continuar?"))return;
+  foguetinhoConsent=true;
+ }
+ const epoch=helpChatEpoch,g=generation,session=token;
+ const valid=()=>epoch===helpChatEpoch&&g===generation&&session===token&&!$("helpWindow").hidden;
+ const button=$("helpForm").querySelector(".helpSend");
+ foguetinhoChatBusy=true;button.disabled=true;
  appendHelpMessage(question,"helpUser");
- const match=guide||permittedHelp().find(g=>g.words.test(question));
- appendHelpMessage(match?match.answer:"Ainda não tenho uma orientação específica sobre essa dúvida. Selecione um assunto ou consulte seu revendedor responsável.","helpAssistant");
+ const pending=element("div","Foguetinho está respondendo…","helpMessage helpAssistant");
+ $("helpMessages").append(pending);
+ const surface=$("helpMessages").closest(".helpChatSurface");if(surface)surface.scrollTop=surface.scrollHeight;
+ const messages=[...foguetinhoContext.slice(-6),{role:"user",text:question}];
+ try{
+  const result=await api("/api/founder/foguetinho/chat","POST",{messages});
+  if(!valid())return;
+  if(result.ok!==true||typeof result.answer!=="string"||!result.answer.trim()||result.answer.length>2000)throw Error("Invalid response");
+  pending.remove();appendHelpMessage(result.answer,"helpAssistant");
+  foguetinhoContext=[...messages,{role:"model",text:result.answer}].slice(-6);
+ }catch(e){
+  if(valid()){
+   pending.remove();
+   appendHelpMessage(String(e.message).includes("429")?"Limite de teste atingido ou intervalo muito curto. Aguarde alguns segundos ou tente no próximo dia UTC.":"Não consegui conectar ao Gemini agora. Verifique a integração e tente novamente.","helpAssistant");
+  }
+ }finally{
+  if(epoch===helpChatEpoch){foguetinhoChatBusy=false;button.disabled=false;}
+ }
 }
 let foguetinhoPilotBusy=false;
 async function foguetinhoGeminiPilot(button){
@@ -832,7 +865,7 @@ function resizeHelpComposer(){
 }
 helpComposerField.addEventListener("input",resizeHelpComposer);
 $("helpForm").addEventListener("submit",e=>{
- e.preventDefault();closeHelpEmoji();sendHelpQuestion(helpComposerField.value.trim());helpComposerField.value="";resizeHelpComposer();
+ e.preventDefault();if(foguetinhoChatBusy)return;closeHelpEmoji();sendHelpQuestion(helpComposerField.value.trim());helpComposerField.value="";resizeHelpComposer();
 });
 document.addEventListener("keydown",e=>{if(e.key==="Escape"&&!$("helpWindow").hidden){closePanelHelp();$("helpBubble").focus();}});
 
