@@ -232,3 +232,8 @@ dialog.panel-customer-detail button,dialog.panel-customer-detail a{display:block
 #clients .customer-tile:focus-visible,#panelCustomers .customer-tile:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 #panelCustomers .panel-customer-grid>p{grid-column:1/-1}
 #clients .client-card[hidden],#panelCustomers .panel-customer-grid>.entry[hidden]{display:none}
+
+/* Inline account form validation: visible without relying on browser tooltips. */
+#loginForm .field-warning,#panelForm .field-warning{display:block;color:#ff8585;font-size:.85rem;line-height:1.4;margin:3px 0 8px;overflow-wrap:anywhere}
+#loginForm .field-warning[hidden],#panelForm .field-warning[hidden]{display:none}
+#loginForm [aria-invalid="true"],#panelForm [aria-invalid="true"]{border-color:#ff8585;outline:1px solid #ff8585}
