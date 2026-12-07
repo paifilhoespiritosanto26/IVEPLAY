@@ -1,0 +1,59 @@
+"""Reconcile explicitly provisioned sandbox orders; never grant access or credit wallets."""
+import hashlib
+import os
+import re
+import time
+from google.cloud import firestore
+import firestore_auth as auth
+from asaas_payment_reconciliation import verify_received
+
+def reconcile_event(client, event_key):
+    if os.environ.get("ASAAS_ENVIRONMENT") != "sandbox" or os.environ.get("IVEPLAY_ASAAS_RECONCILIATION") != "yes":
+        return {"status": "disabled"}
+    if not isinstance(event_key, str) or not re.fullmatch(r"[0-9a-f]{64}", event_key):
+        raise ValueError("Invalid event key")
+    event_ref = client.collection("asaas_sandbox_inbox").document(event_key)
+    event = event_ref.get().to_dict() or {}
+    if event.get("environment") != "sandbox" or event.get("event") != "PAYMENT_RECEIVED":
+        return {"status": "ignored"}
+    if event.get("status") == "verified_sandbox":
+        return {"status": "already_verified"}
+    if event.get("status") != "pending_verification":
+        return {"status": "ignored"}
+    payment_id = event.get("payment_id")
+    if not isinstance(payment_id, str) or not re.fullmatch(r"pay_[A-Za-z0-9_-]{1,100}", payment_id):
+        raise ValueError("Invalid payment identifier")
+    # This binding must be created by a trusted sandbox charge workflow, not by the webhook.
+    binding_ref = client.collection("private_asaas_sandbox_bindings").document(payment_id)
+    binding = binding_ref.get().to_dict() or {}
+    if binding.get("environment") != "sandbox" or binding.get("purpose") != "panel_sale_test":
+        return {"status": "unmatched"}
+    seller = binding.get("seller_id")
+    if not isinstance(seller, str) or not re.fullmatch(r"[A-Za-z0-9_-]{1,128}", seller):
+        return {"status": "unmatched"}
+    if not verify_received(payment_id, expected_reference=binding.get("external_reference"),
+                           expected_customer=binding.get("customer_id"),
+                           expected_cents=binding.get("amount_cents")):
+        return {"status": "not_verified"}
+    notice_id = hashlib.sha256(("asaas-sandbox:" + payment_id).encode()).hexdigest()
+
+    @firestore.transactional
+    def finalize(tx):
+        current = event_ref.get(transaction=tx).to_dict() or {}
+        current_binding = binding_ref.get(transaction=tx).to_dict() or {}
+        if current.get("status") == "verified_sandbox":
+            return {"status": "already_verified"}
+        if current != event or current_binding != binding:
+            return {"status": "changed_retry"}
+        now = int(time.time())
+        auth.account_chain(client, tx, seller, now)
+        notice = client.collection("notification_inboxes").document(seller).collection("items").document(notice_id)
+        existing = notice.get(transaction=tx).to_dict()
+        if not existing:
+            tx.create(notice, {"title": "Pagamento de teste confirmado",
+                               "body": "Sandbox Asaas: nenhum valor real foi recebido ou creditado.",
+                               "category": "sales", "created_at": now, "read": False,
+                               "push_pending": False, "environment": "sandbox"})
+        tx.update(event_ref, {"status": "verified_sandbox", "verified_at": now})
+        return {"status": "verified_sandbox", "notice_created": not bool(existing)}
+    return finalize(client.transaction())
