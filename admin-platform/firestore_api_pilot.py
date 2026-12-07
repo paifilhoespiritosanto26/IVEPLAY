@@ -185,7 +185,7 @@ def create_app(client):
     @app.post("/api/panels")
     def panel():
         d=body()
-        return jsonify(auth.create_panel(client,token(),d.get("username"),d.get("password"),d.get("role"),d.get("days"))),201
+        return jsonify(auth.create_panel(client,token(),d.get("username"),d.get("password"),d.get("role"),d.get("days"),d.get("mode","monthly"))),201
     @app.patch("/api/panels/<ident>")
     def panel_status(ident):
         return jsonify(auth.set_panel_status(client,token(),ident,body().get("status")))
