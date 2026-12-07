@@ -289,7 +289,15 @@ function setupAsaasTest(){
   }catch(e){if(g===generation)webhookStatus.textContent="Consulta indisponível: "+e.message;}
   finally{webhookButton.disabled=false;}
  });
- box.append(element("h3","Integração Asaas — testes"),button,status,webhookButton,webhookStatus,events);f.after(box);
+ const backoffStatus=element("p","Use somente após corrigir a falha de entrega.");backoffStatus.setAttribute("role","status");
+ const backoffButton=action("Remover penalização do Webhook",async()=>{
+  if(g!==generation||!confirm("Remover a penalização do IVEPLAY FINANCEIRO SANDBOX para permitir novo envio de notificações?"))return;
+  backoffButton.disabled=true;backoffStatus.textContent="Solicitando remoção ao Asaas...";
+  try{const out=await api("/api/founder/asaas/remove-backoff","POST",{confirm:"REMOVE_SANDBOX_BACKOFF"});if(g!==generation)return;if(out.ok!==true||out.provider_status!==204)throw Error("Remoção não confirmada.");backoffStatus.textContent="Penalização removida pelo Asaas (HTTP 204). Consulte as notificações para verificar a entrega.";}
+  catch(e){if(g===generation)backoffStatus.textContent="Remoção não confirmada: "+e.message;}
+  finally{backoffButton.disabled=false;}
+ });
+ box.append(element("h3","Integração Asaas — testes"),button,status,webhookButton,webhookStatus,events,backoffButton,backoffStatus);f.after(box);
 }
 async function loadPixSettings(){
  setupAsaasTest();
