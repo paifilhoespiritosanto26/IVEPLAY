@@ -49,6 +49,18 @@ public final class MainActivity extends Activity {
         return "https".equals(uri.getScheme()) && HOST.equals(uri.getHost())
             && (uri.getPort() == -1 || uri.getPort() == 443) && uri.getUserInfo() == null;
     }
+    private boolean handleNavigation(Uri uri) {
+        if (allowed(uri)) return false;
+        if ("https".equals(uri.getScheme()) && "wa.me".equalsIgnoreCase(uri.getHost())
+                && uri.getUserInfo() == null && (uri.getPort() == -1 || uri.getPort() == 443)) {
+            try {
+                startActivity(new android.content.Intent(android.content.Intent.ACTION_VIEW, uri));
+            } catch (android.content.ActivityNotFoundException e) {
+                android.widget.Toast.makeText(this, "Não foi possível abrir o WhatsApp.", android.widget.Toast.LENGTH_LONG).show();
+            }
+        }
+        return true;
+    }
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
         root = new LinearLayout(this);
@@ -73,14 +85,14 @@ public final class MainActivity extends Activity {
         web.setWebChromeClient(new WebChromeClient());
         web.setWebViewClient(new WebViewClient() {
             @Override public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest req) {
-                return !allowed(req.getUrl());
+                return !req.isForMainFrame() || handleNavigation(req.getUrl());
             }
             @Override public boolean shouldOverrideUrlLoading(WebView view, String url) {
-                return !allowed(Uri.parse(url));
+                return handleNavigation(Uri.parse(url));
             }
             @Override public void onPageFinished(WebView view, String url) {
                 if (!allowed(Uri.parse(url))) return;
-                view.evaluateJavascript("(function(){document.querySelectorAll('.panel-intro').forEach(e=>{e.querySelectorAll('video').forEach(v=>v.pause());e.remove()});var m=document.querySelector('main');if(m)m.inert=false;var b=document.getElementById('installPanel');if(b)b.hidden=true;})()", value -> {
+                view.evaluateJavascript("(function(){document.querySelectorAll('.panel-intro').forEach(e=>{e.querySelectorAll('video').forEach(v=>v.pause());e.remove()});var m=document.querySelector('main');if(m)m.inert=false;})()", value -> {
                     pageReady = true;
                     revealPanel();
                 });
