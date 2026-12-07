@@ -2,7 +2,15 @@
 (()=>{
  const dialog=$("messagesWindow"),contact=$("messagesContact"),history=$("messagesHistory"),status=$("messagesStatus"),input=$("messagesText"),send=$("messagesSend"),bubble=$("messagesBubble");
  let serial=0,sending=false;
- function clear(){serial++;sending=false;$("chatChoices").hidden=true;bubble.setAttribute("aria-expanded","false");contact.disabled=false;contact.replaceChildren(new Option("Selecionar contato",""));history.replaceChildren();input.value="";send.disabled=true;status.textContent="";if(dialog.open)dialog.close();}
+ function resizeComposer(){
+  input.style.height="auto";
+  const limit=Math.max(64,Math.min(180,Math.floor(window.innerHeight*.28)));
+  input.style.height=Math.min(limit,input.scrollHeight+2)+"px";
+ }
+ input.addEventListener("input",resizeComposer);
+ function clearComposer(){input.value="";input.style.height="";}
+
+ function clear(){serial++;sending=false;$("chatChoices").hidden=true;bubble.setAttribute("aria-expanded","false");contact.disabled=false;contact.replaceChildren(new Option("Selecionar contato",""));history.replaceChildren();clearComposer();send.disabled=true;status.textContent="";if(dialog.open)dialog.close();}
  window.clearPanelMessages=clear;
  function valid(s,g){return s===serial&&g===generation&&!!token&&dialog.open;}
  async function refresh(){
@@ -37,13 +45,13 @@
  dialog.addEventListener("close",()=>{bubble.setAttribute("aria-expanded","false");if(!dialog.open)clear();});
  $("messagesClose").onclick=()=>dialog.close();
  $("helpClose").addEventListener("click",()=>bubble.focus());
- contact.onchange=()=>{input.value="";refresh();};
+ contact.onchange=()=>{clearComposer();refresh();};
  $("messagesRefresh").onclick=refresh;
  $("messagesForm").onsubmit=async e=>{
   e.preventDefault();const peer=contact.value,text=input.value.trim(),g=generation;
   if(!token||!peer||!text||sending||send.disabled)return;
   sending=true;send.disabled=true;contact.disabled=true;
-  try{await api("/api/messages/"+encodeURIComponent(peer),"POST",{text});if(g===generation&&dialog.open&&contact.value===peer){input.value="";await refresh();}}
+  try{await api("/api/messages/"+encodeURIComponent(peer),"POST",{text});if(g===generation&&dialog.open&&contact.value===peer){clearComposer();await refresh();}}
   catch{if(g===generation&&dialog.open)status.textContent="Envio não confirmado. Atualize a conversa antes de tentar novamente.";}
   finally{if(g===generation){sending=false;contact.disabled=false;send.disabled=!dialog.open||!contact.value;}}
  };
