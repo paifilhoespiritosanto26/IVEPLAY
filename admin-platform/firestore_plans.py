@@ -48,7 +48,9 @@ def grant_monthly_plan(client, seller_id, buyer_id, request_id, monthly_price_ce
         sw=ref("credit_wallets",seller_id).get(transaction=tx).to_dict() or {}
         bwref=ref("credit_wallets",buyer_id)
         bw=bwref.get(transaction=tx).to_dict() or {}
-        expiry=max(t,bw.get("unlimited_until") or 0,buyer.get("expires_at") or 0)+30*86400
+        # Legacy accounts may have an administrative expiry unrelated to paid unlimited access.
+        monthly_account=buyer.get("mode")=="monthly"
+        expiry=max(t,bw.get("unlimited_until") or 0,(buyer.get("expires_at") or 0) if monthly_account else 0)+30*86400
         # A superior cannot sell unlimited access beyond its own entitlement.
         if not has_intrinsic_unlimited_credits(seller["role"]) and (sw.get("unlimited_until") or 0)<expiry:
             raise ActivationError("Seller plan does not cover requested period")
@@ -56,7 +58,8 @@ def grant_monthly_plan(client, seller_id, buyer_id, request_id, monthly_price_ce
             if ident!=buyer_id and account.get("expires_at") is not None and account["expires_at"]<expiry:
                 raise ActivationError("Superior account expires before plan")
         tx.set(bwref,{"account_id":buyer_id,"balance":bw.get("balance",0),"unlimited_until":expiry},merge=True)
-        tx.update(ref("accounts",buyer_id),{"expires_at":expiry,"mode":"monthly"})
+        account_expiry=expiry if monthly_account else max(expiry,buyer.get("expires_at") or 0)
+        tx.update(ref("accounts",buyer_id),{"expires_at":account_expiry})
         tx.set(ref("reseller_subscriptions",buyer_id),{"account_id":buyer_id,"seller_id":seller_id,"monthly_price_cents":monthly_price_cents,"paid_until":expiry})
         tx.create(event,{**expected,"source_id":None,"quantity":1,"created_at":t,"unlimited_until":expiry})
         tx.create(ref("audit_events","plan_"+request_id),{"actor_id":seller_id,"action":"subscription.manual_grant","target_id":buyer_id,"created_at":t})
