@@ -130,6 +130,29 @@ function renewPanelCustomer(p){
  };
  d.showModal();
 }
+function editPanelCustomerContact(p){
+ const g=generation,d=element("dialog"),f=element("form"),status=element("p","");
+ d.classList.add("panel-customer-detail");
+ f.append(element("h2","Editar informações"));
+ const fields={};
+ for(const [key,label,type,limit] of [["full_name","Nome completo (opcional)","text",120],["email","E-mail de contato (opcional)","email",254],["whatsapp","WhatsApp (opcional)","tel",32]]){
+  const l=element("label",label),i=element("input");i.type=type;i.maxLength=limit;i.value=p[key]||"";l.append(i);f.append(l);fields[key]=i;
+ }
+ const save=element("button","Salvar"),cancel=element("button","Fechar");save.type="submit";cancel.type="button";cancel.onclick=()=>d.close();status.setAttribute("role","status");f.append(status,save,cancel);d.append(f);document.body.append(d);
+ d.addEventListener("close",()=>d.remove(),{once:true});d.addEventListener("cancel",e=>{if(save.disabled)e.preventDefault();});
+ f.onsubmit=async e=>{
+  e.preventDefault();if(g!==generation||save.disabled)return;
+  save.disabled=true;cancel.disabled=true;
+  try{
+   await api("/api/panels/"+encodeURIComponent(p.id)+"/contact","PUT",Object.fromEntries(Object.entries(fields).map(([k,v])=>[k,v.value.trim()])));
+   if(g!==generation)return;
+   status.textContent="Informações salvas.";
+   try{await refresh();}catch(_){status.textContent="Informações salvas. Atualize a lista.";}
+  }catch(e){if(g===generation)status.textContent=e.message;}
+  finally{save.disabled=false;cancel.disabled=false;}
+ };
+ d.showModal();
+}
 function showPanelCustomer(p){
  const g=generation,d=element("dialog"),close=element("button","Fechar"),status=element("p","");
  close.type="button";close.onclick=()=>d.close();
@@ -141,6 +164,7 @@ function showPanelCustomer(p){
  const url=new URL("/admin",location.origin);url.searchParams.set("panel",p.role);
  const link=element("a","Abrir página de login");link.href=url.href;link.target="_blank";link.rel="noopener noreferrer";
  d.append(link,action("Copiar link de acesso",async()=>{if(g===generation){await navigator.clipboard.writeText(url.href);status.textContent="Link copiado. Use uma sessão separada para testar o login.";}}));
+ if(p.parent_id===panelCustomerActorId){d.append(action("Editar informações",()=>{if(g===generation){d.close();editPanelCustomerContact(p);}}));}
  if(p.parent_id===panelCustomerActorId&&p.email_verified!==false&&(p.status==="active"||p.status==="blocked")){
   d.append(action("Redefinir senha",()=>{if(g===generation)resetPanelCustomerPassword(p);}));
  }
