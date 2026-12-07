@@ -615,10 +615,10 @@ async function loadWallet(){
  if(g!==generation)return;
  const simulated=w?.mode==="simulation"&&w.real_withdrawals_enabled===false&&Number.isSafeInteger(w.available_cents);
  const balance=element("div",undefined,"wallet-balance"),values=element("div");
- values.append(element("small","Saldo disponível"),element("strong",money(simulated?w.available_cents:0)));
+ values.append(element("small","Saldo disponível"),element("strong",simulated?money(w.available_cents):"Indisponível"));
  balance.append(window.walletIcon("wallet"),values);
- box.replaceChildren(balance,walletTile("coins","Total recebido",simulated?"Não apurado":money(0)),walletTile("cash","Saques realizados",simulated?"Não apurado":money(0)),walletTile("withdraw","Solicitar saque",null,showWithdrawalDesign,true),walletTile("statement","Extrato",null,async()=>{if(simulated)await showWalletHistory();else $("walletStatus").textContent="Extrato real ainda indisponível neste ambiente.";}));
- $("walletStatus").textContent=simulated?"Saldo simulado. Nenhuma movimentação representa dinheiro real.":"Valores demonstrativos. Saldo real, recebimentos e saques ainda não integrados.";
+ box.replaceChildren(balance,walletTile("coins","Total recebido","Não apurado"),walletTile("cash","Saques realizados","Não apurado"),walletTile("withdraw","Solicitar saque",null,showWithdrawalDesign,true),walletTile("statement","Extrato",null,async()=>{if(simulated)await showWalletHistory();else $("walletStatus").textContent="Extrato real ainda indisponível neste ambiente.";}));
+ $("walletStatus").textContent=simulated?"Saldo simulado. Nenhuma movimentação representa dinheiro real.":"Carteira real ainda não integrada. Nenhum saldo foi consultado.";
  section.hidden=false;
 }
 function overviewChart(id,title,entries,format=String){
