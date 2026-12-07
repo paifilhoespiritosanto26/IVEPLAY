@@ -89,7 +89,7 @@ def bootstrap(client, username, password, *, require_new=False, email=None):
     return apply(client.transaction())
 
 def login(client, username, password):
-    key=username_key(username)
+    key=username_key(username.strip() if isinstance(username,str) else username)
     require_password(password,1)
     token=secrets.token_urlsafe(32)
     t=int(time.time())
@@ -126,7 +126,7 @@ def logout(client,token):
 
 def create_panel(client, token, username, password, role, days, mode="monthly"):
     key=username_key(username)
-    require_password(password)
+    require_password(password,6)
     if role not in ("chef_master","ultra_master","master_revenda") or mode not in ("monthly","credits") or (mode=="monthly" and (type(days) is not int or not 1<=days<=3650)) or (mode=="credits" and days is not None):
         raise AuthError("Invalid panel parameters")
     ident=uuid.uuid4().hex
