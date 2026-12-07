@@ -124,7 +124,7 @@ def logout(client,token):
         raise AuthError("Invalid session")
     ref(client,"sessions",digest(token)).delete()
 
-def create_panel(client, token, username, password, role, days, mode="monthly", *, full_name=None, email=None, whatsapp=None):
+def normalize_panel_contact(full_name=None,email=None,whatsapp=None):
     # Optional contact metadata; this is not proof of email ownership.
     contact={}
     for field,value,limit in (("full_name",full_name,120),("email",email,254),("whatsapp",whatsapp,32)):
@@ -147,6 +147,10 @@ def create_panel(client, token, username, password, role, days, mode="monthly", 
     # Store contact email separately from verified identity email.
     if "email" in contact:
         contact["contact_email"]=contact.pop("email")
+    return contact
+
+def create_panel(client, token, username, password, role, days, mode="monthly", *, full_name=None, email=None, whatsapp=None):
+    contact=normalize_panel_contact(full_name,email,whatsapp)
     key=username_key(username)
     require_password(password,6)
     if role not in ("chef_master","ultra_master","master_revenda") or mode not in ("monthly","credits") or (mode=="monthly" and (type(days) is not int or not 1<=days<=3650)) or (mode=="credits" and days is not None):
@@ -244,5 +248,24 @@ def reset_child_panel_password(client, token, target_id, current_password, new_p
             raise AuthError("Pending verification")
         tx.update(target_ref,{"password_hash":hashed,"session_epoch":target.get("session_epoch",0)+1})
         tx.create(ref(client,"audit_events",uuid.uuid4().hex),{"actor_id":ident,"action":"panel.password_reset","target_id":target_id,"created_at":t})
+        return {"ok":True}
+    return apply(client.transaction())
+
+def update_child_panel_contact(client, token, target_id, full_name, email, whatsapp):
+    """Only the direct seller may edit contact metadata, never login identity."""
+    if not isinstance(target_id,str) or not re.fullmatch(r"[0-9a-f]{32}",target_id):
+        raise AuthError("Invalid panel")
+    contact=normalize_panel_contact(full_name,email,whatsapp)
+    changes={k:contact.get(k,"") for k in ("full_name","contact_email","whatsapp")}
+    t=int(time.time())
+    @firestore.transactional
+    def apply(tx):
+        ident,actor=session_actor(client,tx,token,t)
+        target_ref=ref(client,"accounts",target_id)
+        target=target_ref.get(transaction=tx).to_dict()
+        if not target or target.get("parent_id")!=ident or not can_create_panel(actor["role"],target.get("role")):
+            raise AuthError("Forbidden")
+        tx.update(target_ref,changes)
+        tx.create(ref(client,"audit_events",uuid.uuid4().hex),{"actor_id":ident,"action":"panel.contact.update","target_id":target_id,"created_at":t})
         return {"ok":True}
     return apply(client.transaction())
