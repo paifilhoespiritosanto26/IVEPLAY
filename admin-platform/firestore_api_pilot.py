@@ -189,6 +189,12 @@ def create_app(client):
     @app.patch("/api/panels/<ident>")
     def panel_status(ident):
         return jsonify(auth.set_panel_status(client,token(),ident,body().get("status")))
+    @app.post("/api/panels/<ident>/reset-password")
+    def panel_password_reset(ident):
+        d=body()
+        if set(d)!={"current_password","new_password","confirm_password"} or d["new_password"]!=d["confirm_password"]:
+            raise ValueError("Invalid password confirmation")
+        return jsonify(auth.reset_child_panel_password(client,token(),ident,d["current_password"],d["new_password"]))
     @app.post("/api/panel-invites")
     def panel_invite():
         d=body()
