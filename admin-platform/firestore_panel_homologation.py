@@ -42,6 +42,7 @@ PANEL_RULES = {
     "/api/asaas/sandbox/webhook": {"POST"},
     "/api/founder/asaas/webhook-status": {"GET"},
     "/api/founder/asaas/reconcile": {"POST"},
+    "/api/founder/asaas/test-charge": {"POST"},
     "/api/founder/asaas/remove-backoff": {"POST"},
     "/api/notifications/preferences": {"GET", "PUT"},
     "/api/notifications/inbox": {"GET"},
@@ -341,6 +342,46 @@ def create_panel_homologation_app(client):
             return rows
         response=jsonify(ok=True,environment="sandbox",token_configured=configured,events=read(client.transaction()),limit=20)
         response.headers["Cache-Control"]="no-store"
+        return response
+
+    @app.post("/api/founder/asaas/test-charge")
+    def asaas_test_charge():
+        import time
+        import re
+        from google.cloud import firestore
+        import firestore_auth as auth
+        from drive_founder_access import require_drive_founder
+        from asaas_sandbox_charge_create import create_test_charge
+        from asaas_payment_reconciliation import ReconciliationError
+        header = request.headers.get("Authorization", "")
+        if not header.startswith("Bearer ") or len(header) > 300:
+            raise auth.AuthError("Invalid session")
+        if request.content_length is None or request.content_length > 1024:
+            return jsonify(error="Invalid request"), 400
+        data = request.get_json(silent=True)
+        if not isinstance(data, dict) or set(data) != {"confirm", "request_id"} or data["confirm"] != "CREATE_SANDBOX_BOLETO" or not isinstance(data["request_id"], str) or not re.fullmatch(r"[a-f0-9]{32}", data["request_id"]):
+            return jsonify(error="Explicit sandbox confirmation required"), 400
+        if os.environ.get("ASAAS_ENVIRONMENT") != "sandbox" or os.environ.get("IVEPLAY_ASAAS_TEST_CHARGE") != "yes":
+            return jsonify(error="Sandbox charge creation disabled"), 503
+        @firestore.transactional
+        def reserve(tx):
+            now = int(time.time())
+            ident = require_drive_founder(client, tx, header[7:], now)
+            doc = client.collection("private_integrations").document("asaas_test_charge_limit")
+            row = doc.get(transaction=tx).to_dict() or {}
+            if now - row.get("last", 0) < 300:
+                return None
+            tx.set(doc, {"last": now})
+            return ident
+        ident = reserve(client.transaction())
+        if ident is None:
+            return jsonify(error="Rate limit reached"), 429
+        try:
+            result = create_test_charge(client, seller_id=ident, request_id=data["request_id"])
+        except (ReconciliationError, ValueError):
+            return jsonify(error="Test charge not confirmed; verify before retrying"), 409
+        response = jsonify(ok=True, **result)
+        response.headers["Cache-Control"] = "no-store"
         return response
 
     @app.post("/api/founder/asaas/reconcile")
