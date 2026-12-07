@@ -237,3 +237,6 @@ dialog.panel-customer-detail button,dialog.panel-customer-detail a{display:block
 #loginForm .field-warning,#panelForm .field-warning{display:block;color:#ff8585;font-size:.85rem;line-height:1.4;margin:3px 0 8px;overflow-wrap:anywhere}
 #loginForm .field-warning[hidden],#panelForm .field-warning[hidden]{display:none}
 #loginForm [aria-invalid="true"],#panelForm [aria-invalid="true"]{border-color:#ff8585;outline:1px solid #ff8585}
+
+/* Fail closed on founder-only operational settings. */
+body:not([data-authenticated-role="super_admin"]) #operationsSection{display:none!important}
