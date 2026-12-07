@@ -16,9 +16,14 @@ window.addEventListener("appinstalled",()=>{installPrompt=null;const status=docu
 document.addEventListener("DOMContentLoaded",()=>{
  const button=document.getElementById("installPanel"),status=document.getElementById("installStatus");
  if(!button||!status)return;
- if(navigator.userAgent.includes("IVEPLAYFounderNative/")||matchMedia("(display-mode: standalone)").matches||navigator.standalone===true){button.hidden=true;return;}
+ const alreadyInstalled=()=>navigator.userAgent.includes("IVEPLAYFounderNative/")||matchMedia("(display-mode: standalone)").matches||navigator.standalone===true;
+ button.hidden=false;
+ button.textContent="↓ Instalar painel";
+ if(alreadyInstalled())status.textContent="Painel aberto em modo aplicativo.";
+
  button.addEventListener("click",async()=>{
- if(!installPrompt){status.textContent="Abra o menu do navegador e escolha Instalar aplicativo ou Adicionar à tela inicial, se disponível.";return;}
+ if(alreadyInstalled()){status.textContent="Este painel já está aberto como aplicativo. Para instalar em outro aparelho, abra o link no navegador desse aparelho.";return;}
+ if(!installPrompt){status.textContent="Abra o link no Chrome e escolha Instalar aplicativo ou Adicionar à tela inicial no menu do navegador, se disponível.";return;}
  const prompt=installPrompt;installPrompt=null;
  try{await prompt.prompt();const result=await prompt.userChoice;status.textContent=result.outcome==="accepted"?"Solicitação de instalação aceita.":"Instalação cancelada.";}catch{status.textContent="Use o menu do navegador para instalar.";}
  });
