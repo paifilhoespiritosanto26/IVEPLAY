@@ -61,7 +61,7 @@ def send_notice(client, account_id, category):
         if token is None:
             continue
         try:
-            messaging.send(messaging.Message(token=token, data={"title": "IVEPLAY", "body": "Voce tem uma nova notificacao. Abra o painel para consultar."}), app=app)
+            messaging.send(messaging.Message(token=token, data={"kind": "iveplay_inbox_v1"}), app=app)
             sent += 1
         except (messaging.UnregisteredError, firebase_admin.exceptions.FirebaseError, ValueError):
             failed += 1
