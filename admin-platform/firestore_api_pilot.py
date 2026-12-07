@@ -189,6 +189,12 @@ def create_app(client):
     @app.patch("/api/panels/<ident>")
     def panel_status(ident):
         return jsonify(auth.set_panel_status(client,token(),ident,body().get("status")))
+    @app.put("/api/panels/<ident>/contact")
+    def panel_contact(ident):
+        d=body()
+        if set(d)!={"full_name","email","whatsapp"}:
+            raise ValueError("Invalid contact fields")
+        return jsonify(auth.update_child_panel_contact(client,token(),ident,d["full_name"],d["email"],d["whatsapp"]))
     @app.post("/api/panels/<ident>/reset-password")
     def panel_password_reset(ident):
         d=body()
