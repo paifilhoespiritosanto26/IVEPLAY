@@ -164,6 +164,7 @@ function showPanelCustomer(p){
  const url=new URL("/admin",location.origin);url.searchParams.set("panel",p.role);
  const link=element("a","Abrir página de login");link.href=url.href;link.target="_blank";link.rel="noopener noreferrer";
  d.append(link,action("Copiar link de acesso",async()=>{if(g===generation){await navigator.clipboard.writeText(url.href);status.textContent="Link copiado. Use uma sessão separada para testar o login.";}}));
+ if(p.parent_id===panelCustomerActorId){const share=whatsappSaleLink(url.href,"Olá! Segue seu acesso ao painel "+(titles[p.role]||"IVEPLAY")+". Usuário: "+p.username+". Use sua senha cadastrada. Link:");share.textContent="Enviar acesso pelo WhatsApp";d.append(share);}
  if(p.parent_id===panelCustomerActorId){d.append(action("Editar informações",()=>{if(g===generation){d.close();editPanelCustomerContact(p);}}));}
  if(p.parent_id===panelCustomerActorId&&p.email_verified!==false&&(p.status==="active"||p.status==="blocked")){
   d.append(action("Redefinir senha",()=>{if(g===generation)resetPanelCustomerPassword(p);}));
@@ -721,6 +722,7 @@ $("directPanelMode").addEventListener("change",syncDirectPanelMode);
 syncDirectPanelMode();
 form("panelForm",async(d,f)=>{
  const status=$("directPanelStatus"),g=generation;
+ if(!/^[A-Za-z0-9_.@-]{1,80}$/.test(d.username.trim())){status.textContent="Usuário de login inválido. Use letras sem acentos, números, ponto, hífen ou underline, sem espaços. Informe o nome completo no campo Nome.";return;}
  status.textContent="Criando painel...";
  try{
   const result=await api("/api/panels","POST",{username:d.username.trim(),password:d.password,role:d.role,mode:d.mode,days:d.mode==="monthly"?Number(d.days):null,full_name:d.full_name||"",email:d.email||"",whatsapp:d.whatsapp||"",initial_credits:d.mode==="credits"?Number(d.initial_credits):0});
