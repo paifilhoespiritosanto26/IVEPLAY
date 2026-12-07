@@ -56,4 +56,16 @@ def reconcile_event(client, event_key):
                                "push_pending": False, "environment": "sandbox"})
         tx.update(event_ref, {"status": "verified_sandbox", "verified_at": now})
         return {"status": "verified_sandbox", "notice_created": not bool(existing)}
-    return finalize(client.transaction())
+    result = finalize(client.transaction())
+    # Send outside the transaction, only when this invocation created the notice.
+    # The durable inbox is authoritative; never retry an ambiguous push automatically.
+    if result.get("notice_created") and os.environ.get("IVEPLAY_ASAAS_SANDBOX_PUSH") == "yes":
+        from notification_fcm import send_notice
+        try:
+            delivery = send_notice(client, seller, "sales")
+            result["push_accepted"] = delivery.get("sent", 0)
+        except Exception:
+            # A push failure must not undo verified payment or trigger financial action.
+            result["push_accepted"] = 0
+            result["push_error"] = True
+    return result
