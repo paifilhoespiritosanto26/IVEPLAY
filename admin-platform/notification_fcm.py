@@ -14,6 +14,7 @@ NOTICE_TEXT = {
     "sales": ("Nova venda", "Você tem uma nova venda. Consulte seu painel."),
     "customers": ("Novo cliente", "Um novo cliente foi cadastrado."),
     "renewals": ("Aviso de renovação", "Consulte as renovações no seu painel."),
+    "subscription_renewed": ("Assinatura renovada", "Sua assinatura mensal foi renovada. Consulte a validade no painel."),
     "withdrawals": ("Saque realizado", "Consulte o saque no seu painel."),
     "credits": ("Créditos recebidos", "Você recebeu novos créditos. Consulte seu saldo."),
     "activations": ("Ativação de MAC", "Uma nova ativação foi realizada."),
@@ -24,7 +25,7 @@ NOTICE_TEXT = {
 def send_notice(client, account_id, category, *, notice_kind=None):
     """Send a fixed event label without personal or financial details."""
     notice_kind = category if notice_kind is None else notice_kind
-    if notice_kind != category and not (category == "sales" and notice_kind in ("sandbox_payment", "test")):
+    if notice_kind != category and not ((category == "sales" and notice_kind in ("sandbox_payment", "test")) or (category == "renewals" and notice_kind == "subscription_renewed")):
         raise ValueError("Invalid notification kind")
     if notice_kind not in NOTICE_TEXT:
         raise ValueError("Invalid notification kind")
