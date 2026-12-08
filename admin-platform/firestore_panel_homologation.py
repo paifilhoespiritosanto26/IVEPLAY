@@ -43,6 +43,7 @@ PANEL_RULES = {
     "/api/founder/asaas/webhook-status": {"GET"},
     "/api/founder/asaas/reconcile": {"POST"},
     "/api/founder/asaas/test-charge": {"POST"},
+    "/api/founder/asaas/test-customer": {"GET"},
     "/api/founder/asaas/remove-backoff": {"POST"},
     "/api/notifications/preferences": {"GET", "PUT"},
     "/api/notifications/inbox": {"GET"},
@@ -342,6 +343,52 @@ def create_panel_homologation_app(client):
             return rows
         response=jsonify(ok=True,environment="sandbox",token_configured=configured,events=read(client.transaction()),limit=20)
         response.headers["Cache-Control"]="no-store"
+        return response
+
+    @app.get("/api/founder/asaas/test-customer")
+    def asaas_test_customer():
+        import json
+        import re
+        import time
+        import urllib.request
+        import urllib.parse
+        from google.cloud import firestore
+        import firestore_auth as auth
+        from drive_founder_access import require_drive_founder
+        from asaas_payment_reconciliation import NoRedirect
+        header = request.headers.get("Authorization", "")
+        if not header.startswith("Bearer ") or len(header) > 300:
+            raise auth.AuthError("Invalid session")
+        @firestore.transactional
+        def authorize(tx):
+            require_drive_founder(client, tx, header[7:], int(time.time()))
+        authorize(client.transaction())
+        key = os.environ.get("ASAAS_API_KEY", "").strip()
+        if os.environ.get("ASAAS_ENVIRONMENT") != "sandbox" or not key.startswith("$aact_hmlg_"):
+            return jsonify(error="Sandbox unavailable"), 503
+        query = urllib.parse.urlencode({"name": "Iveplayteste", "limit": 100})
+        req = urllib.request.Request("https://api-sandbox.asaas.com/v3/customers?" + query,
+            headers={"access_token": key, "User-Agent": "IVEPLAY/1.0", "Accept": "application/json"})
+        try:
+            with urllib.request.build_opener(NoRedirect()).open(req, timeout=10) as response:
+                raw = response.read(524289)
+                if response.status != 200 or len(raw) > 524288:
+                    raise ValueError("Invalid response")
+            data = json.loads(raw)
+            rows = data["data"]
+            if not isinstance(rows, list) or data.get("hasMore") is not False:
+                raise ValueError("Incomplete results")
+            matches = [row["id"] for row in rows if isinstance(row, dict)
+                       and str(row.get("name", "")).casefold() == "iveplayteste"
+                       and row.get("deleted") is not True
+                       and isinstance(row.get("id"), str)
+                       and re.fullmatch(r"cus_[A-Za-z0-9_-]{1,100}", row["id"])]
+        except (OSError, ValueError, TypeError, KeyError):
+            return jsonify(error="Customer lookup unavailable"), 502
+        authorize(client.transaction())
+        response = jsonify(ok=True, environment="sandbox", matches=len(matches),
+                           customer_id=matches[0] if len(matches) == 1 else None)
+        response.headers["Cache-Control"] = "no-store"
         return response
 
     @app.post("/api/founder/asaas/test-charge")
