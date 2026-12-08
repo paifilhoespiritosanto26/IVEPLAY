@@ -14,6 +14,57 @@
   bubble.setAttribute("aria-label",n?"Chat: "+n+" avisos de mensagens não lidos":"Chat");
   privateButton.textContent=privateLabel+(n?" ("+n+")":"");
  };
+ const pendingBar=element("div");
+ pendingBar.hidden=true;
+ pendingBar.style.cssText="flex:0 0 auto;max-height:24vh;overflow:auto;padding:8px 12px;background:#171717;color:#efc66c;border-bottom:1px solid #9a783b";
+ history.parentNode.insertBefore(pendingBar,history);
+ let pendingBusy=false,pendingEpoch=0,pendingItems=[];
+ async function loadPending(){
+  if(pendingBusy||!token||!dialog.open||document.hidden)return;
+  const g=generation,epoch=pendingEpoch;
+  pendingBusy=true;
+  try{
+   const out=await api("/api/notifications/inbox");
+   if(g!==generation||epoch!==pendingEpoch||!dialog.open)return;
+   if(!Array.isArray(out.items)||out.items.length>50)return;
+   pendingItems=out.items.filter(row=>!row.read&&row.category==="messages");
+   window.setPanelMessageUnread?.(out.items.filter(row=>!row.read&&(row.category==="messages"||row.title==="Nova mensagem")).length);
+   renderPending();
+  }catch{}finally{if(epoch===pendingEpoch)pendingBusy=false;}
+ }
+ function renderPending(){
+  const groups=new Map();
+  for(const row of pendingItems){
+   if(typeof row.peer_id!=="string"||!Array.from(contact.options).some(o=>o.value===row.peer_id))continue;
+   if(!groups.has(row.peer_id))groups.set(row.peer_id,[]);
+   groups.get(row.peer_id).push(row.id);
+  }
+  pendingBar.replaceChildren();
+  pendingBar.hidden=!groups.size;
+  if(!groups.size)return;
+  pendingBar.append(element("strong","Conversas com novas mensagens"));
+  for(const [peer,ids] of groups){
+   const opt=Array.from(contact.options).find(o=>o.value===peer);
+   const btn=element("button",opt.textContent+" • "+ids.length+(ids.length===1?" nova mensagem":" novas mensagens")+" ›");
+   btn.type="button";
+   btn.style.cssText="display:block;width:100%;text-align:left;margin-top:6px;white-space:normal";
+   btn.onclick=async()=>{
+    if(sending||!dialog.open||!token)return;
+    if(input.value.trim()&&contact.value!==peer&&!confirm("Trocar de conversa e descartar o texto não enviado?"))return;
+    const g=generation,epoch=pendingEpoch;
+    if(contact.value!==peer){contact.value=peer;clearComposer();}
+    if(!await refresh()||g!==generation||epoch!==pendingEpoch||!dialog.open||contact.value!==peer)return;
+    try{
+     await api("/api/notifications/read","POST",{ids});
+     if(g!==generation||epoch!==pendingEpoch)return;
+     pendingItems=pendingItems.filter(row=>!ids.includes(row.id));
+     renderPending();
+     await loadPending();
+    }catch{if(g===generation&&epoch===pendingEpoch)status.textContent="Conversa aberta. Não foi possível marcar o aviso como lido.";}
+   };
+   pendingBar.append(btn);
+  }
+ }
  function resizeComposer(){
   input.style.height="auto";
   const limit=Math.max(64,Math.min(180,Math.floor(window.innerHeight*.28)));
@@ -22,7 +73,7 @@
  input.addEventListener("input",resizeComposer);
  function clearComposer(){input.value="";input.style.height="";}
 
- function clear(){serial++;sending=false;refreshing=false;$("chatChoices").hidden=true;bubble.setAttribute("aria-expanded","false");contact.disabled=false;contact.replaceChildren(new Option("Selecionar contato",""));history.replaceChildren();clearComposer();send.disabled=true;status.textContent="";if(dialog.open)dialog.close();}
+ function clear(){serial++;sending=false;refreshing=false;pendingEpoch++;pendingBusy=false;pendingItems=[];pendingBar.replaceChildren();pendingBar.hidden=true;$("chatChoices").hidden=true;bubble.setAttribute("aria-expanded","false");contact.disabled=false;contact.replaceChildren(new Option("Selecionar contato",""));history.replaceChildren();clearComposer();send.disabled=true;status.textContent="";if(dialog.open)dialog.close();}
  window.clearPanelMessages=clear;
  function valid(s,g){return s===serial&&g===generation&&!!token&&dialog.open;}
  async function refresh(quiet=false){
@@ -42,6 +93,7 @@
    if(!quiet||atBottom)history.scrollTop=history.scrollHeight;else history.scrollTop=oldTop;
    status.textContent=out.messages.length?"":"Nenhuma mensagem nesta conversa.";
    send.disabled=sending;
+   return true;
   }catch{if(valid(s,g)&&!quiet)status.textContent="Conversa indisponível.";}
   finally{if(s===serial)refreshing=false;}
  }
@@ -59,6 +111,7 @@
    for(const c of out.contacts)contact.append(new Option(c.username+" — "+(titles[c.role]||c.role),c.id));
    status.textContent=out.contacts.length?"Selecione um contato.":"Nenhum contato autorizado disponível.";
    if(peer&&out.contacts.some(c=>c.id===peer)){contact.value=peer;await refresh();}
+   if(g===generation&&dialog.open)void loadPending();
   }catch{if(valid(s,g))status.textContent="Central de mensagens indisponível.";}
  }
  $("chatPrivate").onclick=()=>openPrivate();
@@ -71,6 +124,7 @@
  contact.onchange=()=>{clearComposer();refresh();};
  $("messagesRefresh").onclick=()=>refresh();
  setInterval(()=>{if(token&&dialog.open&&contact.value&&!document.hidden)void refresh(true);},5000);
+ setInterval(()=>{if(token&&dialog.open&&!document.hidden)void loadPending();},15000);
  $("messagesForm").onsubmit=async e=>{
   e.preventDefault();const peer=contact.value,text=input.value.trim(),g=generation;
   if(!token||!peer||!text||sending||send.disabled)return;
