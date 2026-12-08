@@ -6,7 +6,7 @@ import time
 from google.cloud import firestore
 import firestore_auth as auth
 
-CATEGORIES = frozenset(("pix", "sales", "customers", "renewals", "withdrawals", "activations", "messages"))
+CATEGORIES = frozenset(("pix", "sales", "customers", "renewals", "withdrawals", "activations", "messages", "credits"))
 
 NOTICE_TEXT = {
     "messages": ("Nova mensagem", "Você recebeu uma mensagem. Abra seu painel para conversar."),
@@ -15,6 +15,7 @@ NOTICE_TEXT = {
     "customers": ("Novo cliente", "Um novo cliente foi cadastrado."),
     "renewals": ("Aviso de renovação", "Consulte as renovações no seu painel."),
     "withdrawals": ("Saque realizado", "Consulte o saque no seu painel."),
+    "credits": ("Créditos recebidos", "Você recebeu novos créditos. Consulte seu saldo."),
     "activations": ("Ativação de MAC", "Uma nova ativação foi realizada."),
     "sandbox_payment": ("Pagamento de teste confirmado", "Asaas Sandbox: pagamento simulado confirmado. Nenhum valor real recebido."),
     "test": ("Teste de notificação", "O recebimento remoto do IVEPLAY está funcionando."),
