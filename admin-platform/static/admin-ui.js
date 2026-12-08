@@ -367,6 +367,17 @@ function setupAsaasTest(){
   }catch(e){if(g===generation)reconcileStatus.textContent="Verificação indisponível: "+e.message;}
   finally{if(g===generation)reconcileButton.disabled=false;}
  });
+ const customerStatus=element("p","Localize o cadastro Iveplayteste no Sandbox.");customerStatus.setAttribute("role","status");
+ const customerButton=action("Localizar cliente de teste",async()=>{
+  if(g!==generation||customerButton.disabled)return;
+  customerButton.disabled=true;customerStatus.textContent="Consultando cliente Sandbox...";
+  try{const out=await api("/api/founder/asaas/test-customer");if(g!==generation)return;
+   if(out.ok!==true||out.environment!=="sandbox"||!Number.isSafeInteger(out.matches)||out.matches<0)throw Error("Resposta inválida.");
+   if(out.matches===1){if(typeof out.customer_id!=="string"||!/^cus_[A-Za-z0-9_-]{1,100}$/.test(out.customer_id))throw Error("Identificador inválido.");customerStatus.textContent="Cliente localizado: "+out.customer_id;}
+   else customerStatus.textContent=out.matches===0?"Cliente de teste não encontrado.":"Mais de um cadastro encontrado; não selecione automaticamente.";
+  }catch(e){if(g===generation)customerStatus.textContent="Consulta não confirmada: "+e.message;}
+  finally{if(g===generation)customerButton.disabled=false;}
+ });
  const chargeStatus=element("p","Somente Sandbox: boleto simulado de R$ 5,00, sem pagamento real.");chargeStatus.setAttribute("role","status");
  const chargeButton=action("Gerar cobrança de teste",async()=>{
   if(g!==generation||chargeButton.disabled||!confirm("Criar boleto Sandbox de R$ 5,00? Não pague com dinheiro real."))return;
@@ -379,7 +390,7 @@ function setupAsaasTest(){
    chargeStatus.textContent="Cobrança Sandbox vinculada: "+out.payment_id+" • R$ 5,00. Confirme a simulação no Asaas Sandbox.";
   }catch(e){if(g===generation)chargeStatus.textContent="Criação não confirmada. Confira o Asaas Sandbox antes de repetir. "+e.message;}
  });
- box.append(element("h3","Integração Asaas — testes"),button,status,webhookButton,webhookStatus,events,backoffButton,backoffStatus,chargeButton,chargeStatus,reconcileButton,reconcileStatus);f.after(box);
+ box.append(element("h3","Integração Asaas — testes"),button,status,webhookButton,webhookStatus,events,backoffButton,backoffStatus,customerButton,customerStatus,chargeButton,chargeStatus,reconcileButton,reconcileStatus);f.after(box);
 }
 async function loadPixSettings(){
  setupAsaasTest();
