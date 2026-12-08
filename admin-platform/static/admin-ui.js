@@ -264,8 +264,9 @@ async function showStoreQr(){
  d.addEventListener("close",()=>{URL.revokeObjectURL(objectUrl);d.remove();},{once:true});
  document.body.append(d);d.showModal();
 }
-let notificationTimer=null, notificationDialog=null;
+let notificationTimer=null, notificationDialog=null, notificationRegistrationCleanup=null;
 function clearNotificationInbox(){
+ notificationRegistrationCleanup?.();notificationRegistrationCleanup=null;
  clearInterval(notificationTimer);notificationTimer=null;
  if(notificationDialog?.open)notificationDialog.close();
  notificationDialog=null;$("notificationBell")?.remove();
@@ -287,6 +288,7 @@ function setupNotificationInbox(){
  poll();notificationTimer=setInterval(poll,60000);
 }
 async function setupNotificationPreferences(){
+ notificationRegistrationCleanup?.();notificationRegistrationCleanup=null;
  const old=$("mobileNotificationSettings");if(old)old.remove();
  if(!token)return;
  const g=generation, section=element("section");section.id="mobileNotificationSettings";
@@ -300,9 +302,17 @@ async function setupNotificationPreferences(){
  const test=element("button","Enviar notificação de teste neste aparelho");test.type="button";test.disabled=true;
  const device=element("button","Autorizar este aparelho");device.type="button";device.disabled=true;
  const deviceStatus=element("p","A autorização do navegador é separada do cadastro remoto.");deviceStatus.setAttribute("role","status");
- const sync=()=>{for(const i of Object.values(fields))i.disabled=!enabled.checked;test.disabled=!enabled.checked||save.disabled;device.disabled=test.disabled;};
+ const sync=()=>{for(const i of Object.values(fields))i.disabled=!enabled.checked;test.disabled=!enabled.checked||save.disabled;device.disabled=test.disabled||registering;};
  enabled.onchange=sync;
- device.onclick=async()=>{if(g!==generation||!enabled.checked||device.disabled)return;device.disabled=true;try{if(!window.isSecureContext||!("Notification" in window)||!("serviceWorker" in navigator)||!("PushManager" in window))throw Error("Este navegador não suporta notificações remotas.");const permission=await Notification.requestPermission();if(g!==generation)return;if(permission!=="granted")throw Error("Permissão não concedida no aparelho.");const reg=await navigator.serviceWorker.getRegistration("/admin");if(g!==generation)return;if(!reg?.active)throw Error("Abra o painel novamente para ativar o serviço de notificações.");const settings=await api("/api/notifications/web-config");if(g!==generation)return;if(!settings.ready){deviceStatus.textContent="Permissão local concedida. Configuração Firebase pendente.";return;}const sdk=await import("https://www.gstatic.com/firebasejs/11.10.0/firebase-app.js");const fcm=await import("https://www.gstatic.com/firebasejs/11.10.0/firebase-messaging.js");if(g!==generation)return;if(!await fcm.isSupported())throw Error("Firebase Messaging não suportado neste navegador.");if(g!==generation)return;const name="iveplay-notifications";const app=sdk.getApps().find(a=>a.name===name)||sdk.initializeApp(settings.config,name);const messaging=fcm.getMessaging(app);const deviceToken=await fcm.getToken(messaging,{vapidKey:settings.vapidKey,serviceWorkerRegistration:reg});if(g!==generation)return;if(!deviceToken)throw Error("Não foi possível obter o registro do aparelho.");await api("/api/notifications/device","PUT",{token:deviceToken});if(g===generation)deviceStatus.textContent="Aparelho registrado. O recebimento remoto ainda precisa ser testado.";}catch(e){if(g===generation)deviceStatus.textContent=e.message;}finally{if(g===generation)sync();}};
+ let registering=false, savedEnabled=false, lastRegistration=0;
+ const renewDevice=async(interactive=false)=>{if(g!==generation||!savedEnabled||registering||(!interactive&&Date.now()-lastRegistration<300000))return;if(!interactive&&(!("Notification" in window)||Notification.permission!=="granted"))return;registering=true;device.disabled=true;try{if(!window.isSecureContext||!("Notification" in window)||!("serviceWorker" in navigator)||!("PushManager" in window))throw Error("Este navegador não suporta notificações remotas.");const permission=interactive?await Notification.requestPermission():Notification.permission;if(g!==generation)return;if(permission!=="granted")throw Error("Permissão não concedida no aparelho.");const reg=await navigator.serviceWorker.getRegistration("/admin");if(g!==generation)return;if(!reg?.active)throw Error("Abra o painel novamente para ativar o serviço de notificações.");const settings=await api("/api/notifications/web-config");if(g!==generation)return;if(!settings.ready){deviceStatus.textContent="Permissão local concedida. Configuração Firebase pendente.";return;}const sdk=await import("https://www.gstatic.com/firebasejs/11.10.0/firebase-app.js");const fcm=await import("https://www.gstatic.com/firebasejs/11.10.0/firebase-messaging.js");if(g!==generation)return;if(!await fcm.isSupported())throw Error("Firebase Messaging não suportado neste navegador.");if(g!==generation)return;const name="iveplay-notifications";const app=sdk.getApps().find(a=>a.name===name)||sdk.initializeApp(settings.config,name);const messaging=fcm.getMessaging(app);const deviceToken=await fcm.getToken(messaging,{vapidKey:settings.vapidKey,serviceWorkerRegistration:reg});if(g!==generation)return;if(!deviceToken)throw Error("Não foi possível obter o registro do aparelho.");await api("/api/notifications/device","PUT",{token:deviceToken});if(g===generation){lastRegistration=Date.now();deviceStatus.textContent="Registro do aparelho atualizado. O recebimento remoto ainda precisa ser testado.";}}catch(e){if(g===generation)deviceStatus.textContent=e.message;}finally{registering=false;if(g===generation)sync();}};
+ device.onclick=()=>renewDevice(true);
+ const controller=new AbortController();
+ const refreshDevice=()=>{if(g===generation&&!document.hidden)void renewDevice();};
+ window.addEventListener("focus",refreshDevice,{signal:controller.signal});
+ document.addEventListener("visibilitychange",refreshDevice,{signal:controller.signal});
+ const leaseTimer=setInterval(refreshDevice,30*60*1000);
+ notificationRegistrationCleanup=()=>{controller.abort();clearInterval(leaseTimer);};
  section.append(element("h3","🔔 Notificações no celular"),element("p","Configure seus avisos. O envio automático em segundo plano ainda está em integração."),f,device,deviceStatus,test,status);
  if(role==="super_admin"){
   const remoteStatus=element("p","Teste remoto pelo servidor; não representa pagamento.");remoteStatus.setAttribute("role","status");
@@ -320,8 +330,8 @@ async function setupNotificationPreferences(){
   section.append(remote,remoteStatus);
  }
  $("settingsSection").prepend(section);
- try{const out=await api("/api/notifications/preferences");if(g!==generation)return;enabled.checked=out.enabled===true;for(const k of Object.keys(fields))fields[k].checked=out.categories?.[k]===true;save.disabled=false;sync();status.textContent="Preferências carregadas. Envio automático ainda indisponível.";}catch(e){if(g===generation)status.textContent=e.message;}
- f.onsubmit=async e=>{e.preventDefault();if(g!==generation||save.disabled)return;save.disabled=true;try{const out=await api("/api/notifications/preferences","PUT",{enabled:enabled.checked,categories:Object.fromEntries(Object.entries(fields).map(([k,i])=>[k,i.checked]))});if(g===generation)status.textContent="Preferências salvas. Notificações automáticas ainda em integração.";}catch(e){if(g===generation)status.textContent=e.message;}finally{save.disabled=false;sync();}};
+ try{const out=await api("/api/notifications/preferences");if(g!==generation)return;savedEnabled=out.enabled===true;enabled.checked=savedEnabled;for(const k of Object.keys(fields))fields[k].checked=out.categories?.[k]===true;save.disabled=false;sync();status.textContent="Preferências carregadas.";void renewDevice();}catch(e){if(g===generation)status.textContent=e.message;}
+ f.onsubmit=async e=>{e.preventDefault();if(g!==generation||save.disabled)return;save.disabled=true;try{const out=await api("/api/notifications/preferences","PUT",{enabled:enabled.checked,categories:Object.fromEntries(Object.entries(fields).map(([k,i])=>[k,i.checked]))});if(g===generation){savedEnabled=out.enabled===true;lastRegistration=0;status.textContent="Preferências salvas.";void renewDevice();}}catch(e){if(g===generation)status.textContent=e.message;}finally{save.disabled=false;sync();}};
  test.onclick=async()=>{if(g!==generation||!enabled.checked)return;try{if(!("Notification" in window)||!("serviceWorker" in navigator))throw Error("Este navegador não suporta notificações.");const permission=await Notification.requestPermission();if(g!==generation)return;if(permission!=="granted")throw Error("Permissão não concedida no aparelho.");const reg=await navigator.serviceWorker.getRegistration("/admin");if(g!==generation)return;if(!reg?.active)throw Error("Abra o painel novamente para ativar o serviço de notificações.");await reg.showNotification("IVEPLAY — notificação de teste",{body:"Notificações locais autorizadas neste aparelho.",icon:"/static/icons/"+role+"-192.png",tag:"iveplay-local-test"});status.textContent="Teste local enviado. Não é uma confirmação de PIX nem um teste de push remoto.";}catch(e){if(g===generation)status.textContent=e.message;}};
 }
 function setupAsaasTest(){
