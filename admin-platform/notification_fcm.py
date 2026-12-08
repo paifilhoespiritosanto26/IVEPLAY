@@ -6,9 +6,10 @@ import time
 from google.cloud import firestore
 import firestore_auth as auth
 
-CATEGORIES = frozenset(("pix", "sales", "customers", "renewals", "withdrawals", "activations"))
+CATEGORIES = frozenset(("pix", "sales", "customers", "renewals", "withdrawals", "activations", "messages"))
 
 NOTICE_TEXT = {
+    "messages": ("Nova mensagem", "Você recebeu uma mensagem. Abra seu painel para conversar."),
     "pix": ("PIX recebido", "Você recebeu um PIX. Consulte seu painel."),
     "sales": ("Nova venda", "Você tem uma nova venda. Consulte seu painel."),
     "customers": ("Novo cliente", "Um novo cliente foi cadastrado."),
