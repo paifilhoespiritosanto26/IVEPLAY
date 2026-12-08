@@ -191,8 +191,17 @@ def create_panel(client, token, username, password, role, days, mode="monthly", 
         tx.create(ref(client,"accounts",ident),{"id":ident,"parent_id":actor_id,"username":username,"password_hash":password_hash,"role":role,"mode":mode,"status":"active","expires_at":effective_expiry,"created_at":t,**contact})
         tx.create(ref(client,"credit_wallets",ident),{"account_id":ident,"balance":initial_credits,"unlimited_until":effective_expiry if mode=="monthly" else None})
         tx.create(ref(client,"audit_events",uuid.uuid4().hex),{"actor_id":actor_id,"action":"panel.create","target_id":ident,"created_at":t})
-        return {"id":ident,"expires_at":effective_expiry,"mode":mode}
-    return apply(client.transaction())
+        notice=client.collection("notification_inboxes").document(actor_id).collection("items").document("panel_"+ident)
+        tx.create(notice,{"title":"Novo cliente de painel","body":"Um novo cliente de painel foi cadastrado.","category":"customers","created_at":t,"read":False,"push_pending":False})
+        return {"id":ident,"expires_at":effective_expiry,"mode":mode},actor_id
+    result,recipient=apply(client.transaction())
+    try:
+        from notification_fcm import send_notice
+        send_notice(client,recipient,"customers")
+    except Exception as exc:
+        import logging
+        logging.getLogger(__name__).warning("panel_customer_push_failed type=%s",type(exc).__name__)
+    return result
 
 def set_panel_status(client,token,target_id,status):
     if not isinstance(target_id,str) or not re.fullmatch(r"[0-9a-f]{32}",target_id) or status not in ("active","blocked"):
