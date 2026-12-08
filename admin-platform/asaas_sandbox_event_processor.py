@@ -64,8 +64,14 @@ def reconcile_event(client, event_key):
         try:
             delivery = send_notice(client, seller, "sales")
             result["push_accepted"] = delivery.get("sent", 0)
+            result["push_diagnostics"] = delivery.get("diagnostics", {})
+            result["push_enabled"] = delivery.get("enabled", False)
         except Exception:
             # A push failure must not undo verified payment or trigger financial action.
             result["push_accepted"] = 0
             result["push_error"] = True
+    elif result.get("notice_created"):
+        result["push_enabled"] = False
+    if result.get("notice_created"):
+        event_ref.update({"push_result": {k: v for k, v in result.items() if k.startswith("push_")}})
     return result
