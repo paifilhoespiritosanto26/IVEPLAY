@@ -364,6 +364,14 @@ function setupAsaasTest(){
   try{const out=await api("/api/founder/asaas/reconcile","POST",{confirm:"RECONCILE_SANDBOX"});if(g!==generation)return;if(out.ok!==true||out.environment!=="sandbox"||!Array.isArray(out.results)||out.results.length>3||out.processed!==out.results.length)throw Error("Resposta inválida.");
    const labels={verified_sandbox:"Confirmado em teste",already_verified:"Já verificado",unmatched:"Sem cobrança vinculada",not_verified:"Pagamento não confirmado",changed_retry:"Tentar novamente",verification_failed:"Falha de verificação",ignored:"Ignorado",disabled:"Desativado"};
    reconcileStatus.textContent=out.results.length?out.results.map(v=>labels[v]||"Resultado não reconhecido").join(" • "):"Nenhum pagamento pendente elegível.";
+   const pushLabels={device_expired_or_changed:"Registro vencido ou alterado",invalid_session_reference:"Referência de sessão inválida",invalid_device_token:"Token inválido",token_mismatch:"Token incompatível",session_expired_or_missing:"Sessão vencida ou ausente",account_inactive:"Conta inativa",session_revoked:"Sessão revogada",preferences_disabled:"Preferências desativadas",permission_denied:"Permissão Firebase negada",authentication_failed:"Falha de autenticação",not_found:"Registro não encontrado",invalid_argument:"Parâmetro inválido",provider_unavailable:"Firebase indisponível",quota_exceeded:"Limite de envio atingido",provider_error:"Erro no Firebase"};
+   if(Array.isArray(out.push_results)&&out.push_results.length<=3){
+    for(const p of out.push_results){
+     if(!p||!Number.isSafeInteger(p.accepted)||p.accepted<0||p.accepted>50)continue;
+     const detail=Object.entries(p.diagnostics||{}).filter(([k,v])=>Object.hasOwn(pushLabels,k)&&Number.isSafeInteger(v)&&v>0&&v<=50).map(([k,v])=>pushLabels[k]+" ("+v+")").join(" • ");
+     reconcileStatus.textContent+=" | Notificação: "+(p.error===true?"Falha no processamento do envio":p.enabled===false?"Envio desativado":p.accepted>0?"Firebase aceitou "+p.accepted+" envio(s); confira o aparelho":detail||"Nenhum envio aceito; confira o registro e as preferências");
+    }
+   }
   }catch(e){if(g===generation)reconcileStatus.textContent="Verificação indisponível: "+e.message;}
   finally{if(g===generation)reconcileButton.disabled=false;}
  });
