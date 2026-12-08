@@ -36,7 +36,10 @@ def conversation(client, token, peer, message=None):
     if message is not None:
         try:
             from notification_fcm import send_notice
-            send_notice(client,peer,"messages")
+            delivery=send_notice(client,peer,"messages")
+            logging.getLogger(__name__).info("chat_push_result enabled=%s sent=%s failed=%s diagnostics=%s", delivery.get("enabled",False), delivery.get("sent",0), delivery.get("failed",0), delivery.get("diagnostics",{}))
+            if not delivery.get("sent",0):
+                logging.getLogger(__name__).warning("chat_push_not_delivered enabled=%s diagnostics=%s", delivery.get("enabled",False), delivery.get("diagnostics",{}))
         except Exception as exc:
             logging.getLogger(__name__).warning("chat_push_failed type=%s",type(exc).__name__)
     return result
