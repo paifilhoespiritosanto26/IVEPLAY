@@ -63,6 +63,14 @@ def scan_due_reminders(client, now=None, limit=100, after=None):
     if after is not None:
         query = query.start_after(after)
     docs = list(query.limit(limit).stream())
-    created = sum(create_reminder(client, doc.id, now) for doc in docs)
-    return {"scanned": len(docs), "created": created,
+    created = 0
+    failed = 0
+    for doc in docs:
+        try:
+            created += int(create_reminder(client, doc.id, now))
+        except Exception as exc:
+            import logging
+            logging.getLogger(__name__).warning("expiry_reminder_record_failed type=%s", type(exc).__name__)
+            failed += 1
+    return {"scanned": len(docs), "created": created, "failed": failed,
             "next_cursor": docs[-1] if len(docs) == limit else None}
