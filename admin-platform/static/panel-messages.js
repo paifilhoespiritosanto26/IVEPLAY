@@ -48,7 +48,7 @@
  const choices=$("chatChoices");
  bubble.onclick=()=>{if(!token||dialog.open)return;choices.hidden=!choices.hidden;bubble.setAttribute("aria-expanded",String(!choices.hidden));};
  $("chatHelp").onclick=()=>{choices.hidden=true;bubble.setAttribute("aria-expanded","false");openPanelHelp();};
- $("chatPrivate").onclick=async()=>{
+ async function openPrivate(peer=""){
   choices.hidden=true;
   if(!token||dialog.open)return;
   clear();dialog.showModal();bubble.setAttribute("aria-expanded","true");
@@ -58,9 +58,11 @@
    if(!valid(s,g))return;
    for(const c of out.contacts)contact.append(new Option(c.username+" — "+(titles[c.role]||c.role),c.id));
    status.textContent=out.contacts.length?"Selecione um contato.":"Nenhum contato autorizado disponível.";
+   if(peer&&out.contacts.some(c=>c.id===peer)){contact.value=peer;await refresh();}
   }catch{if(valid(s,g))status.textContent="Central de mensagens indisponível.";}
- };
- function openNotificationChat(){if(!token)return false;if(!dialog.open)$("chatPrivate").click();return true;}
+ }
+ $("chatPrivate").onclick=()=>openPrivate();
+ function openNotificationChat(peer=""){if(!token)return false;if(!dialog.open)void openPrivate(peer);else if(peer&&Array.from(contact.options).some(o=>o.value===peer)){contact.value=peer;clearComposer();void refresh();}return true;}
  window.openNotificationChat=openNotificationChat;
  navigator.serviceWorker?.addEventListener("message",event=>{if(event.data?.kind==="iveplay_open_chat"){if(!openNotificationChat())location.hash="messages";}});
  dialog.addEventListener("close",()=>{bubble.setAttribute("aria-expanded","false");if(!dialog.open)clear();});
