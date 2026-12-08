@@ -467,14 +467,25 @@ def create_panel_homologation_app(client):
             filter=firestore.FieldFilter("status", "==", "pending_verification")).limit(30).stream()
         keys = [doc.id for doc in candidates if (doc.to_dict() or {}).get("event") == "PAYMENT_RECEIVED" and re.fullmatch(r"[0-9a-f]{64}", doc.id)][:3]
         results = []
+        push_results = []
         for key in keys:
             authorize_drive_session(client, header[7:])
             try:
-                results.append(reconcile_event(client, key)["status"])
+                outcome = reconcile_event(client, key)
+                results.append(outcome["status"])
+                if outcome.get("notice_created"):
+                    allowed = {"device_expired_or_changed", "invalid_session_reference", "invalid_device_token", "token_mismatch", "session_expired_or_missing", "account_inactive", "session_revoked", "preferences_disabled", "permission_denied", "authentication_failed", "not_found", "invalid_argument", "provider_unavailable", "quota_exceeded", "provider_error"}
+                    counts = outcome.get("push_diagnostics", {})
+                    push_results.append({
+                        "accepted": outcome.get("push_accepted", 0),
+                        "enabled": outcome.get("push_enabled"),
+                        "error": outcome.get("push_error", False),
+                        "diagnostics": {k: v for k, v in counts.items() if k in allowed and type(v) is int and 0 < v <= 50}
+                    })
             except (ReconciliationError, ValueError, auth.AuthError):
                 results.append("verification_failed")
         authorize_drive_session(client, header[7:])
-        response = jsonify(ok=True, environment="sandbox", processed=len(results), results=results)
+        response = jsonify(ok=True, environment="sandbox", processed=len(results), results=results, push_results=push_results)
         response.headers["Cache-Control"] = "no-store"
         return response
 
