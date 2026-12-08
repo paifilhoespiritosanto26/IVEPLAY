@@ -199,7 +199,10 @@ def create_panel_homologation_app(client):
             rows=[]
             for doc in col.order_by("created_at",direction=firestore.Query.DESCENDING).limit(50).stream(transaction=tx):
                 row=doc.to_dict()
-                rows.append({"id":doc.id,"title":row.get("title",""),"body":row.get("body",""),"created_at":row.get("created_at",0),"read":row.get("read") is True})
+                item={"id":doc.id,"title":row.get("title",""),"body":row.get("body",""),"created_at":row.get("created_at",0),"read":row.get("read") is True,"category":row.get("category","")}
+                if item["category"]=="messages" and isinstance(row.get("peer_id"),str):
+                    item["peer_id"]=row["peer_id"]
+                rows.append(item)
             return rows
         rows=read(client.transaction())
         response=jsonify(items=rows,unread_recent=sum(not row["read"] for row in rows),limit=50)
