@@ -23,15 +23,18 @@ def main():
         verify_private_database(client)
         now = int(time.time())
         cursor = None
-        scanned = created = 0
+        scanned = created = failed = 0
         while True:
             page = scan_due_reminders(client, now=now, limit=100, after=cursor)
             scanned += page["scanned"]
             created += page["created"]
+            failed += page["failed"]
             cursor = page["next_cursor"]
             if cursor is None:
                 break
-        print(f"subscription_reminders scanned={scanned} created={created}", flush=True)
+        print(f"subscription_reminders scanned={scanned} created={created} failed={failed}", flush=True)
+        if failed:
+            raise RuntimeError("Subscription reminder scan incomplete")
     finally:
         client.close()
 
