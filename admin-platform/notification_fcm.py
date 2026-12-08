@@ -8,8 +8,25 @@ import firestore_auth as auth
 
 CATEGORIES = frozenset(("pix", "sales", "customers", "renewals", "withdrawals", "activations"))
 
-def send_notice(client, account_id, category):
-    """Send only a generic alert; authenticated inbox remains the source of details."""
+NOTICE_TEXT = {
+    "pix": ("PIX recebido", "Você recebeu um PIX. Consulte seu painel."),
+    "sales": ("Nova venda", "Você tem uma nova venda. Consulte seu painel."),
+    "customers": ("Novo cliente", "Um novo cliente foi cadastrado."),
+    "renewals": ("Aviso de renovação", "Consulte as renovações no seu painel."),
+    "withdrawals": ("Saque realizado", "Consulte o saque no seu painel."),
+    "activations": ("Ativação de MAC", "Uma nova ativação foi realizada."),
+    "sandbox_payment": ("Pagamento de teste confirmado", "Asaas Sandbox: pagamento simulado confirmado. Nenhum valor real recebido."),
+    "test": ("Teste de notificação", "O recebimento remoto do IVEPLAY está funcionando."),
+}
+
+def send_notice(client, account_id, category, *, notice_kind=None):
+    """Send a fixed event label without personal or financial details."""
+    notice_kind = category if notice_kind is None else notice_kind
+    if notice_kind != category and not (category == "sales" and notice_kind in ("sandbox_payment", "test")):
+        raise ValueError("Invalid notification kind")
+    if notice_kind not in NOTICE_TEXT:
+        raise ValueError("Invalid notification kind")
+    title, body = NOTICE_TEXT[notice_kind]
     if os.environ.get("IVEPLAY_NOTIFICATION_FCM_SEND") != "yes":
         return {"sent": 0, "enabled": False}
     if not isinstance(account_id, str) or not re.fullmatch(r"[A-Za-z0-9_-]{1,128}", account_id) or category not in CATEGORIES:
@@ -67,14 +84,14 @@ def send_notice(client, account_id, category):
         try:
             messaging.send(messaging.Message(
                 token=token,
-                data={"kind": "iveplay_inbox_v1"},
+                data={"kind": "iveplay_inbox_v1", "notice_kind": notice_kind},
                 webpush=messaging.WebpushConfig(
                     headers={"Urgency": "high", "TTL": "300"},
                     notification=messaging.WebpushNotification(
-                        title="IVEPLAY — Nova notificação",
-                        body="Abra seu painel para consultar os avisos da sua conta.",
+                        title="IVEPLAY — " + title,
+                        body=body,
                         icon="/static/icons/super_admin-192.png",
-                        tag="iveplay-inbox",
+                        tag="iveplay-inbox-" + notice_kind,
                         renotify=True,
                         data={"kind": "iveplay_inbox_v1"}),
                 )), app=app)
