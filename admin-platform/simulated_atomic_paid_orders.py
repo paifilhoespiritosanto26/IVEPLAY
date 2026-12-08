@@ -74,6 +74,7 @@ def fulfill_paid_order(client, payment_id, timestamp=None):
         tx.update(target_ref,target_update)
         tx.set(wallet_ref,{"available":available+amount,"reserved":reserved},merge=True)
         tx.create(ref("sim_sale_deposits",payment_id),{"seller":seller,"amount":amount,"environment":"simulation","created_at":now})
+        tx.create(wallet_ref.collection("sale_entries").document(payment_id), {"seller_id":seller,"kind":"credit_sale" if kind == "credits" else "subscription_sale","amount":amount,"mode":"simulation","created_at":now})
         tx.create(receipt,result)
         return {**result,"replayed":False}
     return apply(client.transaction())
