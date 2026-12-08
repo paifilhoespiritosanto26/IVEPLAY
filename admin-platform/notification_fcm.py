@@ -94,7 +94,7 @@ def send_notice(client, account_id, category, *, notice_kind=None):
                         icon="/static/icons/super_admin-192.png",
                         tag="iveplay-inbox-" + notice_kind,
                         renotify=True,
-                        data={"kind": "iveplay_inbox_v1"}),
+                        data={"kind": "iveplay_inbox_v1", "notice_kind": notice_kind}),
                 )), app=app)
             sent += 1
         except (firebase_admin.exceptions.FirebaseError, ValueError) as exc:
