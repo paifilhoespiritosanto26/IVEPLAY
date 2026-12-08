@@ -42,6 +42,9 @@
    status.textContent=out.contacts.length?"Selecione um contato.":"Nenhum contato autorizado disponível.";
   }catch{if(valid(s,g))status.textContent="Central de mensagens indisponível.";}
  };
+ function openNotificationChat(){if(!token)return false;if(!dialog.open)$("chatPrivate").click();return true;}
+ window.openNotificationChat=openNotificationChat;
+ navigator.serviceWorker?.addEventListener("message",event=>{if(event.data?.kind==="iveplay_open_chat"){if(!openNotificationChat())location.hash="messages";}});
  dialog.addEventListener("close",()=>{bubble.setAttribute("aria-expanded","false");if(!dialog.open)clear();});
  $("messagesClose").onclick=()=>dialog.close();
  $("helpClose").addEventListener("click",()=>bubble.focus());
