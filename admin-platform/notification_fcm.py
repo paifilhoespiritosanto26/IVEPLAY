@@ -65,7 +65,19 @@ def send_notice(client, account_id, category):
             count(reason)
             continue
         try:
-            messaging.send(messaging.Message(token=token, data={"kind": "iveplay_inbox_v1"}), app=app)
+            messaging.send(messaging.Message(
+                token=token,
+                data={"kind": "iveplay_inbox_v1"},
+                webpush=messaging.WebpushConfig(
+                    headers={"Urgency": "high", "TTL": "300"},
+                    notification=messaging.WebpushNotification(
+                        title="IVEPLAY — Nova notificação",
+                        body="Abra seu painel para consultar os avisos da sua conta.",
+                        icon="/static/icons/super_admin-192.png",
+                        tag="iveplay-inbox",
+                        renotify=True,
+                        data={"kind": "iveplay_inbox_v1"}),
+                )), app=app)
             sent += 1
         except (firebase_admin.exceptions.FirebaseError, ValueError) as exc:
             failed += 1
