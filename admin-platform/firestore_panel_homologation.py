@@ -240,24 +240,23 @@ def create_panel_homologation_app(client):
         header=request.headers.get("Authorization","")
         if not header.startswith("Bearer ") or len(header)>300:
             raise auth.AuthError("Invalid session")
-        categories=("pix","sales","customers","renewals","withdrawals","activations","messages")
+        categories=("pix","sales","customers","renewals","withdrawals","activations","messages","credits")
         payload=request.get_json(silent=True) if request.method=="PUT" else None
         if request.method=="PUT":
-            if not isinstance(payload,dict) or set(payload)!={"enabled","categories"} or type(payload["enabled"]) is not bool or not isinstance(payload["categories"],dict) or set(payload["categories"]) not in (set(categories),set(categories)-{"messages"}) or any(type(v) is not bool for v in payload["categories"].values()):
+            if not isinstance(payload,dict) or set(payload)!={"enabled","categories"} or type(payload["enabled"]) is not bool or not isinstance(payload["categories"],dict) or not (set(categories)-{"messages","credits"} <= set(payload["categories"]) <= set(categories)) or any(type(v) is not bool for v in payload["categories"].values()):
                 return jsonify(error="Invalid preferences"),400
         @firestore.transactional
         def apply(tx):
             ident,_=auth.session_actor(client,tx,header[7:],int(time.time()))
             doc=client.collection("notification_preferences").document(ident)
             if request.method=="PUT":
-                if "messages" not in payload["categories"]:
-                    previous=doc.get(transaction=tx).to_dict() or {}
-                    payload["categories"]["messages"]=(previous.get("categories") or {}).get("messages",False) is True
-                tx.set(doc,{"enabled":payload["enabled"],"categories":payload["categories"],"updated_at":int(time.time())})
-                return payload
+                previous=doc.get(transaction=tx).to_dict() or {}
+                updated={"enabled":payload["enabled"],"categories":{**payload["categories"],**{k:(previous.get("categories") or {}).get(k,False) is True for k in ("messages","credits") if k not in payload["categories"]}}}
+                tx.set(doc,{**updated,"updated_at":int(time.time())})
+                return updated
             row=doc.get(transaction=tx).to_dict() or {}
             saved=row.get("categories") or {}
-            return {"enabled":row.get("enabled") is True,"categories":{k:saved.get(k,k!="messages") is True for k in categories}}
+            return {"enabled":row.get("enabled") is True,"categories":{k:saved.get(k,k not in ("messages","credits")) is True for k in categories}}
         response=jsonify(**apply(client.transaction()),push_ready=False)
         response.headers["Cache-Control"]="no-store"
         return response
