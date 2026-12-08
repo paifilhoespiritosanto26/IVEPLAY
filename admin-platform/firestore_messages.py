@@ -28,7 +28,7 @@ def conversation(client, token, peer, message=None):
         if message is not None:
             tx.create(messages.document(ident),{"sender_id":actor_id,"text":message,"created_at":now})
             notice=client.collection("notification_inboxes").document(peer).collection("items").document(ident)
-            tx.create(notice,{"title":"Nova mensagem","body":"Você recebeu uma mensagem. Consulte seu chat.","category":"messages","created_at":now,"read":False,"push_pending":False})
+            tx.create(notice,{"title":"Nova mensagem","body":"Você recebeu uma mensagem. Consulte seu chat.","category":"messages","peer_id":actor_id,"created_at":now,"read":False,"push_pending":False})
             return {"id":ident,"ok":True}
         rows=messages.order_by("created_at",direction=firestore.Query.DESCENDING).limit(100).stream(transaction=tx)
         return {"peer":peer,"messages":[{"id":row.id,"mine":row.get("sender_id")==actor_id,"text":row.get("text"),"created_at":row.get("created_at")} for row in rows][::-1]}
