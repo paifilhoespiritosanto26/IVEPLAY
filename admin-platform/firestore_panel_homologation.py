@@ -145,7 +145,7 @@ def create_panel_homologation_app(client):
         if ident is None:
             return jsonify(error="Rate limit reached"), 429
         try:
-            result = send_notice(client, ident, "sales")
+            result = send_notice(client, ident, "sales", notice_kind="test")
         except (RuntimeError, ValueError, OSError):
             return jsonify(error="FCM unavailable"), 502
         response = jsonify(ok=True, **result)
@@ -471,7 +471,7 @@ def create_panel_homologation_app(client):
         if ident is None:
             return jsonify(error="Rate limit reached"), 429
         try:
-            result = send_notice(client, ident, "sales")
+            result = send_notice(client, ident, "sales", notice_kind="sandbox_payment")
         except Exception:
             return jsonify(error="FCM retry not confirmed"), 502
         response = jsonify(ok=True, environment="sandbox", **result)
