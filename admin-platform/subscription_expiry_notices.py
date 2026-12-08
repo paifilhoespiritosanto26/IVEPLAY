@@ -37,12 +37,16 @@ def create_reminder(client, account_id, now=None):
             return False
         body = {7:"Sua assinatura vence em 7 dias.",3:"Sua assinatura vence em 3 dias.",1:"Sua assinatura vence amanhã.",0:"Sua assinatura vence hoje."}[days]
         tx.create(notice, {"title":"Aviso de vencimento","body":body,"category":"renewals","created_at":now,"read":False,"push_pending":False})
-        return True
-    created = apply(client.transaction())
+        return days
+    days = apply(client.transaction())
+    created = days is not False
     if created:
         try:
             from notification_fcm import send_notice
-            send_notice(client, account_id, "renewals", notice_kind="subscription_expiring")
+            delivery = send_notice(client, account_id, "renewals", notice_kind=f"expiry_{days}")
+            if not delivery.get("sent", 0):
+                import logging
+                logging.getLogger(__name__).warning("expiry_push_not_delivered enabled=%s diagnostics=%s", delivery.get("enabled", False), delivery.get("diagnostics", {}))
         except Exception as exc:
             import logging
             logging.getLogger(__name__).warning("expiry_push_failed type=%s", type(exc).__name__)
