@@ -11,6 +11,7 @@ self.addEventListener("push",event=>{
  const kind=payload?.data?.kind??payload?.kind;
  if(kind!=="iveplay_inbox_v1")return;
  const messages={
+  messages:["Nova mensagem","Você recebeu uma mensagem. Abra seu painel para conversar."],
   pix:["PIX recebido","Você recebeu um PIX. Consulte seu painel."],
   sales:["Nova venda","Você tem uma nova venda. Consulte seu painel."],
   customers:["Novo cliente","Um novo cliente foi cadastrado."],
