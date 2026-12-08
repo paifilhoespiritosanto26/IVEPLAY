@@ -62,7 +62,7 @@ def reconcile_event(client, event_key):
     if result.get("notice_created") and os.environ.get("IVEPLAY_ASAAS_SANDBOX_PUSH") == "yes":
         from notification_fcm import send_notice
         try:
-            delivery = send_notice(client, seller, "sales")
+            delivery = send_notice(client, seller, "sales", notice_kind="sandbox_payment")
             result["push_accepted"] = delivery.get("sent", 0)
             result["push_diagnostics"] = delivery.get("diagnostics", {})
             result["push_enabled"] = delivery.get("enabled", False)
