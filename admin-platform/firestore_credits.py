@@ -48,5 +48,15 @@ def transfer_credits(client, actor_id, target_id, quantity, request_id, timestam
         tx.set(target,{"account_id":target_id,"balance":tb+quantity},merge=True)
         tx.create(event,{**expected,"installation_id":None,"created_at":t})
         tx.create(ref("audit_events","transfer_"+request_id),{"actor_id":actor_id,"action":"credit.transfer","target_id":target_id,"created_at":t})
+        notice=client.collection("notification_inboxes").document(target_id).collection("items").document("credit_"+request_id)
+        tx.create(notice,{"title":"Créditos recebidos","body":f"Você recebeu {quantity} crédito(s). Consulte seu saldo.","category":"credits","created_at":t,"read":False,"push_pending":False})
         return {"ok":True}
-    return apply(client.transaction())
+    result=apply(client.transaction())
+    if not result.get("replayed"):
+        try:
+            from notification_fcm import send_notice
+            send_notice(client,target_id,"credits")
+        except Exception as exc:
+            import logging
+            logging.getLogger(__name__).warning("credit_push_failed type=%s",type(exc).__name__)
+    return result
