@@ -85,3 +85,29 @@ def settle(client, seller, request_id, success):
         tx.update(operation, {"status":target})
         return {**row,"status":target}
     return apply(client.transaction())
+
+def credit_verified_simulated_sale(client, seller, payment_id, cents):
+    """Emulator-only deposit, deduplicated globally by simulated payment ID."""
+    _guard(client)
+    seller, payment_id = _key(seller), _key(payment_id)
+    if type(cents) is not int or not 1 <= cents <= MAX_CENTS:
+        raise ValueError("Invalid simulated amount")
+    wallet = client.collection("sim_wallets").document(seller)
+    event = client.collection("sim_sale_deposits").document(payment_id)
+    @firestore.transactional
+    def apply(tx):
+        previous = event.get(transaction=tx).to_dict()
+        expected = {"seller":seller,"amount":cents,"environment":"simulation"}
+        if previous is not None:
+            if any(previous.get(k) != v for k,v in expected.items()):
+                raise ValueError("Conflicting simulated payment")
+            return {"credited":False,"replayed":True}
+        row = wallet.get(transaction=tx).to_dict() or {}
+        available = row.get("available",0)
+        reserved = row.get("reserved",0)
+        if type(available) is not int or type(reserved) is not int or available < 0 or reserved < 0:
+            raise ValueError("Invalid simulated wallet")
+        tx.set(wallet, {"available":available+cents,"reserved":reserved}, merge=True)
+        tx.create(event,{**expected,"created_at":int(time.time())})
+        return {"credited":True,"replayed":False}
+    return apply(client.transaction())
