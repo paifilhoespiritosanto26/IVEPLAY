@@ -712,8 +712,9 @@ async function showWalletHistory(){
   const entry=element("div",undefined,"entry");
   if(row.kind==="fee"&&role==="super_admin"){
    entry.append(element("strong","Taxa recebida: "+money(row.amount_cents)));
-  }else if(["panel_sale","mac_sale"].includes(row.kind)){
-   entry.append(element("strong",(row.kind==="mac_sale"?"Venda de ativação MAC: ":"Venda de painel: ")+money(row.amount_cents)),element("p","Crédito simulado"));
+  }else if(["panel_sale","mac_sale","credit_sale","subscription_sale"].includes(row.kind)){
+   const labels={panel_sale:"Venda de painel",mac_sale:"Venda de ativação MAC",credit_sale:"Venda de créditos",subscription_sale:"Renovação de assinatura"};
+   entry.append(element("strong",labels[row.kind]+": "+money(row.amount_cents)),element("p","Recebimento simulado"));
   }else if(row.kind==="withdrawal"){
    entry.append(element("strong","Saque: "+money(row.gross_cents)),element("p","Taxa: "+money(row.fee_cents)+" • Líquido: "+money(row.net_cents)),element("p",states[row.status]||"Estado desconhecido"));
   }else continue;
