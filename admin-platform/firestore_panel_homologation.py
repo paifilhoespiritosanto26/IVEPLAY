@@ -42,6 +42,7 @@ PANEL_RULES = {
     "/api/asaas/sandbox/webhook": {"POST"},
     "/api/founder/asaas/webhook-status": {"GET"},
     "/api/founder/asaas/reconcile": {"POST"},
+    "/api/founder/asaas/retry-notice": {"POST"},
     "/api/founder/asaas/test-charge": {"POST"},
     "/api/founder/asaas/test-customer": {"GET"},
     "/api/founder/asaas/remove-backoff": {"POST"},
@@ -428,6 +429,52 @@ def create_panel_homologation_app(client):
         except (ReconciliationError, ValueError):
             return jsonify(error="Test charge not confirmed; verify before retrying"), 409
         response = jsonify(ok=True, **result)
+        response.headers["Cache-Control"] = "no-store"
+        return response
+
+    @app.post("/api/founder/asaas/retry-notice")
+    def asaas_retry_notice():
+        import hashlib
+        import re
+        import time
+        from google.cloud import firestore
+        import firestore_auth as auth
+        from drive_founder_access import require_drive_founder
+        from notification_fcm import send_notice
+        header = request.headers.get("Authorization", "")
+        if not header.startswith("Bearer ") or len(header) > 300:
+            raise auth.AuthError("Invalid session")
+        if request.content_length is None or request.content_length > 1024:
+            return jsonify(error="Invalid request"), 400
+        data = request.get_json(silent=True)
+        if not isinstance(data, dict) or set(data) != {"confirm", "payment_id"} or data["confirm"] != "RETRY_SANDBOX_NOTICE" or not isinstance(data["payment_id"], str) or not re.fullmatch(r"pay_[A-Za-z0-9_-]{1,100}", data["payment_id"]):
+            return jsonify(error="Explicit confirmation required"), 400
+        if os.environ.get("ASAAS_ENVIRONMENT") != "sandbox" or os.environ.get("IVEPLAY_ASAAS_SANDBOX_PUSH") != "yes":
+            return jsonify(error="Sandbox push disabled"), 503
+        payment_id = data["payment_id"]
+        notice_id = hashlib.sha256(("asaas-sandbox:" + payment_id).encode()).hexdigest()
+        @firestore.transactional
+        def reserve(tx):
+            now = int(time.time())
+            ident = require_drive_founder(client, tx, header[7:], now)
+            binding = client.collection("private_asaas_sandbox_bindings").document(payment_id).get(transaction=tx).to_dict() or {}
+            notice = client.collection("notification_inboxes").document(ident).collection("items").document(notice_id).get(transaction=tx).to_dict() or {}
+            if binding.get("seller_id") != ident or binding.get("environment") != "sandbox" or binding.get("purpose") != "panel_sale_test" or notice.get("environment") != "sandbox" or notice.get("category") != "sales":
+                raise auth.AuthError("Verified notice unavailable")
+            lock = client.collection("private_integrations").document("asaas_notice_retry_limit")
+            previous = lock.get(transaction=tx).to_dict() or {}
+            if now - previous.get("last", 0) < 300:
+                return None
+            tx.set(lock, {"last": now})
+            return ident
+        ident = reserve(client.transaction())
+        if ident is None:
+            return jsonify(error="Rate limit reached"), 429
+        try:
+            result = send_notice(client, ident, "sales")
+        except Exception:
+            return jsonify(error="FCM retry not confirmed"), 502
+        response = jsonify(ok=True, environment="sandbox", **result)
         response.headers["Cache-Control"] = "no-store"
         return response
 
