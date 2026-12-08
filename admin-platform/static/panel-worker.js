@@ -12,7 +12,7 @@ self.addEventListener("push",event=>{
  if(kind!=="iveplay_inbox_v1")return;
  event.waitUntil(self.registration.showNotification("IVEPLAY — Nova notificação",{
   body:"Abra seu painel para consultar os avisos da sua conta.",
-  icon:"/static/icons/super_admin-192.png",tag:"iveplay-inbox",renotify:false,
+  icon:"/static/icons/super_admin-192.png",tag:"iveplay-inbox",renotify:true,
   data:{kind:"iveplay_inbox_v1"}
  }));
 });
