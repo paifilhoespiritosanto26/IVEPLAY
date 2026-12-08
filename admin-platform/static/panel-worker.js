@@ -10,9 +10,22 @@ self.addEventListener("push",event=>{
  let payload;try{payload=event.data.json();}catch{return;}
  const kind=payload?.data?.kind??payload?.kind;
  if(kind!=="iveplay_inbox_v1")return;
- event.waitUntil(self.registration.showNotification("IVEPLAY — Nova notificação",{
-  body:"Abra seu painel para consultar os avisos da sua conta.",
-  icon:"/static/icons/super_admin-192.png",tag:"iveplay-inbox",renotify:true,
+ const messages={
+  pix:["PIX recebido","Você recebeu um PIX. Consulte seu painel."],
+  sales:["Nova venda","Você tem uma nova venda. Consulte seu painel."],
+  customers:["Novo cliente","Um novo cliente foi cadastrado."],
+  renewals:["Aviso de renovação","Consulte as renovações no seu painel."],
+  withdrawals:["Saque realizado","Consulte o saque no seu painel."],
+  activations:["Ativação de MAC","Uma nova ativação foi realizada."],
+  sandbox_payment:["Pagamento de teste confirmado","Asaas Sandbox: pagamento simulado confirmado. Nenhum valor real recebido."],
+  test:["Teste de notificação","O recebimento remoto do IVEPLAY está funcionando."]
+ };
+ const type=payload?.data?.notice_kind??payload?.notice_kind;
+ const valid=Object.hasOwn(messages,type);
+ const [title,body]=valid?messages[type]:["Nova notificação","Abra seu painel para consultar os avisos da sua conta."];
+ event.waitUntil(self.registration.showNotification("IVEPLAY — "+title,{
+  body,
+  icon:"/static/icons/super_admin-192.png",tag:"iveplay-inbox"+(valid?"-"+type:""),renotify:true,
   data:{kind:"iveplay_inbox_v1"}
  }));
 });
