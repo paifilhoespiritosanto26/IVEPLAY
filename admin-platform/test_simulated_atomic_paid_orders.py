@@ -17,6 +17,8 @@ class AtomicPaidOrderTests(unittest.TestCase):
         for collection in ("sim_atomic_fulfillments","sim_sale_deposits"):
             self.addCleanup(self.client.collection(collection).document(self.payment).delete)
         self.wallet = self.put("sim_wallets",self.seller,{"available":200,"reserved":50})
+        self.entry = self.wallet.collection("sale_entries").document(self.payment)
+        self.addCleanup(self.entry.delete)
 
     def put(self,collection,key,data):
         doc=self.client.collection(collection).document(key)
@@ -38,6 +40,7 @@ class AtomicPaidOrderTests(unittest.TestCase):
         self.assertEqual(self.target.get().to_dict()["balance"],2)
         self.assertFalse(self.client.collection("sim_atomic_fulfillments").document(self.payment).get().exists)
         self.assertFalse(self.client.collection("sim_sale_deposits").document(self.payment).get().exists)
+        self.assertFalse(self.entry.get().exists)
 
     def test_credit_and_deposit_once(self):
         self.prepare()
@@ -54,6 +57,20 @@ class AtomicPaidOrderTests(unittest.TestCase):
         self.assertTrue(self.run_order()["replayed"])
         self.assertEqual(self.target.get().to_dict()["paid_until"],expected)
         self.assertEqual(self.wallet.get().to_dict()["available"],1200)
+
+    def test_credit_statement_once(self):
+        self.prepare()
+        self.run_order()
+        self.assertTrue(self.run_order()["replayed"])
+        self.assertEqual(self.entry.get().to_dict(), {"seller_id":self.seller,"kind":"credit_sale","amount":1000,"mode":"simulation","created_at":self.now})
+        self.assertEqual(len(list(self.wallet.collection("sale_entries").stream())),1)
+
+    def test_subscription_statement_once(self):
+        self.prepare("monthly")
+        self.run_order()
+        self.assertTrue(self.run_order()["replayed"])
+        self.assertEqual(self.entry.get().to_dict(), {"seller_id":self.seller,"kind":"subscription_sale","amount":1000,"mode":"simulation","created_at":self.now})
+        self.assertEqual(len(list(self.wallet.collection("sale_entries").stream())),1)
 
     def test_insufficient_credits_no_deposit(self):
         self.prepare(balance=4)
