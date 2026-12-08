@@ -75,6 +75,10 @@ def fulfill_paid_order(client, payment_id, timestamp=None):
         tx.set(wallet_ref,{"available":available+amount,"reserved":reserved},merge=True)
         tx.create(ref("sim_sale_deposits",payment_id),{"seller":seller,"amount":amount,"environment":"simulation","created_at":now})
         tx.create(wallet_ref.collection("sale_entries").document(payment_id), {"seller_id":seller,"kind":"credit_sale" if kind == "credits" else "subscription_sale","amount":amount,"mode":"simulation","created_at":now})
+        seller_notice = ref("sim_notification_inboxes",seller).collection("items").document("sale_"+payment_id)
+        buyer_notice = ref("sim_notification_inboxes",buyer).collection("items").document("delivery_"+payment_id)
+        tx.create(seller_notice, {"title":"Recebimento simulado confirmado","body":"Venda de créditos registrada na carteira simulada." if kind == "credits" else "Renovação registrada na carteira simulada.","category":"sales","environment":"simulation","created_at":now,"read":False})
+        tx.create(buyer_notice, {"title":"Créditos recebidos (simulação)" if kind == "credits" else "Assinatura renovada (simulação)","body":f"Você recebeu {quantity} créditos simulados." if kind == "credits" else "Sua assinatura simulada recebeu mais 30 dias.","category":"credits" if kind == "credits" else "renewals","environment":"simulation","created_at":now,"read":False})
         tx.create(receipt,result)
         return {**result,"replayed":False}
     return apply(client.transaction())
