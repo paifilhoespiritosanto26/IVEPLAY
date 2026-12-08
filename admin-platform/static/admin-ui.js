@@ -293,7 +293,7 @@ async function setupNotificationPreferences(){
  if(!token)return;
  const g=generation, section=element("section");section.id="mobileNotificationSettings";
  const status=element("p","Carregando preferências...");status.setAttribute("role","status");
- const f=element("form"), labels={pix:"PIX recebido",sales:"Novas vendas",customers:"Novos clientes",renewals:"Avisos de renovação",withdrawals:"Saques realizados",activations:"Ativações de MAC"};
+ const f=element("form"), labels={messages:"Mensagens de vendedores e administradores",pix:"PIX recebido",sales:"Novas vendas",customers:"Novos clientes",renewals:"Avisos de renovação",withdrawals:"Saques realizados",activations:"Ativações de MAC"};
  const fields={};
  const field=(label)=>{const l=element("label"),i=element("input");i.type="checkbox";i.style.width="auto";l.append(i,document.createTextNode(" "+label));f.append(l);return i;};
  const enabled=field("Ativar notificações no celular");
