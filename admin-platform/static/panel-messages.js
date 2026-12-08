@@ -2,6 +2,18 @@
 (()=>{
  const dialog=$("messagesWindow"),contact=$("messagesContact"),history=$("messagesHistory"),status=$("messagesStatus"),input=$("messagesText"),send=$("messagesSend"),bubble=$("messagesBubble");
  let serial=0,sending=false;
+ const unreadBadge=element("span");
+ unreadBadge.hidden=true;
+ unreadBadge.style.cssText="position:absolute;top:0;right:0;background:#c62828;color:white;border-radius:999px;padding:2px 6px;font-size:12px;line-height:1.3;pointer-events:none";
+ bubble.append(unreadBadge);
+ const privateButton=$("chatPrivate"), privateLabel=privateButton.textContent;
+ window.setPanelMessageUnread=count=>{
+  const n=Number.isSafeInteger(count)&&count>0?count:0;
+  unreadBadge.textContent=String(n);
+  unreadBadge.hidden=!n;
+  bubble.setAttribute("aria-label",n?"Chat: "+n+" avisos de mensagens não lidos":"Chat");
+  privateButton.textContent=privateLabel+(n?" ("+n+")":"");
+ };
  function resizeComposer(){
   input.style.height="auto";
   const limit=Math.max(64,Math.min(180,Math.floor(window.innerHeight*.28)));
