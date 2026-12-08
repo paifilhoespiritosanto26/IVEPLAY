@@ -398,7 +398,25 @@ function setupAsaasTest(){
    chargeStatus.textContent="Cobrança Sandbox vinculada: "+out.payment_id+" • R$ 5,00. Confirme a simulação no Asaas Sandbox.";
   }catch(e){if(g===generation)chargeStatus.textContent="Criação não confirmada. Confira o Asaas Sandbox antes de repetir. "+e.message;}
  });
- box.append(element("h3","Integração Asaas — testes"),button,status,webhookButton,webhookStatus,events,backoffButton,backoffStatus,customerButton,customerStatus,chargeButton,chargeStatus,reconcileButton,reconcileStatus);f.after(box);
+ const retryLabel=element("label","Identificador da cobrança Sandbox já confirmada");
+ const retryId=element("input");retryId.type="text";retryId.maxLength=104;retryId.placeholder="pay_...";retryLabel.append(retryId);
+ const retryStatus=element("p","Reenvia somente o aviso de um pagamento já verificado. Não gera cobrança nem altera saldo.");retryStatus.setAttribute("role","status");
+ const retryButton=action("Reenviar aviso financeiro de teste",async()=>{
+  if(g!==generation||retryButton.disabled)return;
+  const id=retryId.value.trim();
+  if(!/^pay_[A-Za-z0-9_-]{1,100}$/.test(id)){retryStatus.textContent="Informe o identificador completo da cobrança confirmada.";return;}
+  if(!confirm("Reenviar o aviso Sandbox deste pagamento? Pode chegar uma notificação repetida. Nenhuma cobrança será criada."))return;
+  retryButton.disabled=true;retryStatus.textContent="Solicitando reenvio...";
+  try{
+   const out=await api("/api/founder/asaas/retry-notice","POST",{confirm:"RETRY_SANDBOX_NOTICE",payment_id:id});if(g!==generation)return;
+   if(out.ok!==true||out.environment!=="sandbox"||typeof out.enabled!=="boolean"||!Number.isSafeInteger(out.sent)||out.sent<0||out.sent>50)throw Error("Resposta inválida.");
+   const reasons={device_expired_or_changed:"Registro vencido ou alterado",invalid_session_reference:"Referência de sessão inválida",invalid_device_token:"Token inválido",token_mismatch:"Token incompatível",session_expired_or_missing:"Sessão vencida ou ausente",account_inactive:"Conta inativa",session_revoked:"Sessão revogada",preferences_disabled:"Preferências desativadas",permission_denied:"Permissão Firebase negada",authentication_failed:"Falha de autenticação",not_found:"Registro não encontrado",invalid_argument:"Parâmetro inválido",provider_unavailable:"Firebase indisponível",quota_exceeded:"Limite de envio atingido",provider_error:"Erro no Firebase"};
+   const details=Object.entries(out.diagnostics||{}).filter(([k,v])=>Object.hasOwn(reasons,k)&&Number.isSafeInteger(v)&&v>0&&v<=50).map(([k,v])=>reasons[k]+" ("+v+")").join(" • ");
+   retryStatus.textContent=!out.enabled?"Envio desativado.":out.sent>0?"Firebase aceitou "+out.sent+" envio(s). Confira o celular.":"Nenhum envio aceito: "+(details||"nenhum aparelho elegível");
+  }catch(e){if(g===generation)retryStatus.textContent="Reenvio não confirmado: "+e.message;}
+  finally{if(g===generation)retryButton.disabled=false;}
+ });
+ box.append(element("h3","Integração Asaas — testes"),button,status,webhookButton,webhookStatus,events,backoffButton,backoffStatus,customerButton,customerStatus,chargeButton,chargeStatus,reconcileButton,reconcileStatus,retryLabel,retryButton,retryStatus);f.after(box);
 }
 async function loadPixSettings(){
  setupAsaasTest();
