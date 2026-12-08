@@ -37,6 +37,8 @@ def reserve_in_transaction(client, tx, seller, request_id, cents):
         return old
     row = wallet.get(transaction=tx).to_dict() or {}
     available, reserved = row.get("available", 0), row.get("reserved", 0)
+    if any(type(v) is not int or v < 0 for v in (available, reserved)):
+        raise ValueError("Invalid simulated wallet balance")
     if available < cents:
         raise ValueError("Insufficient simulated balance")
     result = dict(gross=cents, net=net, fee=fee, status="pending", created_at=int(time.time()))
@@ -69,12 +71,15 @@ def settle(client, seller, request_id, success):
         if row["status"] != "pending":
             raise ValueError("Conflicting settlement")
         balance = wallet.get(transaction=tx).to_dict()
-        if not balance or balance["reserved"] < row["gross"]:
+        if not balance or any(type(balance.get(k)) is not int or balance[k] < 0 for k in ("available", "reserved")) or balance["reserved"] < row["gross"]:
             raise ValueError("Invalid reservation")
         owner = founder.get(transaction=tx).to_dict() or {}
         changes = dict(reserved=balance["reserved"]-row["gross"])
         if success and seller != FOUNDER:
-            tx.set(founder, {"available":owner.get("available",0)+row["fee"]}, merge=True)
+            owner_available = owner.get("available", 0)
+            if type(owner_available) is not int or owner_available < 0:
+                raise ValueError("Invalid simulated founder balance")
+            tx.set(founder, {"available":owner_available+row["fee"]}, merge=True)
             if row["fee"]:
                 fee_id = hashlib.sha256((seller+":"+request_id).encode()).hexdigest()
                 tx.create(founder.collection("fee_entries").document(fee_id),
