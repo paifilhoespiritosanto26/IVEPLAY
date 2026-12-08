@@ -1,5 +1,6 @@
 """Private direct parent/child messages; no access to unrelated accounts."""
 import time
+import logging
 import uuid
 import re
 from google.cloud import firestore
@@ -26,10 +27,19 @@ def conversation(client, token, peer, message=None):
         messages=client.collection("panel_conversations").document(key).collection("messages")
         if message is not None:
             tx.create(messages.document(ident),{"sender_id":actor_id,"text":message,"created_at":now})
+            notice=client.collection("notification_inboxes").document(peer).collection("items").document(ident)
+            tx.create(notice,{"title":"Nova mensagem","body":"Você recebeu uma mensagem. Consulte seu chat.","category":"messages","created_at":now,"read":False,"push_pending":False})
             return {"id":ident,"ok":True}
         rows=messages.order_by("created_at",direction=firestore.Query.DESCENDING).limit(100).stream(transaction=tx)
         return {"peer":peer,"messages":[{"id":row.id,"mine":row.get("sender_id")==actor_id,"text":row.get("text"),"created_at":row.get("created_at")} for row in rows][::-1]}
-    return apply(client.transaction())
+    result=apply(client.transaction())
+    if message is not None:
+        try:
+            from notification_fcm import send_notice
+            send_notice(client,peer,"messages")
+        except Exception as exc:
+            logging.getLogger(__name__).warning("chat_push_failed type=%s",type(exc).__name__)
+    return result
 
 def contacts(client, token):
     now=int(time.time())
