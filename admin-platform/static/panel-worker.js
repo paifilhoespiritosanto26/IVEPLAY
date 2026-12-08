@@ -27,7 +27,7 @@ self.addEventListener("push",event=>{
  event.waitUntil(self.registration.showNotification("IVEPLAY — "+title,{
   body,
   icon:"/static/icons/super_admin-192.png",tag:"iveplay-inbox"+(valid?"-"+type:""),renotify:true,
-  data:{kind:"iveplay_inbox_v1"}
+  data:{kind:"iveplay_inbox_v1",notice_kind:valid?type:""}
  }));
 });
 self.addEventListener("notificationclick",event=>{
@@ -36,7 +36,8 @@ self.addEventListener("notificationclick",event=>{
  event.waitUntil((async()=>{
   const windows=await self.clients.matchAll({type:"window",includeUncontrolled:true});
   const panel=windows.find(w=>{const u=new URL(w.url);return u.origin===self.location.origin&&u.pathname==="/admin";});
-  if(panel){await panel.focus();return;}
-  await self.clients.openWindow("/admin");
+  const chat=event.notification.data?.notice_kind==="messages";
+  if(panel){await panel.focus();if(chat)panel.postMessage({kind:"iveplay_open_chat"});return;}
+  await self.clients.openWindow(chat?"/admin#messages":"/admin");
  })());
 });
