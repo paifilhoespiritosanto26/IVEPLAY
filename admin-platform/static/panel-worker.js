@@ -17,6 +17,7 @@ self.addEventListener("push",event=>{
   customers:["Novo cliente","Um novo cliente foi cadastrado."],
   renewals:["Aviso de renovação","Consulte as renovações no seu painel."],
   withdrawals:["Saque realizado","Consulte o saque no seu painel."],
+  credits:["Créditos recebidos","Você recebeu novos créditos. Consulte seu saldo."],
   activations:["Ativação de MAC","Uma nova ativação foi realizada."],
   sandbox_payment:["Pagamento de teste confirmado","Asaas Sandbox: pagamento simulado confirmado. Nenhum valor real recebido."],
   test:["Teste de notificação","O recebimento remoto do IVEPLAY está funcionando."]
