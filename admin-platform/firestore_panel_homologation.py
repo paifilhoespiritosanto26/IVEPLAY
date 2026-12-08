@@ -575,7 +575,18 @@ def create_panel_homologation_app(client):
             return True
         if not receive(client.transaction()):
             return jsonify(error="Conflicting event"),409
-        # Receipt only: a separate verified order processor must reconcile the payment via API.
+        # Process only authenticated, bound sandbox receipts using provider verification.
+        # The inbox is durable and the processor is transactional/idempotent.
+        if event == "PAYMENT_RECEIVED" and os.environ.get("IVEPLAY_ASAAS_RECONCILIATION") == "yes":
+            from asaas_sandbox_event_processor import reconcile_event
+            try:
+                outcome = reconcile_event(client, key)
+            except Exception as exc:
+                app.logger.warning("sandbox_auto_reconcile_failed type=%s", type(exc).__name__)
+                return jsonify(ok=False, retry=True), 503
+            if outcome.get("status") in {"changed_retry", "not_verified"}:
+                return jsonify(ok=False, retry=True), 503
+            app.logger.info("sandbox_auto_reconcile status=%s", outcome.get("status"))
         return jsonify(ok=True)
 
     @app.post("/api/founder/asaas/test")
