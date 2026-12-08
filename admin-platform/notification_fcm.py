@@ -47,11 +47,12 @@ def send_notice(client, account_id, category, *, notice_kind=None):
     if app.project_id != "iveplay":
         raise RuntimeError("Unexpected FCM project")
     collection = client.collection("private_notification_devices")
-    sent = failed = 0
+    sent = failed = candidates = 0
     diagnostics = {}
     def count(reason):
         diagnostics[reason] = diagnostics.get(reason, 0) + 1
     for candidate in collection.where(filter=firestore.FieldFilter("account_id", "==", account_id)).limit(50).stream():
+        candidates += 1
         @firestore.transactional
         def verify(tx):
             now = int(time.time())
@@ -103,4 +104,6 @@ def send_notice(client, account_id, category, *, notice_kind=None):
             code = getattr(exc, 'code', '')
             known = {'PERMISSION_DENIED': 'permission_denied', 'UNAUTHENTICATED': 'authentication_failed', 'NOT_FOUND': 'not_found', 'INVALID_ARGUMENT': 'invalid_argument', 'UNAVAILABLE': 'provider_unavailable', 'RESOURCE_EXHAUSTED': 'quota_exceeded'}
             count(known.get(str(code).upper(), 'provider_error'))
+    if candidates == 0:
+        count("no_registered_devices")
     return {"enabled": True, "sent": sent, "failed": failed, "diagnostics": diagnostics}
