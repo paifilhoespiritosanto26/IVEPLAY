@@ -16,6 +16,7 @@ self.addEventListener("push",event=>{
   sales:["Nova venda","Você tem uma nova venda. Consulte seu painel."],
   customers:["Novo cliente","Um novo cliente foi cadastrado."],
   renewals:["Aviso de renovação","Consulte as renovações no seu painel."],
+  subscription_renewed:["Assinatura renovada","Sua assinatura mensal foi renovada. Consulte a validade no painel."],
   withdrawals:["Saque realizado","Consulte o saque no seu painel."],
   credits:["Créditos recebidos","Você recebeu novos créditos. Consulte seu saldo."],
   activations:["Ativação de MAC","Uma nova ativação foi realizada."],
