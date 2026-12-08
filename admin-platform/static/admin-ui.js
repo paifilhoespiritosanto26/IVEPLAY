@@ -269,7 +269,7 @@ function clearNotificationInbox(){
  notificationRegistrationCleanup?.();notificationRegistrationCleanup=null;
  clearInterval(notificationTimer);notificationTimer=null;
  if(notificationDialog?.open)notificationDialog.close();
- notificationDialog=null;$("notificationBell")?.remove();
+ notificationDialog=null;$("notificationBell")?.remove();window.setPanelMessageUnread?.(0);
 }
 function setupNotificationInbox(){
  clearNotificationInbox();if(!token)return;
@@ -277,7 +277,7 @@ function setupNotificationInbox(){
  bell.id="notificationBell";bell.type="button";bell.setAttribute("aria-label","Notificações");
  const toolbar=$("panelMenu").parentElement;toolbar.insertBefore(bell,$("logout"));
  let items=[];
- const load=async()=>{const out=await api("/api/notifications/inbox");if(g!==generation)return false;if(!Array.isArray(out.items)||out.items.length>50||!Number.isSafeInteger(out.unread_recent))throw Error("Resposta inválida.");items=out.items;bell.textContent="🔔"+(out.unread_recent?" "+out.unread_recent:"");bell.setAttribute("aria-label","Notificações: "+out.unread_recent+" não lidas entre as últimas 50");return true;};
+ const load=async()=>{const out=await api("/api/notifications/inbox");if(g!==generation)return false;if(!Array.isArray(out.items)||out.items.length>50||!Number.isSafeInteger(out.unread_recent))throw Error("Resposta inválida.");items=out.items;window.setPanelMessageUnread?.(items.filter(row=>!row.read&&(row.category==="messages"||row.title==="Nova mensagem")).length);bell.textContent="🔔"+(out.unread_recent?" "+out.unread_recent:"");bell.setAttribute("aria-label","Notificações: "+out.unread_recent+" não lidas entre as últimas 50");return true;};
  const poll=()=>{if(g===generation&&!document.hidden)load().catch(()=>{if(g===generation)bell.title="Consulta temporariamente indisponível";});};
  bell.onclick=async()=>{if(g!==generation||notificationDialog?.open)return;const d=element("dialog"),list=element("div"),status=element("p","Consultando..."),close=element("button","Fechar");notificationDialog=d;close.type="button";close.onclick=()=>d.close();d.append(element("h2","Notificações"),status,list,close);document.body.append(d);d.addEventListener("close",()=>{d.remove();if(notificationDialog===d)notificationDialog=null;},{once:true});d.showModal();
   try{if(!await load()||!d.open)return;status.textContent="Últimas 50 notificações.";if(!items.length)list.append(element("p","Nenhuma notificação recebida."));
@@ -285,7 +285,7 @@ function setupNotificationInbox(){
    const unread=items.filter(row=>!row.read).map(row=>row.id);if(unread.length){const readButton=action("Marcar como lidas",async()=>{if(g!==generation||!d.open)return;await api("/api/notifications/read","POST",{ids:unread});if(g===generation){await load();if(d.open)d.close();}});list.append(readButton);}
   }catch(e){if(g===generation&&d.open)status.textContent=e.message;}
  };
- poll();notificationTimer=setInterval(poll,60000);
+ poll();notificationTimer=setInterval(poll,15000);
 }
 async function setupNotificationPreferences(){
  notificationRegistrationCleanup?.();notificationRegistrationCleanup=null;
