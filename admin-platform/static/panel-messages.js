@@ -16,7 +16,7 @@
  };
  const pendingBar=element("div");
  pendingBar.hidden=true;
- pendingBar.style.cssText="flex:0 0 auto;max-height:24vh;overflow:auto;padding:8px 12px;background:#171717;color:#efc66c;border-bottom:1px solid #9a783b";
+ pendingBar.style.cssText="flex:0 0 auto;max-height:18vh;overflow:auto;padding:2px 8px;background:#171717;color:#efc66c;border-bottom:1px solid #9a783b";
  history.parentNode.insertBefore(pendingBar,history);
  let pendingBusy=false,pendingEpoch=0,pendingItems=[];
  async function loadPending(){
@@ -42,12 +42,17 @@
   pendingBar.replaceChildren();
   pendingBar.hidden=!groups.size;
   if(!groups.size)return;
-  pendingBar.append(element("strong","Conversas com novas mensagens"));
   for(const [peer,ids] of groups){
    const opt=Array.from(contact.options).find(o=>o.value===peer);
-   const btn=element("button",opt.textContent+" • "+ids.length+(ids.length===1?" nova mensagem":" novas mensagens")+" ›");
+   const line=element("div");
+   line.style.cssText="display:flex;align-items:center;gap:6px;min-height:30px;padding:2px 0";
+   const label=element("span",opt.textContent.split(" — ")[0]+" • "+ids.length+(ids.length===1?" nova":" novas"));
+   label.title=opt.textContent;
+   label.style.cssText="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:12px";
+   const btn=element("button","Abrir ›");
    btn.type="button";
-   btn.style.cssText="display:block;width:100%;text-align:left;margin-top:6px;white-space:normal";
+   btn.setAttribute("aria-label","Abrir conversa com "+opt.textContent);
+   btn.style.cssText="flex:0 0 auto;width:auto;min-width:0;min-height:30px;margin:0;padding:3px 9px;font-size:12px;line-height:1.2;white-space:nowrap";
    btn.onclick=async()=>{
     if(sending||!dialog.open||!token)return;
     if(input.value.trim()&&contact.value!==peer&&!confirm("Trocar de conversa e descartar o texto não enviado?"))return;
@@ -62,7 +67,8 @@
      await loadPending();
     }catch{if(g===generation&&epoch===pendingEpoch)status.textContent="Conversa aberta. Não foi possível marcar o aviso como lido.";}
    };
-   pendingBar.append(btn);
+   line.append(label,btn);
+   pendingBar.append(line);
   }
  }
  function resizeComposer(){
