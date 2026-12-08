@@ -38,4 +38,27 @@ def create_reminder(client, account_id, now=None):
         body = {7:"Sua assinatura vence em 7 dias.",3:"Sua assinatura vence em 3 dias.",1:"Sua assinatura vence amanhã.",0:"Sua assinatura vence hoje."}[days]
         tx.create(notice, {"title":"Aviso de vencimento","body":body,"category":"renewals","created_at":now,"read":False,"push_pending":False})
         return True
-    return apply(client.transaction())
+    created = apply(client.transaction())
+    if created:
+        try:
+            from notification_fcm import send_notice
+            send_notice(client, account_id, "renewals", notice_kind="subscription_expiring")
+        except Exception as exc:
+            import logging
+            logging.getLogger(__name__).warning("expiry_push_failed type=%s", type(exc).__name__)
+    return created
+
+def scan_due_reminders(client, now=None, limit=100, after=None):
+    """Process a bounded page; caller controls scheduling and pagination."""
+    if type(limit) is not int or not 1 <= limit <= 100:
+        raise ValueError("Invalid scan limit")
+    now = int(time.time()) if now is None else now
+    query = client.collection("reseller_subscriptions").where(
+        filter=firestore.FieldFilter("paid_until", ">", now)).where(
+        filter=firestore.FieldFilter("paid_until", "<=", now + 8 * 86400)).order_by("paid_until").order_by("__name__")
+    if after is not None:
+        query = query.start_after(after)
+    docs = list(query.limit(limit).stream())
+    created = sum(create_reminder(client, doc.id, now) for doc in docs)
+    return {"scanned": len(docs), "created": created,
+            "next_cursor": docs[-1] if len(docs) == limit else None}
