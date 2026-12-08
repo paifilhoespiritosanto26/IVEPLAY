@@ -21,20 +21,36 @@ def main():
     client = firestore.Client(project="iveplay", database="(default)", credentials=cred)
     try:
         verify_private_database(client)
+        from subscription_reminder_daily_lock import claim_daily_run, renew_lease, finish_daily_run
         now = int(time.time())
-        cursor = None
-        scanned = created = failed = 0
-        while True:
-            page = scan_due_reminders(client, now=now, limit=100, after=cursor)
-            scanned += page["scanned"]
-            created += page["created"]
-            failed += page["failed"]
-            cursor = page["next_cursor"]
-            if cursor is None:
-                break
-        print(f"subscription_reminders scanned={scanned} created={created} failed={failed}", flush=True)
-        if failed:
-            raise RuntimeError("Subscription reminder scan incomplete")
+        claim = claim_daily_run(client, now=now)
+        if claim is None:
+            print("subscription_reminders skipped: outside window, busy or already complete", flush=True)
+            return
+        try:
+            cursor = None
+            scanned = created = failed = 0
+            while True:
+                if not renew_lease(client, claim):
+                    raise RuntimeError("Reminder lease lost")
+                page = scan_due_reminders(client, now=now, limit=25, after=cursor)
+                scanned += page["scanned"]
+                created += page["created"]
+                failed += page["failed"]
+                cursor = page["next_cursor"]
+                if cursor is None:
+                    break
+            print(f"subscription_reminders scanned={scanned} created={created} failed={failed}", flush=True)
+            if failed:
+                raise RuntimeError("Subscription reminder scan incomplete")
+            if not finish_daily_run(client, claim, True):
+                raise RuntimeError("Reminder completion lease lost")
+        except Exception:
+            try:
+                finish_daily_run(client, claim, False)
+            except Exception as exc:
+                logging.warning("subscription_reminder_release_failed type=%s", type(exc).__name__)
+            raise
     finally:
         client.close()
 
