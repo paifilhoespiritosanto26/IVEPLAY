@@ -63,5 +63,15 @@ def grant_monthly_plan(client, seller_id, buyer_id, request_id, monthly_price_ce
         tx.set(ref("reseller_subscriptions",buyer_id),{"account_id":buyer_id,"seller_id":seller_id,"monthly_price_cents":monthly_price_cents,"paid_until":expiry})
         tx.create(event,{**expected,"source_id":None,"quantity":1,"created_at":t,"unlimited_until":expiry})
         tx.create(ref("audit_events","plan_"+request_id),{"actor_id":seller_id,"action":"subscription.manual_grant","target_id":buyer_id,"created_at":t})
+        notice=client.collection("notification_inboxes").document(buyer_id).collection("items").document("plan_"+request_id)
+        tx.create(notice,{"title":"Assinatura renovada","body":"Sua assinatura mensal foi renovada. Consulte a validade no painel.","category":"renewals","created_at":t,"read":False,"push_pending":False})
         return {"ok":True,"unlimited_until":expiry}
-    return apply(client.transaction())
+    result=apply(client.transaction())
+    if not result.get("replayed"):
+        try:
+            from notification_fcm import send_notice
+            send_notice(client,buyer_id,"renewals",notice_kind="subscription_renewed")
+        except Exception as exc:
+            import logging
+            logging.getLogger(__name__).warning("subscription_push_failed type=%s",type(exc).__name__)
+    return result
