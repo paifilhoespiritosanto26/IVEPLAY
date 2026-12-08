@@ -19,6 +19,11 @@ class AtomicPaidOrderTests(unittest.TestCase):
         self.wallet = self.put("sim_wallets",self.seller,{"available":200,"reserved":50})
         self.entry = self.wallet.collection("sale_entries").document(self.payment)
         self.addCleanup(self.entry.delete)
+        inbox = self.client.collection("sim_notification_inboxes")
+        self.seller_notice = inbox.document(self.seller).collection("items").document("sale_"+self.payment)
+        self.buyer_notice = inbox.document(self.buyer).collection("items").document("delivery_"+self.payment)
+        self.addCleanup(self.seller_notice.delete)
+        self.addCleanup(self.buyer_notice.delete)
 
     def put(self,collection,key,data):
         doc=self.client.collection(collection).document(key)
@@ -41,6 +46,8 @@ class AtomicPaidOrderTests(unittest.TestCase):
         self.assertFalse(self.client.collection("sim_atomic_fulfillments").document(self.payment).get().exists)
         self.assertFalse(self.client.collection("sim_sale_deposits").document(self.payment).get().exists)
         self.assertFalse(self.entry.get().exists)
+        self.assertFalse(self.seller_notice.get().exists)
+        self.assertFalse(self.buyer_notice.get().exists)
 
     def test_credit_and_deposit_once(self):
         self.prepare()
@@ -71,6 +78,25 @@ class AtomicPaidOrderTests(unittest.TestCase):
         self.assertTrue(self.run_order()["replayed"])
         self.assertEqual(self.entry.get().to_dict(), {"seller_id":self.seller,"kind":"subscription_sale","amount":1000,"mode":"simulation","created_at":self.now})
         self.assertEqual(len(list(self.wallet.collection("sale_entries").stream())),1)
+
+    def test_credit_notices_once(self):
+        self.prepare()
+        self.run_order()
+        self.assertTrue(self.run_order()["replayed"])
+        self.assertEqual(self.seller_notice.get().to_dict()["category"],"sales")
+        self.assertEqual(self.buyer_notice.get().to_dict()["category"],"credits")
+        self.assertEqual(self.buyer_notice.get().to_dict()["environment"],"simulation")
+        self.assertEqual(len(list(self.seller_notice.parent.stream())),1)
+        self.assertEqual(len(list(self.buyer_notice.parent.stream())),1)
+
+    def test_renewal_notices_once(self):
+        self.prepare("monthly")
+        self.run_order()
+        self.assertTrue(self.run_order()["replayed"])
+        self.assertEqual(self.seller_notice.get().to_dict()["category"],"sales")
+        self.assertEqual(self.buyer_notice.get().to_dict()["category"],"renewals")
+        self.assertEqual(len(list(self.seller_notice.parent.stream())),1)
+        self.assertEqual(len(list(self.buyer_notice.parent.stream())),1)
 
     def test_insufficient_credits_no_deposit(self):
         self.prepare(balance=4)
