@@ -756,6 +756,23 @@ function showWithdrawalDesign(){
  form.append(title,typeLabel,keyLabel,amountLabel,confirm,note,status);form.onsubmit=e=>e.preventDefault();
  dialog.append(back,form);document.body.append(dialog);dialog.addEventListener("close",()=>dialog.remove(),{once:true});dialog.showModal();
 }
+function showWalletStatementDesign(){
+ const dialog=element("dialog"),list=element("div");
+ dialog.dataset.walletPreview="true";
+ dialog.append(element("h2","Demonstração do extrato"),element("p","Exemplos fictícios de apresentação. Não são transações da sua conta e não alteram seu saldo."));
+ const examples=[["Venda de painel",10000],["Venda de ativação MAC",2000],["Venda de créditos",5000],["Renovação de assinatura",3000]];
+ if(role==="super_admin")examples.push(["Taxa da plataforma",300]);
+ for(const [label,cents] of examples){
+  const entry=element("div",undefined,"entry");
+  entry.append(element("strong",label+": "+money(cents)),element("p","Exemplo fictício de recebimento"));
+  list.append(entry);
+ }
+ const withdrawal=element("div",undefined,"entry");
+ withdrawal.append(element("strong","Saque: "+money(10000)),element("p","Exemplo fictício — taxa: "+money(role==="super_admin"?0:300)+" • Líquido: "+money(role==="super_admin"?10000:9700)));
+ list.append(withdrawal);
+ const close=element("button","Fechar");close.type="button";close.onclick=()=>dialog.close();
+ dialog.append(list,close);document.body.append(dialog);dialog.addEventListener("close",()=>dialog.remove(),{once:true});dialog.showModal();
+}
 async function loadWallet(){
  const section=$("walletSection");if(!section||!token)return;
  const g=generation;clearWallet();
@@ -766,7 +783,7 @@ async function loadWallet(){
  const balance=element("div",undefined,"wallet-balance"),values=element("div");
  values.append(element("small","Saldo disponível"),element("strong",simulated?money(w.available_cents):"Indisponível"));
  balance.append(window.walletIcon("wallet"),values);
- box.replaceChildren(balance,walletTile("coins","Total recebido","Não apurado"),walletTile("cash","Saques realizados","Não apurado"),walletTile("withdraw","Solicitar saque",null,showWithdrawalDesign,true),walletTile("statement","Extrato",null,async()=>{if(simulated)await showWalletHistory();else $("walletStatus").textContent="Extrato real ainda indisponível neste ambiente.";}));
+ box.replaceChildren(balance,walletTile("coins","Total recebido","Não apurado"),walletTile("cash","Saques realizados","Não apurado"),walletTile("withdraw","Solicitar saque",null,showWithdrawalDesign,true),walletTile("statement",simulated?"Extrato":"Extrato (demonstração)",null,async()=>{if(simulated)await showWalletHistory();else showWalletStatementDesign();}));
  $("walletStatus").textContent=simulated?"Saldo simulado. Nenhuma movimentação representa dinheiro real.":"Carteira real ainda não integrada. Nenhum saldo foi consultado.";
  section.hidden=false;
 }
