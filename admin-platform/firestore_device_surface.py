@@ -280,7 +280,7 @@ def _build_device_app(client, *, persistent, enrollment_hash, private=False, rec
             denied = limited("quote")
             if denied is not None:
                 return denied
-            return jsonify(devices.redeem_activation_portal_ticket(client, data["ticket"]))
+            return jsonify(devices.redeem_activation_portal_ticket(client, data["ticket"], stage_order=True))
 
         @app.get("/activation-checkout")
         def activation_checkout():
