@@ -254,7 +254,7 @@ def _build_device_app(client, *, persistent, enrollment_hash, private=False, rec
         @app.get("/api/device/<ident>/activation-quote")
         def activation_quote(ident):
             secret = key()
-            denied = limited("status")
+            denied = limited("quote")
             if denied is not None:
                 return denied
             return jsonify(devices.activation_quote(client, ident, secret))
