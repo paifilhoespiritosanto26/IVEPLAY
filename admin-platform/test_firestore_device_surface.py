@@ -175,6 +175,76 @@ class SurfaceTests(unittest.TestCase):
                     doc.delete()
             db.close()
 
+    def test_mac_browser_session_hash_expiry_and_rotation(self):
+        import firestore_devices as devices
+        from firestore_auth import bootstrap
+        from firestore_api_pilot import create_app
+        db=firestore.Client(project="demo-browser-proof-"+uuid.uuid4().hex[:10])
+        try:
+            seller=bootstrap(db,"chef","test-password-123456")
+            api=create_app(db).test_client()
+            token=api.post("/api/login",json={"username":"chef","password":"test-password-123456"}).json["token"]
+            self.assertEqual(api.put("/api/storefront",headers={"Authorization":"Bearer "+token},json={"display_name":"Teste","annual_price_cents":2000,"enabled":True}).status_code,200)
+            key=secrets.token_hex(32)
+            device=devices.register(db,"pro",key)
+            devices.claim(db,token,"pro",device["mac"],devices.claim_code(db,device["id"],key)["claim_code"])
+            def issue(months=3):
+                ticket=devices.issue_activation_portal_ticket(db,device["id"],key)["ticket"]
+                with patch("asaas_mac_checkout.configuration",return_value=("fixture","cus_test")):
+                    return devices.redeem_activation_portal_ticket(db,ticket,stage_order=True,plan_months=months,checkout_session=True)
+            def validate(q,proof=None):
+                @firestore.transactional
+                def read(tx):
+                    return devices.authenticated_checkout_session(db,tx,q["order_id"],proof or q["checkout_token"])[0]
+                return read(db.transaction())
+            q=issue()
+            self.assertEqual(validate(q),device["id"])
+            self.assertNotIn(key,str(q))
+            stored=db.collection("private_mac_checkout_sessions").document(q["order_id"])
+            self.assertEqual(stored.get().to_dict()["token_hash"],devices.digest(q["checkout_token"]))
+            self.assertNotIn(q["checkout_token"],str(stored.get().to_dict()))
+            self.assertLessEqual(q["checkout_token_expires_at"],q["order_expires_at"])
+            with self.assertRaises(devices.DeviceError):
+                validate(q,"A"*43 if q["checkout_token"]!="A"*43 else "B"*43)
+            rotated=issue()
+            self.assertEqual(rotated["order_id"],q["order_id"])
+            with self.assertRaises(devices.DeviceError):
+                validate(q)
+            self.assertEqual(validate(rotated),device["id"])
+            stored.update({"expires_at":1})
+            with self.assertRaises(devices.DeviceError):
+                validate(rotated)
+            fresh=issue()
+            db.collection("installations").document(device["id"]).update({"blocked":True})
+            with self.assertRaises(devices.DeviceError):
+                validate(fresh)
+        finally:
+            for col in db.collections():
+                for doc in col.list_documents():
+                    doc.delete()
+            db.close()
+
+    def test_mac_browser_routes_default_denied_and_opt_in(self):
+        from unittest.mock import Mock
+        db=Mock(project="demo-mac-browser-routes")
+        base="/api/activation-checkout/sandbox-"
+        proof={"Authorization":"Bearer "+"a"*43}
+        order={"order_id":"b"*64}
+        with patch.dict(os.environ,{"IVEPLAY_MAC_SANDBOX_BROWSER_ENABLED":"no"}):
+            http=create_device_app(db).test_client()
+            for route in ("charge","qr","status"):
+                self.assertEqual(http.post(base+route,json=order,headers=proof).status_code,404)
+        with patch.dict(os.environ,{"IVEPLAY_MAC_SANDBOX_BROWSER_ENABLED":"yes"}), patch("asaas_mac_checkout.configuration",return_value=("fixture","cus_test")), patch("firestore_device_surface.reserve",return_value=(True,0)), patch("firestore_device_surface.PilotBudget") as budget, patch("asaas_mac_checkout.create_mac_sandbox_charge",return_value={"environment":"sandbox"}) as charge, patch("asaas_sandbox_pix_qr.get_mac_sandbox_pix_qr",return_value={"environment":"sandbox"}) as qr, patch("asaas_sandbox_pix_qr.get_mac_sandbox_payment_status",return_value={"environment":"sandbox"}) as status:
+            budget.return_value.reserve.return_value=True
+            http=create_device_app(db).test_client()
+            for route,fn in (("charge",charge),("qr",qr),("status",status)):
+                self.assertEqual(http.post(base+route,json=order).status_code,400)
+                self.assertEqual(http.post(base+route,json={**order,"amount_cents":1},headers=proof).status_code,400)
+                fn.assert_not_called()
+                self.assertEqual(http.post(base+route,json=order,headers=proof).status_code,200)
+                fn.assert_called_once_with(db,order_id=order["order_id"],checkout_token="a"*43)
+            self.assertIn("img-src data:",http.get("/activation-checkout").headers["Content-Security-Policy"])
+
     def test_mutation_limit(self):
         from firestore_device_limit import reserve, LIMITS
         db = firestore.Client(project="demo-limit-"+uuid.uuid4().hex[:10])
