@@ -26,7 +26,7 @@ def main():
         claim = claim_daily_run(client, now=now)
         if claim is None:
             print("subscription_reminders skipped: outside window, busy or already complete", flush=True)
-            return
+            return False
         try:
             cursor = None
             scanned = created = failed = 0
@@ -45,6 +45,7 @@ def main():
                 raise RuntimeError("Subscription reminder scan incomplete")
             if not finish_daily_run(client, claim, True):
                 raise RuntimeError("Reminder completion lease lost")
+            return True
         except Exception:
             try:
                 finish_daily_run(client, claim, False)
