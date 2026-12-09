@@ -3,6 +3,7 @@ import re
 from google.cloud import firestore
 from firestore_auth import AuthError, ref, digest
 from firestore_wallet_simulation import _guard
+from firestore_panel_sale_confirmation import valid_panel_payment_evidence
 
 def purchase_receipt(client, offer_id, request_id):
     _guard(client)
@@ -22,7 +23,7 @@ def purchase_receipt(client, offer_id, request_id):
         if not fulfillment or fulfillment.get("order_id")!=order_id or fulfillment.get("account_id")!=order.get("account_id") or fulfillment.get("payment_enabled") is not False:
             raise AuthError("Receipt unavailable")
         event=ref(client,"sim_panel_sale_payment_events",fulfillment["event_id_hash"]).get(transaction=tx).to_dict()
-        if not event or event.get("source")!="synthetic_fixture" or event.get("order_id")!=order_id or event.get("charge_id")!=charge_id or event.get("amount_cents")!=order["price_cents"] or event.get("currency")!="BRL":
+        if not event or not valid_panel_payment_evidence(client,tx,order,event) or event.get("order_id")!=order_id or event.get("charge_id")!=charge_id or event.get("amount_cents")!=order["price_cents"] or event.get("currency")!="BRL":
             raise AuthError("Receipt unavailable")
         return {"receipt_id":digest("sim-panel-receipt:"+order_id),"order_id":order_id,
                 "role":order["role"],"mode":order["mode"],"days":order["days"],
