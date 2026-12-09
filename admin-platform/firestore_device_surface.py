@@ -275,12 +275,12 @@ def _build_device_app(client, *, persistent, enrollment_hash, private=False, rec
         @app.post("/api/activation-checkout/quote")
         def activation_ticket_redeem():
             data = request.get_json(silent=True)
-            if not isinstance(data, dict) or set(data) != {"ticket"}:
+            if not isinstance(data, dict) or set(data) not in ({"ticket"}, {"ticket","plan_months"}):
                 raise ValueError("Invalid ticket")
             denied = limited("quote")
             if denied is not None:
                 return denied
-            return jsonify(devices.redeem_activation_portal_ticket(client, data["ticket"], stage_order=True))
+            return jsonify(devices.redeem_activation_portal_ticket(client, data["ticket"], stage_order=True, plan_months=data.get("plan_months",12)))
 
         @app.get("/activation-checkout")
         def activation_checkout():
