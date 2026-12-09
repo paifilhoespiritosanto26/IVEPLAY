@@ -39,9 +39,14 @@
     document.getElementById("chargeExpiry").textContent="Validade: "+new Date(charge.expires_at*1000).toLocaleString("pt-BR");
     document.getElementById("chargePreview").hidden=false;
     status.textContent="Aguardando confirmação simulada.";
-    let stopped=false, timer, failures=0, attempts=0, receiptShown=false;
+    let stopped=false, timer, failures=0, attempts=0, receiptShown=false, pageClosed=false;
+    const retryPayment=document.createElement("button");
+    retryPayment.type="button";
+    retryPayment.textContent="Consultar pagamento novamente";
+    retryPayment.hidden=true;
+    document.getElementById("chargePreview").append(retryPayment);
     const stop=()=>{stopped=true;clearTimeout(timer);};
-    window.addEventListener("pagehide",stop,{once:true});
+    window.addEventListener("pagehide",()=>{pageClosed=true;stop();},{once:true});
     const retry=document.getElementById("retryReceipt");
     const receiptStatus=document.getElementById("receiptStatus");
     const showReceipt=async()=>{
@@ -87,9 +92,17 @@
       if(stopped)return;
       failures++;
       status.textContent="Consulta temporariamente indisponível. Nenhum pagamento real.";
-      if(failures>=3){stop();return;}
+      if(failures>=3){stop();retryPayment.hidden=false;status.textContent="Conexão interrompida. Consulte novamente o mesmo pedido de teste.";return;}
      }
      if(!stopped)timer=setTimeout(poll,10000);
+    };
+    retryPayment.onclick=()=>{
+     if(pageClosed||!stopped||Date.now()>charge.expires_at*1000+60000||attempts>=180){
+      retryPayment.hidden=true;
+      status.textContent="Acompanhamento encerrado. Nenhum pagamento real foi realizado.";
+      return;
+     }
+     retryPayment.hidden=true;stopped=false;failures=0;poll();
     };
     timer=setTimeout(poll,10000);
    }catch(e){status.textContent="Não foi possível concluir a demonstração. Recarregue a página para iniciar outro teste.";}
