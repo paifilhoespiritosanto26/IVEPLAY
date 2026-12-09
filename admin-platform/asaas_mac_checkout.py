@@ -32,6 +32,18 @@ def match_payment(payment,payment_id,binding,status):
             or Decimal(value)*100!=binding["amount_cents"]):
         raise ReconciliationError("MAC Sandbox payment mismatch")
 
+def verified_net_cents(payment, payment_id, binding):
+    """Use the provider's independently retrieved RECEIVED payment, not webhook values."""
+    match_payment(payment,payment_id,binding,"RECEIVED")
+    value=payment.get("netValue")
+    if type(value) not in (int,Decimal) or not Decimal(value).is_finite():
+        raise ReconciliationError("Invalid provider net amount")
+    cents=Decimal(value)*100
+    if cents!=cents.to_integral_value() or not 0<=cents<=binding["amount_cents"]:
+        raise ReconciliationError("Invalid provider net amount")
+    return {"gross_cents":binding["amount_cents"],"net_cents":int(cents),
+            "provider_fee_cents":binding["amount_cents"]-int(cents)}
+
 def create_mac_sandbox_charge(client,*,order_id,installation_id,device_key):
     """Internal only; reserve before issuing the POST and never retry blindly."""
     key,customer=configuration()
