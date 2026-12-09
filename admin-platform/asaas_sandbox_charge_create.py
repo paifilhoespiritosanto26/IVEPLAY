@@ -26,6 +26,11 @@ def create_test_charge(client, *, seller_id, request_id):
         raise ValueError("Invalid request ID")
     if not isinstance(seller_id, str) or not re.fullmatch(r"[A-Za-z0-9_-]{1,128}", seller_id):
         raise ValueError("Invalid seller")
+    billing_type = os.environ.get("IVEPLAY_ASAAS_TEST_BILLING_TYPE", "BOLETO")
+    if billing_type not in ("BOLETO", "PIX"):
+        raise ValueError("Invalid sandbox billing type")
+    if billing_type == "PIX" and os.environ.get("IVEPLAY_ASAAS_TEST_PIX_ENABLED") != "yes":
+        raise ReconciliationError("Sandbox PIX charge creation disabled")
     reference = "iveplay-sandbox-" + request_id
     doc = client.collection("private_asaas_test_charge_requests").document(request_id)
     @firestore.transactional
@@ -38,10 +43,11 @@ def create_test_charge(client, *, seller_id, request_id):
             raise ValueError("Request already used; reconcile manually")
         tx.create(doc, {"seller_id": seller_id, "customer_id": customer,
                         "amount_cents": 500, "external_reference": reference,
+                        "billing_type": billing_type,
                         "status": "reserved", "created_at": now})
     reserve(client.transaction())
     due = (datetime.now(ZoneInfo("America/Sao_Paulo")).date() + timedelta(days=3)).isoformat()
-    data = {"customer": customer, "billingType": "BOLETO", "value": 5,
+    data = {"customer": customer, "billingType": billing_type, "value": 5,
             "dueDate": due, "externalReference": reference,
             "description": "IVEPLAY - TESTE SANDBOX - SEM VALOR REAL"}
     req = urllib.request.Request("https://api-sandbox.asaas.com/v3/payments",
@@ -59,7 +65,8 @@ def create_test_charge(client, *, seller_id, request_id):
             raise ValueError("Invalid payment ID")
         doc.update({"status": "created_unbound", "payment_id": payment_id})
         bind_test_charge(client, payment_id, seller_id=seller_id, customer_id=customer,
-                         external_reference=reference, amount_cents=500)
+                         external_reference=reference, amount_cents=500,
+                         **({"billing_type": "PIX"} if billing_type == "PIX" else {}))
         doc.update({"status": "bound"})
         return {"payment_id": payment_id, "amount_cents": 500, "environment": "sandbox"}
     except Exception:
