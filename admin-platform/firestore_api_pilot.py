@@ -451,7 +451,7 @@ def create_app(client):
                     continue
                 contact=auth.ref(client,"client_contacts",doc.id).get(transaction=tx).to_dict() or {}
                 name=contact.get("name","") if contact.get("owner_id")==ident else ""
-                rows.append({"id":doc.id,"name":name,**{k:d.get(k) for k in ("app","mac","owner_id","expires_at","blocked","retired","transferred_to","transferred_from")}})
+                rows.append({"id":doc.id,"name":name,**{k:d.get(k) for k in ("app","mac","owner_id","expires_at","blocked","retired","transferred_to","transferred_from","license_kind")}})
                 if len(rows)>5000:
                     raise ValueError("Client scope exceeds pilot limit")
             return rows
