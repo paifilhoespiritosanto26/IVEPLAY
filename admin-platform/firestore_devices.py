@@ -216,7 +216,12 @@ def status(client,ident,key):
     return apply(client.transaction())
 
 
-def _activation_quote_in_transaction(client, tx, row, t):
+MAC_LICENSE_PLANS = {3: (90, 500), 6: (180, 1000), 12: (365, 2000)}
+
+def _activation_quote_in_transaction(client, tx, row, t, plan_months=12):
+    if type(plan_months) is not int or plan_months not in MAC_LICENSE_PLANS:
+        raise DeviceError("Invalid MAC plan")
+    duration_days, plan_cents = MAC_LICENSE_PLANS[plan_months]
     from firestore_auth import account_chain
     seller = row.get("owner_id")
     if (not isinstance(seller, str) or not re.fullmatch(r"[A-Za-z0-9_-]{1,128}", seller)
@@ -237,8 +242,8 @@ def _activation_quote_in_transaction(client, tx, row, t):
     index = ref(client, "storefront_ids", public_id).get(transaction=tx).to_dict() or {}
     if index.get("seller_id") != seller:
         raise DeviceError("Activation quote unavailable")
-    return {"app": row["app"], "mac": row["mac"], "duration_days": 365,
-            "amount_cents": amount, "currency": "BRL",
+    return {"app": row["app"], "mac": row["mac"], "duration_days": duration_days, "plan_months": plan_months,
+            "amount_cents": plan_cents, "currency": "BRL",
             "operation": "renewal" if row.get("license_kind") == "paid" else "activation",
             "payment_available": False}
 
@@ -272,7 +277,7 @@ def issue_activation_portal_ticket(client, ident, key):
         return {"ticket": ticket, "expires_at": t + 300, "payment_available": False}
     return issue(client.transaction())
 
-def redeem_activation_portal_ticket(client, ticket, *, stage_order=False):
+def redeem_activation_portal_ticket(client, ticket, *, stage_order=False, plan_months=12):
     """Consume the short-lived proof and recheck the current license and offer."""
     if not isinstance(ticket, str) or not re.fullmatch(r"[A-Za-z0-9_-]{43}", ticket):
         raise DeviceError("Invalid portal ticket")
@@ -295,7 +300,7 @@ def redeem_activation_portal_ticket(client, ticket, *, stage_order=False):
                 or not hmac.compare_digest(row["key_hash"], proof["key_hash"])
                 or row.get("owner_id") != proof.get("seller_id")):
             raise DeviceError("Invalid portal ticket")
-        quote = _activation_quote_in_transaction(client, tx, row, t)
+        quote = _activation_quote_in_transaction(client, tx, row, t, plan_months)
         if stage_order:
             # A staged order is immutable and does not initiate a payment.
             # Serialize concurrent checkouts through a per-installation pointer.
@@ -314,6 +319,7 @@ def redeem_activation_portal_ticket(client, ticket, *, stage_order=False):
                        "key_hash": row["key_hash"], "app": quote["app"],
                        "mac": quote["mac"], "amount_cents": quote["amount_cents"],
                        "currency": quote["currency"], "duration_days": quote["duration_days"],
+                       "plan_months": quote["plan_months"],
                        "operation": quote["operation"], "license_expires_at": row.get("expires_at")}
             if (old.get("status") == "staged" and type(old.get("expires_at")) is int
                     and old["expires_at"] > t and all(old.get(k) == v for k,v in binding.items())):
