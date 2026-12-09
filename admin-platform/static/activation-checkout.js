@@ -30,6 +30,61 @@
    byId("orderRef").textContent=q.order_id.slice(0,16).toUpperCase();
    plans.hidden=true;byId("checkout").hidden=false;
    status.textContent="Pedido preparado. Pagamento ainda indisponível.";
+   if(q.checkout_token!==undefined){
+    if(!/^[A-Za-z0-9_-]{43}$/.test(q.checkout_token)||!Number.isSafeInteger(q.checkout_token_expires_at)||q.checkout_token_expires_at*1000<=Date.now()||q.checkout_token_expires_at>q.order_expires_at)throw Error();
+    const section=byId("price").closest("section"), disabled=section.querySelector("button");
+    const notice=document.createElement("p");notice.textContent="PIX de demonstração — Sandbox. Não pague com dinheiro real.";
+    const qr=document.createElement("img");qr.hidden=true;qr.alt="QR Code PIX de teste";qr.width=220;qr.height=220;
+    const payload=document.createElement("textarea");payload.hidden=true;payload.readOnly=true;payload.rows=4;payload.setAttribute("aria-label","Código PIX de teste");
+    const copy=document.createElement("button");copy.type="button";copy.hidden=true;copy.textContent="Copiar código PIX de teste";
+    const check=document.createElement("button");check.type="button";check.hidden=true;check.textContent="Consultar pagamento de teste";
+    const readQr=document.createElement("button");readQr.type="button";readQr.hidden=true;readQr.textContent="Consultar QR Code do mesmo pedido";
+    section.append(notice,qr,payload,copy,readQr,check);
+    disabled.textContent="Gerar PIX de teste";disabled.disabled=false;
+    status.textContent="Pedido de teste preparado. Nenhum pagamento real.";
+    const post=async(action)=>{
+     if(Date.now()>=q.checkout_token_expires_at*1000)throw Error();
+     const r=await fetch("/api/activation-checkout/sandbox-"+action,{method:"POST",credentials:"omit",cache:"no-store",
+      headers:{"Content-Type":"application/json","Authorization":"Bearer "+q.checkout_token},
+      body:JSON.stringify({order_id:q.order_id})});
+     if(!r.ok)throw Error();
+     const out=await r.json();
+     if(out.environment!=="sandbox"||out.order_id!==q.order_id||out.amount_cents!==plan.cents||out.access_granted!==false)throw Error();
+     return out;
+    };
+    const showQr=async()=>{
+     readQr.disabled=true;
+     try{
+      const out=await post("qr");
+      if(out.wallet_credited!==false||typeof out.encodedImage!=="string"||out.encodedImage.length>500000||!/^iVBORw0KGgo[A-Za-z0-9+/=]+$/.test(out.encodedImage)||typeof out.payload!=="string"||!out.payload.length||out.payload.length>2048)throw Error();
+      qr.src="data:image/png;base64,"+out.encodedImage;qr.hidden=false;
+      payload.value=out.payload;payload.hidden=false;copy.hidden=false;
+      status.textContent="QR PIX de teste disponível. Não utilize dinheiro real.";
+     }catch(_){status.textContent="QR de teste indisponível. Consulte o mesmo pedido novamente.";}
+     finally{readQr.disabled=false;}
+    };
+    readQr.onclick=showQr;
+    copy.onclick=async()=>{try{await navigator.clipboard.writeText(payload.value);status.textContent="Código de teste copiado.";}catch(_){payload.focus();payload.select();status.textContent="Selecione e copie o código de teste.";}};
+    disabled.onclick=async()=>{
+     if(disabled.disabled)return;
+     if(!confirm("Gerar somente uma cobrança Sandbox, sem dinheiro real?"))return;
+     disabled.disabled=true;readQr.hidden=false;check.hidden=false;
+     try{await post("charge");await showQr();}
+     catch(_){status.textContent="Cobrança não confirmada. Consulte o mesmo pedido; não gere outra cobrança.";}
+    };
+    check.onclick=async()=>{
+     check.disabled=true;
+     try{
+      const out=await post("status");
+      if(out.wallet_credited!==false||!["pending_sandbox","received_sandbox"].includes(out.status))throw Error();
+      if(out.status==="received_sandbox"){
+       qr.hidden=true;qr.removeAttribute("src");payload.value="";payload.hidden=true;copy.hidden=true;readQr.hidden=true;
+       status.textContent="PIX de teste confirmado. Nenhuma licença real ou saldo real liberado.";
+      }else status.textContent="Aguardando pagamento de teste.";
+     }catch(_){status.textContent="Consulta indisponível. Nenhuma licença real foi liberada.";}
+     finally{check.disabled=false;}
+    };
+   }
   }catch(_){
    plans.hidden=true;status.textContent="Não foi possível preparar o pedido. Abra novamente a ativação no aplicativo. Nenhum pagamento foi realizado.";
   }
