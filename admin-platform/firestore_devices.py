@@ -272,7 +272,7 @@ def issue_activation_portal_ticket(client, ident, key):
         return {"ticket": ticket, "expires_at": t + 300, "payment_available": False}
     return issue(client.transaction())
 
-def redeem_activation_portal_ticket(client, ticket):
+def redeem_activation_portal_ticket(client, ticket, *, stage_order=False):
     """Consume the short-lived proof and recheck the current license and offer."""
     if not isinstance(ticket, str) or not re.fullmatch(r"[A-Za-z0-9_-]{43}", ticket):
         raise DeviceError("Invalid portal ticket")
@@ -296,6 +296,37 @@ def redeem_activation_portal_ticket(client, ticket):
                 or row.get("owner_id") != proof.get("seller_id")):
             raise DeviceError("Invalid portal ticket")
         quote = _activation_quote_in_transaction(client, tx, row, t)
+        if stage_order:
+            # A staged order is immutable and does not initiate a payment.
+            # Serialize concurrent checkouts through a per-installation pointer.
+            order_pointer = ref(client, "activation_order_pending", ident)
+            pending_order = order_pointer.get(transaction=tx).to_dict() or {}
+            old_id = pending_order.get("order_id")
+            old_ref = None
+            old = {}
+            if isinstance(old_id, str) and re.fullmatch(r"[0-9a-f]{64}", old_id):
+                old_ref = ref(client, "activation_checkout_orders", old_id)
+                old = old_ref.get(transaction=tx).to_dict() or {}
+                if old and (old.get("installation_id") != ident
+                            or old.get("status") not in ("staged", "superseded")):
+                    raise DeviceError("Existing order requires verification")
+            binding = {"installation_id": ident, "seller_id": row["owner_id"],
+                       "key_hash": row["key_hash"], "app": quote["app"],
+                       "mac": quote["mac"], "amount_cents": quote["amount_cents"],
+                       "currency": quote["currency"], "duration_days": quote["duration_days"],
+                       "operation": quote["operation"], "license_expires_at": row.get("expires_at")}
+            if (old.get("status") == "staged" and type(old.get("expires_at")) is int
+                    and old["expires_at"] > t and all(old.get(k) == v for k,v in binding.items())):
+                order_id, expiry = old_id, old["expires_at"]
+            else:
+                order_id, expiry = digest("activation-order:"+ticket), t+1800
+                if old_ref is not None and old.get("status") == "staged":
+                    tx.update(old_ref, {"status": "superseded"})
+                tx.create(ref(client, "activation_checkout_orders", order_id),
+                          {**binding, "status":"staged", "created_at":t, "expires_at":expiry,
+                           "payment_available":False, "access_granted":False})
+                tx.set(order_pointer, {"order_id":order_id, "expires_at":expiry})
+            quote = {**quote, "order_id":order_id, "order_expires_at":expiry, "order_status":"staged"}
         tx.delete(ticket_ref)
         tx.delete(pointer)
         return quote
