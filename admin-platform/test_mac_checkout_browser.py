@@ -23,6 +23,7 @@ const vm=require('node:vm'),fs=require('node:fs'),assert=require('node:assert/st
   if(url.endsWith('/quote'))out={app:'pro',mac:'02:00:00:00:00:01',plan_months:3,duration_days:90,amount_cents:500,currency:'BRL',operation:'activation',payment_available:false,order_id:order,order_status:'staged',order_expires_at:Math.floor(Date.now()/1000)+1200,checkout_token:token,checkout_token_expires_at:Math.floor(Date.now()/1000)+600};
   else if(url.endsWith('/sandbox-qr'))out={...out,encodedImage:'iVBORw0KGgoAAA==',payload:'FIXTURE'};
   else if(url.endsWith('/sandbox-status'))out={...out,status};
+  else if(url.endsWith('/sandbox-complete'))out={...out,status:'completed_simulation',real_funds_moved:false,simulated_wallet_completed:true,net_cents:400};
   return {ok:true,json:async()=>out};
  };
  vm.runInNewContext(fs.readFileSync(process.argv[1],'utf8'),{document,fetch,location:{hash:'#'+ticket,pathname:'/activation-checkout'},history:{replaceState(){hashRemoved=true;}},confirm:()=>true,navigator:{clipboard:{async writeText(s){copied=s;}}}});
@@ -41,7 +42,10 @@ const vm=require('node:vm'),fs=require('node:fs'),assert=require('node:assert/st
  assert.match(document.getElementById('status').textContent,/Aguardando/);
  status='received_sandbox';await check.onclick();
  assert.equal(qr.hidden,true);assert.equal(payload.value,'');
- assert.match(document.getElementById('status').textContent,/Nenhuma licença real/);
+ assert.match(document.getElementById('status').textContent,/Ativação de teste concluída/);
+ assert.equal(check.hidden,true);
+ await check.onclick();
+ assert.equal(calls.filter(c=>c.url.endsWith('/sandbox-complete')).length,1);
  for(const c of calls.slice(1)){
   assert.equal(c.headers.Authorization,'Bearer '+token);
   assert.deepEqual(c.body,{order_id:order});
