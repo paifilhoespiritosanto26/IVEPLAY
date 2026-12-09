@@ -39,6 +39,60 @@
     document.getElementById("chargeExpiry").textContent="Validade: "+new Date(charge.expires_at*1000).toLocaleString("pt-BR");
     document.getElementById("chargePreview").hidden=false;
     status.textContent="Aguardando confirmação simulada.";
+    if(o.sandbox_pix_available===true){
+     const area=document.getElementById("chargePreview");
+     const notice=document.createElement("p");notice.textContent="PIX de teste — Sandbox. Não pague com dinheiro real.";
+     const generate=document.createElement("button");generate.type="button";generate.textContent="Gerar PIX de teste";
+     const qr=document.createElement("img");qr.hidden=true;qr.alt="QR Code PIX de teste";qr.width=220;qr.height=220;
+     const payload=document.createElement("textarea");payload.hidden=true;payload.readOnly=true;payload.rows=4;payload.setAttribute("aria-label","Código PIX de teste");
+     const copy=document.createElement("button");copy.type="button";copy.hidden=true;copy.textContent="Copiar PIX de teste";
+     const readQr=document.createElement("button");readQr.type="button";readQr.hidden=true;readQr.textContent="Consultar QR do mesmo pedido";
+     const check=document.createElement("button");check.type="button";check.hidden=true;check.textContent="Consultar pagamento";
+     area.append(notice,generate,qr,payload,copy,readQr,check);
+     let received=false,busy=false;
+     const sandbox=async(action)=>{
+      const out=await post("sandbox-"+action,request);
+      if(out.environment!=="sandbox"||out.order_id!==order.order_id||out.amount_cents!==charge.amount_cents||out.access_granted!==false||out.wallet_credited!==false)throw Error("Resposta divergente");
+      return out;
+     };
+     const hideQr=()=>{qr.hidden=true;qr.removeAttribute("src");payload.value="";payload.hidden=true;copy.hidden=true;readQr.hidden=true;};
+     const showQr=async()=>{
+      if(busy||received)return;
+      busy=true;readQr.disabled=true;check.disabled=true;
+      try{
+       const out=await sandbox("qr");
+       if(out.status!=="pending_sandbox"||typeof out.encodedImage!=="string"||out.encodedImage.length>500000||!/^iVBORw0KGgo[A-Za-z0-9+/=]+$/.test(out.encodedImage)||typeof out.payload!=="string"||!out.payload.length||out.payload.length>2048)throw Error();
+       qr.src="data:image/png;base64,"+out.encodedImage;qr.hidden=false;payload.value=out.payload;payload.hidden=false;copy.hidden=false;
+       status.textContent="QR PIX de teste disponível. Nenhum pagamento real.";
+      }catch(_){status.textContent="QR indisponível. Consulte o mesmo pedido; não gere outra cobrança.";}
+      finally{busy=false;readQr.disabled=false;check.disabled=false;}
+     };
+     readQr.onclick=showQr;
+     copy.onclick=async()=>{try{await navigator.clipboard.writeText(payload.value);status.textContent="Código de teste copiado.";}catch(_){payload.focus();payload.select();}};
+     generate.onclick=async()=>{
+      if(generate.disabled||busy)return;
+      if(!confirm("Gerar uma cobrança Sandbox, sem dinheiro real?"))return;
+      generate.disabled=true;readQr.hidden=false;check.hidden=false;busy=true;
+      try{await sandbox("charge");busy=false;await showQr();}
+      catch(_){status.textContent="Cobrança não confirmada. Consulte o mesmo pedido; não gere outra cobrança.";}
+      finally{busy=false;}
+     };
+     check.onclick=async()=>{
+      if(busy||received)return;
+      busy=true;check.disabled=true;readQr.disabled=true;
+      try{
+       const out=await sandbox("status");
+       if(out.status==="pending_sandbox"){status.textContent="Aguardando pagamento de teste.";return;}
+       if(out.status!=="received_sandbox"||out.gross_cents!==charge.amount_cents||!Number.isSafeInteger(out.net_cents)||out.net_cents<0||out.net_cents>out.gross_cents||out.provider_fee_cents!==out.gross_cents-out.net_cents)throw Error();
+       received=true;hideQr();check.hidden=true;
+       const money=c=>(c/100).toLocaleString("pt-BR",{style:"currency",currency:"BRL"});
+       document.getElementById("chargeState").textContent="PIX de teste confirmado — bruto: "+money(out.gross_cents)+"; tarifa: "+money(out.provider_fee_cents)+"; líquido: "+money(out.net_cents)+".";
+       status.textContent="Pagamento Sandbox verificado. A liberação do painel ainda não está integrada a este fluxo.";
+      }catch(_){status.textContent="Consulta indisponível. O painel continua bloqueado.";}
+      finally{busy=false;check.disabled=received;readQr.disabled=false;}
+     };
+     return;
+    }
     let stopped=false, timer, failures=0, attempts=0, receiptShown=false, pageClosed=false;
     const retryPayment=document.createElement("button");
     retryPayment.type="button";
