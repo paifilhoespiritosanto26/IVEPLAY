@@ -400,7 +400,7 @@ def create_app(client):
     def activate(ident):
         actor=account_id()
         d=body()
-        return jsonify(activate_annual(client,actor,identifier(ident),d.get("request_id"),d.get("sale_cents",0),d.get("cost_cents",0)))
+        return jsonify(activate_annual(client,actor,identifier(ident),d.get("request_id"),d.get("sale_cents",0),d.get("cost_cents",0),plan_months=d.get("plan_months")))
     def scoped_read(fn):
         session=token()
         t=int(time.time())
