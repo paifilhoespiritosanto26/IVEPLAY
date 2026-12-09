@@ -31,9 +31,14 @@ def reconcile_event(client, event_key):
     seller = binding.get("seller_id")
     if not isinstance(seller, str) or not re.fullmatch(r"[A-Za-z0-9_-]{1,128}", seller):
         return {"status": "unmatched"}
-    if not verify_received(payment_id, expected_reference=binding.get("external_reference"),
-                           expected_customer=binding.get("customer_id"),
-                           expected_cents=binding.get("amount_cents")):
+    expected = {"expected_reference":binding.get("external_reference"),
+                "expected_customer":binding.get("customer_id"),
+                "expected_cents":binding.get("amount_cents")}
+    if "billing_type" in binding:
+        if binding["billing_type"] not in ("PIX", "BOLETO"):
+            return {"status": "unmatched"}
+        expected["expected_billing_type"] = binding["billing_type"]
+    if not verify_received(payment_id, **expected):
         return {"status": "not_verified"}
     notice_id = hashlib.sha256(("asaas-sandbox:" + payment_id).encode()).hexdigest()
 
