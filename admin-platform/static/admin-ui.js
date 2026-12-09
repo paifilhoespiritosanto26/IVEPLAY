@@ -207,6 +207,8 @@ function showPanelCustomer(p){
  const url=new URL("/admin",location.origin);url.searchParams.set("panel",p.role);
  const link=element("a","Abrir página de login");link.href=url.href;link.target="_blank";link.rel="noopener noreferrer";
  d.append(link,action("Copiar link de login",async()=>{if(g===generation){await navigator.clipboard.writeText(url.href);status.textContent="Link copiado. Use uma sessão separada para testar o login.";}}));
+ d.append(element("p","Este endereço é apenas para clientes já cadastrados. Para um novo comprador, gere um link de cadastro e pagamento na Central de vendas."));
+ if(p.parent_id===panelCustomerActorId&&(panelSaleRoles[role]||[]).includes(p.role)){d.append(action("Gerar link de cadastro e pagamento (teste)",()=>{if(g!==generation||!token)return;d.close();openPanelView("salesSection");$("panelSaleRole").value=p.role;$("panelSaleForm").scrollIntoView({block:"start"});$("panelSaleForm").elements.price.focus();}));}
  if(p.parent_id===panelCustomerActorId){const share=whatsappSaleLink(url.href,"Olá! Segue seu acesso ao painel "+(titles[p.role]||"IVEPLAY")+". Usuário: "+p.username+". Use sua senha cadastrada. Link:");share.textContent="Enviar login ao cliente cadastrado pelo WhatsApp";d.append(share);}
  if(p.parent_id===panelCustomerActorId){d.append(action("Editar informações",()=>{if(g===generation){d.close();editPanelCustomerContact(p);}}));}
  if(p.parent_id===panelCustomerActorId&&p.email_verified!==false&&(p.status==="active"||p.status==="blocked")){
@@ -1049,7 +1051,7 @@ form("panelForm",async(d,f)=>{
   if(g!==generation)return;
   if(!result.id)throw Error("Cadastro não confirmado.");
   f.reset();syncDirectPanelMode();
-  status.textContent="Painel criado com sucesso.";
+  status.textContent="Painel criado diretamente, sem venda. Para cadastrar um novo comprador com pagamento, use a Central de vendas.";
   try{await refresh();}catch(_){if(g===generation)status.textContent="Painel criado. Atualize a lista de revendedores.";}
  }catch(e){
   if(g===generation){const warning=creationWarnings[e.creationReason];if(warning){const field=f.elements[warning[0]];if(field&&!field.disabled){fieldWarning(field,warning[1]);field.focus();}status.textContent=warning[1];}else status.textContent=e.httpStatus===403?"Cadastro não autorizado. Confira sua sessão e permissões.":"Não foi possível criar o painel. Tente novamente.";}
@@ -1167,7 +1169,9 @@ form("panelSaleForm",async(d)=>{
  if(g!==generation)return;
  if(out.payment_enabled!==false||out.mode!=="simulation"||!/^[A-Za-z0-9_-]{32}$/.test(out.offer_id))throw Error("Oferta não reconhecida.");
  const result=$("panelSaleResult");
- result.replaceChildren(element("p", "Oferta de teste (sem pagamento real) criada: "+titles[d.role]+" — "+money(cents)+". Use Meus links de venda para copiar ou compartilhar."));
+ const url=new URL("/panel-sale/"+out.offer_id,location.origin).href;
+ const checkoutLink=element("a","Abrir cadastro do comprador (teste)");checkoutLink.href=url;checkoutLink.target="_blank";checkoutLink.rel="noopener noreferrer";
+ result.replaceChildren(element("p", "Oferta de teste (sem pagamento real) criada: "+titles[d.role]+" — "+money(cents)+"."),checkoutLink,whatsappSaleLink(url,"Olá! Segue o link de cadastro do comprador IVEPLAY. Demonstração, sem pagamento real:"),action("Copiar link de cadastro (teste)",()=>{if(g===generation&&token)return copy(url);}));
  await loadPanelOffers();
 });
 
