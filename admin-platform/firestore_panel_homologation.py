@@ -46,6 +46,7 @@ PANEL_RULES = {
     "/api/founder/asaas/reconcile": {"POST"},
     "/api/founder/asaas/retry-notice": {"POST"},
     "/api/founder/asaas/test-charge": {"POST"},
+    "/api/founder/asaas/test-charge-config": {"GET"},
     "/api/founder/asaas/test-pix-qr": {"POST"},
     "/api/founder/asaas/test-customer": {"GET"},
     "/api/founder/asaas/remove-backoff": {"POST"},
@@ -446,6 +447,29 @@ def create_panel_homologation_app(client):
                            customer_id=matches[0] if len(matches) == 1 else None)
         response.headers["Cache-Control"] = "no-store"
         return response
+
+    @app.get("/api/founder/asaas/test-charge-config")
+    def asaas_test_charge_config():
+        import time
+        from google.cloud import firestore
+        import firestore_auth as auth
+        from drive_founder_access import require_drive_founder
+        header = request.headers.get("Authorization", "")
+        if not header.startswith("Bearer ") or len(header) > 300:
+            raise auth.AuthError("Invalid session")
+        @firestore.transactional
+        def authorize(tx):
+            require_drive_founder(client, tx, header[7:], int(time.time()))
+        authorize(client.transaction())
+        method = os.environ.get("IVEPLAY_ASAAS_TEST_BILLING_TYPE", "BOLETO")
+        enabled = (os.environ.get("ASAAS_ENVIRONMENT") == "sandbox"
+                   and os.environ.get("IVEPLAY_ASAAS_TEST_CHARGE") == "yes"
+                   and os.environ.get("IVEPLAY_ASAAS_RECONCILIATION") == "yes"
+                   and os.environ.get("ASAAS_API_KEY", "").strip().startswith("$aact_hmlg_")
+                   and method in ("BOLETO", "PIX")
+                   and (method != "PIX" or os.environ.get("IVEPLAY_ASAAS_TEST_PIX_ENABLED") == "yes"))
+        return jsonify(environment="sandbox", billing_type=method if method in ("PIX", "BOLETO") else None,
+                       enabled=enabled, amount_cents=500)
 
     @app.post("/api/founder/asaas/test-charge")
     def asaas_test_charge():

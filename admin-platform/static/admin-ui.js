@@ -408,18 +408,50 @@ function setupAsaasTest(){
   }catch(e){if(g===generation)customerStatus.textContent="Consulta não confirmada: "+e.message;}
   finally{if(g===generation)customerButton.disabled=false;}
  });
- const chargeStatus=element("p","Somente Sandbox: boleto simulado de R$ 5,00, sem pagamento real.");chargeStatus.setAttribute("role","status");
+ const chargeStatus=element("p","Consultando modalidade de teste configurada...");chargeStatus.setAttribute("role","status");
+ const qrBox=element("div"),qrStatus=element("p","QR Code exclusivamente de teste. Não pague com dinheiro real.");qrStatus.setAttribute("role","status");
+ const qrLabel=element("label","Identificador da cobrança PIX Sandbox");
+ const qrId=element("input");qrId.type="text";qrId.maxLength=104;qrId.placeholder="pay_...";qrLabel.append(qrId);
+ let chargeMethod=null;
+ const qrButton=action("Consultar QR Code PIX de teste",async()=>{
+  if(g!==generation||qrButton.disabled)return;
+  const id=qrId.value.trim();
+  if(!/^pay_[A-Za-z0-9_-]{1,100}$/.test(id)){qrStatus.textContent="Informe o identificador da cobrança.";return;}
+  qrButton.disabled=true;qrBox.replaceChildren();qrStatus.textContent="Consultando QR Code Sandbox...";
+  try{
+   const out=await api("/api/founder/asaas/test-pix-qr","POST",{payment_id:id});
+   if(g!==generation)return;
+   if(out.environment!=="sandbox"||out.payment_id!==id||out.amount_cents!==500||typeof out.encodedImage!=="string"||out.encodedImage.length>500000||!/^iVBORw0KGgo[A-Za-z0-9+/=]*$/.test(out.encodedImage)||typeof out.payload!=="string"||out.payload.length<1||out.payload.length>2048||typeof out.expirationDate!=="string")throw Error("Resposta inválida.");
+   const img=element("img");img.alt="QR Code PIX Sandbox — não pagar";img.style.maxWidth="220px";img.style.width="100%";img.src="data:image/png;base64,"+out.encodedImage;
+   const payload=element("textarea");payload.readOnly=true;payload.value=out.payload;payload.setAttribute("aria-label","Código PIX de teste");
+   const copy=action("Copiar código PIX de teste",async()=>{try{await navigator.clipboard.writeText(payload.value);qrStatus.textContent="Código de teste copiado. Não faça pagamento real.";}catch(e){qrStatus.textContent="Selecione e copie o código manualmente."; }});
+   qrBox.append(img,element("p","Validade: "+out.expirationDate),payload,copy);
+   qrStatus.textContent="QR Code Sandbox consultado. Não utilize em aplicativo bancário real.";
+  }catch(e){if(g===generation)qrStatus.textContent="Consulta não confirmada: "+e.message;}
+  finally{if(g===generation)qrButton.disabled=false;}
+ });
  const chargeButton=action("Gerar cobrança de teste",async()=>{
-  if(g!==generation||chargeButton.disabled||!confirm("Criar boleto Sandbox de R$ 5,00? Não pague com dinheiro real."))return;
-  chargeButton.disabled=true;chargeStatus.textContent="Solicitando cobrança Sandbox...";
+  if(g!==generation||chargeButton.disabled||!chargeMethod||!confirm("Criar "+chargeMethod+" Sandbox de R$ 5,00? Não pague com dinheiro real."))return;
+  chargeButton.disabled=true;qrBox.replaceChildren();qrId.value="";chargeStatus.textContent="Solicitando cobrança Sandbox...";
   try{
    const requestId=Array.from(crypto.getRandomValues(new Uint8Array(16)),v=>v.toString(16).padStart(2,"0")).join("");
-   const out=await api("/api/founder/asaas/test-charge","POST",{confirm:"CREATE_SANDBOX_BOLETO",request_id:requestId});
+   const out=await api("/api/founder/asaas/test-charge","POST",{confirm:"CREATE_SANDBOX_"+chargeMethod,request_id:requestId});
    if(g!==generation)return;
    if(out.ok!==true||out.environment!=="sandbox"||out.amount_cents!==500||typeof out.payment_id!=="string"||!/^pay_[A-Za-z0-9_-]{1,100}$/.test(out.payment_id))throw Error("Resposta inválida.");
    chargeStatus.textContent="Cobrança Sandbox vinculada: "+out.payment_id+" • R$ 5,00. Confirme a simulação no Asaas Sandbox.";
+   if(chargeMethod==="PIX")qrId.value=out.payment_id;
   }catch(e){if(g===generation)chargeStatus.textContent="Criação não confirmada. Confira o Asaas Sandbox antes de repetir. "+e.message;}
  });
+ chargeButton.disabled=true;
+ void (async()=>{
+  try{
+   const out=await api("/api/founder/asaas/test-charge-config");
+   if(g!==generation)return;
+   if(out.environment!=="sandbox"||out.enabled!==true||!["BOLETO","PIX"].includes(out.billing_type)||out.amount_cents!==500){chargeStatus.textContent="Geração de cobrança de teste desativada no servidor.";return;}
+   chargeMethod=out.billing_type;chargeButton.textContent="Gerar "+chargeMethod+" de teste";
+   chargeStatus.textContent="Somente Sandbox: "+chargeMethod+" simulado de R$ 5,00, sem pagamento real.";chargeButton.disabled=false;
+  }catch(e){if(g===generation)chargeStatus.textContent="Configuração de cobrança indisponível.";}
+ })();
  const retryLabel=element("label","Identificador da cobrança Sandbox já confirmada");
  const retryId=element("input");retryId.type="text";retryId.maxLength=104;retryId.placeholder="pay_...";retryLabel.append(retryId);
  const retryStatus=element("p","Reenvia somente o aviso de um pagamento já verificado. Não gera cobrança nem altera saldo.");retryStatus.setAttribute("role","status");
@@ -438,7 +470,7 @@ function setupAsaasTest(){
   }catch(e){if(g===generation)retryStatus.textContent="Reenvio não confirmado: "+e.message;}
   finally{if(g===generation)retryButton.disabled=false;}
  });
- box.append(element("h3","Integração Asaas — testes"),button,status,webhookButton,webhookStatus,events,backoffButton,backoffStatus,customerButton,customerStatus,chargeButton,chargeStatus,reconcileButton,reconcileStatus,retryLabel,retryButton,retryStatus);f.after(box);
+ box.append(element("h3","Integração Asaas — testes"),button,status,webhookButton,webhookStatus,events,backoffButton,backoffStatus,customerButton,customerStatus,chargeButton,chargeStatus,qrLabel,qrButton,qrStatus,qrBox,reconcileButton,reconcileStatus,retryLabel,retryButton,retryStatus);f.after(box);
 }
 async function loadPixSettings(){
  setupAsaasTest();
