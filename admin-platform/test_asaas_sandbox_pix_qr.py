@@ -169,3 +169,42 @@ class MacSandboxPixQrTests(unittest.TestCase):
         with self.assertRaises(ReconciliationError):
             self.lookup()
         self.read_qr.assert_called_once()
+
+    def status(self):
+        from asaas_sandbox_pix_qr import get_mac_sandbox_payment_status
+        return get_mac_sandbox_payment_status(self.db,order_id=self.order_id,
+            installation_id=self.device_id,device_key="test")
+
+    def test_status_pending_is_read_only(self):
+        result=self.status()
+        self.assertEqual(result,{"environment":"sandbox","order_id":self.order_id,
+            "amount_cents":500,"status":"pending_sandbox","access_granted":False,
+            "wallet_credited":False})
+        self.read_qr.assert_not_called()
+        self.db.transaction.return_value.create.assert_not_called()
+        self.db.transaction.return_value.update.assert_not_called()
+
+    def test_status_received_does_not_grant_access(self):
+        self.payment.update(status="RECEIVED",netValue=Decimal("4.00"))
+        self.assertEqual(self.status()["status"],"received_sandbox")
+        self.assertFalse(self.status()["access_granted"])
+        self.assertFalse(self.status()["wallet_credited"])
+        self.db.transaction.return_value.create.assert_not_called()
+
+    def test_status_rejects_invalid_provider_evidence(self):
+        original=dict(self.payment)
+        for change in ({"status":"REFUNDED"},{"status":"RECEIVED","netValue":Decimal("5.01")},
+                       {"customer":"cus_other"},{"value":Decimal("4.99")},{"deleted":True}):
+            with self.subTest(change=change),self.assertRaises(ReconciliationError):
+                self.payment={**original,**change}
+                self.status()
+        self.read_qr.assert_not_called()
+
+    def test_status_rejects_changed_order_after_lookup(self):
+        def changed(*args):
+            self.pointer["order_id"]="c"*64
+            return self.payment
+        self.read_payment.side_effect=changed
+        with self.assertRaises(ReconciliationError):
+            self.status()
+        self.db.transaction.return_value.update.assert_not_called()
