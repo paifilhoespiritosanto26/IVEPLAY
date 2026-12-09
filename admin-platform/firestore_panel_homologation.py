@@ -818,6 +818,11 @@ def create_panel_homologation_app(client):
         method = "GET" if request.method == "HEAD" else request.method
         if rule.rule == "/static/<path:filename>" and method == "GET":
             return None
+        # Annual activation is an explicit, separately controlled homologation operation.
+        # Keep the default deny policy and all legacy recovery routes closed.
+        if (rule.rule == "/api/clients/<ident>/activate" and method == "POST"
+                and os.environ.get("IVEPLAY_PANEL_ANNUAL_ACTIVATION_ENABLED") == "yes"):
+            return None
         if method not in PANEL_RULES.get(rule.rule, set()):
             return jsonify(error="Unavailable in panel homologation"), 404
 
