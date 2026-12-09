@@ -72,17 +72,29 @@
      try{await post("charge");await showQr();}
      catch(_){status.textContent="Cobrança não confirmada. Consulte o mesmo pedido; não gere outra cobrança.";}
     };
+    let paymentReceived=false, completed=false;
+    const finish=async()=>{
+     const out=await post("complete");
+     if(out.status!=="completed_simulation"||out.wallet_credited!==false||out.real_funds_moved!==false||out.simulated_wallet_completed!==true||!Number.isSafeInteger(out.net_cents)||out.net_cents<0||out.net_cents>plan.cents)throw Error();
+     completed=true;check.hidden=true;
+     status.textContent="Ativação de teste concluída. Licença e carteira simuladas atualizadas. Nenhuma licença real ou saldo real liberado.";
+    };
     check.onclick=async()=>{
+     if(check.disabled||completed)return;
      check.disabled=true;
      try{
-      const out=await post("status");
-      if(out.wallet_credited!==false||!["pending_sandbox","received_sandbox"].includes(out.status))throw Error();
-      if(out.status==="received_sandbox"){
+      if(!paymentReceived){
+       const out=await post("status");
+       if(out.wallet_credited!==false||!["pending_sandbox","received_sandbox"].includes(out.status))throw Error();
+       if(out.status==="pending_sandbox"){status.textContent="Aguardando pagamento de teste.";return;}
+       paymentReceived=true;
        qr.hidden=true;qr.removeAttribute("src");payload.value="";payload.hidden=true;copy.hidden=true;readQr.hidden=true;
-       status.textContent="PIX de teste confirmado. Nenhuma licença real ou saldo real liberado.";
-      }else status.textContent="Aguardando pagamento de teste.";
-     }catch(_){status.textContent="Consulta indisponível. Nenhuma licença real foi liberada.";}
-     finally{check.disabled=false;}
+       check.textContent="Concluir ativação de teste";
+      }
+      status.textContent="PIX de teste confirmado. Concluindo ativação simulada...";
+      await finish();
+     }catch(_){status.textContent=paymentReceived?"PIX de teste confirmado. Consulte a conclusão do mesmo pedido. Nenhuma licença real foi liberada.":"Consulta indisponível. Nenhuma licença real foi liberada.";}
+     finally{check.disabled=completed;}
     };
    }
   }catch(_){
