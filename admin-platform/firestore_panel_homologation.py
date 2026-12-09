@@ -25,6 +25,7 @@ PANEL_RULES = {
     "/api/panels/<ident>/expiry-notice": {"POST"},
     "/api/clients": {"GET"},
     "/api/clients/<ident>": {"DELETE"},
+    "/api/clients/<ident>/reactivation-preview": {"POST"},
     "/api/clients/<client_id>/contact": {"GET", "PUT"},
     "/api/apps": {"GET"},
     "/api/admin/apps": {"GET"},
