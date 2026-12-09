@@ -18,8 +18,10 @@
   byId("mac").textContent=q.mac;
   byId("operation").textContent=q.operation==="renewal"?"Renovação anual":"Ativação anual";
   byId("price").textContent=(q.amount_cents/100).toLocaleString("pt-BR",{style:"currency",currency:"BRL"});
+  if(!/^[a-f0-9]{64}$/.test(q.order_id)||q.order_status!=="staged"||!Number.isSafeInteger(q.order_expires_at)||q.order_expires_at<=0)throw Error();
+  byId("orderRef").textContent=q.order_id.slice(0,16).toUpperCase();
   byId("checkout").hidden=false;
-  status.textContent="Licença identificada. Pagamento ainda indisponível.";
+  status.textContent="Pedido preparado. Pagamento ainda indisponível.";
  }catch(_){
   status.textContent="Não foi possível identificar a licença. Abra novamente a ativação no aplicativo. Nenhum pagamento foi realizado.";
  }
