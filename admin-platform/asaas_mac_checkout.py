@@ -44,7 +44,7 @@ def verified_net_cents(payment, payment_id, binding):
     return {"gross_cents":binding["amount_cents"],"net_cents":int(cents),
             "provider_fee_cents":binding["amount_cents"]-int(cents)}
 
-def create_mac_sandbox_charge(client,*,order_id,installation_id,device_key):
+def create_mac_sandbox_charge(client,*,order_id,installation_id=None,device_key=None,checkout_token=None):
     """Internal only; reserve before issuing the POST and never retry blindly."""
     key,customer=configuration()
     if not isinstance(order_id,str) or not re.fullmatch(r"[a-f0-9]{64}",order_id):
@@ -52,15 +52,24 @@ def create_mac_sandbox_charge(client,*,order_id,installation_id,device_key):
     order_ref=client.collection("activation_checkout_orders").document(order_id)
     binding_ref=client.collection("private_asaas_mac_orders").document(order_id)
     reference="iveplay-mac-"+order_id
+    def authenticate(tx):
+        if checkout_token is not None:
+            if installation_id is not None or device_key is not None:
+                raise ValueError("Mixed checkout credentials")
+            from firestore_devices import authenticated_checkout_session
+            ident,_,device=authenticated_checkout_session(client,tx,order_id,checkout_token)
+            return ident,device
+        _,device=authenticated_device(client,tx,installation_id,device_key)
+        return installation_id,device
     @firestore.transactional
     def reserve(tx):
         now=int(time.time())
-        _,device=authenticated_device(client,tx,installation_id,device_key)
+        ident,device=authenticate(tx)
         order=order_ref.get(transaction=tx).to_dict() or {}
         quote=_activation_quote_in_transaction(client,tx,device,now,order.get("plan_months"))
-        pointer=client.collection("activation_order_pending").document(installation_id).get(transaction=tx).to_dict() or {}
+        pointer=client.collection("activation_order_pending").document(ident).get(transaction=tx).to_dict() or {}
         existing=binding_ref.get(transaction=tx).to_dict()
-        expected={"installation_id":installation_id,"seller_id":device["owner_id"],
+        expected={"installation_id":ident,"seller_id":device["owner_id"],
                   "key_hash":device["key_hash"],"license_expires_at":device.get("expires_at")}
         expected.update({k:quote[k] for k in ("app","mac","amount_cents","currency","duration_days","plan_months","operation")})
         if (pointer.get("order_id")!=order_id or any(order.get(k)!=v for k,v in expected.items())
@@ -71,7 +80,7 @@ def create_mac_sandbox_charge(client,*,order_id,installation_id,device_key):
             raise ReconciliationError("Existing charge requires reconciliation")
         if order.get("status")!="staged" or order.get("payment_available") is not False:
             raise ReconciliationError("MAC Sandbox order unavailable")
-        binding={"order_id":order_id,"installation_id":installation_id,"seller_id":device["owner_id"],
+        binding={"order_id":order_id,"installation_id":ident,"seller_id":device["owner_id"],
                  "amount_cents":quote["amount_cents"],"duration_days":quote["duration_days"],
                  "plan_months":quote["plan_months"],"customer_id":customer,
                  "external_reference":reference,"billing_type":"PIX","environment":"sandbox",
@@ -104,8 +113,8 @@ def create_mac_sandbox_charge(client,*,order_id,installation_id,device_key):
             order=order_ref.get(transaction=tx).to_dict() or {}
             index=client.collection("private_asaas_mac_payment_ids").document(payment_id)
             prior=index.get(transaction=tx).to_dict()
-            pointer=client.collection("activation_order_pending").document(installation_id).get(transaction=tx).to_dict() or {}
-            _,device=authenticated_device(client,tx,installation_id,device_key)
+            ident,device=authenticate(tx)
+            pointer=client.collection("activation_order_pending").document(ident).get(transaction=tx).to_dict() or {}
             now=int(time.time())
             quote=_activation_quote_in_transaction(client,tx,device,now,binding["plan_months"])
             order_keys=("installation_id","seller_id","key_hash","license_expires_at","app","mac",
