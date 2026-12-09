@@ -6,6 +6,7 @@ from google.cloud import firestore
 from firestore_auth import AuthError, ref, digest, account_chain
 from firestore_permissions import can_create_panel
 from firestore_wallet_simulation import _guard
+from firestore_panel_sale_confirmation import valid_panel_payment_evidence
 
 def issue_fixture_verification(client, order_id):
     _guard(client)
@@ -79,7 +80,7 @@ def verify_fixture_email(client, account_id, code):
             raise AuthError("Payment unavailable")
         charge=ref(client,"sim_panel_sale_charges",order["charge_id"]).get(transaction=tx).to_dict()
         event=ref(client,"sim_panel_sale_payment_events",receipt["event_id_hash"]).get(transaction=tx).to_dict()
-        if not charge or not event or charge.get("status")!="paid_simulation" or charge.get("payment_enabled") is not False or charge.get("order_id")!=oid or charge.get("seller_id")!=order["seller_id"] or charge.get("amount_cents")!=order["price_cents"] or charge.get("currency")!="BRL" or event.get("source")!="synthetic_fixture" or event.get("order_id")!=oid or event.get("charge_id")!=order["charge_id"] or event.get("amount_cents")!=order["price_cents"] or event.get("currency")!="BRL":
+        if not charge or not event or charge.get("status")!="paid_simulation" or charge.get("payment_enabled") is not False or charge.get("order_id")!=oid or charge.get("seller_id")!=order["seller_id"] or charge.get("amount_cents")!=order["price_cents"] or charge.get("currency")!="BRL" or not valid_panel_payment_evidence(client,tx,order,event) or event.get("order_id")!=oid or event.get("charge_id")!=order["charge_id"] or event.get("amount_cents")!=order["price_cents"] or event.get("currency")!="BRL":
             raise AuthError("Payment unavailable")
         chain=account_chain(client,tx,order["seller_id"],now)
         if not can_create_panel(chain[order["seller_id"]]["role"],account["role"]):
