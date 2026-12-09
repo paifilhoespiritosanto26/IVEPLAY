@@ -220,6 +220,38 @@ class ApiTests(unittest.TestCase):
         self.assertEqual(state.json["expires_at"],first.json["expires_at"])
         self.assertNotEqual(self.call("POST",path,st,payload).status_code,200)
 
+    def test_same_mac_reactivation_preview_is_read_only_and_owner_scoped(self):
+        import time
+        from unittest.mock import patch
+        from firestore_reactivation_term import reactivation_term
+        seller, st = self.panel(self.chef,"preview-term-owner","master_revenda")
+        _, other = self.panel(self.chef,"preview-term-other","master_revenda")
+        key = secrets.token_hex(32)
+        device = self.call("POST","/api/device/register",data={"app":"pro","device_key":key}).json
+        proof = self.call("POST","/api/device/"+device["id"]+"/claim-code",key).json["claim_code"]
+        self.assertEqual(self.call("POST","/api/clients/claim",st,{"app":"pro","mac":device["mac"],"claim_code":proof}).status_code,200)
+        path = "/api/clients/"+device["id"]+"/reactivation-preview"
+        doc = self.db.collection("installations").document(device["id"])
+        now = int(time.time())
+        doc.update({"license_kind":"paid","expires_at":now-86400,"trial_started_at":now-100*86400})
+        before = doc.get().to_dict()
+        balance = self.call("GET","/api/credits",st).json["balance"]
+        for token in (None,other,self.chef):
+            self.assertEqual(self.call("POST",path,token,{"months":6}).status_code,403)
+        for invalid in (0,13,True,"6",None,1.5):
+            self.assertEqual(self.call("POST",path,st,{"months":invalid}).status_code,400)
+        with patch("firestore_api_pilot.time.time",return_value=now):
+            for months in range(1,13):
+                result = self.call("POST",path,st,{"months":months})
+                self.assertEqual(result.status_code,200)
+                self.assertEqual(result.json["mac"],device["mac"])
+                self.assertEqual(result.json["proposed_expires_at"],reactivation_term(now,months))
+                self.assertTrue(result.json["preview"])
+        self.assertEqual(doc.get().to_dict(),before)
+        self.assertEqual(self.call("GET","/api/credits",st).json["balance"],balance)
+        doc.update({"blocked":True})
+        self.assertEqual(self.call("POST",path,st,{"months":1}).status_code,400)
+
     def test_paid_seller_reactivation_months(self):
         import calendar
         from datetime import datetime, timezone
