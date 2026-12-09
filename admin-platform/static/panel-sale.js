@@ -77,19 +77,27 @@
       catch(_){status.textContent="Cobrança não confirmada. Consulte o mesmo pedido; não gere outra cobrança.";}
       finally{busy=false;}
      };
+     let completed=false;
+     const validAmounts=out=>out.gross_cents===charge.amount_cents&&Number.isSafeInteger(out.net_cents)&&out.net_cents>=0&&out.net_cents<=out.gross_cents&&out.provider_fee_cents===out.gross_cents-out.net_cents;
      check.onclick=async()=>{
-      if(busy||received)return;
+      if(busy||completed)return;
       busy=true;check.disabled=true;readQr.disabled=true;
       try{
-       const out=await sandbox("status");
-       if(out.status==="pending_sandbox"){status.textContent="Aguardando pagamento de teste.";return;}
-       if(out.status!=="received_sandbox"||out.gross_cents!==charge.amount_cents||!Number.isSafeInteger(out.net_cents)||out.net_cents<0||out.net_cents>out.gross_cents||out.provider_fee_cents!==out.gross_cents-out.net_cents)throw Error();
-       received=true;hideQr();check.hidden=true;
+       if(!received){
+        const out=await sandbox("status");
+        if(out.status==="pending_sandbox"){status.textContent="Aguardando pagamento de teste.";return;}
+        if(out.status!=="received_sandbox"||!validAmounts(out))throw Error();
+        received=true;hideQr();check.textContent="Concluir cadastro de teste";
+       }
+       status.textContent="Confirmando cadastro e saldo simulado...";
+       const out=await sandbox("complete");
+       if(out.status!=="pending_email_simulation"||out.simulated_wallet_completed!==true||!validAmounts(out))throw Error();
+       completed=true;check.hidden=true;
        const money=c=>(c/100).toLocaleString("pt-BR",{style:"currency",currency:"BRL"});
        document.getElementById("chargeState").textContent="PIX de teste confirmado — bruto: "+money(out.gross_cents)+"; tarifa: "+money(out.provider_fee_cents)+"; líquido: "+money(out.net_cents)+".";
-       status.textContent="Pagamento Sandbox verificado. A liberação do painel ainda não está integrada a este fluxo.";
-      }catch(_){status.textContent="Consulta indisponível. O painel continua bloqueado.";}
-      finally{busy=false;check.disabled=received;readQr.disabled=false;}
+       status.textContent="Cadastro de teste criado e carteira simulada atualizada. Acesso bloqueado até a confirmação de e-mail. Nenhum saldo real liberado.";
+      }catch(_){status.textContent=received?"Pagamento de teste confirmado. Consulte a conclusão do mesmo pedido.":"Consulta indisponível. O painel continua bloqueado.";}
+      finally{busy=false;check.disabled=completed;readQr.disabled=false;}
      };
      return;
     }
