@@ -109,3 +109,43 @@ class MacFulfillmentTests(unittest.TestCase):
         with self.assertRaises(ActivationError):
             self.fulfill()
         self.assert_not_activated()
+
+    def test_credit_verified_wallet_after_fulfillment(self):
+        from firestore_wallet_simulation import credit_fulfilled_mac_sandbox_order, reserve, settle
+        self.fixture(3)
+        self.fulfill()
+        result=credit_fulfilled_mac_sandbox_order(self.client,self.order_id)
+        self.assertEqual(result,{"credited":True,"replayed":False,"net_cents":400})
+        replay=credit_fulfilled_mac_sandbox_order(self.client,self.order_id)
+        self.assertEqual(replay,{"credited":False,"replayed":True,"net_cents":400})
+        self.assertEqual(self.balance(),1)
+        self.assertEqual(self.doc("sim_wallets",self.seller).get().to_dict()["available"],400)
+        withdrawal=reserve(self.client,self.seller,"withdrawal",400)
+        self.assertEqual((withdrawal["net"],withdrawal["fee"]),(388,12))
+        settle(self.client,self.seller,"withdrawal",True)
+        self.assertEqual(self.doc("sim_wallets","founder").get().to_dict()["available"],12)
+
+    def test_wallet_rejects_unfulfilled_order(self):
+        from firestore_wallet_simulation import credit_fulfilled_mac_sandbox_order
+        self.fixture()
+        with self.assertRaises(ValueError):
+            credit_fulfilled_mac_sandbox_order(self.client,self.order_id)
+        self.assertFalse(self.doc("sim_wallets",self.seller).get().exists)
+
+    def test_wallet_rejects_wrong_net(self):
+        from firestore_wallet_simulation import credit_fulfilled_mac_sandbox_order
+        self.fixture()
+        self.fulfill()
+        self.doc("private_asaas_mac_receipts",self.payment_id).update({"net_cents":2000})
+        with self.assertRaises(ValueError):
+            credit_fulfilled_mac_sandbox_order(self.client,self.order_id)
+        self.assertFalse(self.doc("sim_wallets",self.seller).get().exists)
+
+    def test_wallet_rejects_conflicting_payment_deposit(self):
+        from firestore_wallet_simulation import credit_fulfilled_mac_sandbox_order
+        self.fixture()
+        self.fulfill()
+        self.doc("sim_sale_deposits",self.payment_id).set({"seller":"other","amount":1900,"environment":"simulation"})
+        with self.assertRaises(ValueError):
+            credit_fulfilled_mac_sandbox_order(self.client,self.order_id)
+        self.assertFalse(self.doc("sim_wallets",self.seller).get().exists)
