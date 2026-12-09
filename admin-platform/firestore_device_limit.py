@@ -6,7 +6,7 @@ from google.cloud import firestore
 from firestore_auth import ref
 
 WINDOW = 300
-LIMITS = {"register": 30, "trial": 30, "pair": 30}
+LIMITS = {"register": 30, "trial": 30, "pair": 30, "quote": 30}
 
 def reserve(client, operation, source, now=None):
     if operation not in LIMITS:
