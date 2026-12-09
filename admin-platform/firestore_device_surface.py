@@ -257,7 +257,7 @@ def _build_device_app(client, *, persistent, enrollment_hash, private=False, rec
     if sandbox_browser_enabled:
         from asaas_mac_checkout import configuration
         configuration()
-        costs.update({"mac_sandbox_create":20,"mac_sandbox_qr":12,"mac_sandbox_status":10})
+        costs.update({"mac_sandbox_create":20,"mac_sandbox_qr":12,"mac_sandbox_status":10,"mac_sandbox_complete":20})
     if mac_checkout_enabled:
         @app.get("/api/device/<ident>/activation-quote")
         def activation_quote(ident):
@@ -294,7 +294,8 @@ def _build_device_app(client, *, persistent, enrollment_hash, private=False, rec
 
         if sandbox_browser_enabled:
             from asaas_payment_reconciliation import ReconciliationError
-            from asaas_mac_checkout import create_mac_sandbox_charge
+            from asaas_mac_checkout import create_mac_sandbox_charge, complete_browser_mac_sandbox_order
+            from firestore_activation import ActivationError
             from asaas_sandbox_pix_qr import get_mac_sandbox_pix_qr, get_mac_sandbox_payment_status
 
             def sandbox_browser_call(fn):
@@ -307,7 +308,7 @@ def _build_device_app(client, *, persistent, enrollment_hash, private=False, rec
                     raise ValueError("Invalid checkout request")
                 try:
                     return jsonify(fn(client,order_id=data["order_id"],checkout_token=header[7:]))
-                except ReconciliationError:
+                except (ReconciliationError,ActivationError):
                     return jsonify(error="Sandbox payment requires verification"),409
 
             @app.post("/api/activation-checkout/sandbox-charge")
@@ -321,6 +322,10 @@ def _build_device_app(client, *, persistent, enrollment_hash, private=False, rec
             @app.post("/api/activation-checkout/sandbox-status")
             def mac_sandbox_status():
                 return sandbox_browser_call(get_mac_sandbox_payment_status)
+
+            @app.post("/api/activation-checkout/sandbox-complete")
+            def mac_sandbox_complete():
+                return sandbox_browser_call(complete_browser_mac_sandbox_order)
 
         @app.get("/activation-checkout")
         def activation_checkout():
