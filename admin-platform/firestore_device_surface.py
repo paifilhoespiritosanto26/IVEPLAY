@@ -130,7 +130,7 @@ def _build_device_app(client, *, persistent, enrollment_hash, private=False, rec
         raise RuntimeError('All-app preview requires all app-specific verifiers')
     budget = PilotBudget()
     persistent_budget = PersistentPilotBudget(lambda: reserve_block(client)) if persistent else None
-    costs = {"register": 12, "status": 2, "trial": 12, "claim_code": 8, "offer": 6, "recovery_identity": 4, "issue_recovery": 8, "redeem_recovery": 16, "private_identity": 4, "seller_recovery_request": 12}
+    costs = {"register": 12, "status": 2, "trial": 12, "claim_code": 8, "offer": 6, "recovery_identity": 4, "issue_recovery": 8, "redeem_recovery": 16, "private_identity": 4, "seller_recovery_request": 12, "activation_quote": 6}
 
     @app.before_request
     def admission():
@@ -246,6 +246,18 @@ def _build_device_app(client, *, persistent, enrollment_hash, private=False, rec
         if original_trial_mac is not None:
             return jsonify(devices.scoped_original_trial_status(client, ident, key(), original_trial_mac))
         return jsonify(devices.status(client, ident, key()))
+
+    # The quote does not mutate licenses and never accepts a seller or price
+    # supplied by the caller. Hosted availability requires a separate opt-in.
+    if (not private and recovery_installation_id is None and enrollment_hash is None
+            or private and registration_only and os.environ.get("IVEPLAY_PRIVATE_MAC_QUOTE_ENABLED") == "yes"):
+        @app.get("/api/device/<ident>/activation-quote")
+        def activation_quote(ident):
+            secret = key()
+            denied = limited("status")
+            if denied is not None:
+                return denied
+            return jsonify(devices.activation_quote(client, ident, secret))
 
     @app.post("/api/device/<ident>/trial")
     def trial(ident):
