@@ -34,6 +34,47 @@ class SurfaceTests(unittest.TestCase):
             submit.assert_not_called()
 
 
+    def test_mac_activation_quote_is_owner_bound_and_read_only(self):
+        import firestore_devices as devices
+        from firestore_auth import bootstrap
+        from firestore_api_pilot import create_app
+        db = firestore.Client(project="demo-mac-quote-"+uuid.uuid4().hex[:10])
+        try:
+            seller = bootstrap(db,"chef","test-password-123456")
+            admin = create_app(db).test_client()
+            session = admin.post("/api/login",json={"username":"chef","password":"test-password-123456"}).json["token"]
+            self.assertEqual(admin.put("/api/storefront",headers={"Authorization":"Bearer "+session},json={"display_name":"Vendedor teste","annual_price_cents":2990,"enabled":True}).status_code,200)
+            key = secrets.token_hex(32)
+            device = devices.register(db,"pro",key)
+            path = "/api/device/"+device["id"]+"/activation-quote"
+            headers = {"Authorization":"Bearer "+key}
+            http = create_device_app(db).test_client()
+            self.assertEqual(http.get(path).status_code,400)
+            self.assertEqual(http.get(path,headers=headers).status_code,400)
+            code = devices.claim_code(db,device["id"],key)["claim_code"]
+            devices.claim(db,session,"pro",device["mac"],code)
+            doc = db.collection("installations").document(device["id"])
+            initial = doc.get().to_dict()
+            self.assertEqual(http.get(path,headers={"Authorization":"Bearer "+secrets.token_hex(32)}).status_code,400)
+            result = http.get(path,headers=headers)
+            self.assertEqual(result.status_code,200)
+            self.assertEqual(result.json,{"app":"pro","mac":device["mac"],"duration_days":365,"amount_cents":2990,"currency":"BRL","operation":"activation","payment_available":False})
+            self.assertEqual(doc.get().to_dict(),initial)
+            doc.update({"license_kind":"paid"})
+            self.assertEqual(http.get(path,headers=headers).json["operation"],"renewal")
+            doc.update({"archived_at":1})
+            self.assertEqual(http.get(path,headers=headers).status_code,400)
+            doc.update({"archived_at":firestore.DELETE_FIELD})
+            profile=db.collection("seller_profiles").document(seller)
+            profile.update({"enabled":False})
+            self.assertEqual(http.get(path,headers=headers).status_code,400)
+            self.assertFalse(list(db.collection("activation_sales").stream()))
+        finally:
+            for col in db.collections():
+                for doc in col.list_documents():
+                    doc.delete()
+            db.close()
+
     def test_mutation_limit(self):
         from firestore_device_limit import reserve, LIMITS
         db = firestore.Client(project="demo-limit-"+uuid.uuid4().hex[:10])
