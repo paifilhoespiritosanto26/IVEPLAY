@@ -54,6 +54,19 @@ class PanelHomologationTests(unittest.TestCase):
             self.assertEqual(http.post("/api/panel-sale/orders", json={}).status_code, 404)
             db.collection.assert_not_called()
 
+    def test_mac_transfer_opt_in_requires_auth_and_does_not_enable_recovery(self):
+        db = Mock()
+        path = "/api/clients/" + "a" * 32
+        with patch.dict("os.environ", {"IVEPLAY_PRIVATE_PANEL_PREVIEW": "yes"}, clear=True), patch("firestore_panel_homologation.verify_private_database"):
+            http = create_panel_homologation_app(db).test_client()
+            self.assertEqual(http.post(path + "/transfer-license", json={}).status_code, 404)
+            with patch.dict("os.environ", {"IVEPLAY_PANEL_MAC_TRANSFER_ENABLED": "yes"}):
+                self.assertEqual(http.post(path + "/transfer-license", json={}).status_code, 403)
+                for suffix in ("/recover-installation", "/transfer-license-request-preview", "/activate"):
+                    self.assertEqual(http.post(path + suffix, json={}).status_code, 404)
+                self.assertEqual(http.get("/api/clients/recovery-requests-preview").status_code, 404)
+            db.collection.assert_not_called()
+
     def test_founder_setup_requires_valid_temporary_authorization(self):
         import hashlib
         import time
