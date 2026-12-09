@@ -824,6 +824,11 @@ def create_panel_homologation_app(client):
         if (rule.rule == "/api/clients/<ident>/activate" and method == "POST"
                 and os.environ.get("IVEPLAY_PANEL_ANNUAL_ACTIVATION_ENABLED") == "yes"):
             return None
+        # Paired new-MAC transfers require a separate operator opt-in.
+        # Never allow original-MAC recovery or emulator-only request routes here.
+        if (rule.rule == "/api/clients/<ident>/transfer-license" and method == "POST"
+                and os.environ.get("IVEPLAY_PANEL_MAC_TRANSFER_ENABLED") == "yes"):
+            return None
         if method not in PANEL_RULES.get(rule.rule, set()):
             return jsonify(error="Unavailable in panel homologation"), 404
 
