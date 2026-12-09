@@ -52,8 +52,23 @@ def reconcile_event(client, event_key):
             return {"status": "changed_retry"}
         now = int(time.time())
         auth.account_chain(client, tx, seller, now)
+        evidence_ref = evidence = prior_evidence = None
+        if binding.get("billing_type") == "PIX":
+            from asaas_sandbox_payment_evidence import build_evidence, request_key
+            try:
+                order = client.collection("private_asaas_test_charge_requests").document(request_key(binding)).get(transaction=tx).to_dict() or {}
+                evidence = build_evidence(payment_id, binding, order)
+            except ValueError:
+                return {"status": "unmatched"}
+            evidence_ref = client.collection("private_asaas_sandbox_payment_evidence").document(payment_id)
+            prior_evidence = evidence_ref.get(transaction=tx).to_dict()
+            if prior_evidence is not None and (any(prior_evidence.get(k)!=v for k,v in evidence.items())
+                    or type(prior_evidence.get("verified_at")) is not int or prior_evidence["verified_at"]<=0):
+                return {"status":"unmatched"}
         notice = client.collection("notification_inboxes").document(seller).collection("items").document(notice_id)
         existing = notice.get(transaction=tx).to_dict()
+        if evidence_ref is not None and prior_evidence is None:
+            tx.create(evidence_ref,{**evidence,"verified_at":now})
         if not existing:
             tx.create(notice, {"title": "Pagamento de teste confirmado",
                                "body": "Sandbox Asaas: nenhum valor real foi recebido ou creditado.",

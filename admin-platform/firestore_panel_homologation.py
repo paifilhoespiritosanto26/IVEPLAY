@@ -48,6 +48,7 @@ PANEL_RULES = {
     "/api/founder/asaas/test-charge": {"POST"},
     "/api/founder/asaas/test-charge-config": {"GET"},
     "/api/founder/asaas/test-pix-qr": {"POST"},
+    "/api/founder/asaas/test-pix-status": {"POST"},
     "/api/founder/asaas/test-customer": {"GET"},
     "/api/founder/asaas/remove-backoff": {"POST"},
     "/api/notifications/preferences": {"GET", "PUT"},
@@ -504,6 +505,32 @@ def create_panel_homologation_app(client):
         response = jsonify(ok=True, **result)
         response.headers["Cache-Control"] = "no-store"
         return response
+
+    @app.post("/api/founder/asaas/test-pix-status")
+    def asaas_test_pix_status():
+        import time
+        from google.cloud import firestore
+        import firestore_auth as auth
+        from drive_founder_access import require_drive_founder
+        from asaas_sandbox_payment_evidence import read_payment_status
+        from asaas_payment_reconciliation import ReconciliationError
+        header=request.headers.get("Authorization","")
+        if not header.startswith("Bearer ") or len(header)>300:
+            raise auth.AuthError("Invalid session")
+        data=request.get_json(silent=True)
+        if request.content_length is None or request.content_length>1024 or not isinstance(data,dict) or set(data)!={"payment_id"}:
+            return jsonify(error="Invalid request"),400
+        @firestore.transactional
+        def authorize(tx):
+            return require_drive_founder(client,tx,header[7:],int(time.time()))
+        ident=authorize(client.transaction())
+        try:
+            result=read_payment_status(client,seller_id=ident,payment_id=data["payment_id"])
+        except (ReconciliationError,ValueError):
+            return jsonify(error="Sandbox payment status unavailable"),409
+        if authorize(client.transaction())!=ident:
+            raise auth.AuthError("Session changed")
+        return jsonify(**result)
 
     @app.post("/api/founder/asaas/test-pix-qr")
     def asaas_test_pix_qr():

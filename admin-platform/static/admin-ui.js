@@ -430,6 +430,20 @@ function setupAsaasTest(){
   }catch(e){if(g===generation)qrStatus.textContent="Consulta não confirmada: "+e.message;}
   finally{if(g===generation)qrButton.disabled=false;}
  });
+ const pixPaymentStatus=element("p","Consulte a confirmação no Asaas e o registro do Webhook.");pixPaymentStatus.setAttribute("role","status");
+ const pixPaymentButton=action("Conferir pagamento PIX de teste",async()=>{
+  if(g!==generation||pixPaymentButton.disabled)return;
+  const id=qrId.value.trim();
+  if(!/^pay_[A-Za-z0-9_-]{1,100}$/.test(id)){pixPaymentStatus.textContent="Informe o identificador da cobrança.";return;}
+  pixPaymentButton.disabled=true;pixPaymentStatus.textContent="Consultando confirmação Sandbox...";
+  try{
+   const out=await api("/api/founder/asaas/test-pix-status","POST",{payment_id:id});
+   if(g!==generation)return;
+   if(out.environment!=="sandbox"||out.payment_id!==id||out.amount_cents!==500||typeof out.provider_confirmed!=="boolean"||typeof out.webhook_recorded!=="boolean"||out.access_granted!==false||out.wallet_credited!==false)throw Error("Resposta inválida.");
+   pixPaymentStatus.textContent=(out.provider_confirmed?"PIX de teste confirmado pelo Asaas.":"Pagamento ainda não confirmado pelo Asaas.")+" "+(out.webhook_recorded?"Confirmação registrada pelo Webhook.":"Registro do Webhook ainda não encontrado.")+" Nenhum acesso ou saldo real liberado.";
+  }catch(e){if(g===generation)pixPaymentStatus.textContent="Consulta indisponível: "+e.message;}
+  finally{if(g===generation)pixPaymentButton.disabled=false;}
+ });
  const chargeButton=action("Gerar cobrança de teste",async()=>{
   if(g!==generation||chargeButton.disabled||!chargeMethod||!confirm("Criar "+chargeMethod+" Sandbox de R$ 5,00? Não pague com dinheiro real."))return;
   chargeButton.disabled=true;qrBox.replaceChildren();qrId.value="";chargeStatus.textContent="Solicitando cobrança Sandbox...";
@@ -470,7 +484,7 @@ function setupAsaasTest(){
   }catch(e){if(g===generation)retryStatus.textContent="Reenvio não confirmado: "+e.message;}
   finally{if(g===generation)retryButton.disabled=false;}
  });
- box.append(element("h3","Integração Asaas — testes"),button,status,webhookButton,webhookStatus,events,backoffButton,backoffStatus,customerButton,customerStatus,chargeButton,chargeStatus,qrLabel,qrButton,qrStatus,qrBox,reconcileButton,reconcileStatus,retryLabel,retryButton,retryStatus);f.after(box);
+ box.append(element("h3","Integração Asaas — testes"),button,status,webhookButton,webhookStatus,events,backoffButton,backoffStatus,customerButton,customerStatus,chargeButton,chargeStatus,qrLabel,qrButton,qrStatus,qrBox,pixPaymentButton,pixPaymentStatus,reconcileButton,reconcileStatus,retryLabel,retryButton,retryStatus);f.after(box);
 }
 async function loadPixSettings(){
  setupAsaasTest();
