@@ -216,41 +216,90 @@ def status(client,ident,key):
     return apply(client.transaction())
 
 
-def activation_quote(client, ident, key):
-    """Read-only quote for a device authenticated by its installation key.
-
-    The seller and amount come exclusively from the stored ownership and offer.
-    No payment, license change, credit consumption or public MAC lookup.
-    """
+def _activation_quote_in_transaction(client, tx, row, t):
     from firestore_auth import account_chain
+    seller = row.get("owner_id")
+    if (not isinstance(seller, str) or not re.fullmatch(r"[A-Za-z0-9_-]{1,128}", seller)
+            or row.get("blocked") or row.get("retired") or row.get("archived_at")
+            or row.get("recovery_pending") or row.get("app") not in APPS):
+        raise DeviceError("Activation quote unavailable")
+    try:
+        account_chain(client, tx, seller, t)
+    except AuthError as exc:
+        raise DeviceError("Activation quote unavailable") from exc
+    offer = ref(client, "seller_profiles", seller).get(transaction=tx).to_dict() or {}
+    amount = offer.get("annual_price_cents")
+    public_id = offer.get("public_id")
+    if (offer.get("enabled") is not True or type(amount) is not int
+            or not 1 <= amount <= 10000000 or not isinstance(public_id, str)
+            or not re.fullmatch(r"[A-Za-z0-9_-]{24}", public_id)):
+        raise DeviceError("Activation quote unavailable")
+    index = ref(client, "storefront_ids", public_id).get(transaction=tx).to_dict() or {}
+    if index.get("seller_id") != seller:
+        raise DeviceError("Activation quote unavailable")
+    return {"app": row["app"], "mac": row["mac"], "duration_days": 365,
+            "amount_cents": amount, "currency": "BRL",
+            "operation": "renewal" if row.get("license_kind") == "paid" else "activation",
+            "payment_available": False}
+
+def activation_quote(client, ident, key):
+    """Authenticated read-only quote; never a payment or license mutation."""
     t = int(time.time())
     @firestore.transactional
     def read(tx):
         _, row = authenticated_device(client, tx, ident, key)
-        seller = row.get("owner_id")
-        if (not isinstance(seller, str) or not re.fullmatch(r"[A-Za-z0-9_-]{1,128}", seller)
-                or row.get("blocked") or row.get("retired") or row.get("archived_at")
-                or row.get("recovery_pending") or row.get("app") not in APPS):
-            raise DeviceError("Activation quote unavailable")
-        try:
-            account_chain(client, tx, seller, t)
-        except AuthError as exc:
-            raise DeviceError("Activation quote unavailable") from exc
-        offer = ref(client, "seller_profiles", seller).get(transaction=tx).to_dict() or {}
-        amount = offer.get("annual_price_cents")
-        public_id = offer.get("public_id")
-        if (offer.get("enabled") is not True or type(amount) is not int
-                or not 1 <= amount <= 10000000 or not isinstance(public_id, str)
-                or not re.fullmatch(r"[A-Za-z0-9_-]{24}", public_id)):
-            raise DeviceError("Activation quote unavailable")
-        index = ref(client, "storefront_ids", public_id).get(transaction=tx).to_dict() or {}
-        if index.get("seller_id") != seller:
-            raise DeviceError("Activation quote unavailable")
-        return {"app": row["app"], "mac": row["mac"], "duration_days": 365,
-                "amount_cents": amount, "currency": "BRL",
-                "operation": "renewal" if row.get("license_kind") == "paid" else "activation",
-                "payment_available": False}
+        return _activation_quote_in_transaction(client, tx, row, t)
     return read(client.transaction())
+
+def issue_activation_portal_ticket(client, ident, key):
+    """One-time browser handoff. Never transfer the long-lived device key."""
+    t = int(time.time())
+    ticket = secrets.token_urlsafe(32)
+    ticket_ref = ref(client, "activation_portal_tickets", digest(ticket))
+    @firestore.transactional
+    def issue(tx):
+        _, row = authenticated_device(client, tx, ident, key)
+        _activation_quote_in_transaction(client, tx, row, t)
+        # Only one outstanding ticket per installation; remove the old index.
+        pointer = ref(client, "activation_portal_pending", ident)
+        prior = pointer.get(transaction=tx).to_dict() or {}
+        old_hash = prior.get("ticket_hash")
+        if isinstance(old_hash, str) and re.fullmatch(r"[0-9a-f]{64}", old_hash):
+            tx.delete(ref(client, "activation_portal_tickets", old_hash))
+        tx.create(ticket_ref, {"installation_id": ident, "key_hash": row["key_hash"],
+                              "seller_id": row["owner_id"], "expires_at": t + 300})
+        tx.set(pointer, {"ticket_hash": digest(ticket), "expires_at": t + 300})
+        return {"ticket": ticket, "expires_at": t + 300, "payment_available": False}
+    return issue(client.transaction())
+
+def redeem_activation_portal_ticket(client, ticket):
+    """Consume the short-lived proof and recheck the current license and offer."""
+    if not isinstance(ticket, str) or not re.fullmatch(r"[A-Za-z0-9_-]{43}", ticket):
+        raise DeviceError("Invalid portal ticket")
+    t = int(time.time())
+    ticket_hash = digest(ticket)
+    ticket_ref = ref(client, "activation_portal_tickets", ticket_hash)
+    @firestore.transactional
+    def redeem(tx):
+        proof = ticket_ref.get(transaction=tx).to_dict() or {}
+        ident = proof.get("installation_id")
+        if (not isinstance(ident, str) or not re.fullmatch(r"[0-9a-f]{32}", ident)
+                or type(proof.get("expires_at")) is not int or proof["expires_at"] <= t):
+            raise DeviceError("Invalid portal ticket")
+        pointer = ref(client, "activation_portal_pending", ident)
+        pending = pointer.get(transaction=tx).to_dict() or {}
+        row = ref(client, "installations", ident).get(transaction=tx).to_dict() or {}
+        if (pending.get("ticket_hash") != ticket_hash or not row
+                or not isinstance(row.get("key_hash"), str)
+                or not isinstance(proof.get("key_hash"), str)
+                or not hmac.compare_digest(row["key_hash"], proof["key_hash"])
+                or row.get("owner_id") != proof.get("seller_id")):
+            raise DeviceError("Invalid portal ticket")
+        quote = _activation_quote_in_transaction(client, tx, row, t)
+        tx.delete(ticket_ref)
+        tx.delete(pointer)
+        return quote
+    return redeem(client.transaction())
 
 def scoped_pilot_trial_status(client, ident, key, allowed_mac):
     """One explicitly approved synthetic installation; never a public trial grant."""
