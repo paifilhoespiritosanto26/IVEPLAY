@@ -159,3 +159,119 @@ def read_panel_sandbox_payment(client,*,offer_id,request_id,qr=False):
     return {**result,"environment":"sandbox","order_id":binding["order_id"],
             "amount_cents":binding["amount_cents"],"payment_enabled":False,
             "access_granted":False,"wallet_credited":False}
+
+
+def complete_panel_sandbox_checkout(client, *, offer_id, request_id):
+    """Atomic, replay-safe fulfillment of a verified Sandbox order in a disposable emulator.
+    The simulated buyer remains pending email verification. No live access or funds.
+    """
+    _,customer=configuration(client)
+    from firestore_auth import username_key
+    from firestore_wallet_simulation import FOUNDER
+    oid=_order_id(offer_id,request_id)
+    binding_ref=ref(client,"private_asaas_panel_orders",oid)
+    result_ref=ref(client,"private_asaas_panel_fulfilled",oid)
+    @firestore.transactional
+    def replay(tx):
+        previous=result_ref.get(transaction=tx).to_dict()
+        if previous is None:
+            return None
+        binding=binding_ref.get(transaction=tx).to_dict() or {}
+        if (binding.get("status")!="fulfilled" or binding.get("offer_id")!=offer_id
+                or binding.get("customer_id")!=customer or previous.get("order_id")!=oid
+                or previous.get("payment_id")!=binding.get("payment_id")):
+            raise ReconciliationError("Panel fulfillment conflict")
+        return previous
+    def public(row):
+        return {k:row[k] for k in ("order_id","environment","status","amount_cents",
+                                  "gross_cents","net_cents","provider_fee_cents",
+                                  "payment_enabled","access_granted","wallet_credited",
+                                  "simulated_wallet_completed")}
+    previous=replay(client.transaction())
+    if previous is not None:
+        return public(previous)
+    binding=_bound(client,offer_id,request_id,customer)
+    pid=binding["payment_id"]
+    amounts=verified_net_cents(retrieve_payment(pid),pid,binding)
+    @firestore.transactional
+    def finish(tx):
+        previous=result_ref.get(transaction=tx).to_dict()
+        saved=binding_ref.get(transaction=tx).to_dict() or {}
+        if previous is not None:
+            if saved.get("status")!="fulfilled" or previous.get("payment_id")!=pid:
+                raise ReconciliationError("Panel fulfillment conflict")
+            return previous
+        expected=_current(client,tx,offer_id,request_id,customer)
+        index=ref(client,"private_asaas_panel_payment_ids",pid).get(transaction=tx).to_dict() or {}
+        if (saved!=binding or any(binding.get(k)!=v for k,v in expected.items())
+                or index.get("order_id")!=oid):
+            raise ReconciliationError("Panel order changed")
+        now=int(time.time())
+        seller=binding["seller_id"]
+        seller_row=ref(client,"accounts",seller).get(transaction=tx).to_dict() or {}
+        order_ref=ref(client,"sim_panel_sale_orders",oid)
+        charge_ref=ref(client,"sim_panel_sale_charges",binding["charge_id"])
+        registration_ref=ref(client,"sim_panel_sale_registrations",oid)
+        registration=registration_ref.get(transaction=tx).to_dict() or {}
+        email=registration.get("email")
+        if not isinstance(email,str) or not email.endswith("@example.invalid"):
+            raise AuthError("Synthetic recipient required")
+        account_id=digest("sim-panel-account:"+oid)[:32]
+        account_ref=ref(client,"accounts",account_id)
+        username_ref=ref(client,"usernames",username_key(registration["username"]))
+        email_ref=ref(client,"account_emails",digest(email))
+        fulfillment_ref=ref(client,"sim_panel_sale_fulfillments",oid)
+        event_hash=digest("verified-panel-sandbox:"+pid)
+        event_ref=ref(client,"sim_panel_sale_payment_events",event_hash)
+        receipt_ref=ref(client,"private_asaas_panel_receipts",pid)
+        deposit_ref=ref(client,"sim_sale_deposits",pid)
+        wallet_id=FOUNDER if seller_row.get("role")=="super_admin" else seller
+        wallet=ref(client,"sim_wallets",wallet_id)
+        entry=wallet.collection("sale_entries").document(oid)
+        credit_ref=ref(client,"credit_wallets",account_id)
+        for target in (account_ref,username_ref,email_ref,fulfillment_ref,event_ref,
+                       receipt_ref,deposit_ref,entry,credit_ref):
+            if target.get(transaction=tx).exists:
+                raise ReconciliationError("Panel fulfillment conflict")
+        balance=wallet.get(transaction=tx).to_dict() or {}
+        available,reserved=balance.get("available",0),balance.get("reserved",0)
+        if any(type(v) is not int or v<0 for v in (available,reserved)):
+            raise ReconciliationError("Invalid simulated wallet")
+        expiry=now+binding["days"]*86400 if binding["mode"]=="monthly" else None
+        if expiry is not None and expiry>binding["expires_at"]+binding["days"]*86400:
+            raise ReconciliationError("Expired order")
+        evidence={"order_id":oid,"charge_id":binding["charge_id"],"payment_id":pid,
+                  "seller_id":seller,"currency":"BRL","source":"verified_asaas_sandbox",
+                  "environment":"sandbox","amount_cents":binding["amount_cents"],
+                  **amounts,"created_at":now}
+        result={"order_id":oid,"payment_id":pid,"environment":"sandbox",
+                "status":"pending_email_simulation","amount_cents":binding["amount_cents"],
+                **amounts,"payment_enabled":False,"access_granted":False,
+                "wallet_credited":False,"simulated_wallet_completed":True}
+        tx.create(event_ref,evidence)
+        tx.create(receipt_ref,evidence)
+        tx.create(account_ref,{"id":account_id,"parent_id":seller,"role":binding["role"],
+                  "mode":binding["mode"],"username":registration["username"],
+                  "password_hash":registration["password_hash"],"full_name":registration["full_name"],
+                  "email":email,"whatsapp":registration["whatsapp"],"status":"pending_email",
+                  "email_verified":False,"expires_at":expiry,"created_at":now,
+                  "source":"panel_sale_simulation"})
+        tx.create(username_ref,{"account_id":account_id})
+        tx.create(email_ref,{"account_id":account_id})
+        tx.create(credit_ref,{"account_id":account_id,"balance":0,"unlimited_until":expiry})
+        tx.create(fulfillment_ref,{"order_id":oid,"account_id":account_id,"event_id_hash":event_hash,
+                  "status":"pending_email","payment_enabled":False,"wallet_credited":True})
+        tx.update(registration_ref,{"status":"fulfilled_simulation","password_hash":firestore.DELETE_FIELD})
+        tx.update(order_ref,{"status":"paid_simulation","paid_at":now,"fulfillment_status":"pending_email",
+                             "account_id":account_id,"wallet_credited":True})
+        tx.update(charge_ref,{"status":"paid_simulation","paid_at":now})
+        tx.create(deposit_ref,{"seller":wallet_id,"amount":amounts["net_cents"],"environment":"simulation",
+                   "source":"panel_sandbox","order_id":oid,"gross_cents":amounts["gross_cents"],
+                   "provider_fee_cents":amounts["provider_fee_cents"],"created_at":now})
+        tx.create(entry,{"kind":"panel_sale","amount":amounts["net_cents"],"event_hash":event_hash,
+                        "seller_id":seller,"order_id":oid,"created_at":now,"mode":"simulation"})
+        tx.set(wallet,{"available":available+amounts["net_cents"],"reserved":reserved},merge=True)
+        tx.create(result_ref,result)
+        tx.update(binding_ref,{"status":"fulfilled"})
+        return result
+    return public(finish(client.transaction()))
