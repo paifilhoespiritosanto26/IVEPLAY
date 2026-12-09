@@ -116,3 +116,51 @@ def create_mac_sandbox_charge(client,*,order_id,installation_id,device_key):
         raise ReconciliationError("MAC Sandbox charge requires reconciliation") from None
     return {"order_id":order_id,"payment_id":payment_id,"amount_cents":binding["amount_cents"],
             "environment":"sandbox","access_granted":False}
+
+def record_mac_sandbox_receipt(client, *, order_id):
+    """Independently reconcile a bound Sandbox payment, once. Evidence only:
+    never move real funds, change a license, or credit a spendable wallet.
+    """
+    _,customer=configuration()
+    if not isinstance(order_id,str) or not re.fullmatch(r"[a-f0-9]{64}",order_id):
+        raise ValueError("Invalid order")
+    binding_ref=client.collection("private_asaas_mac_orders").document(order_id)
+    order_ref=client.collection("activation_checkout_orders").document(order_id)
+    binding=binding_ref.get().to_dict() or {}
+    payment_id=binding.get("payment_id")
+    if (binding.get("order_id")!=order_id or binding.get("environment")!="sandbox"
+            or binding.get("status")!="bound" or binding.get("billing_type")!="PIX"
+            or binding.get("customer_id")!=customer
+            or binding.get("external_reference")!="iveplay-mac-"+order_id
+            or not isinstance(payment_id,str) or not re.fullmatch(r"pay_[A-Za-z0-9_-]{1,100}",payment_id)):
+        raise ReconciliationError("Missing bound MAC payment")
+    from firestore_devices import MAC_LICENSE_PLANS
+    months=binding.get("plan_months")
+    if (type(months) is not int or months not in MAC_LICENSE_PLANS
+            or (binding.get("duration_days"),binding.get("amount_cents"))!=MAC_LICENSE_PLANS[months]):
+        raise ReconciliationError("Invalid MAC payment terms")
+    amounts=verified_net_cents(retrieve_payment(payment_id),payment_id,binding)
+    receipt_ref=client.collection("private_asaas_mac_receipts").document(payment_id)
+    index=client.collection("private_asaas_mac_payment_ids").document(payment_id)
+    evidence={**amounts,"order_id":order_id,"payment_id":payment_id,
+              "seller_id":binding["seller_id"],"installation_id":binding["installation_id"],
+              "plan_months":months,"duration_days":binding["duration_days"],
+              "environment":"sandbox","access_granted":False,"wallet_credited":False}
+    @firestore.transactional
+    def record(tx):
+        current=binding_ref.get(transaction=tx).to_dict() or {}
+        order=order_ref.get(transaction=tx).to_dict() or {}
+        owner=index.get(transaction=tx).to_dict() or {}
+        previous=receipt_ref.get(transaction=tx).to_dict()
+        if (current!=binding or owner.get("order_id")!=order_id
+                or order.get("status")!="sandbox_charge_bound"
+                or any(order.get(k)!=binding.get(k) for k in
+                    ("installation_id","seller_id","amount_cents","duration_days","plan_months"))):
+            raise ReconciliationError("MAC receipt binding conflict")
+        if previous is not None:
+            if any(previous.get(k)!=v for k,v in evidence.items()):
+                raise ReconciliationError("MAC receipt evidence conflict")
+            return {**evidence,"replayed":True}
+        tx.create(receipt_ref,{**evidence,"verified_at":int(time.time())})
+        return {**evidence,"replayed":False}
+    return record(client.transaction())
