@@ -230,3 +230,25 @@ class MacChargeRevalidationTests(unittest.TestCase):
         with self.assertRaises(ReconciliationError):
             self.charge()
         self.opener.open.assert_called_once()
+
+
+    def test_browser_token_rechecked_after_post(self):
+        from asaas_mac_checkout import create_mac_sandbox_charge
+        from firestore_devices import DeviceError
+        proof="T"*43
+        with patch("firestore_devices.authenticated_checkout_session",side_effect=[
+                (self.installation_id,None,self.device),DeviceError("Revoked checkout")]) as auth:
+            with self.assertRaises(ReconciliationError):
+                create_mac_sandbox_charge(self.client,order_id=self.order_id,checkout_token=proof)
+            self.assertEqual(auth.call_count,2)
+        self.assert_unbound()
+
+    def test_browser_token_reserves_once_and_rejects_duplicate(self):
+        from asaas_mac_checkout import create_mac_sandbox_charge
+        with patch("firestore_devices.authenticated_checkout_session",return_value=(self.installation_id,None,self.device)):
+            result=create_mac_sandbox_charge(self.client,order_id=self.order_id,checkout_token="T"*43)
+            self.assertFalse(result["access_granted"])
+            with self.assertRaises(ReconciliationError):
+                create_mac_sandbox_charge(self.client,order_id=self.order_id,checkout_token="T"*43)
+        self.assertEqual(self.binding_ref.get().to_dict()["status"],"bound")
+        self.opener.open.assert_called_once()
