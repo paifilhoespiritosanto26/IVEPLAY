@@ -49,7 +49,14 @@
      const readQr=document.createElement("button");readQr.type="button";readQr.hidden=true;readQr.textContent="Consultar QR do mesmo pedido";
      const check=document.createElement("button");check.type="button";check.hidden=true;check.textContent="Consultar pagamento";
      area.append(notice,generate,qr,payload,copy,readQr,check);
-     let received=false,busy=false;
+     let received=false,busy=false,autoTimer=null,closed=false;
+      const stopAuto=()=>{if(autoTimer!==null){clearTimeout(autoTimer);autoTimer=null;}};
+      window.addEventListener("pagehide",()=>{closed=true;stopAuto();},{once:true});
+      const scheduleAuto=()=>{
+       stopAuto();
+       if(closed||received||Date.now()>=charge.expires_at*1000)return;
+       autoTimer=setTimeout(async()=>{autoTimer=null;if(!closed&&!received){await check.onclick();scheduleAuto();}},10000);
+      };
      const sandbox=async(action)=>{
       const out=await post("sandbox-"+action,request);
       if(out.environment!=="sandbox"||out.order_id!==order.order_id||out.amount_cents!==charge.amount_cents||out.access_granted!==false||out.wallet_credited!==false)throw Error("Resposta divergente");
@@ -75,19 +82,19 @@
       generate.disabled=true;readQr.hidden=false;check.hidden=false;busy=true;
       try{await sandbox("charge");busy=false;await showQr();}
       catch(_){status.textContent="Cobrança não confirmada. Consulte o mesmo pedido; não gere outra cobrança.";}
-      finally{busy=false;}
+      finally{busy=false;scheduleAuto();}
      };
      let completed=false;
      const validAmounts=out=>out.gross_cents===charge.amount_cents&&Number.isSafeInteger(out.net_cents)&&out.net_cents>=0&&out.net_cents<=out.gross_cents&&out.provider_fee_cents===out.gross_cents-out.net_cents;
      check.onclick=async()=>{
-      if(busy||completed)return;
+      if(busy||completed||closed)return;
       busy=true;check.disabled=true;readQr.disabled=true;
       try{
        if(!received){
         const out=await sandbox("status");
         if(out.status==="pending_sandbox"){status.textContent="Aguardando pagamento de teste.";return;}
         if(out.status!=="received_sandbox"||!validAmounts(out))throw Error();
-        received=true;hideQr();check.textContent="Concluir cadastro de teste";
+        received=true;stopAuto();hideQr();check.textContent="Concluir cadastro de teste";
        }
        status.textContent="Confirmando cadastro e saldo simulado...";
        const out=await sandbox("complete");
