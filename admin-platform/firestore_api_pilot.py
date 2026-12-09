@@ -910,13 +910,22 @@ def create_app(client):
         response = app.send_static_file("panel-sale.html")
         response.headers["Cache-Control"] = "no-store"
         response.headers["Referrer-Policy"] = "no-referrer"
-        response.headers["Content-Security-Policy"] = "default-src 'self'; frame-ancestors 'none'; form-action 'none'; base-uri 'none'"
+        response.headers["Content-Security-Policy"] = "default-src 'self'; img-src 'self' data:; frame-ancestors 'none'; form-action 'none'; base-uri 'none'"
         return response
 
     @app.get("/api/panel-sale/offers/<offer_id>")
     def panel_sale_offer_public(offer_id):
         from firestore_panel_sale_offer import public_offer
-        response = jsonify(public_offer(client, offer_id))
+        offer = public_offer(client, offer_id)
+        from asaas_panel_sale_checkout import configuration
+        from asaas_payment_reconciliation import ReconciliationError
+        try:
+            configuration(client)
+        except (RuntimeError, ReconciliationError):
+            pass
+        else:
+            offer["sandbox_pix_available"] = 500 <= offer["price_cents"] <= 100000
+        response = jsonify(offer)
         response.headers["Cache-Control"] = "no-store"
         return response
 
@@ -952,7 +961,31 @@ def create_app(client):
         response.headers["Cache-Control"] = "no-store"
         return response, 201
 
-    @app.post("/api/panel-sale/charge-status")
+    @app.post("/api/panel-sale/sandbox-<action>")
+    def panel_sale_sandbox(action):
+        from asaas_panel_sale_checkout import (
+            configuration, create_panel_sandbox_charge, read_panel_sandbox_payment,
+        )
+        from asaas_payment_reconciliation import ReconciliationError
+        if action not in ("charge", "qr", "status"):
+            return jsonify(error="Not found"), 404
+        try:
+            configuration(client)
+        except (RuntimeError, ReconciliationError):
+            return jsonify(error="Sandbox checkout unavailable"), 404
+        d = body()
+        if set(d) != {"offer_id", "request_id"}:
+            raise ValueError("Invalid checkout fields")
+        try:
+            if action == "charge":
+                result = create_panel_sandbox_charge(client, **d)
+            else:
+                result = read_panel_sandbox_payment(client, **d, qr=action == "qr")
+        except ReconciliationError:
+            return jsonify(error="Sandbox checkout requires verification"), 409
+        return jsonify(result), 201 if action == "charge" else 200
+
+
     def panel_sale_charge_status():
         from firestore_panel_sale_charge import charge_status
         d = body()
