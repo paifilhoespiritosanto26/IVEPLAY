@@ -214,6 +214,18 @@ function showPanelCustomer(p){
  }
  if(p.parent_id===panelCustomerActorId&&p.mode==="monthly"&&p.status==="active"&&p.email_verified!==false){
   d.append(action("Renovar mensalidade",()=>{if(g===generation){d.close();renewPanelCustomer(p);}}));
+  const reminder=action("🔔 Enviar aviso de vencimento",async()=>{
+   if(g!==generation||reminder.disabled||!confirm("Enviar aviso de vencimento para este cliente?"))return;
+   reminder.disabled=true;
+   try{
+    const result=await api("/api/panels/"+encodeURIComponent(p.id)+"/expiry-notice","POST",{confirm:"EXPIRY_NOTICE"});
+    if(g!==generation||!d.open)return;
+    if(result.ok!==true)throw Error("Envio não confirmado.");
+    status.textContent=result.duplicate?"Este aviso já foi registrado hoje.":result.sent>0?"Aviso registrado e aceito pelo serviço de notificações.":"Aviso registrado na central; envio ao celular não confirmado.";
+   }catch(e){if(g===generation&&d.open)status.textContent=e.message;}
+   finally{reminder.disabled=false;}
+  });
+  d.append(reminder);
  }
  if(p.status==="active"||p.status==="blocked"){
   d.append(action(p.status==="blocked"?"Desbloquear":"Bloquear acesso",async()=>{
