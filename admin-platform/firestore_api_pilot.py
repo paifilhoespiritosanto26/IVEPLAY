@@ -965,9 +965,10 @@ def create_app(client):
     def panel_sale_sandbox(action):
         from asaas_panel_sale_checkout import (
             configuration, create_panel_sandbox_charge, read_panel_sandbox_payment,
+            complete_panel_sandbox_checkout,
         )
         from asaas_payment_reconciliation import ReconciliationError
-        if action not in ("charge", "qr", "status"):
+        if action not in ("charge", "qr", "status", "complete"):
             return jsonify(error="Not found"), 404
         try:
             configuration(client)
@@ -979,6 +980,8 @@ def create_app(client):
         try:
             if action == "charge":
                 result = create_panel_sandbox_charge(client, **d)
+            elif action == "complete":
+                result = complete_panel_sandbox_checkout(client, **d)
             else:
                 result = read_panel_sandbox_payment(client, **d, qr=action == "qr")
         except ReconciliationError:
