@@ -277,11 +277,19 @@ def issue_activation_portal_ticket(client, ident, key):
         return {"ticket": ticket, "expires_at": t + 300, "payment_available": False}
     return issue(client.transaction())
 
-def redeem_activation_portal_ticket(client, ticket, *, stage_order=False, plan_months=12):
+def redeem_activation_portal_ticket(client, ticket, *, stage_order=False, plan_months=12, checkout_session=False):
     """Consume the short-lived proof and recheck the current license and offer."""
     if not isinstance(ticket, str) or not re.fullmatch(r"[A-Za-z0-9_-]{43}", ticket):
         raise DeviceError("Invalid portal ticket")
     t = int(time.time())
+    if type(checkout_session) is not bool or (checkout_session and not stage_order):
+        raise DeviceError("Invalid checkout session scope")
+    if checkout_session:
+        from asaas_mac_checkout import configuration
+        configuration()
+        from firestore_wallet_simulation import _guard
+        _guard(client)
+    session = secrets.token_urlsafe(32) if checkout_session else None
     ticket_hash = digest(ticket)
     ticket_ref = ref(client, "activation_portal_tickets", ticket_hash)
     @firestore.transactional
@@ -333,10 +341,53 @@ def redeem_activation_portal_ticket(client, ticket, *, stage_order=False, plan_m
                            "payment_available":False, "access_granted":False})
                 tx.set(order_pointer, {"order_id":order_id, "expires_at":expiry})
             quote = {**quote, "order_id":order_id, "order_expires_at":expiry, "order_status":"staged"}
+            if session is not None:
+                # Replace prior browser proof for this order. Only a hash persists.
+                tx.set(ref(client,"private_mac_checkout_sessions",order_id),
+                       {"token_hash":digest(session),"installation_id":ident,
+                        "seller_id":row["owner_id"],"key_hash":row["key_hash"],
+                        "expires_at":min(expiry,t+900)})
+                quote.update(checkout_token=session,checkout_token_expires_at=min(expiry,t+900))
         tx.delete(ticket_ref)
         tx.delete(pointer)
         return quote
     return redeem(client.transaction())
+
+def authenticated_checkout_session(client, tx, order_id, token):
+    """Restricted emulator browser proof: never accepts or reveals a device key."""
+    from firestore_wallet_simulation import _guard
+    _guard(client)
+    if (not isinstance(order_id,str) or not re.fullmatch(r"[a-f0-9]{64}",order_id)
+            or not isinstance(token,str) or not re.fullmatch(r"[A-Za-z0-9_-]{43}",token)):
+        raise DeviceError("Invalid checkout proof")
+    now=int(time.time())
+    proof=ref(client,"private_mac_checkout_sessions",order_id).get(transaction=tx).to_dict() or {}
+    ident=proof.get("installation_id")
+    if (not isinstance(ident,str) or not re.fullmatch(r"[0-9a-f]{32}",ident)
+            or type(proof.get("expires_at")) is not int or proof["expires_at"]<=now
+            or not isinstance(proof.get("token_hash"),str)
+            or not hmac.compare_digest(proof["token_hash"],digest(token))):
+        raise DeviceError("Invalid checkout proof")
+    order=ref(client,"activation_checkout_orders",order_id).get(transaction=tx).to_dict() or {}
+    pointer=ref(client,"activation_order_pending",ident).get(transaction=tx).to_dict() or {}
+    doc=ref(client,"installations",ident)
+    row=doc.get(transaction=tx).to_dict() or {}
+    if (pointer.get("order_id")!=order_id or order.get("installation_id")!=ident
+            or order.get("status") not in ("staged","sandbox_charge_reserved","sandbox_charge_bound")
+            or type(order.get("expires_at")) is not int or order["expires_at"]<=now
+            or order.get("access_granted") is not False or order.get("payment_available") is not False
+            or not isinstance(row.get("key_hash"),str)
+            or not isinstance(proof.get("key_hash"),str)
+            or not hmac.compare_digest(row["key_hash"],proof["key_hash"])
+            or order.get("key_hash")!=row["key_hash"]
+            or row.get("owner_id")!=proof.get("seller_id") or order.get("seller_id")!=proof.get("seller_id")
+            or order.get("license_expires_at")!=row.get("expires_at")):
+        raise DeviceError("Invalid checkout proof")
+    quote=_activation_quote_in_transaction(client,tx,row,now,order.get("plan_months"))
+    if any(order.get(k)!=quote[k] for k in ("app","mac","currency","operation","amount_cents","duration_days","plan_months")):
+        raise DeviceError("Invalid checkout proof")
+    return ident,doc,row
+
 
 def scoped_pilot_trial_status(client, ident, key, allowed_mac):
     """One explicitly approved synthetic installation; never a public trial grant."""
