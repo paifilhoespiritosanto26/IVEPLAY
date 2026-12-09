@@ -354,8 +354,8 @@ def set_blocked(client,token,ident,blocked):
             raise DeviceError("Unknown device")
         if row.get("owner_id")!=actor_id:
             raise AuthError("Forbidden")
-        if row.get("retired"):
-            raise DeviceError("Retired installation cannot be modified")
+        if row.get("retired") or row.get("archived_at"):
+            raise DeviceError("Retired or archived installation cannot be modified")
         tx.update(doc,{"blocked":blocked})
         tx.create(ref(client,"audit_events",uuid.uuid4().hex),{"actor_id":actor_id,"action":"client.block" if blocked else "client.unblock","target_id":ident,"created_at":t})
         return {"ok":True}
@@ -379,7 +379,7 @@ def transfer_license(client,token,source_id,target_mac,code,*,seller_request_pre
         source=source_doc.get(transaction=tx).to_dict()
         if not source or source.get("owner_id")!=actor_id:
             raise AuthError("Forbidden")
-        if source.get("retired") or source.get("blocked") or (source.get("expires_at") or 0)<=t:
+        if source.get("retired") or source.get("archived_at") or source.get("blocked") or (source.get("expires_at") or 0)<=t:
             raise DeviceError("Source license unavailable")
         index=ref(client,"device_macs",digest(source["app"]+":"+target_mac.upper())).get(transaction=tx).to_dict()
         if not index or index["id"]==source_id:
@@ -394,7 +394,7 @@ def transfer_license(client,token,source_id,target_mac,code,*,seller_request_pre
                 raise DeviceError("Transfer request unavailable")
         elif (target and target.get("recovery_pending") is True) or (proof and proof.get("recovery_preview") is True):
             raise DeviceError("Target unavailable")
-        if not target or target.get("retired") or target["app"]!=source["app"] or target.get("owner_id") is not None or target.get("blocked") or target.get("trial_started_at") is not None or (target.get("expires_at") or 0)>t or not proof or proof["expires_at"]<=t or not hmac.compare_digest(proof["code_hash"],digest(code)):
+        if not target or target.get("retired") or target.get("archived_at") or target["app"]!=source["app"] or target.get("owner_id") is not None or target.get("blocked") or target.get("trial_started_at") is not None or (target.get("expires_at") or 0)>t or not proof or proof["expires_at"]<=t or not hmac.compare_digest(proof["code_hash"],digest(code)):
             raise DeviceError("Target unavailable")
         source_contact_doc=ref(client,"client_contacts",source_id)
         target_contact_doc=ref(client,"client_contacts",target_id)

@@ -519,6 +519,15 @@ class ApiTests(unittest.TestCase):
         path="/api/clients/"+source["id"]+"/transfer-license"
         data={"target_mac":target["mac"],"claim_code":code}
         self.assertEqual(self.call("POST",path,other,data).status_code,403)
+        source_ref=self.db.collection("installations").document(source["id"])
+        target_ref=self.db.collection("installations").document(target["id"])
+        from google.cloud import firestore
+        for archived in (source_ref,target_ref):
+            archived.update({"archived_at":1})
+            self.assertEqual(self.call("POST",path,mt,data).status_code,400)
+            self.assertEqual(self.call("GET","/api/credits",mt).json["balance"],balance)
+            self.assertEqual(source_ref.get().to_dict()["expires_at"],old["expires_at"])
+            archived.update({"archived_at":firestore.DELETE_FIELD})
         result=self.call("POST",path,mt,data)
         self.assertEqual(result.status_code,200)
         self.assertEqual(result.json["expires_at"],old["expires_at"])
@@ -681,6 +690,14 @@ class ApiTests(unittest.TestCase):
             self.assertNotEqual(self.call("POST",activate,unauthorized,payload).status_code,200)
         self.assertEqual(self.call("GET","/api/credits",st).json["balance"],1)
         self.assertEqual(self.call("GET","/api/credits",ot).json["balance"],1)
+        from google.cloud import firestore
+        doc=self.db.collection("installations").document(device["id"])
+        doc.update({"archived_at":1})
+        self.assertNotEqual(self.call("POST",activate,st,payload).status_code,200)
+        self.assertNotEqual(self.call("PATCH","/api/clients/"+device["id"],st,{"blocked":False}).status_code,200)
+        self.assertEqual(self.call("GET","/api/credits",st).json["balance"],1)
+        self.assertEqual(doc.get().to_dict()["expires_at"],trial.json["expires_at"])
+        doc.update({"archived_at":firestore.DELETE_FIELD})
         first=self.call("POST",activate,st,payload)
         self.assertEqual(first.status_code,200)
         self.assertEqual(first.json["expires_at"],trial.json["expires_at"]+365*86400)
