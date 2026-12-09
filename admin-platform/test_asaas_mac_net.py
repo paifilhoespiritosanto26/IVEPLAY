@@ -115,3 +115,118 @@ class MacReceiptTests(unittest.TestCase):
         with self.assertRaises(ReconciliationError):
             self.record()
         self.tx.create.assert_not_called()
+
+
+class MacChargeRevalidationTests(unittest.TestCase):
+    def setUp(self):
+        import time
+        self.order_id = "a" * 64
+        self.installation_id = "b" * 32
+        self.payment_id = "pay_test"
+        self.device = {"owner_id":"seller1","key_hash":"device_hash","expires_at":None}
+        self.quote = {"app":"pro","mac":"02:00:00:00:00:01","currency":"BRL",
+                      "operation":"activation","amount_cents":2000,"duration_days":365,"plan_months":12}
+        self.order = {**self.quote,"installation_id":self.installation_id,
+                      "seller_id":"seller1","key_hash":"device_hash","license_expires_at":None,
+                      "expires_at":int(time.time())+600,"access_granted":False,
+                      "payment_available":False,"status":"staged"}
+        self.pointer = {"order_id":self.order_id}
+        self.client, self.tx = MagicMock(), MagicMock()
+        self.client.transaction.return_value = self.tx
+        self.docs = {}
+        self.client.collection.side_effect = self.collection
+        self.order_ref = self.doc("activation_checkout_orders",self.order_id,self.order)
+        self.binding_ref = self.doc("private_asaas_mac_orders",self.order_id,None)
+        self.pointer_ref = self.doc("activation_order_pending",self.installation_id,self.pointer)
+        self.index_ref = self.doc("private_asaas_mac_payment_ids",self.payment_id,None)
+        self.tx.create.side_effect = self.create
+        self.tx.update.side_effect = self.update
+        self.binding_ref.update.side_effect = lambda changes: self.update(self.binding_ref, changes)
+        self.payment = {"id":self.payment_id,"status":"PENDING","deleted":False,"billingType":"PIX",
+                        "customer":"cus_test","externalReference":"iveplay-mac-"+self.order_id,
+                        "value":Decimal("20.00")}
+        self.after_post = lambda: None
+        opener = MagicMock()
+        response = opener.open.return_value.__enter__.return_value
+        response.status = 201
+        response.read.return_value = b'{"id":"pay_test"}'
+        self.opener = opener
+        for target, kwargs in [
+            ("asaas_mac_checkout.configuration",{"return_value":("unused","cus_test")}),
+            ("asaas_mac_checkout.authenticated_device",{"side_effect":lambda *a: (None,self.device)}),
+            ("asaas_mac_checkout._activation_quote_in_transaction",{"side_effect":lambda *a: self.quote}),
+            ("asaas_mac_checkout.firestore.transactional",{"side_effect":lambda fn: fn}),
+            ("asaas_mac_checkout.urllib.request.build_opener",{"return_value":opener}),
+            ("asaas_mac_checkout.retrieve_payment",{"side_effect":self.retrieve}),
+        ]:
+            patcher = patch(target, **kwargs)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+
+    def collection(self,name):
+        col=MagicMock()
+        col.document.side_effect=lambda key:self.docs[(name,key)]
+        return col
+
+    def doc(self,name,key,value):
+        doc=MagicMock()
+        doc.get.return_value.to_dict.return_value=value
+        self.docs[(name,key)]=doc
+        return doc
+
+    def create(self,doc,value):
+        doc.get.return_value.to_dict.return_value=dict(value)
+
+    def update(self,doc,changes):
+        current=doc.get.return_value.to_dict.return_value or {}
+        doc.get.return_value.to_dict.return_value={**current,**changes}
+
+    def retrieve(self,payment_id):
+        self.after_post()
+        return self.payment
+
+    def charge(self):
+        from asaas_mac_checkout import create_mac_sandbox_charge
+        return create_mac_sandbox_charge(self.client,order_id=self.order_id,
+                                         installation_id=self.installation_id,device_key="test")
+
+    def assert_unbound(self):
+        self.assertIsNone(self.index_ref.get().to_dict())
+        self.assertEqual(self.binding_ref.get().to_dict()["status"],"created_unbound")
+        self.assertEqual(self.binding_ref.get().to_dict()["payment_id"],self.payment_id)
+        self.assertFalse(self.order_ref.get().to_dict()["access_granted"])
+        self.opener.open.assert_called_once()
+
+    def test_unchanged_order_binds_once(self):
+        result=self.charge()
+        self.assertFalse(result["access_granted"])
+        self.assertEqual(self.index_ref.get().to_dict(),{"order_id":self.order_id})
+        self.assertEqual(self.binding_ref.get().to_dict()["status"],"bound")
+        self.assertEqual(self.order_ref.get().to_dict()["status"],"sandbox_charge_bound")
+
+    def test_changed_license_expiry_never_binds(self):
+        self.after_post=lambda:self.device.update({"expires_at":12345})
+        with self.assertRaises(ReconciliationError):
+            self.charge()
+        self.assert_unbound()
+
+    def test_changed_seller_never_binds(self):
+        self.after_post=lambda:self.device.update({"owner_id":"seller2"})
+        with self.assertRaises(ReconciliationError):
+            self.charge()
+        self.assert_unbound()
+
+    def test_changed_order_pointer_never_binds(self):
+        self.after_post=lambda:self.pointer.update({"order_id":"c"*64})
+        with self.assertRaises(ReconciliationError):
+            self.charge()
+        self.assert_unbound()
+
+    def test_expired_order_never_binds_or_resends(self):
+        self.after_post=lambda:self.update(self.order_ref,{"expires_at":1})
+        with self.assertRaises(ReconciliationError):
+            self.charge()
+        self.assert_unbound()
+        with self.assertRaises(ReconciliationError):
+            self.charge()
+        self.opener.open.assert_called_once()
