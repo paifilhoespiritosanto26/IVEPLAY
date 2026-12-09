@@ -185,3 +185,25 @@ def credit_fulfilled_mac_sandbox_order(client, order_id):
         tx.create(event,{**evidence,"created_at":int(time.time())})
         return {"credited":bool(net),"replayed":False,"net_cents":net}
     return apply(client.transaction())
+
+
+def complete_mac_sandbox_checkout(client, order_id):
+    """Resume the simulated paid-order workflow without repeating either mutation.
+    Only callable against a disposable emulator; no provider calls or public route.
+    """
+    _guard(client)
+    if not isinstance(order_id,str) or not re.fullmatch(r"[a-f0-9]{64}",order_id):
+        raise ValueError("Invalid order")
+    from firestore_activation import fulfill_mac_sandbox_order
+    order_ref=client.collection("activation_checkout_orders").document(order_id)
+    order=order_ref.get().to_dict() or {}
+    if order.get("status")=="sandbox_charge_bound":
+        fulfill_mac_sandbox_order(client,order_id)
+    elif order.get("status")!="fulfilled_simulation":
+        raise ValueError("Order not eligible for simulated fulfillment")
+    # This transaction independently verifies the activation event and payment
+    # evidence. If a prior attempt stopped after activation, resume here.
+    deposit=credit_fulfilled_mac_sandbox_order(client,order_id)
+    return {"status":"completed_simulation","order_id":order_id,
+            "net_cents":deposit["net_cents"],"deposit_replayed":deposit["replayed"],
+            "access_granted":False,"real_funds_moved":False}
