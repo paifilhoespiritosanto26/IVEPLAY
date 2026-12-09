@@ -353,7 +353,7 @@ def redeem_activation_portal_ticket(client, ticket, *, stage_order=False, plan_m
         return quote
     return redeem(client.transaction())
 
-def authenticated_checkout_session(client, tx, order_id, token):
+def authenticated_checkout_session(client, tx, order_id, token, *, allow_fulfilled=False):
     """Restricted emulator browser proof: never accepts or reveals a device key."""
     from firestore_wallet_simulation import _guard
     _guard(client)
@@ -372,8 +372,9 @@ def authenticated_checkout_session(client, tx, order_id, token):
     pointer=ref(client,"activation_order_pending",ident).get(transaction=tx).to_dict() or {}
     doc=ref(client,"installations",ident)
     row=doc.get(transaction=tx).to_dict() or {}
+    fulfilled=allow_fulfilled is True and order.get("status")=="fulfilled_simulation"
     if (pointer.get("order_id")!=order_id or order.get("installation_id")!=ident
-            or order.get("status") not in ("staged","sandbox_charge_reserved","sandbox_charge_bound")
+            or (not fulfilled and order.get("status") not in ("staged","sandbox_charge_reserved","sandbox_charge_bound"))
             or type(order.get("expires_at")) is not int or order["expires_at"]<=now
             or order.get("access_granted") is not False or order.get("payment_available") is not False
             or not isinstance(row.get("key_hash"),str)
@@ -381,10 +382,10 @@ def authenticated_checkout_session(client, tx, order_id, token):
             or not hmac.compare_digest(row["key_hash"],proof["key_hash"])
             or order.get("key_hash")!=row["key_hash"]
             or row.get("owner_id")!=proof.get("seller_id") or order.get("seller_id")!=proof.get("seller_id")
-            or order.get("license_expires_at")!=row.get("expires_at")):
+            or (order.get("simulated_expires_at") if fulfilled else order.get("license_expires_at"))!=row.get("expires_at")):
         raise DeviceError("Invalid checkout proof")
     quote=_activation_quote_in_transaction(client,tx,row,now,order.get("plan_months"))
-    if any(order.get(k)!=quote[k] for k in ("app","mac","currency","operation","amount_cents","duration_days","plan_months")):
+    if any(order.get(k)!=quote[k] for k in ("app","mac","currency","amount_cents","duration_days","plan_months")) or (not fulfilled and order.get("operation")!=quote["operation"]):
         raise DeviceError("Invalid checkout proof")
     return ident,doc,row
 
