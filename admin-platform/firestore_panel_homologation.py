@@ -461,15 +461,8 @@ def create_panel_homologation_app(client):
         def authorize(tx):
             require_drive_founder(client, tx, header[7:], int(time.time()))
         authorize(client.transaction())
-        method = os.environ.get("IVEPLAY_ASAAS_TEST_BILLING_TYPE", "BOLETO")
-        enabled = (os.environ.get("ASAAS_ENVIRONMENT") == "sandbox"
-                   and os.environ.get("IVEPLAY_ASAAS_TEST_CHARGE") == "yes"
-                   and os.environ.get("IVEPLAY_ASAAS_RECONCILIATION") == "yes"
-                   and os.environ.get("ASAAS_API_KEY", "").strip().startswith("$aact_hmlg_")
-                   and method in ("BOLETO", "PIX")
-                   and (method != "PIX" or os.environ.get("IVEPLAY_ASAAS_TEST_PIX_ENABLED") == "yes"))
-        return jsonify(environment="sandbox", billing_type=method if method in ("PIX", "BOLETO") else None,
-                       enabled=enabled, amount_cents=500)
+        from asaas_sandbox_checkout_config import sandbox_checkout_config
+        return jsonify(**sandbox_checkout_config())
 
     @app.post("/api/founder/asaas/test-charge")
     def asaas_test_charge():
@@ -488,7 +481,8 @@ def create_panel_homologation_app(client):
         data = request.get_json(silent=True)
         if not isinstance(data, dict) or set(data) != {"confirm", "request_id"} or data["confirm"] != ("CREATE_SANDBOX_PIX" if os.environ.get("IVEPLAY_ASAAS_TEST_BILLING_TYPE") == "PIX" else "CREATE_SANDBOX_BOLETO") or not isinstance(data["request_id"], str) or not re.fullmatch(r"[a-f0-9]{32}", data["request_id"]):
             return jsonify(error="Explicit sandbox confirmation required"), 400
-        if os.environ.get("ASAAS_ENVIRONMENT") != "sandbox" or os.environ.get("IVEPLAY_ASAAS_TEST_CHARGE") != "yes":
+        from asaas_sandbox_checkout_config import sandbox_checkout_config
+        if not sandbox_checkout_config()["enabled"]:
             return jsonify(error="Sandbox charge creation disabled"), 503
         @firestore.transactional
         def reserve(tx):

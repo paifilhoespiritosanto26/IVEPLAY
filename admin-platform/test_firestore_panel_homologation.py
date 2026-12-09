@@ -29,6 +29,9 @@ class PanelHomologationTests(unittest.TestCase):
             self.assertEqual(http.get("/api/clients").status_code,403)
             self.assertEqual(http.post("/api/clients/"+"a"*32+"/reactivation-preview", json={"months":6}).status_code,403)
             self.assertEqual(http.get("/api/finance").status_code,403)
+            self.assertEqual(http.get("/api/founder/asaas/test-charge-config").status_code,403)
+            self.assertEqual(http.post("/api/founder/asaas/test-pix-qr",json={"payment_id":"pay_test"}).status_code,403)
+            self.assertEqual(http.post("/api/founder/asaas/test-charge",json={"confirm":"CREATE_SANDBOX_PIX","request_id":"a"*32}).status_code,403)
             for method,path in (
                 ("POST","/api/device/register"),
                 ("POST","/api/wallet/withdrawals"),

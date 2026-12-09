@@ -31,6 +31,9 @@ def create_test_charge(client, *, seller_id, request_id):
         raise ValueError("Invalid sandbox billing type")
     if billing_type == "PIX" and os.environ.get("IVEPLAY_ASAAS_TEST_PIX_ENABLED") != "yes":
         raise ReconciliationError("Sandbox PIX charge creation disabled")
+    from asaas_sandbox_checkout_config import sandbox_checkout_config
+    if not sandbox_checkout_config()["enabled"]:
+        raise ReconciliationError("Sandbox checkout disabled")
     reference = "iveplay-sandbox-" + request_id
     doc = client.collection("private_asaas_test_charge_requests").document(request_id)
     @firestore.transactional
