@@ -75,6 +75,75 @@ class SurfaceTests(unittest.TestCase):
                     doc.delete()
             db.close()
 
+    def test_activation_portal_handoff_is_single_use_and_owner_bound(self):
+        import firestore_devices as devices
+        from firestore_auth import bootstrap
+        from firestore_api_pilot import create_app
+        db = firestore.Client(project="demo-portal-ticket-"+uuid.uuid4().hex[:10])
+        try:
+            seller = bootstrap(db,"chef","test-password-123456")
+            admin = create_app(db).test_client()
+            session = admin.post("/api/login",json={"username":"chef","password":"test-password-123456"}).json["token"]
+            self.assertEqual(admin.put("/api/storefront",headers={"Authorization":"Bearer "+session},json={"display_name":"Teste","annual_price_cents":2990,"enabled":True}).status_code,200)
+            key=secrets.token_hex(32)
+            device=devices.register(db,"pro",key)
+            code=devices.claim_code(db,device["id"],key)["claim_code"]
+            devices.claim(db,session,"pro",device["mac"],code)
+            doc=db.collection("installations").document(device["id"])
+            original=doc.get().to_dict()
+            http=create_device_app(db).test_client()
+            issue="/api/device/"+device["id"]+"/activation-ticket"
+            redeem="/api/activation-checkout/quote"
+            headers={"Authorization":"Bearer "+key}
+            with patch("firestore_device_surface.PilotBudget") as budget:
+                # Use a fresh app with a deterministic local budget for this functional test.
+                budget.return_value.reserve.return_value=True
+                http=create_device_app(db).test_client()
+            def new_ticket():
+                response=http.post(issue,headers=headers,json={})
+                self.assertEqual(response.status_code,201)
+                path=response.json["portal_path"]
+                self.assertTrue(path.startswith("/activation-checkout#"))
+                self.assertNotIn(key,path)
+                self.assertFalse(response.json["payment_available"])
+                return path.split("#")[1]
+            def use(ticket):
+                return http.post(redeem,json={"ticket":ticket})
+            self.assertEqual(http.post(issue,json={}).status_code,400)
+            self.assertEqual(http.post(issue,headers=headers,json={"amount_cents":1}).status_code,400)
+            page=http.get("/activation-checkout")
+            self.assertEqual(page.status_code,200)
+            self.assertIn(b"IVEPLAY",page.data)
+            self.assertEqual(page.headers["Cache-Control"],"no-store")
+            self.assertEqual(http.get("/activation-checkout.js").status_code,200)
+            first=new_ticket()
+            second=new_ticket()
+            self.assertEqual(use(first).status_code,400)
+            result=use(second)
+            self.assertEqual(result.status_code,200)
+            self.assertEqual(result.json["mac"],device["mac"])
+            self.assertEqual(result.json["amount_cents"],2990)
+            self.assertFalse(result.json["payment_available"])
+            self.assertEqual(use(second).status_code,400)
+            expired=new_ticket()
+            db.collection("activation_portal_tickets").document(devices.digest(expired)).update({"expires_at":1})
+            self.assertEqual(use(expired).status_code,400)
+            changed=new_ticket()
+            doc.update({"owner_id":"other-seller"})
+            self.assertEqual(use(changed).status_code,400)
+            doc.update({"owner_id":seller})
+            blocked=new_ticket()
+            doc.update({"blocked":True})
+            self.assertEqual(use(blocked).status_code,400)
+            doc.update({"blocked":original["blocked"]})
+            self.assertEqual(doc.get().to_dict(),original)
+            self.assertFalse(list(db.collection("activation_sales").stream()))
+        finally:
+            for col in db.collections():
+                for doc in col.list_documents():
+                    doc.delete()
+            db.close()
+
     def test_mutation_limit(self):
         from firestore_device_limit import reserve, LIMITS
         db = firestore.Client(project="demo-limit-"+uuid.uuid4().hex[:10])
