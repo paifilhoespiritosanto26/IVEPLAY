@@ -24,7 +24,7 @@ def prepare_charge(client, offer_id, request_id):
         if not order or order.get("offer_id")!=offer_id or order.get("expires_at",0)<=now or order.get("payment_enabled") is not False:
             raise AuthError("Order unavailable")
         registration=ref(client,"sim_panel_sale_registrations",order_id).get(transaction=tx).to_dict()
-        if not registration or registration.get("status")!="pending_payment_simulation" or registration.get("expires_at",0)<=now:
+        if not registration or registration.get("order_id")!=order_id or registration.get("status")!="pending_payment_simulation" or registration.get("expires_at",0)<=now:
             raise AuthError("Registration unavailable")
         offer=ref(client,"sim_panel_sale_offers",offer_id).get(transaction=tx).to_dict()
         if not offer or offer.get("active") is not True or offer.get("seller_id")!=order["seller_id"]:

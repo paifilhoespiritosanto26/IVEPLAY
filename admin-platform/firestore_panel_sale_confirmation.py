@@ -35,7 +35,7 @@ def confirm_fixture_payment(client, charge_id, amount_cents, currency, event_id)
         if charge.get("status")!="unpaid_simulation" or order.get("status")!="charge_prepared_simulation" or min(charge["expires_at"],order["expires_at"])<=now:
             raise AuthError("Charge unavailable")
         registration=ref(client,"sim_panel_sale_registrations",order_id).get(transaction=tx).to_dict()
-        if not registration or registration.get("status")!="pending_payment_simulation" or registration.get("expires_at",0)<=now:
+        if not registration or registration.get("order_id")!=order_id or registration.get("status")!="pending_payment_simulation" or registration.get("expires_at",0)<=now:
             raise AuthError("Registration unavailable")
         tx.create(event_ref,{"charge_id":charge_id,"order_id":order_id,"amount_cents":amount_cents,"currency":currency,"source":"synthetic_fixture","created_at":now})
         tx.update(charge_ref,{"status":"paid_simulation","paid_at":now})

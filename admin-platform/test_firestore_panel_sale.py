@@ -63,6 +63,10 @@ class PanelSaleTests(unittest.TestCase):
         self.assertEqual(staged["status"],"pending_payment_simulation")
         self.assertEqual(api.post(charge_url,json={**request,"amount_cents":1}).status_code,400)
         self.assertEqual(api.post(charge_url,json={**request,"status":"paid"}).status_code,400)
+        registration_ref=db.collection("sim_panel_sale_registrations").document(order_id)
+        registration_ref.update({"order_id":"f"*64})
+        self.assertEqual(api.post(charge_url,json=request).status_code,403)
+        registration_ref.update({"order_id":order_id})
         charge=api.post(charge_url,json=request)
         self.assertEqual(charge.status_code,201)
         self.assertEqual(charge.json["amount_cents"],15000)
@@ -86,12 +90,32 @@ class PanelSaleTests(unittest.TestCase):
             credit_fixture_sale(db,order_id,event)
         with self.assertRaises(AuthError):
             confirm_fixture_payment(db,charge_id,14999,"BRL",event)
+        registration_ref.update({"order_id":"f"*64})
+        with self.assertRaises(AuthError):
+            confirm_fixture_payment(db,charge_id,15000,"BRL",event)
+        registration_ref.update({"order_id":order_id})
         confirmed=confirm_fixture_payment(db,charge_id,15000,"BRL",event)
         self.assertEqual(confirmed,confirm_fixture_payment(db,charge_id,15000,"BRL",event))
         with self.assertRaises(AuthError):
             confirm_fixture_payment(db,charge_id,15000,"BRL","fixture_duplicate")
         with self.assertRaises(AuthError):
             credit_fixture_sale(db,order_id,event)
+        registration_ref.update({"order_id":"f"*64})
+        with self.assertRaises(AuthError):
+            fulfill_fixture_order(db,order_id,event)
+        registration_ref.update({"order_id":order_id})
+        charge_ref=db.collection("sim_panel_sale_charges").document(charge_id)
+        paid_at=charge_ref.get().to_dict()["paid_at"]
+        charge_ref.update({"paid_at":paid_at-1})
+        with self.assertRaises(AuthError):
+            fulfill_fixture_order(db,order_id,event)
+        charge_ref.update({"paid_at":paid_at})
+        expiry=registration_ref.get().to_dict()["expires_at"]
+        registration_ref.update({"expires_at":paid_at})
+        with self.assertRaises(AuthError):
+            fulfill_fixture_order(db,order_id,event)
+        registration_ref.update({"expires_at":expiry})
+        self.assertFalse(db.collection("usernames").document(username_key("buyer")).get().exists)
         receipt=fulfill_fixture_order(db,order_id,event)
         self.assertEqual(receipt,fulfill_fixture_order(db,order_id,event))
         account=db.collection("accounts").document(receipt["account_id"]).get().to_dict()

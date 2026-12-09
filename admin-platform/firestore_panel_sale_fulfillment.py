@@ -32,8 +32,14 @@ def fulfill_fixture_order(client, order_id, event_id):
             return receipt
         registration_ref=ref(client,"sim_panel_sale_registrations",order_id)
         registration=registration_ref.get(transaction=tx).to_dict()
-        if not registration or registration.get("status")!="pending_payment_simulation":
+        if not registration or registration.get("order_id")!=order_id or registration.get("status")!="pending_payment_simulation":
             raise AuthError("Registration unavailable")
+        paid_at=order.get("paid_at")
+        if (type(paid_at) is not int or paid_at<=0 or paid_at>now
+                or charge.get("paid_at")!=paid_at or event.get("created_at")!=paid_at
+                or any(type(row.get("expires_at")) is not int or row["expires_at"]<=paid_at
+                       for row in (order,charge,registration))):
+            raise AuthError("Invalid payment timing")
         seller=order["seller_id"]
         chain=account_chain(client,tx,seller,now)
         if not can_create_panel(chain[seller]["role"],order["role"]):
