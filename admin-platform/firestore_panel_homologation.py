@@ -22,6 +22,7 @@ PANEL_RULES = {
     "/api/panels/<ident>": {"PATCH", "DELETE"},
     "/api/panels/<ident>/reset-password": {"POST"},
     "/api/panels/<ident>/contact": {"PUT"},
+    "/api/panels/<ident>/expiry-notice": {"POST"},
     "/api/clients": {"GET"},
     "/api/clients/<ident>": {"DELETE"},
     "/api/clients/<client_id>/contact": {"GET", "PUT"},
@@ -118,6 +119,53 @@ def create_panel_homologation_app(client):
     if os.environ.get("IVEPLAY_NOTIFICATION_DEVICE_REGISTRY") == "yes":
         from notification_devices import register_device_routes
         register_device_routes(app, client)
+
+    @app.post("/api/panels/<ident>/expiry-notice")
+    def manual_expiry_notice(ident):
+        import hashlib
+        import re
+        import time
+        from datetime import datetime
+        from zoneinfo import ZoneInfo
+        from google.cloud import firestore
+        import firestore_auth as auth
+        from firestore_permissions import can_create_panel
+        from notification_fcm import send_notice
+        header = request.headers.get("Authorization", "")
+        if not header.startswith("Bearer ") or len(header) > 300:
+            raise auth.AuthError("Invalid session")
+        if not re.fullmatch(r"[0-9a-f]{32}", ident):
+            raise ValueError("Invalid panel")
+        if request.content_length is None or request.content_length > 1024 or request.get_json(silent=True) != {"confirm": "EXPIRY_NOTICE"}:
+            return jsonify(error="Explicit confirmation required"), 400
+        now = int(time.time())
+        zone = ZoneInfo("America/Sao_Paulo")
+        day = datetime.fromtimestamp(now, zone).date().isoformat()
+        @firestore.transactional
+        def reserve(tx):
+            actor_id, actor = auth.session_actor(client, tx, header[7:], now)
+            target = auth.account_chain(client, tx, ident, now)[ident]
+            if target.get("parent_id") != actor_id or not can_create_panel(actor["role"], target.get("role")):
+                raise auth.AuthError("Forbidden")
+            expiry = target.get("expires_at")
+            if target.get("mode") != "monthly" or type(expiry) is not int or expiry <= now:
+                raise ValueError("No active monthly subscription")
+            key = hashlib.sha256(f"manual-expiry:{ident}:{expiry}:{day}".encode()).hexdigest()
+            notice = client.collection("notification_inboxes").document(ident).collection("items").document(key)
+            if notice.get(transaction=tx).exists:
+                return False
+            date = datetime.fromtimestamp(expiry, zone).strftime("%d/%m/%Y")
+            tx.create(notice, {"title":"Aviso de vencimento","body":f"Sua assinatura vence em {date}.","category":"renewals","created_at":now,"read":False,"push_pending":False})
+            tx.create(auth.ref(client,"audit_events",key), {"actor_id":actor_id,"action":"panel.expiry_notice.manual","target_id":ident,"created_at":now})
+            return True
+        if not reserve(client.transaction()):
+            return jsonify(ok=True, duplicate=True, sent=0)
+        try:
+            delivery = send_notice(client, ident, "renewals", notice_kind="expiry_manual")
+            return jsonify(ok=True, duplicate=False, sent=delivery.get("sent",0))
+        except Exception as exc:
+            app.logger.warning("manual_expiry_push_failed type=%s",type(exc).__name__)
+            return jsonify(ok=True, duplicate=False, sent=0)
 
     @app.post("/api/founder/notifications/test")
     def notification_remote_test():
