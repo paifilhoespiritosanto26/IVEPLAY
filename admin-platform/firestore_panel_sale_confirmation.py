@@ -42,3 +42,27 @@ def confirm_fixture_payment(client, charge_id, amount_cents, currency, event_id)
         tx.update(order_ref,{"status":"paid_simulation","paid_at":now})
         return result
     return apply(client.transaction())
+
+
+def valid_panel_payment_evidence(client, tx, order, event):
+    """Check stored evidence in the emulator, never trust a browser or webhook claim."""
+    _guard(client)
+    if event.get("source")=="synthetic_fixture":
+        return True
+    pid=event.get("payment_id")
+    oid=event.get("order_id")
+    if (event.get("source")!="verified_asaas_sandbox" or event.get("environment")!="sandbox"
+            or not isinstance(pid,str) or not re.fullmatch(r"pay_[A-Za-z0-9_-]{1,100}",pid)
+            or not isinstance(oid,str) or not re.fullmatch(r"[a-f0-9]{64}",oid)):
+        return False
+    receipt=ref(client,"private_asaas_panel_receipts",pid).get(transaction=tx).to_dict() or {}
+    binding=ref(client,"private_asaas_panel_orders",oid).get(transaction=tx).to_dict() or {}
+    index=ref(client,"private_asaas_panel_payment_ids",pid).get(transaction=tx).to_dict() or {}
+    gross,net,fee=(event.get(k) for k in ("gross_cents","net_cents","provider_fee_cents"))
+    return (receipt==event and binding.get("status")=="fulfilled"
+            and binding.get("environment")=="sandbox" and binding.get("billing_type")=="PIX"
+            and binding.get("payment_id")==pid and binding.get("order_id")==oid
+            and index.get("order_id")==oid and binding.get("charge_id")==order.get("charge_id")
+            and binding.get("seller_id")==order.get("seller_id")==event.get("seller_id")
+            and binding.get("amount_cents")==order.get("price_cents")==event.get("amount_cents")==gross
+            and all(type(v) is int and v>=0 for v in (gross,net,fee)) and net+fee==gross)
