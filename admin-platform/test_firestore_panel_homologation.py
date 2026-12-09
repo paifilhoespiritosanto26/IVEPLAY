@@ -27,6 +27,7 @@ class PanelHomologationTests(unittest.TestCase):
             self.assertEqual(http.get("/admin").status_code,200)
             self.assertEqual(http.get("/api/me").status_code,403)
             self.assertEqual(http.get("/api/clients").status_code,403)
+            self.assertEqual(http.post("/api/clients/"+"a"*32+"/reactivation-preview", json={"months":6}).status_code,403)
             self.assertEqual(http.get("/api/finance").status_code,403)
             for method,path in (
                 ("POST","/api/device/register"),
