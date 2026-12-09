@@ -44,13 +44,13 @@ def create_mac_sandbox_charge(client,*,order_id,installation_id,device_key):
     def reserve(tx):
         now=int(time.time())
         _,device=authenticated_device(client,tx,installation_id,device_key)
-        quote=_activation_quote_in_transaction(client,tx,device,now)
         order=order_ref.get(transaction=tx).to_dict() or {}
+        quote=_activation_quote_in_transaction(client,tx,device,now,order.get("plan_months"))
         pointer=client.collection("activation_order_pending").document(installation_id).get(transaction=tx).to_dict() or {}
         existing=binding_ref.get(transaction=tx).to_dict()
         expected={"installation_id":installation_id,"seller_id":device["owner_id"],
                   "key_hash":device["key_hash"],"license_expires_at":device.get("expires_at")}
-        expected.update({k:quote[k] for k in ("app","mac","amount_cents","currency","duration_days","operation")})
+        expected.update({k:quote[k] for k in ("app","mac","amount_cents","currency","duration_days","plan_months","operation")})
         if (pointer.get("order_id")!=order_id or any(order.get(k)!=v for k,v in expected.items())
                 or type(order.get("expires_at")) is not int or order["expires_at"]<=now
                 or order.get("access_granted") is not False or not 500<=quote["amount_cents"]<=10000):
@@ -60,7 +60,8 @@ def create_mac_sandbox_charge(client,*,order_id,installation_id,device_key):
         if order.get("status")!="staged" or order.get("payment_available") is not False:
             raise ReconciliationError("MAC Sandbox order unavailable")
         binding={"order_id":order_id,"installation_id":installation_id,"seller_id":device["owner_id"],
-                 "amount_cents":quote["amount_cents"],"customer_id":customer,
+                 "amount_cents":quote["amount_cents"],"duration_days":quote["duration_days"],
+                 "plan_months":quote["plan_months"],"customer_id":customer,
                  "external_reference":reference,"billing_type":"PIX","environment":"sandbox",
                  "status":"reserved","created_at":now}
         tx.create(binding_ref,binding)
