@@ -35,10 +35,12 @@ def retrieve_payment(payment_id):
         raise ReconciliationError("Payment identity mismatch")
     return data
 
-def verify_received(payment_id, *, expected_reference, expected_customer, expected_cents):
+def verify_received(payment_id, *, expected_reference, expected_customer, expected_cents, expected_billing_type=None):
     """Expected values must originate from an immutable server-side order, never a webhook."""
     if not isinstance(expected_reference, str) or not expected_reference or not isinstance(expected_customer, str) or not expected_customer.startswith("cus_") or type(expected_cents) is not int or expected_cents <= 0:
         raise ValueError("Invalid expected order")
+    if expected_billing_type is not None and expected_billing_type not in ("PIX", "BOLETO", "CREDIT_CARD"):
+        raise ValueError("Invalid expected billing type")
     data = retrieve_payment(payment_id)
     try:
         value = data.get("value")
@@ -53,4 +55,5 @@ def verify_received(payment_id, *, expected_reference, expected_customer, expect
             and data.get("deleted") is False
             and data.get("externalReference") == expected_reference
             and data.get("customer") == expected_customer
+            and (expected_billing_type is None or data.get("billingType") == expected_billing_type)
             and cents == expected_cents)
