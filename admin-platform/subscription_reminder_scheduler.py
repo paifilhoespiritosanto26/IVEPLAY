@@ -22,8 +22,8 @@ def run_loop(stop):
         now = datetime.now(ZONE)
         if scheduler_enabled() and now.hour >= 8 and completed_day != now.date():
             try:
-                main()
-                completed_day = now.date()
+                if main() is True:
+                    completed_day = now.date()
             except Exception as exc:
                 logging.getLogger(__name__).warning("internal_reminder_failed type=%s", type(exc).__name__)
         stop.wait(300)
