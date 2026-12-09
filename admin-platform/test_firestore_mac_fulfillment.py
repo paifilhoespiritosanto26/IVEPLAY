@@ -149,3 +149,42 @@ class MacFulfillmentTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             credit_fulfilled_mac_sandbox_order(self.client,self.order_id)
         self.assertFalse(self.doc("sim_wallets",self.seller).get().exists)
+
+    def test_complete_checkout_and_replay(self):
+        from firestore_wallet_simulation import complete_mac_sandbox_checkout
+        self.fixture(6)
+        first=complete_mac_sandbox_checkout(self.client,self.order_id)
+        self.assertEqual(first["status"],"completed_simulation")
+        self.assertEqual(first["net_cents"],900)
+        self.assertFalse(first["access_granted"])
+        self.assertFalse(first["real_funds_moved"])
+        self.assertFalse(first["deposit_replayed"])
+        again=complete_mac_sandbox_checkout(self.client,self.order_id)
+        self.assertTrue(again["deposit_replayed"])
+        self.assertEqual(self.balance(),1)
+        self.assertEqual(self.doc("sim_wallets",self.seller).get().to_dict()["available"],900)
+
+    def test_resume_after_wallet_failure_does_not_reactivate(self):
+        from firestore_wallet_simulation import complete_mac_sandbox_checkout
+        self.fixture()
+        wallet=self.doc("sim_wallets",self.seller)
+        wallet.set({"available":-1,"reserved":0})
+        with self.assertRaises(ValueError):
+            complete_mac_sandbox_checkout(self.client,self.order_id)
+        self.assertEqual(self.balance(),1)
+        expiry=self.doc("installations",self.device_id).get().to_dict()["expires_at"]
+        wallet.set({"available":0,"reserved":0})
+        result=complete_mac_sandbox_checkout(self.client,self.order_id)
+        self.assertEqual(result["net_cents"],1900)
+        self.assertEqual(self.balance(),1)
+        self.assertEqual(self.doc("installations",self.device_id).get().to_dict()["expires_at"],expiry)
+        self.assertEqual(wallet.get().to_dict()["available"],1900)
+
+    def test_complete_checkout_without_receipt_refuses_mutations(self):
+        from firestore_wallet_simulation import complete_mac_sandbox_checkout
+        self.fixture()
+        self.doc("private_asaas_mac_receipts",self.payment_id).delete()
+        with self.assertRaises(ActivationError):
+            complete_mac_sandbox_checkout(self.client,self.order_id)
+        self.assert_not_activated()
+        self.assertFalse(self.doc("sim_wallets",self.seller).get().exists)
