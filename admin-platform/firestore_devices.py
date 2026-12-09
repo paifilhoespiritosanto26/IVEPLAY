@@ -215,6 +215,43 @@ def status(client,ident,key):
         return state(row,int(time.time()))
     return apply(client.transaction())
 
+
+def activation_quote(client, ident, key):
+    """Read-only quote for a device authenticated by its installation key.
+
+    The seller and amount come exclusively from the stored ownership and offer.
+    No payment, license change, credit consumption or public MAC lookup.
+    """
+    from firestore_auth import account_chain
+    t = int(time.time())
+    @firestore.transactional
+    def read(tx):
+        _, row = authenticated_device(client, tx, ident, key)
+        seller = row.get("owner_id")
+        if (not isinstance(seller, str) or not re.fullmatch(r"[A-Za-z0-9_-]{1,128}", seller)
+                or row.get("blocked") or row.get("retired") or row.get("archived_at")
+                or row.get("recovery_pending") or row.get("app") not in APPS):
+            raise DeviceError("Activation quote unavailable")
+        try:
+            account_chain(client, tx, seller, t)
+        except AuthError as exc:
+            raise DeviceError("Activation quote unavailable") from exc
+        offer = ref(client, "seller_profiles", seller).get(transaction=tx).to_dict() or {}
+        amount = offer.get("annual_price_cents")
+        public_id = offer.get("public_id")
+        if (offer.get("enabled") is not True or type(amount) is not int
+                or not 1 <= amount <= 10000000 or not isinstance(public_id, str)
+                or not re.fullmatch(r"[A-Za-z0-9_-]{24}", public_id)):
+            raise DeviceError("Activation quote unavailable")
+        index = ref(client, "storefront_ids", public_id).get(transaction=tx).to_dict() or {}
+        if index.get("seller_id") != seller:
+            raise DeviceError("Activation quote unavailable")
+        return {"app": row["app"], "mac": row["mac"], "duration_days": 365,
+                "amount_cents": amount, "currency": "BRL",
+                "operation": "renewal" if row.get("license_kind") == "paid" else "activation",
+                "payment_available": False}
+    return read(client.transaction())
+
 def scoped_pilot_trial_status(client, ident, key, allowed_mac):
     """One explicitly approved synthetic installation; never a public trial grant."""
     if not isinstance(allowed_mac, str) or not re.fullmatch(r"02(?::[0-9A-F]{2}){5}", allowed_mac):
