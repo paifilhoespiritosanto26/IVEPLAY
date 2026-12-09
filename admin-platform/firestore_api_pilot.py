@@ -375,6 +375,27 @@ def create_app(client):
         actor=account_id()
         d=body()
         return jsonify(grant_monthly_plan(client,actor,identifier(ident),d.get("request_id"),d.get("monthly_price_cents",0)))
+    @app.post("/api/clients/<ident>/reactivation-preview")
+    def reactivation_preview(ident):
+        from firestore_reactivation_term import reactivation_term
+        identifier(ident)
+        session=token()
+        data=body()
+        if set(data)!={"months"} or type(data["months"]) is not int or not 1 <= data["months"] <= 12:
+            raise ValueError("Invalid reactivation period")
+        now=int(time.time())
+        @firestore.transactional
+        def read(tx):
+            actor_id,_=auth.session_actor(client,tx,session,now)
+            row=auth.ref(client,"installations",ident).get(transaction=tx).to_dict()
+            if not row or row.get("owner_id")!=actor_id:
+                raise auth.AuthError("Forbidden")
+            if row.get("blocked") or row.get("retired") or row.get("archived_at") or row.get("license_kind")!="paid":
+                raise ValueError("Paid license unavailable")
+            current=row.get("expires_at") or 0
+            proposed=max(current,reactivation_term(now,data["months"]))
+            return {"preview":True,"months":data["months"],"mac":row["mac"],"current_expires_at":current,"proposed_expires_at":proposed}
+        return jsonify(read(client.transaction()))
     @app.post("/api/clients/<ident>/activate")
     def activate(ident):
         actor=account_id()
