@@ -141,7 +141,7 @@ def create_mac_sandbox_charge(client,*,order_id,installation_id=None,device_key=
     return {"order_id":order_id,"payment_id":payment_id,"amount_cents":binding["amount_cents"],
             "environment":"sandbox","access_granted":False}
 
-def record_mac_sandbox_receipt(client, *, order_id):
+def record_mac_sandbox_receipt(client, *, order_id, checkout_token=None):
     """Independently reconcile a bound Sandbox payment, once. Evidence only:
     never move real funds, change a license, or credit a spendable wallet.
     """
@@ -172,6 +172,11 @@ def record_mac_sandbox_receipt(client, *, order_id):
               "environment":"sandbox","access_granted":False,"wallet_credited":False}
     @firestore.transactional
     def record(tx):
+        if checkout_token is not None:
+            from firestore_devices import authenticated_checkout_session
+            ident,_,device=authenticated_checkout_session(client,tx,order_id,checkout_token)
+            if ident!=binding["installation_id"] or device.get("owner_id")!=binding["seller_id"]:
+                raise ReconciliationError("MAC receipt ownership conflict")
         current=binding_ref.get(transaction=tx).to_dict() or {}
         order=order_ref.get(transaction=tx).to_dict() or {}
         owner=index.get(transaction=tx).to_dict() or {}
@@ -188,3 +193,32 @@ def record_mac_sandbox_receipt(client, *, order_id):
         tx.create(receipt_ref,{**evidence,"verified_at":int(time.time())})
         return {**evidence,"replayed":False}
     return record(client.transaction())
+
+
+def complete_browser_mac_sandbox_order(client, *, order_id, checkout_token):
+    """Complete a paid browser checkout in the disposable emulator only.
+    Reconcile with Asaas before granting simulated access; resume a prior
+    fulfillment without another provider charge or license extension.
+    """
+    from firestore_wallet_simulation import _guard, complete_mac_sandbox_checkout
+    from firestore_devices import authenticated_checkout_session
+    _guard(client)
+    configuration()
+    @firestore.transactional
+    def authorize(tx):
+        ident,_,_=authenticated_checkout_session(client,tx,order_id,checkout_token,allow_fulfilled=True)
+        order=client.collection("activation_checkout_orders").document(order_id).get(transaction=tx).to_dict() or {}
+        return ident,order
+    _,order=authorize(client.transaction())
+    if order.get("status")=="sandbox_charge_bound":
+        record_mac_sandbox_receipt(client,order_id=order_id,checkout_token=checkout_token)
+    elif order.get("status")!="fulfilled_simulation":
+        raise ReconciliationError("MAC Sandbox order has no confirmed payment")
+    _,order=authorize(client.transaction())
+    try:
+        result=complete_mac_sandbox_checkout(client,order_id)
+    except (ValueError,RuntimeError) as exc:
+        raise ReconciliationError("MAC Sandbox fulfillment requires verification") from exc
+    authorize(client.transaction())
+    return {**result,"environment":"sandbox","amount_cents":order["amount_cents"],
+            "wallet_credited":False,"simulated_wallet_completed":True}
