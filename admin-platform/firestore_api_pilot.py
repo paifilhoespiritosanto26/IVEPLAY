@@ -989,6 +989,7 @@ def create_app(client):
         return jsonify(result), 201 if action == "charge" else 200
 
 
+    @app.post("/api/panel-sale/charge-status")
     def panel_sale_charge_status():
         from firestore_panel_sale_charge import charge_status
         d = body()
@@ -997,6 +998,46 @@ def create_app(client):
         response = jsonify(charge_status(client, d["offer_id"], d["request_id"]))
         response.headers["Cache-Control"] = "no-store"
         return response
+
+    @app.post("/api/panel-sale/sandbox-email-demo")
+    def panel_sale_sandbox_email_demo():
+        # Explicit simulation only, never email ownership verification in a real database.
+        from asaas_panel_sale_checkout import configuration, _order_id
+        from asaas_payment_reconciliation import ReconciliationError
+        from firestore_panel_sale_email import issue_fixture_verification, verify_fixture_email
+        from firestore_panel_sale_confirmation import valid_panel_payment_evidence
+        try:
+            configuration(client)
+        except (RuntimeError, ReconciliationError):
+            return jsonify(error="Sandbox checkout unavailable"), 404
+        d = body()
+        if set(d) != {"offer_id", "request_id", "confirm"} or d["confirm"] != "SIMULATE_EMAIL":
+            raise ValueError("Explicit simulation required")
+        oid = _order_id(d["offer_id"], d["request_id"])
+        @firestore.transactional
+        def read(tx):
+            order = auth.ref(client,"sim_panel_sale_orders",oid).get(transaction=tx).to_dict() or {}
+            fulfillment = auth.ref(client,"sim_panel_sale_fulfillments",oid).get(transaction=tx).to_dict() or {}
+            event_id = fulfillment.get("event_id_hash")
+            if not isinstance(event_id,str) or not re.fullmatch(r"[a-f0-9]{64}",event_id):
+                raise auth.AuthError("Payment unavailable")
+            event = auth.ref(client,"sim_panel_sale_payment_events",event_id).get(transaction=tx).to_dict() or {}
+            if (order.get("offer_id")!=d["offer_id"] or order.get("status")!="paid_simulation"
+                    or order.get("payment_enabled") is not False or event.get("order_id")!=oid
+                    or event.get("source")!="verified_asaas_sandbox"
+                    or not valid_panel_payment_evidence(client,tx,order,event)):
+                raise auth.AuthError("Payment unavailable")
+            return order
+        order = read(client.transaction())
+        if order.get("fulfillment_status")!="active_simulation":
+            verification = issue_fixture_verification(client,oid)
+            verify_fixture_email(client,verification["account_id"],verification["verification_code"])
+        from firestore_panel_sale_charge import charge_status
+        state = charge_status(client,d["offer_id"],d["request_id"])
+        if state.get("status")!="active_simulation":
+            raise auth.AuthError("Panel unavailable")
+        return jsonify(**state,environment="sandbox",email_delivery="disabled",
+                       email_verification_simulated=True,role=order["role"])
 
     @app.post("/api/panel-sale/receipt")
     def panel_sale_receipt():
