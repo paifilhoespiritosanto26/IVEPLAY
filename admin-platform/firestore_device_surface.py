@@ -251,6 +251,13 @@ def _build_device_app(client, *, persistent, enrollment_hash, private=False, rec
     # supplied by the caller. Hosted availability requires a separate opt-in.
     mac_checkout_enabled = (not private and recovery_installation_id is None and enrollment_hash is None
             or private and registration_only and os.environ.get("IVEPLAY_PRIVATE_MAC_QUOTE_ENABLED") == "yes")
+    sandbox_browser_enabled = (mac_checkout_enabled and not private
+        and bool(os.environ.get("FIRESTORE_EMULATOR_HOST")) and client.project.startswith("demo-")
+        and os.environ.get("IVEPLAY_MAC_SANDBOX_BROWSER_ENABLED")=="yes")
+    if sandbox_browser_enabled:
+        from asaas_mac_checkout import configuration
+        configuration()
+        costs.update({"mac_sandbox_create":20,"mac_sandbox_qr":12,"mac_sandbox_status":10})
     if mac_checkout_enabled:
         @app.get("/api/device/<ident>/activation-quote")
         def activation_quote(ident):
@@ -280,14 +287,47 @@ def _build_device_app(client, *, persistent, enrollment_hash, private=False, rec
             denied = limited("quote")
             if denied is not None:
                 return denied
-            return jsonify(devices.redeem_activation_portal_ticket(client, data["ticket"], stage_order=True, plan_months=data.get("plan_months",12)))
+            options={"stage_order":True,"plan_months":data.get("plan_months",12)}
+            if sandbox_browser_enabled:
+                options["checkout_session"]=True
+            return jsonify(devices.redeem_activation_portal_ticket(client, data["ticket"], **options))
+
+        if sandbox_browser_enabled:
+            from asaas_payment_reconciliation import ReconciliationError
+            from asaas_mac_checkout import create_mac_sandbox_charge
+            from asaas_sandbox_pix_qr import get_mac_sandbox_pix_qr, get_mac_sandbox_payment_status
+
+            def sandbox_browser_call(fn):
+                denied=limited("quote")
+                if denied is not None:
+                    return denied
+                data=request.get_json(silent=True)
+                header=request.headers.get("Authorization","")
+                if not isinstance(data,dict) or set(data)!={"order_id"} or not header.startswith("Bearer ") or len(header)!=50:
+                    raise ValueError("Invalid checkout request")
+                try:
+                    return jsonify(fn(client,order_id=data["order_id"],checkout_token=header[7:]))
+                except ReconciliationError:
+                    return jsonify(error="Sandbox payment requires verification"),409
+
+            @app.post("/api/activation-checkout/sandbox-charge")
+            def mac_sandbox_create():
+                return sandbox_browser_call(create_mac_sandbox_charge)
+
+            @app.post("/api/activation-checkout/sandbox-qr")
+            def mac_sandbox_qr():
+                return sandbox_browser_call(get_mac_sandbox_pix_qr)
+
+            @app.post("/api/activation-checkout/sandbox-status")
+            def mac_sandbox_status():
+                return sandbox_browser_call(get_mac_sandbox_payment_status)
 
         @app.get("/activation-checkout")
         def activation_checkout():
             from flask import send_from_directory
             from pathlib import Path
             response = send_from_directory(Path(__file__).resolve().parent / "static", "activation-checkout.html")
-            response.headers["Content-Security-Policy"] = "default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"
+            response.headers["Content-Security-Policy"] = "default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'" + ("; img-src data:" if sandbox_browser_enabled else "")
             return response
 
         @app.get("/activation-checkout.js")
