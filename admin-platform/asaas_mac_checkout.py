@@ -75,7 +75,8 @@ def create_mac_sandbox_charge(client,*,order_id,installation_id,device_key):
                  "amount_cents":quote["amount_cents"],"duration_days":quote["duration_days"],
                  "plan_months":quote["plan_months"],"customer_id":customer,
                  "external_reference":reference,"billing_type":"PIX","environment":"sandbox",
-                 "status":"reserved","created_at":now}
+                 "status":"reserved","created_at":now,
+                 **{k:expected[k] for k in ("key_hash","license_expires_at","app","mac","currency","operation")}}
         tx.create(binding_ref,binding)
         tx.update(order_ref,{"status":"sandbox_charge_reserved"})
         return binding
@@ -103,9 +104,23 @@ def create_mac_sandbox_charge(client,*,order_id,installation_id,device_key):
             order=order_ref.get(transaction=tx).to_dict() or {}
             index=client.collection("private_asaas_mac_payment_ids").document(payment_id)
             prior=index.get(transaction=tx).to_dict()
+            pointer=client.collection("activation_order_pending").document(installation_id).get(transaction=tx).to_dict() or {}
+            _,device=authenticated_device(client,tx,installation_id,device_key)
+            now=int(time.time())
+            quote=_activation_quote_in_transaction(client,tx,device,now,binding["plan_months"])
+            order_keys=("installation_id","seller_id","key_hash","license_expires_at","app","mac",
+                        "currency","operation","amount_cents","duration_days","plan_months")
             if (current.get("status")!="created_unbound" or current.get("payment_id")!=payment_id
                     or any(current.get(k)!=v for k,v in binding.items() if k!="status")
-                    or order.get("status")!="sandbox_charge_reserved" or prior is not None):
+                    or order.get("status")!="sandbox_charge_reserved" or prior is not None
+                    or pointer.get("order_id")!=order_id
+                    or order.get("access_granted") is not False or order.get("payment_available") is not False
+                    or type(order.get("expires_at")) is not int or order["expires_at"]<=now
+                    or any(order.get(k)!=binding[k] for k in order_keys)
+                    or device.get("owner_id")!=binding["seller_id"] or device.get("key_hash")!=binding["key_hash"]
+                    or device.get("expires_at")!=binding["license_expires_at"]
+                    or any(quote.get(k)!=binding[k] for k in
+                           ("app","mac","currency","operation","amount_cents","duration_days","plan_months"))):
                 raise ReconciliationError("MAC Sandbox binding conflict")
             tx.create(index,{"order_id":order_id})
             tx.update(binding_ref,{"status":"bound"})
