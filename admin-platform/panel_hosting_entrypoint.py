@@ -22,7 +22,14 @@ def build_app():
         raise RuntimeError("Unexpected homologation credential")
     client = firestore.Client(project="iveplay", database="(default)", credentials=credentials)
     try:
-        return create_panel_homologation_app(client)
+        app = create_panel_homologation_app(client)
+        try:
+            from subscription_reminder_scheduler import start_scheduler
+            if start_scheduler():
+                logger.info("Internal reminder scheduler started")
+        except Exception as exc:
+            logger.warning("Internal reminder scheduler unavailable (%s)", type(exc).__name__)
+        return app
     except Exception:
         client.close()
         raise
