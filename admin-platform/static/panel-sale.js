@@ -95,7 +95,40 @@
        completed=true;check.hidden=true;
        const money=c=>(c/100).toLocaleString("pt-BR",{style:"currency",currency:"BRL"});
        document.getElementById("chargeState").textContent="PIX de teste confirmado — bruto: "+money(out.gross_cents)+"; tarifa: "+money(out.provider_fee_cents)+"; líquido: "+money(out.net_cents)+".";
-       status.textContent="Cadastro de teste criado e carteira simulada atualizada. Acesso bloqueado até a confirmação de e-mail. Nenhum saldo real liberado.";
+       status.textContent="Cadastro de teste criado e carteira simulada atualizada. Confirme a etapa de e-mail de demonstração.";
+       const emailDemo=document.createElement("button");
+       emailDemo.type="button";emailDemo.textContent="Simular confirmação de e-mail";
+       const emailNotice=document.createElement("p");
+       emailNotice.textContent="Somente demonstração: nenhum e-mail real será enviado.";
+       area.append(emailNotice,emailDemo);
+       emailDemo.onclick=async()=>{
+        if(emailDemo.disabled)return;
+        emailDemo.disabled=true;
+        try{
+         const state=await post("sandbox-email-demo",{...request,confirm:"SIMULATE_EMAIL"});
+         if(state.environment!=="sandbox"||state.email_delivery!=="disabled"||state.email_verification_simulated!==true||state.status!=="active_simulation"||state.order_id!==order.order_id||state.charge_id!==charge.charge_id||state.amount_cents!==charge.amount_cents||state.role!==o.role)throw Error();
+         const access=document.getElementById("panelAccess");
+         const login="/admin?panel="+encodeURIComponent(o.role);
+         access.querySelector("a").href=login;
+         access.hidden=false;
+         const credentials=document.createElement("p");
+         credentials.textContent="Usuário de teste: demo_"+random+" — Senha de teste: "+password;
+         access.append(credentials);
+         emailDemo.hidden=true;
+         status.textContent="Painel de demonstração liberado. Copie os dados de teste e abra o login. Nenhum acesso real foi criado.";
+         try{
+          const receipt=await post("receipt",request);
+          if(receipt.order_id!==order.order_id||receipt.status!=="active_simulation"||receipt.amount_cents!==charge.amount_cents||receipt.role!==o.role)throw Error();
+          const text=["IVEPLAY — COMPROVANTE DE DEMONSTRAÇÃO","Sem valor bancário ou fiscal.",names[o.role],"Bruto: "+money(out.gross_cents),"Tarifa: "+money(out.provider_fee_cents),"Líquido simulado: "+money(out.net_cents),"Referência: "+receipt.receipt_id].join("\\n");
+          document.getElementById("receiptText").textContent=text;
+          document.getElementById("receiptSection").hidden=false;
+          const copyReceipt=async()=>{try{await navigator.clipboard.writeText(text);}catch(_){document.getElementById("receiptStatus").textContent="Selecione o texto para copiar.";}};
+          document.getElementById("copyReceipt").onclick=copyReceipt;
+          document.getElementById("shareReceipt").onclick=async()=>{if(navigator.share){try{await navigator.share({title:"IVEPLAY — Demonstração",text});}catch(_){}}else await copyReceipt();};
+          document.getElementById("printReceipt").onclick=()=>window.print();
+         }catch(_){document.getElementById("receiptStatus").textContent="Comprovante indisponível.";}
+        }catch(_){emailDemo.disabled=false;status.textContent="Confirmação de demonstração indisponível. Consulte o mesmo pedido.";}
+       };
       }catch(_){status.textContent=received?"Pagamento de teste confirmado. Consulte a conclusão do mesmo pedido.":"Consulta indisponível. O painel continua bloqueado.";}
       finally{busy=false;check.disabled=completed;readQr.disabled=false;}
      };
