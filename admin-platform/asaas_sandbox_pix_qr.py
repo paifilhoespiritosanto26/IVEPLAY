@@ -62,13 +62,11 @@ def _retrieve_qr(key,payment_id,amount):
             "encodedImage":image,"payload":payload,"expirationDate":expiry}
 
 
-def get_mac_sandbox_pix_qr(client, *, order_id, installation_id, device_key):
-    """Internal MAC QR lookup; requires device proof, never initiates payment."""
+def _read_current_mac_binding(client, *, order_id, installation_id, device_key, customer):
+    """Read and validate a current, device-bound checkout."""
     import time
     from google.cloud import firestore
-    from asaas_mac_checkout import configuration, match_payment
     from firestore_devices import authenticated_device, _activation_quote_in_transaction
-    key,customer=configuration()
     if not isinstance(order_id,str) or not re.fullmatch(r"[a-f0-9]{64}",order_id):
         raise ValueError("Invalid order")
     @firestore.transactional
@@ -96,10 +94,46 @@ def get_mac_sandbox_pix_qr(client, *, order_id, installation_id, device_key):
                 or any(row.get(k)!=v for row in (binding,order) for k,v in expected.items())):
             raise ReconciliationError("MAC payment unavailable")
         return binding
-    binding=read(client.transaction())
+    return read(client.transaction())
+
+
+def get_mac_sandbox_pix_qr(client, *, order_id, installation_id, device_key):
+    """Internal MAC QR lookup; requires device proof, never initiates payment."""
+    from asaas_mac_checkout import configuration, match_payment
+    key,customer=configuration()
+    def read():
+        return _read_current_mac_binding(client,order_id=order_id,
+            installation_id=installation_id,device_key=device_key,customer=customer)
+    binding=read()
     payment_id=binding["payment_id"]
     match_payment(retrieve_payment(payment_id),payment_id,binding,"PENDING")
     result=_retrieve_qr(key,payment_id,binding["amount_cents"])
-    if read(client.transaction())!=binding:
+    if read()!=binding:
         raise ReconciliationError("MAC payment changed")
     return {**result,"order_id":order_id,"access_granted":False,"wallet_credited":False}
+
+
+def get_mac_sandbox_payment_status(client, *, order_id, installation_id, device_key):
+    """Read-only provider status for the current authenticated MAC order.
+    A received payment is not a license grant. No money or access is changed.
+    """
+    from asaas_mac_checkout import configuration, match_payment, verified_net_cents
+    _,customer=configuration()
+    def read():
+        return _read_current_mac_binding(client,order_id=order_id,
+            installation_id=installation_id,device_key=device_key,customer=customer)
+    binding=read()
+    payment_id=binding["payment_id"]
+    payment=retrieve_payment(payment_id)
+    status=payment.get("status")
+    if status=="PENDING":
+        match_payment(payment,payment_id,binding,"PENDING")
+    elif status=="RECEIVED":
+        verified_net_cents(payment,payment_id,binding)
+    else:
+        raise ReconciliationError("MAC payment requires reconciliation")
+    if read()!=binding:
+        raise ReconciliationError("MAC payment changed")
+    return {"environment":"sandbox","order_id":order_id,"amount_cents":binding["amount_cents"],
+            "status":"received_sandbox" if status=="RECEIVED" else "pending_sandbox",
+            "access_granted":False,"wallet_credited":False}
