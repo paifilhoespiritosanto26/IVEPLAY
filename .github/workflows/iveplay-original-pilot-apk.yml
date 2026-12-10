@@ -1,9 +1,5 @@
-name: IVEPLAY ORIGINAL Android pilot APK
+name: IVEPLAY ORIGINAL Android MAC pilot APK
 on:
-  push:
-    branches: [iveplay-firestore-migracao]
-    paths:
-      - '.github/workflows/iveplay-original-pilot-apk.yml'
   workflow_dispatch:
 permissions:
   contents: read
@@ -20,8 +16,18 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.9'
-      - name: Build isolated pilot APK without a live licensing endpoint
-        run: gradle :app:assembleDebug --no-daemon
+      - name: Require configured homologation licensing URL
+        env:
+          LICENSE_URL: ${{ vars.IVEPLAY_LICENSE_HOMOLOG_URL }}
+        run: |
+          if [[ ! "$LICENSE_URL" =~ ^https://[A-Za-z0-9.-]+(:[0-9]+)?$ ]]; then
+            echo "::error::Configure IVEPLAY_LICENSE_HOMOLOG_URL as the HTTPS licensing API origin before building a MAC pilot."
+            exit 1
+          fi
+      - name: Build MAC-enabled homologation APK
+        env:
+          LICENSE_URL: ${{ vars.IVEPLAY_LICENSE_HOMOLOG_URL }}
+        run: gradle :app:assembleDebug --no-daemon "-PiveLicensePilotUrl=$LICENSE_URL"
       - name: Verify APK signature
         run: |
           SDK="${ANDROID_HOME:?}"
@@ -29,7 +35,7 @@ jobs:
           "$SIGNER" verify --verbose app/build/outputs/apk/debug/app-debug.apk
       - uses: actions/upload-artifact@v4
         with:
-          name: IVEPLAY-ORIGINAL-PILOTO-SEM-ATIVACAO
+          name: IVEPLAY-ORIGINAL-MAC-HOMOLOGACAO
           path: app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
           retention-days: 7
