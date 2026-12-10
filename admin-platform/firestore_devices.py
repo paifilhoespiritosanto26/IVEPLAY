@@ -331,7 +331,8 @@ def redeem_activation_portal_ticket(client, ticket, *, stage_order=False, plan_m
                 or not hmac.compare_digest(row["key_hash"], proof["key_hash"])
                 or row.get("owner_id") != proof.get("seller_id")):
             raise DeviceError("Invalid portal ticket")
-        if checkout_session:
+        scoped_session=checkout_session and (hosted_scope is None or ident==hosted_scope)
+        if scoped_session:
             _mac_browser_checkout_scope(client,tx,ident)
         quote = _activation_quote_in_transaction(client, tx, row, t, plan_months)
         if stage_order:
@@ -366,7 +367,7 @@ def redeem_activation_portal_ticket(client, ticket, *, stage_order=False, plan_m
                            "payment_available":False, "access_granted":False})
                 tx.set(order_pointer, {"order_id":order_id, "expires_at":expiry})
             quote = {**quote, "order_id":order_id, "order_expires_at":expiry, "order_status":"staged"}
-            if session is not None:
+            if session is not None and scoped_session:
                 # Replace prior browser proof for this order. Only a hash persists.
                 tx.set(ref(client,"private_mac_checkout_sessions",order_id),
                        {"token_hash":digest(session),"installation_id":ident,
