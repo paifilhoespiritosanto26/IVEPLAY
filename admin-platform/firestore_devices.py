@@ -511,35 +511,81 @@ def trial(client,ident,key):
         return state({**row,**update},t)
     return apply(client.transaction())
 
-def claim_code(client,ident,key):
+def hosted_mac_pairing_scope(client, tx=None, installation_id=None):
+    """Opt-in, single-installation pairing in the guarded synthetic database."""
+    import os
+    allowed=os.environ.get("IVEPLAY_HOSTED_MAC_SANDBOX_INSTALLATION_ID","")
+    if (os.environ.get("IVEPLAY_HOSTED_MAC_PAIRING_ENABLED")!="yes"
+            or os.environ.get("FIRESTORE_EMULATOR_HOST")
+            or client.project!="iveplay"
+            or getattr(client,"_database_string",None)!="projects/iveplay/databases/(default)"
+            or not re.fullmatch(r"[a-f0-9]{32}",allowed)):
+        raise DeviceError("Hosted pairing unavailable")
+    if installation_id is not None and installation_id!=allowed:
+        raise DeviceError("Hosted pairing unavailable")
+    if tx is not None:
+        marker=ref(client,"system","homologation_guard").get(transaction=tx).to_dict()
+        if marker!={"purpose":"iveplay-homologation","project":"iveplay","database":"(default)","synthetic_data_only":True}:
+            raise DeviceError("Synthetic pilot required")
+    return allowed
+
+
+def claim_code(client,ident,key,*,hosted=False):
     t=int(time.time())
     code=secrets.token_urlsafe(18)
     @firestore.transactional
     def apply(tx):
         _,row=authenticated_device(client,tx,ident,key)
+        if hosted:
+            hosted_mac_pairing_scope(client,tx,ident)
+            if row.get("retired") or row.get("archived_at") or row.get("license_kind")=="paid":
+                raise DeviceError("Hosted pairing unavailable")
         if row.get("recovery_pending") is True or row.get("owner_id") is not None or row["blocked"]:
             raise DeviceError("Pairing unavailable")
         tx.set(ref(client,"device_claim_codes",ident),{"code_hash":digest(code),"expires_at":t+600})
         return {"claim_code":code,"expires_at":t+600}
     return apply(client.transaction())
 
-def claim(client,token,product,mac,code):
+def claim(client,token,product,mac,code,*,hosted=False):
     if product not in APPS or not isinstance(mac,str) or not re.fullmatch(r"02(?::[0-9A-Fa-f]{2}){5}",mac) or not isinstance(code,str) or not re.fullmatch(r"[A-Za-z0-9_-]{24}",code):
         raise DeviceError("Invalid pairing data")
     t=int(time.time())
     @firestore.transactional
     def apply(tx):
-        actor_id,_=session_actor(client,tx,token,t)
+        actor_id,actor=session_actor(client,tx,token,t)
+        if hosted and actor.get("role")!="super_admin":
+            raise DeviceError("Founder authorization required")
         index=ref(client,"device_macs",digest(product+":"+mac.upper())).get(transaction=tx).to_dict()
         if not index:
             raise DeviceError("Unknown device")
         ident=index["id"]
+        if hosted:
+            hosted_mac_pairing_scope(client,tx,ident)
         doc=ref(client,"installations",ident)
         row=doc.get(transaction=tx).to_dict()
         pair=ref(client,"device_claim_codes",ident)
         proof=pair.get(transaction=tx).to_dict()
         if not row or row.get("owner_id") is not None or row["blocked"] or not proof or proof.get("recovery_preview") is True or proof["expires_at"]<=t or not hmac.compare_digest(proof["code_hash"],digest(code)):
             raise DeviceError("Pairing denied")
+        if hosted:
+            if row.get("retired") or row.get("archived_at") or row.get("recovery_pending") or row.get("license_kind")=="paid":
+                raise DeviceError("Hosted pairing unavailable")
+            profile_ref=ref(client,"seller_profiles",actor_id)
+            profile=profile_ref.get(transaction=tx).to_dict()
+            if profile is None:
+                public_id=secrets.token_urlsafe(18)
+                index_ref=ref(client,"storefront_ids",public_id)
+                if index_ref.get(transaction=tx).exists:
+                    raise DeviceError("Storefront collision")
+                tx.create(index_ref,{"seller_id":actor_id})
+                tx.create(profile_ref,{"public_id":public_id,"display_name":"IVEPLAY - Homologacao",
+                                       "annual_price_cents":2000,"enabled":True,"updated_at":t})
+            else:
+                public_id=profile.get("public_id")
+                if not isinstance(public_id,str) or not re.fullmatch(r"[A-Za-z0-9_-]{24}",public_id) or profile.get("enabled") is not True:
+                    raise DeviceError("Existing storefront requires review")
+                if (ref(client,"storefront_ids",public_id).get(transaction=tx).to_dict() or {}).get("seller_id")!=actor_id:
+                    raise DeviceError("Existing storefront requires review")
         tx.delete(pair)
         tx.update(doc,{"owner_id":actor_id})
         tx.create(ref(client,"audit_events",uuid.uuid4().hex),{"actor_id":actor_id,"action":"client.claim","target_id":ident,"created_at":t})

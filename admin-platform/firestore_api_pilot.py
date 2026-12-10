@@ -268,7 +268,7 @@ def create_app(client):
     @app.post("/api/clients/claim")
     def claim():
         d=body()
-        return jsonify(devices.claim(client,token(),d.get("app"),d.get("mac"),d.get("claim_code")))
+        return jsonify(devices.claim(client,token(),d.get("app"),d.get("mac"),d.get("claim_code"),hosted=not bool(os.environ.get("FIRESTORE_EMULATOR_HOST"))))
     @app.post("/api/clients/<ident>/transfer-license-request-preview")
     def transfer_license_request_preview(ident):
         if not os.environ.get("FIRESTORE_EMULATOR_HOST") or not client.project.startswith("demo-"):

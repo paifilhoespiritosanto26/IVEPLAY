@@ -926,6 +926,10 @@ def create_panel_homologation_app(client):
         method = "GET" if request.method == "HEAD" else request.method
         if rule.rule == "/static/<path:filename>" and method == "GET":
             return None
+        # Single-device founder-only pairing; device proof remains mandatory.
+        if (rule.rule=="/api/clients/claim" and method=="POST"
+                and os.environ.get("IVEPLAY_HOSTED_MAC_PAIRING_ENABLED")=="yes"):
+            return None
         # Annual activation is an explicit, separately controlled homologation operation.
         # Keep the default deny policy and all legacy recovery routes closed.
         if (rule.rule == "/api/clients/<ident>/activate" and method == "POST"

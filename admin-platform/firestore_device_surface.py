@@ -142,7 +142,12 @@ def _build_device_app(client, *, persistent, enrollment_hash, private=False, rec
             if not scoped_request_shape("status" if request.endpoint == "private_identity" else request.endpoint, request.get_json(silent=True) if request.endpoint in ("register", "redeem_recovery") else None, request.headers.get("Authorization", "")):
                 return jsonify(error="Invalid operation"), 400
         if registration_only and request.endpoint in ("trial", "claim_code", "recovery_identity", "issue_recovery", "redeem_recovery"):
-            return jsonify(error="Activation requires seller authorization"), 403
+            if request.endpoint!="claim_code":
+                return jsonify(error="Activation requires seller authorization"), 403
+            try:
+                devices.hosted_mac_pairing_scope(client,installation_id=(request.view_args or {}).get("ident",""))
+            except devices.DeviceError:
+                return jsonify(error="Activation requires seller authorization"), 403
         if cost is not None and enrollment_hash is not None:
             if request.endpoint == "register":
                 authorized = enrolled_registration(request.get_json(silent=True), enrollment_hash) or (second_enrollment_hash is not None and enrolled_registration(request.get_json(silent=True), second_enrollment_hash))
@@ -372,7 +377,7 @@ def _build_device_app(client, *, persistent, enrollment_hash, private=False, rec
         denied = limited("pair")
         if denied is not None:
             return denied
-        return jsonify(devices.claim_code(client, ident, secret))
+        return jsonify(devices.claim_code(client, ident, secret, hosted=registration_only))
 
     # Exercise the same seller request contract on the isolated device surface.
     # Never expose the emulator-only operation in a private hosted deployment.
