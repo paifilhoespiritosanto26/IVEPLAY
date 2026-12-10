@@ -122,7 +122,7 @@ class IveLicenseClient(context: Context, private val base: String, private val p
         return result
     }
     private fun id(): String = prefs.getString("id",null)?.takeIf { it.matches(Regex("[a-f0-9]{32}")) } ?: register().getString("id")
-    fun iptvOffer(): JSONObject = call("/api/device/" + id() + "/iptv-offer")
+    fun iptvOffer(): JSONObject = call("/api/device/" + id() + "/streaming-offer")
     fun status(): JSONObject = call("/api/device/" + id())
     fun startTrial(): JSONObject = call("/api/device/" + id() + "/trial","POST")
     fun claimCode(): JSONObject = call("/api/device/" + id() + "/claim-code","POST")
