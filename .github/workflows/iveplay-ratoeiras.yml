@@ -137,6 +137,31 @@ jobs:
           rejects('valor liquido maior que bruto', lambda: net({**received, 'netValue':Decimal('21')}, 'pay_TESTE', binding))
           print('OK: conciliacao isolada com respostas simuladas; nenhum PIX emitido')
           PY
+      - name: Proteger contra cobranca duplicada e liberacao indevida
+        run: |
+          python - <<'PY'
+          import ast
+          from pathlib import Path
+          src = Path('admin-platform/asaas_mac_checkout.py').read_text(encoding='utf-8')
+          tree = ast.parse(src)
+          fn = next(n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == 'create_mac_sandbox_charge')
+          lines = src.splitlines()
+          body = '\n'.join(lines[fn.lineno-1:fn.end_lineno])
+          checks = {
+              'Reserva Firestore antes de chamar Asaas': body.index('binding=reserve(client.transaction())') < body.index('urllib.request.Request('),
+              'Reserva exclusiva para pedido': 'tx.create(binding_ref,binding)' in body,
+              'Recusa cobranca ja existente': 'if existing is not None:' in body,
+              'Recusa estado diferente de staged': 'order.get("status")!="staged"' in body,
+              'Indexa pagamento uma unica vez': 'tx.create(index,{"order_id":order_id})' in body,
+              'Nao repete POST em erro': 'Never resend the POST.' in body,
+              'Resposta nao libera acesso': '"access_granted":False' in body,
+          }
+          for label, ok in checks.items():
+              print(('OK' if ok else 'FALHA') + ': ' + label)
+          if not all(checks.values()):
+              raise SystemExit(1)
+          print('Verificacao estatica; concorrencia e idempotencia reais ainda requerem testes com Firestore isolado.')
+          PY
       - name: Resumo da inspeção
         if: always()
         run: |
