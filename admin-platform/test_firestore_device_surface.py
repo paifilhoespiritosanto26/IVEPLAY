@@ -12,6 +12,18 @@ class GuardTests(unittest.TestCase):
             with self.assertRaises(RuntimeError):
                 create_device_app(None)
 
+    def test_founder_license_route_not_exposed_for_real_project(self):
+        from unittest.mock import Mock
+        from firestore_api_pilot import create_app
+        db = Mock(project="iveplay")
+        path = "/api/founder/devices/" + "a"*32 + "/permanent-license"
+        for emulator in (None, "127.0.0.1:8080"):
+            env = {} if emulator is None else {"FIRESTORE_EMULATOR_HOST": emulator}
+            with patch.dict(os.environ, env, clear=True):
+                http = create_app(db).test_client()
+                self.assertEqual(http.post(path, json={"mac":"02:11:22:33:44:55","confirm":"GRANT_FOUNDER_PERMANENT"}).status_code, 404)
+                self.assertEqual(http.delete(path, json={"mac":"02:11:22:33:44:55","confirm":"REVOKE_FOUNDER_PERMANENT"}).status_code, 404)
+
 @unittest.skipUnless(os.environ.get("FIRESTORE_EMULATOR_HOST"), "Requires emulator")
 class SurfaceTests(unittest.TestCase):
     def test_seller_recovery_device_route(self):
