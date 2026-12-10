@@ -155,15 +155,25 @@ def public_view(client,offer):
     else: return None
     return {k:row[k] for k in ("status","amount_cents","environment",*fields)}
 
-def buyer_demo(client, offer_id, request_id, action):
+def buyer_demo(client, offer_id, request_id, action, *, password=None):
     """Single-buyer reservation before PIX creation; only synthetic data, never login access."""
     from firestore_auth import digest, account_chain
     from firestore_permissions import can_create_panel
     config(client)
     if (not isinstance(offer_id,str) or not re.fullmatch(r"[A-Za-z0-9_-]{32}",offer_id)
             or not isinstance(request_id,str) or not re.fullmatch(r"[a-f0-9]{64}",request_id)
-            or action not in ("stage","status")):
+            or action not in ("stage","status","activate-demo")):
         raise ValueError("Invalid buyer request")
+    activate=action=="activate-demo"
+    if activate:
+        from werkzeug.security import generate_password_hash, check_password_hash
+        from firestore_auth import require_password, username_key
+        if os.getenv("IVEPLAY_HOSTED_BUYER_LOGIN_ENABLED")!="yes":
+            raise AuthError("Demo login disabled")
+        require_password(password,12)
+        password_hash=generate_password_hash(password)
+    elif password is not None:
+        raise ValueError("Unexpected password")
     identity=digest("hosted-panel-buyer:"+offer_id+":"+request_id)
     offer_ref=ref(client,"hosted_panel_offer_previews",offer_id)
     registration_ref=ref(client,"hosted_panel_sandbox_buyers",offer_id)
@@ -228,6 +238,43 @@ def buyer_demo(client, offer_id, request_id, action):
         account={**expected,"request_hash":identity,"username":row["username"],"email":row["email"],
                  "status":"registered_demo_only","payment_id":pid,"gross_cents":gross,
                  "net_cents":net,"provider_fee_cents":fee,"access_granted":False,"wallet_credited":False}
+        login=None
+        if activate:
+            if demo is None or row.get("status")!="registered_demo_only":
+                raise AuthError("Complete verified registration first")
+            account_id=digest("hosted-panel-test-login:"+identity)[:32]
+            account_ref=ref(client,"accounts",account_id)
+            username_ref=ref(client,"usernames",username_key(row["username"]))
+            email_ref=ref(client,"account_emails",digest(row["email"]))
+            wallet_ref=ref(client,"credit_wallets",account_id)
+            existing=account_ref.get(transaction=tx).to_dict()
+            username_index=username_ref.get(transaction=tx).to_dict()
+            email_index=email_ref.get(transaction=tx).to_dict()
+            wallet=wallet_ref.get(transaction=tx).to_dict()
+            expiry=min(now+86400,row["expires_at"])
+            if mode=="monthly":
+                expiry=min(expiry,now+days*86400)
+            if existing is not None:
+                if (existing.get("source")!="hosted_panel_sandbox_login" or existing.get("demo_identity")!=identity
+                        or existing.get("parent_id")!=seller or existing.get("role")!=expected["role"]
+                        or existing.get("status")!="active" or existing.get("expires_at",0)<=now
+                        or existing.get("username")!=row["username"] or not check_password_hash(existing["password_hash"],password)
+                        or username_index!={"account_id":account_id} or email_index!={"account_id":account_id}
+                        or not wallet or wallet.get("account_id")!=account_id):
+                    raise AuthError("Demo login unavailable")
+            else:
+                if username_index is not None or email_index is not None or wallet is not None:
+                    raise AuthError("Demo login conflict")
+                tx.create(account_ref,{"id":account_id,"parent_id":seller,"role":expected["role"],"mode":mode,
+                    "username":row["username"],"email":row["email"],"full_name":"Comprador de Teste Sandbox",
+                    "password_hash":password_hash,"status":"active","email_verified":False,
+                    "expires_at":expiry,"created_at":now,"source":"hosted_panel_sandbox_login","demo_identity":identity})
+                tx.create(username_ref,{"account_id":account_id})
+                tx.create(email_ref,{"account_id":account_id})
+                tx.create(wallet_ref,{"account_id":account_id,"balance":0,"unlimited_until":expiry if mode=="monthly" else None})
+                tx.create(ref(client,"audit_events",digest("hosted-panel-demo-login:"+identity)),
+                    {"actor_id":seller,"target_id":account_id,"action":"panel.sandbox_login_created","created_at":now})
+            login={"demo_login_enabled":True,"username":row["username"]}
         if demo is None:
             if row.get("status")!="awaiting_payment_sandbox":
                 raise AuthError("Registration conflict")
@@ -236,5 +283,5 @@ def buyer_demo(client, offer_id, request_id, action):
         elif row.get("status")!="registered_demo_only" or any(demo.get(k)!=v for k,v in account.items()):
             raise AuthError("Registration conflict")
         return {**base,"status":"registered_demo_only","demo_created":True,
-                "gross_cents":gross,"net_cents":net,"provider_fee_cents":fee}
+                "gross_cents":gross,"net_cents":net,"provider_fee_cents":fee,**(login or {})}
     return apply(client.transaction())
