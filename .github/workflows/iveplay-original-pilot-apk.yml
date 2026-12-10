@@ -7,6 +7,12 @@ on:
       - 'admin-platform/android-integration/**'
       - '.github/workflows/iveplay-original-pilot-apk.yml'
   workflow_dispatch:
+    inputs:
+      license_url:
+        description: 'HTTPS origin of the private homologation licensing API'
+        required: true
+        type: string
+        default: 'https://iveplay-activation-homologacao.onrender.com'
 permissions:
   contents: read
 jobs:
@@ -27,16 +33,16 @@ jobs:
       - name: Require configured homologation licensing URL
         if: github.event_name == 'workflow_dispatch'
         env:
-          LICENSE_URL: ${{ vars.IVEPLAY_LICENSE_HOMOLOG_URL }}
+          LICENSE_URL: ${{ inputs.license_url || vars.IVEPLAY_LICENSE_HOMOLOG_URL }}
         run: |
           if [[ ! "$LICENSE_URL" =~ ^https://[A-Za-z0-9.-]+(:[0-9]+)?$ ]]; then
-            echo "::error::Configure IVEPLAY_LICENSE_HOMOLOG_URL as the HTTPS licensing API origin before building a MAC pilot."
+            echo "::error::Provide a valid HTTPS licensing API origin in the workflow input (or configure IVEPLAY_LICENSE_HOMOLOG_URL)."
             exit 1
           fi
       - name: Build MAC-enabled homologation APK
         if: github.event_name == 'workflow_dispatch'
         env:
-          LICENSE_URL: ${{ vars.IVEPLAY_LICENSE_HOMOLOG_URL }}
+          LICENSE_URL: ${{ inputs.license_url || vars.IVEPLAY_LICENSE_HOMOLOG_URL }}
         run: gradle :app:assembleDebug --no-daemon "-PiveLicensePilotUrl=$LICENSE_URL"
       - name: Verify APK signature
         if: github.event_name == 'workflow_dispatch'
