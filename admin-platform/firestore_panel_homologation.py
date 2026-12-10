@@ -119,6 +119,37 @@ def create_panel_homologation_app(client):
         auth.bootstrap(client, data["username"], data["password"], require_new=True, email=data["email"])
         return jsonify(ok=True), 201
 
+    # Founder PRO license: off by default, only in private panel homologation.
+    # The device-facing service must never expose this administrative operation.
+    if os.environ.get("IVEPLAY_FOUNDER_LICENSE_PANEL_ENABLED") == "yes":
+        @app.post("/api/founder/devices/<ident>/permanent-license")
+        @app.delete("/api/founder/devices/<ident>/permanent-license")
+        def founder_permanent_license(ident):
+            import firestore_auth as auth
+            import firestore_devices as devices
+            header = request.headers.get("Authorization", "")
+            if not header.startswith("Bearer ") or len(header) > 300:
+                return jsonify(error="Access denied"), 403
+            if request.headers.get("Origin") != ("https://" + request.host):
+                return jsonify(error="Access denied"), 403
+            if request.content_length is None or not 1 <= request.content_length <= 256:
+                return jsonify(error="Invalid operation"), 400
+            data = request.get_json(silent=True)
+            if not isinstance(data, dict) or set(data) != {"mac", "confirm"}:
+                return jsonify(error="Invalid operation"), 400
+            if data["confirm"] != ("REVOKE" if request.method == "DELETE" else "GRANT"):
+                return jsonify(error="Invalid operation"), 400
+            try:
+                result = devices.set_founder_permanent_license(
+                    client, header[7:], ident, data["mac"],
+                    revoke=request.method == "DELETE"
+                )
+            except auth.AuthError:
+                return jsonify(error="Access denied"), 403
+            except devices.DeviceError:
+                return jsonify(error="Invalid operation"), 409
+            return jsonify(result)
+
     # Device enrollment is separately feature-gated; no sending is enabled here.
     if os.environ.get("IVEPLAY_NOTIFICATION_DEVICE_REGISTRY") == "yes":
         from notification_devices import register_device_routes
@@ -925,6 +956,10 @@ def create_panel_homologation_app(client):
             return jsonify(error="Not found"), 404
         method = "GET" if request.method == "HEAD" else request.method
         if rule.rule == "/static/<path:filename>" and method == "GET":
+            return None
+        if (rule.rule == "/api/founder/devices/<ident>/permanent-license"
+                and method in ("POST", "DELETE")
+                and os.environ.get("IVEPLAY_FOUNDER_LICENSE_PANEL_ENABLED") == "yes"):
             return None
         # Single-device founder-only pairing; device proof remains mandatory.
         if (rule.rule=="/api/clients/claim" and method=="POST"
