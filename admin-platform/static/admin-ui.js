@@ -1106,9 +1106,12 @@ async function loadPanelOffers(){
   const out=await api("/api/panel-sale/offers");
   if(g!==generation||!token)return;
   if(out.mode!=="simulation"||out.payment_enabled!==false||!Array.isArray(out.offers)||out.offers.length>100||out.offers.some(r=>!/^[A-Za-z0-9_-]{32}$/.test(r.offer_id)||!Object.hasOwn(titles,r.role)||!Number.isSafeInteger(r.price_cents)||r.price_cents<1||typeof r.active!=="boolean"))throw Error("Lista inválida.");
+  const selection=[];
   rows("panelOffersList",out.offers,(box,r)=>{
    box.append(element("strong",titles[r.role]+" • "+money(r.price_cents)),element("p",(r.active?"Ativo":"Desativado")+" • "+(r.mode==="monthly"?"Mensal — "+r.days+" dias":"Créditos")),element("small","Criado em "+date(r.created_at)));
    if(!r.active)return;
+   const choice=element("input");choice.type="checkbox";choice.style.width="auto";
+   const choose=element("label");choose.append(choice,document.createTextNode(" Incluir no convite de cadastro"));box.append(choose);selection.push({id:r.offer_id,choice});
    const url=new URL("/panel-sale/"+r.offer_id,location.origin).href;
    if(role==="super_admin"&&r.price_cents>=500&&r.price_cents<=10000){
     const sandboxAction=async(kind)=>{
@@ -1131,6 +1134,18 @@ async function loadPanelOffers(){
     await loadPanelOffers();
    }));
   });
+  if(selection.length){
+   const invite=element("section"),result=element("div");result.setAttribute("role","status");
+   invite.append(element("h3","Convite de cadastro"),element("p","Marque as ofertas disponíveis para o comprador escolher seu painel. O convite é de teste, sem pagamento real."),action("Gerar convite de cadastro",()=>{
+    if(g!==generation||!token)return;
+    const ids=selection.filter(r=>r.choice.checked).map(r=>r.id);
+    if(!ids.length||ids.length>20){result.replaceChildren(element("p","Selecione de 1 a 20 ofertas ativas."));return;}
+    const url=new URL("/panel-sale/"+ids[0],location.origin);url.hash="convite="+ids.join(",");
+    const href=url.href,preview=element("a","Abrir convite do comprador");preview.href=href;preview.target="_blank";preview.rel="noopener noreferrer";
+    result.replaceChildren(preview,whatsappSaleLink(href,"Olá! Escolha seu painel IVEPLAY neste convite de cadastro de teste, sem pagamento real:"),action("Copiar convite",()=>{if(g===generation&&token)return copy(href);}));
+   }),result);
+   $("panelOffersList").prepend(invite);
+  }
   $("panelOffersStatus").textContent=(out.truncated?"Exibindo os 100 links mais recentes. ":"")+"Ofertas de demonstração — sem pagamentos reais.";
  }catch(e){if(g===generation){$("panelOffersList").replaceChildren();$("panelOffersStatus").textContent="Links de compra ainda indisponíveis neste ambiente. A integração de pagamento real está pendente.";}}
 }
@@ -1170,6 +1185,10 @@ function setupPanelSale(){
  for(const r of allowed){const option=element("option",titles[r]);option.value=r;select.append(option);}
  if(allowed.includes(previous))select.value=previous;
  section.hidden=false;
+ if(!$("panelCustomerInviteShortcut")){
+  const shortcut=action("Enviar convite de cadastro",()=>{openPanelView("salesSection");$("panelSaleForm").scrollIntoView({block:"start"});});shortcut.id="panelCustomerInviteShortcut";
+  $("panelForm").before(shortcut);
+ }
 }
 form("panelSaleForm",async(d)=>{
  const g=generation;
