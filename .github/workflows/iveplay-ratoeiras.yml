@@ -1,0 +1,67 @@
+name: Central de Ratoeiras IVEPLAY
+on:
+  push:
+    branches: [iveplay-firestore-migracao]
+    paths:
+      - 'admin-platform/**'
+      - '.github/workflows/iveplay-ratoeiras.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  verificacoes-seguras:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      PYTHONDONTWRITEBYTECODE: '1'
+      PYTHONNOUSERSITE: '1'
+    steps:
+      - name: Obter codigo
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Preparar Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Verificar sintaxe Python sem executar pagamentos
+        run: |
+          python - <<'PY'
+          import ast
+          from pathlib import Path
+          paths = sorted(Path('admin-platform').rglob('*.py'))
+          assert paths, 'Nenhum arquivo Python encontrado'
+          for path in paths:
+              ast.parse(path.read_text(encoding='utf-8'), filename=str(path))
+          print(f'OK: {len(paths)} arquivos Python analisados')
+          PY
+      - name: Verificar sintaxe JavaScript sem executar a aplicacao
+        run: |
+          set -eu
+          find admin-platform/static -type f -name '*.js' -print0 | while IFS= read -r -d '' file; do
+            node --check "$file"
+          done
+      - name: Verificar protecoes do checkout MAC
+        run: |
+          python - <<'PY'
+          from pathlib import Path
+          checkout = Path('admin-platform/asaas_mac_checkout.py').read_text(encoding='utf-8')
+          surface = Path('admin-platform/firestore_device_surface.py').read_text(encoding='utf-8')
+          page = Path('admin-platform/static/activation-checkout.html').read_text(encoding='utf-8')
+          required = {
+              'Asaas restrito a sandbox': 'ASAAS_ENVIRONMENT' in checkout and 'sandbox' in checkout,
+              'Opt-in para evidencia hospedada': 'IVEPLAY_HOSTED_MAC_SANDBOX_EVIDENCE_ENABLED' in surface,
+              'Rotas de pagamento condicionais': 'if sandbox_browser_enabled or hosted_mac_evidence:' in surface,
+              'Aviso de homologacao no checkout': 'nenhuma cobrança real' in page,
+          }
+          for label, passed in required.items():
+              print(('OK' if passed else 'FALHA') + ': ' + label)
+          if not all(required.values()):
+              raise SystemExit(1)
+          PY
+      - name: Resumo da inspeção
+        if: always()
+        run: |
+          echo '### Central de Ratoeiras IVEPLAY' >> "$GITHUB_STEP_SUMMARY"
+          echo 'Inspeção estática: sem acesso a Firestore, sem chamadas Asaas e sem ativar licenças.' >> "$GITHUB_STEP_SUMMARY"
+          echo 'Esta etapa não comprova PIX, QR Code, login ou funcionamento físico.' >> "$GITHUB_STEP_SUMMARY"
