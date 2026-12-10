@@ -1188,17 +1188,20 @@ function syncFounderPanelPrice(force=false){
 $("panelSaleRole").addEventListener("change",()=>syncFounderPanelPrice(true));
 $("panelSaleForm").elements.mode.addEventListener("change",()=>syncFounderPanelPrice(true));
 const founderInviteRoles=["master_revenda","ultra_master","chef_master"];
-async function prepareFounderInvite(){
+async function prepareFounderInvite(kind){
  if(role!=="super_admin"||!token)return;
  const g=generation, result=$("founderInviteResult"), button=$("founderInviteButton");
  if(!result||!button)return;
+ const copyButton=button.parentElement.querySelector("button[data-invite-copy]");
+ const shareWindow=kind==="whatsapp"?window.open("about:blank","_blank"):null;
+ if(shareWindow)shareWindow.opener=null;
  const amounts=founderInviteRoles.map(r=>{
   const input=$("founderInvitePrice_"+r), value=Number(input.value);
   const cents=Math.round(value*100);
   if(!input.reportValidity()||!Number.isSafeInteger(cents)||cents<1||cents>100000000)throw Error("Confira o preço de "+titles[r]+".");
   return {role:r,price_cents:cents};
  });
- button.disabled=true;result.replaceChildren(element("p","Preparando um convite com os três painéis..."));
+ button.disabled=true;if(copyButton)copyButton.disabled=true;result.replaceChildren(element("p","Preparando um convite com os três painéis..."));
  try{
   const out=await api("/api/panel-sale/offers");
   if(g!==generation||!token||role!=="super_admin")return;
@@ -1215,18 +1218,23 @@ async function prepareFounderInvite(){
   if(new Set(ids).size!==3)throw Error("As três opções precisam ser distintas.");
   const url=new URL("/panel-sale/"+ids[0],location.origin);url.hash="convite="+ids.join(",");
   const href=url.href, preview=element("a","Abrir convite do comprador");preview.href=href;preview.target="_blank";preview.rel="noopener noreferrer";
-  result.replaceChildren(element("p","Convite único pronto: o comprador escolhe entre os três painéis. Somente homologação, sem pagamentos reais."),whatsappSaleLink(href,"Olá! Escolha seu painel IVEPLAY neste convite de cadastro de teste, sem pagamento real:"),action("Copiar link",()=>{if(g===generation&&token)return copy(href);}),preview);
- }catch(e){if(g===generation)result.replaceChildren(element("p","Não foi possível preparar o convite completo. Tente novamente. "+e.message));}
- finally{if(g===generation)button.disabled=false;}
+  const share=whatsappSaleLink(href,"Olá! Escolha seu painel IVEPLAY neste convite de cadastro de teste, sem pagamento real:");
+  result.replaceChildren(element("p","Convite único pronto. Somente homologação, sem pagamentos reais."));
+  if(kind==="whatsapp"){if(shareWindow)shareWindow.location.href=share.href;else result.append(share);}
+  else if(kind==="copy"){try{await copy(href);result.append(element("p","Link copiado."));}catch(_){const field=element("input");field.value=href;field.readOnly=true;result.append(field);field.select();}}
+  else{if(shareWindow)shareWindow.close();}
+ }catch(e){if(shareWindow)shareWindow.close();if(g===generation)result.replaceChildren(element("p","Não foi possível preparar o convite completo. Tente novamente. "+e.message));}
+ finally{if(g===generation){button.disabled=false;if(copyButton)copyButton.disabled=false;}else if(shareWindow)shareWindow.close();}
 }
 function setupFounderInvite(){
  const box=$("founderInvite"), management=$("panelOfferManagement");
- if(role!=="super_admin"){box.hidden=true;box.replaceChildren();management.open=true;return;}
+ if(role!=="super_admin"){box.hidden=true;box.replaceChildren();management.hidden=false;management.open=true;return;}
  box.hidden=false;
  if($("founderInviteButton"))return;
- management.open=false;
+ management.open=false;management.hidden=true;
  const result=element("div");result.id="founderInviteResult";result.setAttribute("role","status");
- const button=action("Gerar link de convite",prepareFounderInvite);button.id="founderInviteButton";
+ const button=action("Enviar convite por WhatsApp",()=>prepareFounderInvite("whatsapp"));button.id="founderInviteButton";button.style.background="#25D366";button.style.color="#102d1b";
+ const copyButton=action("Copiar link do convite",()=>prepareFounderInvite("copy"));copyButton.setAttribute("data-invite-copy","true");
  const prices=element("details"), summary=element("summary","Alterar preços para promoção (opcional)");
  prices.append(summary);
  for(const r of founderInviteRoles){
@@ -1235,7 +1243,7 @@ function setupFounderInvite(){
   label.append(input);prices.append(label);
  }
  prices.append(element("small","Os valores alterados valem somente para o novo convite. Nenhum pagamento real."));
- box.append(element("h3","Convite de cadastro"),element("p","Envie um único link. O comprador escolhe o painel e realiza seu próprio cadastro."),button,prices,result);
+ box.append(element("h3","Convite de cadastro"),element("p","Envie um único link. O comprador escolhe o painel e realiza seu próprio cadastro."),button,copyButton,prices,result);
 }
 function clearPanelSale(){
  $("founderInvite").replaceChildren();$("founderInvite").hidden=true;
@@ -1253,7 +1261,7 @@ function setupPanelSale(){
  section.hidden=false;
  setupFounderInvite();
  if(!$("panelCustomerInviteShortcut")){
-  const shortcut=action("Enviar convite de cadastro",async()=>{openPanelView("salesSection");if(role==="super_admin"){$("founderInvite").scrollIntoView({block:"start"});await prepareFounderInvite();}else{$("panelSaleForm").scrollIntoView({block:"start"});}});shortcut.id="panelCustomerInviteShortcut";
+  const shortcut=action("Enviar convite de cadastro",async()=>{openPanelView("salesSection");if(role==="super_admin"){$("founderInvite").scrollIntoView({block:"start"});}else{$("panelSaleForm").scrollIntoView({block:"start"});}});shortcut.id="panelCustomerInviteShortcut";
   $("panelForm").before(shortcut);
  }
 }
