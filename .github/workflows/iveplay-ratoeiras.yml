@@ -344,6 +344,49 @@ jobs:
           denied('sem cotacao MAC',client,{**base,'IVEPLAY_PRIVATE_MAC_QUOTE_ENABLED':'no'})
           print('OK: validacao isolada de pre-condicoes, sem acessar Firestore.')
           PY
+      - name: Bloquear credenciais de checkout invalidas sem Firestore
+        run: |
+          python - <<'PY'
+          import ast
+          from pathlib import Path
+          source=Path('admin-platform/firestore_device_surface.py').read_text(encoding='utf-8')
+          tree=ast.parse(source)
+          matches=[n for n in ast.walk(tree) if isinstance(n,ast.FunctionDef) and n.name=='sandbox_browser_call']
+          assert len(matches)==1, 'Handler do checkout nao encontrado'
+          fn=matches[0]
+          class FakeRequest:
+              def __init__(self,data,authorization):
+                  self.data=data
+                  self.headers={'Authorization':authorization}
+              def get_json(self,silent=False): return self.data
+          class FakeResponse:
+              def __init__(self,data,status): self.data,self.status=data,status
+          scope={'jsonify':lambda **kw:kw,'limited':lambda _:None}
+          scope['request']=FakeRequest({'order_id':'x'*64},'Bearer '+'a'*43)
+          exec(compile(ast.Module(body=[fn],type_ignores=[]),'<checkout-credentials>', 'exec'),scope)
+          handler=scope['sandbox_browser_call']
+          invoked=[]
+          def backend(client,order_id,checkout_token):
+              invoked.append((order_id,checkout_token))
+              return {'ok':True}
+          scope['client']=object()
+          def reject(label,data,auth):
+              scope['request']=FakeRequest(data,auth)
+              try: handler(backend)
+              except ValueError:
+                  assert not invoked, 'Backend chamado com credencial invalida'
+                  print('OK: rejeitou '+label)
+                  return
+              raise AssertionError('Credencial indevida aceita: '+label)
+          reject('sem token',{'order_id':'x'*64},'')
+          reject('token curto',{'order_id':'x'*64},'Bearer curto')
+          reject('campo extra',{'order_id':'x'*64,'seller_id':'outro'},'Bearer '+'a'*43)
+          reject('corpo vazio',{},'Bearer '+'a'*43)
+          scope['request']=FakeRequest({'order_id':'x'*64},'Bearer '+'a'*43)
+          assert handler(backend)=={'ok':True}
+          assert invoked==[('x'*64,'a'*43)]
+          print('OK: credencial valida encaminhada uma unica vez para o backend simulado')
+          PY
       - name: Resumo da inspeção
         if: always()
         run: |
