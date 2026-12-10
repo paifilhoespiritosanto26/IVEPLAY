@@ -885,6 +885,26 @@ def create_panel_homologation_app(client):
             raise auth.AuthError("Session changed")
         return jsonify(ok=True, **result)
 
+    @app.post("/api/panel-sale/offers/<offer_id>/buyer-demo")
+    def hosted_buyer_demo(offer_id):
+        from asaas_hosted_panel_preview import buyer_demo
+        from asaas_payment_reconciliation import ReconciliationError
+        if (os.environ.get("IVEPLAY_HOSTED_PANEL_SANDBOX_ENABLED")!="yes"
+                or request.headers.get("Origin")!="https://"+request.host):
+            return jsonify(error="Unavailable"),403
+        if request.content_length is None or not 1<=request.content_length<=1024:
+            return jsonify(error="Invalid request"),400
+        data=request.get_json(silent=True)
+        if not isinstance(data,dict) or set(data)!={"request_id","action","confirm"} or data["confirm"]!="SANDBOX_ONLY":
+            return jsonify(error="Explicit Sandbox action required"),400
+        try:
+            result=buyer_demo(client,offer_id,data["request_id"],data["action"])
+        except (ReconciliationError,RuntimeError):
+            return jsonify(error="Sandbox registration unavailable"),409
+        response=jsonify(result)
+        response.headers["Cache-Control"]="no-store"
+        return response
+
     @app.before_request
     def panel_scope():
         rule = request.url_rule
@@ -909,6 +929,7 @@ def create_panel_homologation_app(client):
                 "/api/panel-sale/offers":{"GET","POST"},
                 "/api/panel-sale/offers/<offer_id>/deactivate":{"POST"},
                 "/api/panel-sale/offers/<offer_id>":{"GET"},
+                "/api/panel-sale/offers/<offer_id>/buyer-demo":{"POST"},
                 "/panel-sale/<offer_id>":{"GET"},
             }
             if method in preview_rules.get(rule.rule,set()):
