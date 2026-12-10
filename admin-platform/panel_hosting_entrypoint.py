@@ -111,23 +111,31 @@ main{max-width:800px;margin:auto;padding:24px 16px}header{text-align:center}head
 
 
 def build_app():
+    # Stage-only diagnostics: never log environment values, credentials, or database rows.
+    logger.warning("panel_startup stage=icons")
     from panel_icons import build_icons
     build_icons()
     from google.oauth2 import service_account
     from google.cloud import firestore
     import os
+    logger.warning("panel_startup stage=preview_gate")
     if os.environ.get("IVEPLAY_PRIVATE_PANEL_PREVIEW") != "yes":
         raise RuntimeError("Panel preview disabled")
+    logger.warning("panel_startup stage=environment_guard")
     from firestore_homologation_preflight import verify_environment
     if verify_environment() != ("iveplay", "(default)"):
         raise RuntimeError("Unexpected homologation database")
+    logger.warning("panel_startup stage=credential_file")
     credentials = service_account.Credentials.from_service_account_file(
         "/etc/secrets/firebase-service-account.json")
     if credentials.project_id != "iveplay" or credentials.service_account_email != "iveplay-render@iveplay.iam.gserviceaccount.com":
         raise RuntimeError("Unexpected homologation credential")
+    logger.warning("panel_startup stage=firestore_client")
     client = firestore.Client(project="iveplay", database="(default)", credentials=credentials)
     try:
+        logger.warning("panel_startup stage=private_database_guard")
         app = create_panel_homologation_app(client)
+        logger.warning("panel_startup stage=panel_ready")
         _attach_mac_portal(app, client)
         _attach_mac_visual(app)
         try:
