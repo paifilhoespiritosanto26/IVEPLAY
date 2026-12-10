@@ -905,8 +905,8 @@ def create_app(client):
     def panel_sale_page(offer_id):
         if not re.fullmatch(r"[A-Za-z0-9_-]{32}", offer_id):
             return "", 404
-        from firestore_wallet_simulation import _guard
-        _guard(client)
+        from firestore_panel_sale_offer import offer_collection
+        offer_collection(client)
         response = app.send_static_file("panel-sale.html")
         response.headers["Cache-Control"] = "no-store"
         response.headers["Referrer-Policy"] = "no-referrer"
