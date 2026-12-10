@@ -1110,6 +1110,18 @@ async function loadPanelOffers(){
    box.append(element("strong",titles[r.role]+" • "+money(r.price_cents)),element("p",(r.active?"Ativo":"Desativado")+" • "+(r.mode==="monthly"?"Mensal — "+r.days+" dias":"Créditos")),element("small","Criado em "+date(r.created_at)));
    if(!r.active)return;
    const url=new URL("/panel-sale/"+r.offer_id,location.origin).href;
+   if(role==="super_admin"&&r.price_cents>=500&&r.price_cents<=10000){
+    const sandboxAction=async(kind)=>{
+     if(g!==generation||!token)return;
+     if(kind==="prepare"&&!confirm("Gerar uma cobrança PIX Sandbox para esta oferta? Nenhum dinheiro real."))return;
+     const result=await api("/api/panel-sale/offers/"+r.offer_id+"/hosted-sandbox","POST",{action:kind,confirm:"SANDBOX_ONLY"});
+     if(g!==generation)return;
+     if(result.offer_id!==r.offer_id||result.environment!=="sandbox"||result.payment_enabled!==false||result.access_granted!==false||result.wallet_credited!==false||result.amount_cents!==r.price_cents)throw Error("Resposta divergente.");
+     $("panelOffersStatus").textContent=result.status==="received_sandbox"?"PIX de teste verificado. Bruto: "+money(result.gross_cents)+"; tarifa: "+money(result.provider_fee_cents)+"; líquido: "+money(result.net_cents)+". Nenhum saldo real.":"QR de teste preparado. Abra ou atualize o link do comprador.";
+    };
+    const preview=element("a","Abrir portal do comprador");preview.href=url;preview.target="_blank";preview.rel="noopener noreferrer";
+    box.append(preview,action("Preparar PIX Sandbox",()=>sandboxAction("prepare")),action("Atualizar PIX Sandbox",()=>sandboxAction("refresh")));
+   }
    box.append(whatsappSaleLink(url,"Olá! Segue o link de demonstração IVEPLAY. Oferta de teste, sem pagamento real:"),action("Copiar link de teste",()=>{if(g===generation&&token)return copy(url);}),action("Compartilhar",()=>{if(g===generation&&token)return navigator.share?navigator.share({title:"IVEPLAY — Oferta de demonstração",url}):copy(url);}),action("Desativar link",async()=>{
     if(g!==generation||!token||!confirm("Desativar esta oferta? Novos pedidos e cobranças ainda não preparadas serão bloqueados. O histórico será preservado."))return;
     const result=await api("/api/panel-sale/offers/"+r.offer_id+"/deactivate","POST",{});
