@@ -8,10 +8,15 @@
   if(location.hash.startsWith("#convite=")){
    const ids=location.hash.slice("#convite=".length).split(",");
    if(ids.length<1||ids.length>20||ids[0]!==id||new Set(ids).size!==ids.length||ids.some(x=>!/^[A-Za-z0-9_-]{32}$/.test(x)))throw Error();
-   title.textContent="Escolha seu painel IVEPLAY";
+   document.querySelector(".checkout-registration").hidden=true;
+   document.querySelector(".payment-placeholder").hidden=true;
+   document.querySelector(".checkout-grid").classList.add("invite-grid");
+   document.querySelector("header h1").textContent="Escolha seu painel";
+   document.querySelector("header p").textContent="Selecione uma opção para continuar ao seu cadastro e pagamento de teste.";
+   title.textContent="Painéis disponíveis";
    status.textContent="Consultando opções de cadastro...";
    const area=document.createElement("div");
-   area.setAttribute("aria-label","Painéis disponíveis");
+   area.setAttribute("aria-label","Painéis disponíveis");area.className="invite-options";
    title.parentElement.append(area);
    const options=await Promise.allSettled(ids.map(async offerId=>{
     const res=await fetch("/api/panel-sale/offers/"+encodeURIComponent(offerId),{cache:"no-store",credentials:"omit",signal:AbortSignal.timeout(10000)});
@@ -26,7 +31,7 @@
     const o=item.value,card=document.createElement("section"),heading=document.createElement("h3"),plan=document.createElement("p"),link=document.createElement("a");
     heading.textContent=names[o.role];
     plan.textContent=(o.mode==="monthly"?"Mensal — "+o.days+" dias":"Por créditos")+" • "+(o.price_cents/100).toLocaleString("pt-BR",{style:"currency",currency:"BRL"});
-    link.textContent="Escolher e continuar cadastro";
+    link.textContent="Escolher painel";link.className="invite-choice";
     link.href="/panel-sale/"+o.offer_id;
     card.append(heading,plan,link);area.append(card);count++;
    }

@@ -23,3 +23,5 @@ button:focus-visible,a:focus-visible,input:focus-visible{outline:3px solid white
 @media(max-width:680px){main{padding:16px}.checkout-grid{grid-template-columns:1fr}header{padding:16px 0}}
 @media(min-aspect-ratio:1/1){body::before{background-size:auto 100%;background-color:#08090c}}
 @media print{body::before{display:none}main>section{background:white;color:black;border:0}}
+
+.checkout-grid.invite-grid{grid-template-columns:1fr}.invite-options{display:grid;gap:14px}.invite-options section{border:1px solid #a75b22;border-radius:12px;padding:16px;margin:0;background:rgba(25,20,17,.9)}.invite-options h3{color:#ffad4b;margin-top:0}.invite-choice{display:block;text-align:center;border:1px solid #ff9940;border-radius:8px;padding:12px;background:#332014;color:#ffd29a;font-weight:700;text-decoration:none}

@@ -7,6 +7,34 @@ from pathlib import Path
 
 @unittest.skipUnless(shutil.which("node"), "Node required")
 class PanelSaleBrowserTests(unittest.TestCase):
+    def test_invitation_shows_three_choices_before_registration(self):
+        script = r"""
+const vm=require('node:vm'),fs=require('node:fs'),assert=require('node:assert/strict');
+(async()=>{
+ const ids=['a','b','c'].map(x=>x.repeat(32)),roles=['master_revenda','ultra_master','chef_master'],prices=[5000,10000,15000],nodes=new Map(),calls=[];
+ function node(){return {hidden:false,textContent:'',children:[],classList:{add(){}},setAttribute(){},append(...items){this.children.push(...items);}};}
+ const parent=node();
+ const get=id=>{if(!nodes.has(id)){const n=node();n.parentElement=parent;nodes.set(id,n);}return nodes.get(id);};
+ const document={getElementById:get,querySelector:get,createElement:node};
+ const fetch=async(url,opts)=>{calls.push(url);assert.equal(opts.credentials,'omit');const i=ids.indexOf(url.split('/').pop());assert.ok(i>=0);return {ok:true,json:async()=>({offer_id:ids[i],environment:'simulation',payment_enabled:false,currency:'BRL',role:roles[i],mode:'monthly',days:30,price_cents:prices[i]})};};
+ await vm.runInNewContext(fs.readFileSync(process.argv[1],'utf8'),{document,fetch,location:{pathname:'/panel-sale/'+ids[0],hash:'#convite='+ids.join(',')},AbortSignal:{timeout:()=>undefined}});
+ assert.equal(get('.checkout-registration').hidden,true);
+ assert.equal(get('.payment-placeholder').hidden,true);
+ assert.equal(get('header h1').textContent,'Escolha seu painel');
+ assert.equal(calls.length,3);
+ const options=parent.children[0].children;
+ assert.equal(options.length,3);
+ assert.deepEqual(options.map(x=>x.children[0].textContent),['MASTER REVENDAS','ULTRA MASTER','CHEF ULTRA MASTER']);
+ assert.deepEqual(options.map(x=>x.children[2].href),ids.map(x=>'/panel-sale/'+x));
+ assert.ok(options[0].children[1].textContent.includes('50,00'));
+ assert.ok(options[1].children[1].textContent.includes('100,00'));
+ assert.ok(options[2].children[1].textContent.includes('150,00'));
+})().catch(e=>{console.error(e);process.exitCode=1;});
+"""
+        js = Path(__file__).resolve().parent / "static" / "panel-sale.js"
+        result = subprocess.run(["node", "-e", script, str(js)], capture_output=True, text=True, timeout=15)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
     def test_retry_keeps_original_order_and_never_unlocks_unpaid_panel(self):
         self.run_browser("retry")
 
