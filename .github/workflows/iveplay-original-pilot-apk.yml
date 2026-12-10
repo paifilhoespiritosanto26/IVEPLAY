@@ -1,5 +1,11 @@
 name: IVEPLAY ORIGINAL Android MAC pilot APK
 on:
+  push:
+    branches: [iveplay-firestore-migracao]
+    paths:
+      - 'app/**'
+      - 'admin-platform/android-integration/**'
+      - '.github/workflows/iveplay-original-pilot-apk.yml'
   workflow_dispatch:
 permissions:
   contents: read
@@ -16,7 +22,10 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.9'
+      - name: Compile Android code without licensing credentials
+        run: gradle :app:assembleDebug --no-daemon
       - name: Require configured homologation licensing URL
+        if: github.event_name == 'workflow_dispatch'
         env:
           LICENSE_URL: ${{ vars.IVEPLAY_LICENSE_HOMOLOG_URL }}
         run: |
@@ -25,15 +34,18 @@ jobs:
             exit 1
           fi
       - name: Build MAC-enabled homologation APK
+        if: github.event_name == 'workflow_dispatch'
         env:
           LICENSE_URL: ${{ vars.IVEPLAY_LICENSE_HOMOLOG_URL }}
         run: gradle :app:assembleDebug --no-daemon "-PiveLicensePilotUrl=$LICENSE_URL"
       - name: Verify APK signature
+        if: github.event_name == 'workflow_dispatch'
         run: |
           SDK="${ANDROID_HOME:?}"
           SIGNER="$(find "$SDK/build-tools" -name apksigner -type f | sort -V | tail -1)"
           "$SIGNER" verify --verbose app/build/outputs/apk/debug/app-debug.apk
       - uses: actions/upload-artifact@v4
+        if: github.event_name == 'workflow_dispatch'
         with:
           name: IVEPLAY-ORIGINAL-MAC-HOMOLOGACAO
           path: app/build/outputs/apk/debug/app-debug.apk
