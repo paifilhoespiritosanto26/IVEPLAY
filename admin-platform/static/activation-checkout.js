@@ -40,6 +40,8 @@
     const check=document.createElement("button");check.type="button";check.hidden=true;check.textContent="Consultar pagamento de teste";
     const readQr=document.createElement("button");readQr.type="button";readQr.hidden=true;readQr.textContent="Consultar QR Code do mesmo pedido";
     section.append(notice,qr,payload,copy,readQr,check);
+    const explanation=disabled.previousElementSibling;
+    if(explanation&&explanation.tagName==="P")explanation.textContent="Cobrança de homologação: gere o QR Code e o PIX copia-e-cola para este pedido. Nenhuma licença real será liberada.";
     disabled.textContent="Gerar PIX de teste";disabled.disabled=false;
     status.textContent="Pedido de teste preparado. Nenhum pagamento real.";
     const post=async(action)=>{
