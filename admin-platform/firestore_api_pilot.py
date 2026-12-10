@@ -917,6 +917,15 @@ def create_app(client):
     def panel_sale_offer_public(offer_id):
         from firestore_panel_sale_offer import public_offer
         offer = public_offer(client, offer_id)
+        if offer.get("preview_only") is True:
+            from asaas_hosted_panel_preview import public_view
+            from asaas_payment_reconciliation import ReconciliationError
+            try:
+                preview = public_view(client,offer)
+                if preview is not None:
+                    offer["hosted_sandbox"]=preview
+            except (RuntimeError,ReconciliationError):
+                pass
         from asaas_panel_sale_checkout import configuration
         from asaas_payment_reconciliation import ReconciliationError
         try:
@@ -927,6 +936,21 @@ def create_app(client):
             offer["sandbox_pix_available"] = 500 <= offer["price_cents"] <= 100000
         response = jsonify(offer)
         response.headers["Cache-Control"] = "no-store"
+        return response
+
+    @app.post("/api/panel-sale/offers/<offer_id>/hosted-sandbox")
+    def panel_sale_hosted_sandbox(offer_id):
+        from asaas_hosted_panel_preview import operate
+        from asaas_payment_reconciliation import ReconciliationError
+        d=body()
+        if set(d)!={"action","confirm"} or d["confirm"]!="SANDBOX_ONLY" or d["action"] not in ("prepare","refresh"):
+            raise ValueError("Explicit Sandbox action required")
+        try:
+            result=operate(client,token(),offer_id,d["action"])
+        except ReconciliationError:
+            return jsonify(error="Sandbox charge unavailable; refresh same offer"),409
+        response=jsonify(result)
+        response.headers["Cache-Control"]="no-store"
         return response
 
     @app.post("/api/panel-sale/orders")
