@@ -180,14 +180,21 @@ jobs:
                   assert url.startswith('https://api-sandbox.asaas.com/v3/payments/')
           class FakeResponse:
               status = 200
-              def __init__(self, data):
+              def __init__(self, data, status=200):
                   self.data = data
+                  self.status = status
               def __enter__(self): return self
               def __exit__(self, *args): return False
               def read(self, limit): return self.data
           class FakeOpener:
-              def __init__(self): self.data = b''
-              def open(self, request, timeout): return FakeResponse(self.data)
+              def __init__(self):
+                  self.data = b''
+                  self.status = 200
+                  self.fail_network = False
+              def open(self, request, timeout):
+                  if self.fail_network:
+                      raise OSError('simulated network failure')
+                  return FakeResponse(self.data, self.status)
           opener = FakeOpener()
           import urllib.request
           scope = {'base64':base64, 'binascii':binascii, 'json':json,
@@ -215,6 +222,21 @@ jobs:
               check_reject('imagem invalida', {**valid, 'encodedImage':'not-base64'})
               check_reject('campo ausente', {k:v for k,v in valid.items() if k!='payload'})
               check_reject('payload com controle', {**valid, 'payload':'ABC\nDEF'})
+              opener.data = json.dumps(valid).encode()
+              opener.status = 503
+              try:
+                  get_qr('fake-key', 'pay_TESTE', 2000)
+                  raise AssertionError('HTTP 503 aceito indevidamente')
+              except ReconciliationError:
+                  print('OK: rejeitou indisponibilidade HTTP 503')
+              opener.status = 200
+              opener.fail_network = True
+              try:
+                  get_qr('fake-key', 'pay_TESTE', 2000)
+                  raise AssertionError('Falha de rede aceita indevidamente')
+              except ReconciliationError:
+                  print('OK: rejeitou falha de rede')
+              opener.fail_network = False
               print('OK: QR simulado, sem chamadas externas')
           finally:
               urllib.request.Request = original_request
