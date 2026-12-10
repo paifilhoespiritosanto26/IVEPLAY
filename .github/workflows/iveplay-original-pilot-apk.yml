@@ -1,5 +1,9 @@
 name: IVEPLAY ORIGINAL Android pilot APK
 on:
+  push:
+    branches: [iveplay-firestore-migracao]
+    paths:
+      - '.github/workflows/iveplay-original-pilot-apk.yml'
   workflow_dispatch:
 permissions:
   contents: read
