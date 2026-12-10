@@ -928,6 +928,7 @@ def create_app(client):
                     from asaas_hosted_panel_preview import config as hosted_config
                     hosted_config(client)
                     offer["hosted_buyer_pix_available"]=500<=offer["price_cents"]<=10000
+                    offer["hosted_buyer_login_available"]=os.environ.get("IVEPLAY_HOSTED_BUYER_LOGIN_ENABLED")=="yes" and offer["hosted_buyer_pix_available"]
             except (RuntimeError,ReconciliationError):
                 pass
         from asaas_panel_sale_checkout import configuration
