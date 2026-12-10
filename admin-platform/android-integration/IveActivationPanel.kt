@@ -15,7 +15,7 @@ import java.net.URI
 
 /** Presentation only. Host must dispatch network actions on a worker and enforce license state. */
 class IveActivationPanel(context: Context, private val accent: Int,
-    onRefresh: () -> Unit, onTrial: () -> Unit, onPortal: (String) -> Unit
+    onRefresh: () -> Unit, onTrial: () -> Unit, onPortal: () -> Unit
 ) : LinearLayout(context) {
     private fun dp(n: Int) = (n * resources.displayMetrics.density).toInt()
     private fun label(value: String, size: Float) = TextView(context).apply {
@@ -57,7 +57,7 @@ class IveActivationPanel(context: Context, private val accent: Int,
             // The validated text address and portal button remain available.
         }
     }
-    private val portalButton = action("Acessar") { portalUrl?.let(onPortal) }
+    private val portalButton = action("Acessar ativação") { onPortal() }
     private val trialButton = action("Teste gratuito por 3 dias", onTrial)
     private val refreshButton = action("Consultar ativação", onRefresh)
     private val listOffer = LinearLayout(context).apply {
@@ -112,7 +112,7 @@ class IveActivationPanel(context: Context, private val accent: Int,
         tile(left,qrRow)
         tile(left,label("Portal de ativação",13f))
         tile(left,urlLabel)
-        urlLabel.setOnClickListener { if(portalButton.isEnabled) portalUrl?.let(onPortal) }
+        urlLabel.setOnClickListener { if(portalButton.isEnabled) onPortal() }
         urlLabel.isFocusable=true
         tile(left,portalButton)
         tile(left,trialButton)
@@ -140,9 +140,9 @@ class IveActivationPanel(context: Context, private val accent: Int,
                     uri.userInfo == null && uri.fragment == null
             } catch (_: Exception) { false }
         }
-        urlLabel.text = portalUrl ?: "Endereço ainda indisponível"
+        urlLabel.text = portalUrl ?: if (validMac != null) "Abrir checkout seguro para este MAC" else "Identifique o MAC para ativar"
         updateQr(portalUrl)
-        portalButton.isEnabled = !busy && portalUrl != null
+        portalButton.isEnabled = !busy && validMac != null
         trialButton.isEnabled = !busy && validMac != null && trialAvailable
         refreshButton.isEnabled = !busy
     }
