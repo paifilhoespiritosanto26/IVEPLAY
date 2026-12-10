@@ -643,16 +643,26 @@ def set_founder_permanent_license(client, token, ident, expected_mac, *, revoke=
                 or mac_index != {"id": ident}
                 or ref(client, "device_keys", digest("pro:" + key_hash)).get(transaction=tx).to_dict() != {"id": ident}):
             raise DeviceError("Founder installation identity mismatch")
+        # One founder installation at a time. The lock is read before any writes,
+        # so competing grant transactions cannot both succeed.
+        binding_ref = ref(client, "founder_device_bindings", actor_id)
+        binding = binding_ref.get(transaction=tx).to_dict()
         grant = row.get("founder_grant")
         if revoke:
+            if binding != {"installation_id": ident}: 
+                raise DeviceError("Founder binding mismatch")
             if not isinstance(grant, dict) or grant.get("founder_id") != actor_id or grant.get("authorized") is not True or grant.get("revoked_at") is not None:
                 raise DeviceError("No active founder grant")
             tx.update(doc, {"founder_grant": {**grant, "revoked_at": t}})
+            tx.delete(binding_ref)
         else:
+            if binding is not None:
+                raise DeviceError("Founder already has a bound installation")
             if row.get("owner_id") not in (None, actor_id):
                 raise DeviceError("Device belongs to another seller")
             if row.get("license_kind") == "paid" or (isinstance(grant, dict) and grant.get("authorized") is True and grant.get("revoked_at") is None):
                 raise DeviceError("Existing license requires review")
+            tx.create(binding_ref, {"installation_id": ident})
             tx.update(doc, {"license_kind": "founder_permanent", "founder_grant": {
                 "authorized": True, "founder_id": actor_id,
                 "installation_id": ident, "granted_at": t, "revoked_at": None
