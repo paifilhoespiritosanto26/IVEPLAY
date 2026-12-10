@@ -43,7 +43,13 @@ class MainActivity : Activity() {
         super.onCreate(savedInstanceState)
         favorites.addAll(getPreferences(MODE_PRIVATE).getStringSet("favorites", emptySet()) ?: emptySet())
         history.addAll(getPreferences(MODE_PRIVATE).getString("history", "")!!.split("\n").filter { it.isNotBlank() })
-        restoreSession()
+        // Always present the device licensing entry before restoring a saved IPTV session
+        // in the configured homologation pilot. No playback authorization is inferred here.
+        if (BuildConfig.DEBUG && BuildConfig.LICENSE_PILOT_URL.isNotEmpty()) {
+            xtreamLogin(showEntry = true)
+        } else {
+            restoreSession()
+        }
     }
 
     private fun dp(value: Int) = (value * resources.displayMetrics.density).toInt()
@@ -516,7 +522,7 @@ class MainActivity : Activity() {
         root.addView(text("♛ IVEPLAY", 30f, true, orange).apply { gravity = Gravity.CENTER })
         root.addView(text("Seu entretenimento em um só lugar", 16f, false, muted).apply { gravity = Gravity.CENTER })
         gap(18)
-        if (BuildConfig.DEBUG && BuildConfig.LICENSE_PILOT_URL.isNotEmpty() && !addingList && !auto && showEntry) {
+        if (BuildConfig.DEBUG && BuildConfig.LICENSE_PILOT_URL.isNotEmpty() && !addingList && showEntry) {
             val controller = IveActivationController(this,
                 IveLicenseClient(this, BuildConfig.LICENSE_PILOT_URL, "original"), orange) {
                 // Pilot observes licensing only; playback enforcement is not enabled.
