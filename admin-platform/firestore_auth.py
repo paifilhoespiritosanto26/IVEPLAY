@@ -37,6 +37,15 @@ def account_chain(client, tx, account_id, t):
         row = ref(client,"accounts",account_id).get(transaction=tx).to_dict()
         if not row or row.get("role") not in ROLES or row.get("status")!="active":
             raise AuthError("Inactive account")
+        if row.get("source")=="hosted_panel_sandbox_login":
+            import os
+            if (os.getenv("IVEPLAY_HOSTED_BUYER_LOGIN_ENABLED")!="yes"
+                    or os.getenv("IVEPLAY_PRIVATE_PANEL_PREVIEW")!="yes"
+                    or os.getenv("ASAAS_ENVIRONMENT")!="sandbox"
+                    or client.project!="iveplay"
+                    or getattr(client,"_database_string",None)!="projects/iveplay/databases/(default)"
+                    or os.getenv("FIRESTORE_EMULATOR_HOST")):
+                raise AuthError("Inactive account")
         if child_role is not None and not valid_parent(row["role"],child_role):
             raise AuthError("Invalid parent role")
         child_role=row["role"]
