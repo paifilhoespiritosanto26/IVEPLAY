@@ -39,6 +39,8 @@ def account_chain(client, tx, account_id, t):
             raise AuthError("Inactive account")
         if row.get("source")=="hosted_panel_sandbox_login":
             import os
+            if child_role is not None:
+                raise AuthError("Demo account cannot own descendants")
             if (os.getenv("IVEPLAY_HOSTED_BUYER_LOGIN_ENABLED")!="yes"
                     or os.getenv("IVEPLAY_PRIVATE_PANEL_PREVIEW")!="yes"
                     or os.getenv("ASAAS_ENVIRONMENT")!="sandbox"
@@ -126,6 +128,19 @@ def session_actor(client,tx,token,t):
     account=account_chain(client,tx,ident,t)[ident]
     if session.get("session_epoch",0)!=account.get("session_epoch",0):
         raise AuthError("Revoked session")
+    if account.get("source")=="hosted_panel_sandbox_login":
+        from flask import has_request_context, request
+        if not has_request_context() or request.url_rule is None:
+            raise AuthError("Demo account restricted")
+        reads={"/api/me","/api/panels","/api/clients","/api/credits",
+               "/api/credits/history","/api/finance","/api/finance/receipts",
+               "/api/apps","/api/config","/api/session/history",
+               "/api/notifications/preferences","/api/notifications/inbox"}
+        method=request.method
+        rule=request.url_rule.rule
+        if not ((method in ("GET","HEAD") and rule in reads)
+                or (method=="POST" and rule=="/api/session/resume")):
+            raise AuthError("Demo account is read-only")
     return ident,account
 
 def logout(client,token):
