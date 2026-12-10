@@ -23,7 +23,7 @@ class IveActivationController(
     val panel = IveActivationPanel(activity, accent,
         onRefresh = { refresh() },
         onTrial = { submit(true) },
-        onPortal = { _ -> openActivationCheckout() })
+        onPortal = { openActivationCheckout() })
 
     /** Open only the authenticated checkout, never the unauthenticated visual preview. */
     private fun openActivationCheckout() {
@@ -82,8 +82,7 @@ class IveActivationController(
                         listTrialState = offer.optJSONObject("trial")?.optString("state")
                     }
                 } catch (_: Exception) { /* Hide unverified commercial information. */ }
-                try { foundAddress = client.portalConfig().optString("portal_url").takeIf { it.isNotBlank() } }
-                catch (_: Exception) { /* Status remains authoritative; portal may be unavailable. */ }
+                // A static preview URL cannot identify this installation. Checkout URL is issued on tap.
             } catch (_: LicenseUnavailableException) {
                 allowed = false
                 trialAvailable = false
