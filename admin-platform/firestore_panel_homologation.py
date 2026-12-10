@@ -898,7 +898,15 @@ def create_panel_homologation_app(client):
         if not isinstance(data,dict) or set(data)!={"request_id","action","confirm"} or data["confirm"]!="SANDBOX_ONLY":
             return jsonify(error="Explicit Sandbox action required"),400
         try:
-            result=buyer_demo(client,offer_id,data["request_id"],data["action"])
+            if data["action"] in ("prepare-pix","refresh-pix"):
+                from asaas_hosted_panel_preview import operate
+                if os.environ.get("IVEPLAY_HOSTED_BUYER_PIX_ENABLED")!="yes":
+                    return jsonify(error="Buyer Sandbox PIX disabled"),403
+                result=operate(client,None,offer_id,
+                               "prepare" if data["action"]=="prepare-pix" else "refresh",
+                               buyer_request_id=data["request_id"])
+            else:
+                result=buyer_demo(client,offer_id,data["request_id"],data["action"])
         except (ReconciliationError,RuntimeError):
             return jsonify(error="Sandbox registration unavailable"),409
         response=jsonify(result)
