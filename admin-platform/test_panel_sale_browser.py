@@ -86,3 +86,57 @@ const vm=require('node:vm'), fs=require('node:fs'), assert=require('node:assert/
         js = Path(__file__).resolve().parent / "static" / "panel-sale.js"
         result = subprocess.run(["node", "-e", script, str(js), scenario], capture_output=True, text=True, timeout=15)
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
+    def test_hosted_checkout_login_only_after_matching_paid_receipt(self):
+        script = r"""
+const vm=require('node:vm'),fs=require('node:fs'),assert=require('node:assert/strict');
+const crypto=require('node:crypto').webcrypto;
+(async()=>{
+ const offer='a'.repeat(32), nodes=new Map(), all=[], calls=[], timers=new Map(), store=new Map();
+ let count=0, paid=false, prepared=false, pagehide;
+ const root={append(...els){all.push(...els);}};
+ function node(){return {hidden:false,disabled:false,textContent:'',parentElement:root,children:[],
+   setAttribute(){},remove(){},append(...els){this.children.push(...els);},replaceChildren(...els){this.children=els;},select(){}};}
+ const document={getElementById(id){if(!nodes.has(id))nodes.set(id,node());return nodes.get(id);},createElement:node};
+ const base={offer_id:offer,environment:'sandbox',payment_enabled:false,access_granted:false,wallet_credited:false,amount_cents:2000,role:'master_revenda'};
+ const receipt={gross_cents:2000,net_cents:1900,provider_fee_cents:100};
+ const fetch=async(url,opts)=>{
+  const body=opts.body?JSON.parse(opts.body):null;calls.push({url,body});
+  let r;
+  if(!body){
+   r={offer_id:offer,environment:'simulation',payment_enabled:false,currency:'BRL',role:'master_revenda',mode:'credits',days:null,price_cents:2000,preview_only:true,hosted_buyer_pix_available:true,hosted_buyer_login_available:true};
+   if(prepared)r.hosted_sandbox=paid?{...base,...receipt,status:'received_sandbox'}:{...base,status:'pending_sandbox',encodedImage:'iVBORw0KGgoAAAA=',payload:'SANDBOX'};
+  }else if(body.action==='stage'||body.action==='status'){
+   r=paid?{...base,...receipt,status:'registered_demo_only',demo_created:true}:{...base,status:'awaiting_payment_sandbox',demo_created:false};
+  }else if(body.action==='prepare-pix'){
+   assert.equal(prepared,false);prepared=true;r={...base,status:'pending_sandbox'};
+  }else if(body.action==='activate-demo'){
+   assert.equal(paid,true);assert.ok(body.password.length>=12);
+   r={...base,...receipt,status:'registered_demo_only',demo_created:true,demo_login_enabled:true,username:'demo_'+'c'.repeat(24)};
+  }else throw Error('Unexpected action');
+  return {ok:true,json:async()=>r};
+ };
+ const context={document,fetch,crypto,TextEncoder,AbortSignal:{timeout:()=>undefined},confirm:()=>true,
+  location:{pathname:'/panel-sale/'+offer},sessionStorage:{getItem:k=>store.get(k),setItem:(k,v)=>store.set(k,v)},
+  window:{addEventListener(n,fn){if(n==='pagehide')pagehide=fn;}},
+  setTimeout(fn){const k=++count;timers.set(k,fn);return k;},clearTimeout(k){timers.delete(k);}};
+ const drain=()=>new Promise(resolve=>setTimeout(resolve,30));
+ await vm.runInNewContext(fs.readFileSync(process.argv[1],'utf8'),context);
+ const get=label=>all.find(el=>el.textContent===label);
+ get('Cadastrar comprador de teste').onclick();await drain();
+ assert.equal(calls.filter(c=>c.body?.action==='activate-demo').length,0);
+ assert.equal(get('Gerar PIX de teste').hidden,false);
+ await get('Gerar PIX de teste').onclick();await drain();
+ assert.equal(calls.filter(c=>c.body?.action==='prepare-pix').length,1);
+ assert.equal(calls.filter(c=>c.body?.action==='activate-demo').length,0);
+ paid=true;
+ const [key,fn]=timers.entries().next().value;timers.delete(key);await fn();await drain();
+ assert.equal(calls.filter(c=>c.body?.action==='activate-demo').length,1);
+ assert.equal(new Set(calls.filter(c=>c.body).map(c=>c.body.request_id)).size,1);
+ assert.ok(all.some(el=>el.children.some(c=>c.href==='/admin')));
+ pagehide();assert.equal(timers.size,0);
+})().catch(e=>{console.error(e);process.exitCode=1;});
+"""
+        js = Path(__file__).resolve().parent / "static" / "panel-sale.js"
+        result = subprocess.run(["node", "-e", script, str(js)], capture_output=True, text=True, timeout=15)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)

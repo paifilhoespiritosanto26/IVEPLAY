@@ -92,3 +92,42 @@ class PanelHomologationTests(unittest.TestCase):
                 bootstrap.side_effect = AuthError("Founder already configured")
                 self.assertEqual(http.post("/api/founder/setup", json=payload).status_code, 403)
             db.collection.assert_not_called()
+
+    def test_hosted_buyer_route_requires_opt_in_origin_and_confirmation(self):
+        db=Mock()
+        path="/api/panel-sale/offers/"+"a"*32+"/buyer-demo"
+        payload={"request_id":"b"*64,"action":"stage","confirm":"SANDBOX_ONLY"}
+        env={"IVEPLAY_PRIVATE_PANEL_PREVIEW":"yes","IVEPLAY_HOSTED_PANEL_OFFER_PREVIEW":"yes"}
+        with patch.dict("os.environ",env,clear=True), patch("firestore_panel_homologation.verify_private_database"), patch("asaas_hosted_panel_preview.buyer_demo") as buyer:
+            http=create_panel_homologation_app(db).test_client()
+            origin={"Origin":"https://localhost"}
+            self.assertEqual(http.post(path,json=payload,headers=origin).status_code,403)
+            with patch.dict("os.environ",{"IVEPLAY_HOSTED_PANEL_SANDBOX_ENABLED":"yes"}):
+                self.assertEqual(http.post(path,json=payload).status_code,403)
+                self.assertEqual(http.post(path,json=dict(payload,confirm="REAL"),headers=origin).status_code,400)
+                buyer.assert_not_called()
+                buyer.return_value={"status":"awaiting_payment_sandbox","payment_enabled":False}
+                self.assertEqual(http.post(path,json=payload,headers=origin).status_code,200)
+                buyer.assert_called_once_with(db,"a"*32,"b"*64,"stage",password=None)
+                self.assertEqual(http.post(path,json=dict(payload,action="prepare-pix"),headers=origin).status_code,403)
+                self.assertEqual(http.post(path,json=dict(payload,action="activate-demo"),headers=origin).status_code,400)
+                self.assertEqual(http.post("/api/panel-sale/orders",json={}).status_code,404)
+
+    def test_temporary_buyer_session_is_read_only(self):
+        import firestore_auth as auth
+        from flask import Flask
+        from unittest.mock import MagicMock
+        app=Flask(__name__)
+        for rule,method in (("/api/me","GET"),("/api/panels","GET"),("/api/panels","POST"),("/api/credits/transfer","POST"),("/api/clients/<ident>/activate","POST"),("/api/session/resume","POST")):
+            app.add_url_rule(rule,endpoint=rule+method,view_func=lambda **kw:"",methods=[method])
+        client=Mock()
+        doc=MagicMock()
+        doc.get.return_value.to_dict.return_value={"account_id":"demo","expires_at":200,"session_epoch":0}
+        with patch.object(auth,"ref",return_value=doc), patch.object(auth,"account_chain",return_value={"demo":{"source":"hosted_panel_sandbox_login","session_epoch":0}}):
+            for method,path in (("GET","/api/me"),("GET","/api/panels"),("POST","/api/session/resume")):
+                with app.test_request_context(path,method=method):
+                    self.assertEqual(auth.session_actor(client,Mock(),"a"*43,100)[0],"demo")
+            for method,path in (("POST","/api/panels"),("POST","/api/credits/transfer"),("POST","/api/clients/test/activate")):
+                with app.test_request_context(path,method=method):
+                    with self.assertRaises(auth.AuthError):
+                        auth.session_actor(client,Mock(),"a"*43,100)

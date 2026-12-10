@@ -99,7 +99,7 @@
     }catch(_){buyerStatus.textContent="Não foi possível concluir o cadastro de teste. Tente consultar a mesma oferta; não gere novo PIX.";}
     finally{buyerBusy=false;buyerButton.disabled=buyerDone;}
    };
-   buyerButton.onclick=()=>{if(buyerKey&&received)buyer("status");else buyer("stage");};
+   buyerButton.onclick=()=>{if(buyerKey&&received)return buyer("status");return buyer("stage");};
    if(!buyerKey&&o.hosted_sandbox){buyerButton.hidden=true;buyerStatus.textContent="Esta cobrança já foi preparada. Solicite uma nova oferta para testar o cadastro antes do PIX.";}
    else if(buyerKey){buyerButton.textContent="Consultar meu cadastro de teste";buyer("status");}
 
@@ -112,7 +112,7 @@
      document.getElementById("chargeAmount").textContent=money(o.price_cents);
      document.getElementById("chargeState").textContent="PIX de teste verificado: bruto "+money(preview.gross_cents)+"; tarifa "+money(preview.provider_fee_cents)+"; líquido "+money(preview.net_cents)+". Nenhum acesso ou saldo real liberado.";
      status.textContent="Pagamento Sandbox confirmado automaticamente. Nenhuma conta real foi criada.";
-     if(buyerKey)buyer("status");else buyerButton.hidden=true;
+     if(buyerKey)return buyer("status");else buyerButton.hidden=true;
     }else if(!received&&preview.status==="pending_sandbox"&&typeof preview.encodedImage==="string"&&preview.encodedImage.length<=500000&&/^iVBORw0KGgo[A-Za-z0-9+/=]+$/.test(preview.encodedImage)&&typeof preview.payload==="string"&&preview.payload.length>0&&preview.payload.length<=2048){
      clearExtras();area.hidden=false;
      document.getElementById("chargeAmount").textContent=money(o.price_cents);
@@ -135,7 +135,7 @@
      if(closed)return;
      if(current.offer_id!==id||current.preview_only!==true||current.environment!=="simulation"||current.payment_enabled!==false||current.price_cents!==o.price_cents||current.role!==o.role||current.mode!==o.mode||current.days!==o.days)throw Error();
      if(!current.hosted_sandbox){clearExtras();document.getElementById("chargeState").textContent="Aguardando confirmação ou atualização do PIX de teste.";}
-     else renderPreview(current.hosted_sandbox);
+     else await renderPreview(current.hosted_sandbox);
     }catch(_){if(!closed){clearExtras();status.textContent="Consulta indisponível. Nenhuma cobrança real foi gerada.";}}
     finally{busy=false;refresh.disabled=received;schedule();}
    };
