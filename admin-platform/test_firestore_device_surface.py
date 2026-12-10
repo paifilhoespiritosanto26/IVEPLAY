@@ -24,6 +24,29 @@ class GuardTests(unittest.TestCase):
                 self.assertEqual(http.post(path, json={"mac":"02:11:22:33:44:55","confirm":"GRANT_FOUNDER_PERMANENT"}).status_code, 404)
                 self.assertEqual(http.delete(path, json={"mac":"02:11:22:33:44:55","confirm":"REVOKE_FOUNDER_PERMANENT"}).status_code, 404)
 
+    def test_private_device_surface_does_not_expose_founder_admin_grant(self):
+        # Regression guard: the real device-facing service must never gain an
+        # administrative license route by accidentally reusing emulator routes.
+        from unittest.mock import Mock
+        from firestore_device_surface import _build_device_app
+        db = Mock(project="iveplay")
+        ident = "a" * 32
+        path = "/api/founder/devices/" + ident + "/permanent-license"
+        with patch.dict(os.environ, {}, clear=True):
+            http = _build_device_app(
+                db, persistent=False, enrollment_hash=None, private=True
+            ).test_client()
+            for method, confirmation in (
+                ("post", "GRANT_FOUNDER_PERMANENT"),
+                ("delete", "REVOKE_FOUNDER_PERMANENT"),
+            ):
+                response = getattr(http, method)(
+                    path,
+                    json={"mac": "02:11:22:33:44:55", "confirm": confirmation},
+                    headers={"Authorization": "Bearer " + "b" * 64},
+                )
+                self.assertEqual(response.status_code, 404)
+
 @unittest.skipUnless(os.environ.get("FIRESTORE_EMULATOR_HOST"), "Requires emulator")
 class SurfaceTests(unittest.TestCase):
     def test_seller_recovery_device_route(self):
