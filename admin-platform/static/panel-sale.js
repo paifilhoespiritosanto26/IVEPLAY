@@ -23,6 +23,28 @@
    const form=document.getElementById("previewForm");form.parentElement.append(buyerButton,buyerStatus);
    const storageKey="iveplay-hosted-demo:"+id;
    let buyerKey="",buyerBusy=false,buyerDone=false;
+   const pixButton=document.createElement("button");pixButton.type="button";pixButton.textContent="Gerar PIX de teste";pixButton.hidden=true;
+   const pixRefresh=document.createElement("button");pixRefresh.type="button";pixRefresh.textContent="Consultar o mesmo PIX de teste";pixRefresh.hidden=true;
+   form.parentElement.append(pixButton,pixRefresh);
+   let pixBusy=false;
+   const buyerPix=async(action)=>{
+    if(pixBusy||buyerBusy||buyerDone||received||closed||!buyerKey||o.hosted_buyer_pix_available!==true)return;
+    if(action==="prepare-pix"&&!confirm("Gerar somente uma cobrança Sandbox, sem dinheiro real?"))return;
+    pixBusy=true;pixButton.disabled=true;pixRefresh.disabled=true;
+    try{
+     const res=await fetch("/api/panel-sale/offers/"+encodeURIComponent(id)+"/buyer-demo",{method:"POST",credentials:"omit",cache:"no-store",headers:{"Content-Type":"application/json"},signal:AbortSignal.timeout(30000),body:JSON.stringify({request_id:buyerKey,action,confirm:"SANDBOX_ONLY"})});
+     if(!res.ok)throw Error();
+     const p=await res.json();
+     if(p.offer_id!==id||p.environment!=="sandbox"||p.payment_enabled!==false||p.access_granted!==false||p.wallet_credited!==false||p.amount_cents!==o.price_cents||!["pending_sandbox","received_sandbox"].includes(p.status))throw Error();
+     pixButton.hidden=true;pixRefresh.hidden=p.status==="received_sandbox";
+     buyerStatus.textContent="PIX Sandbox vinculado ao cadastro. Aguardando confirmação.";
+     if(!closed){attempts=0;stop();await check();}
+    }catch(_){buyerStatus.textContent="Resultado do PIX não confirmado. Consulte a mesma cobrança; não gere outra oferta.";pixButton.hidden=true;pixRefresh.hidden=false;}
+    finally{pixBusy=false;pixButton.disabled=false;pixRefresh.disabled=false;}
+   };
+   pixButton.onclick=()=>buyerPix("prepare-pix");
+   pixRefresh.onclick=()=>buyerPix("refresh-pix");
+
    try{buyerKey=sessionStorage.getItem(storageKey)||"";}catch(_){}
    if(!/^[a-f0-9]{64}$/.test(buyerKey))buyerKey="";
    const buyer=async(action)=>{
@@ -39,10 +61,12 @@
      const r=await response.json();
      if(r.offer_id!==id||r.environment!=="sandbox"||r.payment_enabled!==false||r.access_granted!==false||r.wallet_credited!==false||r.amount_cents!==o.price_cents||r.role!==o.role)throw Error();
      if(r.status==="awaiting_payment_sandbox"&&r.demo_created===false){
-      buyerStatus.textContent="Cadastro de teste reservado. O Fundador deve preparar o PIX desta oferta.";
+      buyerStatus.textContent=o.hosted_buyer_pix_available===true?"Cadastro reservado. Gere o PIX de teste desta oferta.":"Cadastro de teste reservado. O Fundador deve preparar o PIX desta oferta.";
+      if(o.hosted_buyer_pix_available===true&&!received){pixButton.hidden=!!o.hosted_sandbox;pixRefresh.hidden=false;}
       buyerButton.textContent="Consultar meu cadastro de teste";
      }else if(r.status==="registered_demo_only"&&r.demo_created===true&&r.gross_cents===o.price_cents&&Number.isSafeInteger(r.net_cents)&&r.net_cents>=0&&r.net_cents<=r.gross_cents&&r.provider_fee_cents===r.gross_cents-r.net_cents){
       buyerDone=true;buyerStatus.textContent="Cadastro de demonstração concluído após PIX confirmado. Nenhum login ou saldo real foi liberado.";
+      pixButton.hidden=true;pixRefresh.hidden=true;
       buyerButton.hidden=true;
      }else throw Error();
     }catch(_){buyerStatus.textContent="Não foi possível concluir o cadastro de teste. Tente consultar a mesma oferta; não gere novo PIX.";}
@@ -57,7 +81,7 @@
    const renderPreview=preview=>{
     if(!preview||preview.environment!=="sandbox"||preview.amount_cents!==o.price_cents)return;
     if(preview.status==="received_sandbox"&&preview.gross_cents===o.price_cents&&Number.isSafeInteger(preview.net_cents)&&preview.net_cents>=0&&preview.net_cents<=preview.gross_cents&&preview.provider_fee_cents===preview.gross_cents-preview.net_cents){
-     received=true;stop();clearExtras();area.hidden=false;
+     received=true;stop();clearExtras();area.hidden=false;pixButton.hidden=true;pixRefresh.hidden=true;
      document.getElementById("chargeAmount").textContent=money(o.price_cents);
      document.getElementById("chargeState").textContent="PIX de teste verificado: bruto "+money(preview.gross_cents)+"; tarifa "+money(preview.provider_fee_cents)+"; líquido "+money(preview.net_cents)+". Nenhum acesso ou saldo real liberado.";
      status.textContent="Pagamento Sandbox confirmado automaticamente. Nenhuma conta real foi criada.";
