@@ -59,6 +59,45 @@ jobs:
           if not all(required.values()):
               raise SystemExit(1)
           PY
+      - name: Conferir contrato PIX e isolamento de pagamento
+        run: |
+          python - <<'PY'
+          import ast
+          from pathlib import Path
+          import re
+          surface = Path('admin-platform/firestore_device_surface.py').read_text(encoding='utf-8')
+          js = Path('admin-platform/static/activation-checkout.js').read_text(encoding='utf-8')
+          html = Path('admin-platform/static/activation-checkout.html').read_text(encoding='utf-8')
+          asaas = Path('admin-platform/asaas_mac_checkout.py').read_text(encoding='utf-8')
+          tree = ast.parse(surface)
+          routes = set()
+          for node in ast.walk(tree):
+              if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                  for decorator in node.decorator_list:
+                      if isinstance(decorator, ast.Call) and decorator.args and isinstance(decorator.args[0], ast.Constant):
+                          if isinstance(decorator.args[0].value, str):
+                              routes.add(decorator.args[0].value)
+          expected = {'/api/activation-checkout/quote',
+                      '/api/activation-checkout/sandbox-charge',
+                      '/api/activation-checkout/sandbox-qr',
+                      '/api/activation-checkout/sandbox-status',
+                      '/api/activation-checkout/sandbox-complete'}
+          checks = {
+              'Rotas de checkout declaradas': expected.issubset(routes),
+              'Interface usa somente endpoints Sandbox': '"/api/activation-checkout/sandbox-"+action' in js,
+              'Valores aprovados em centavos': all(s in js for s in ('cents:500', 'cents:1000', 'cents:2000')),
+              'Plano de 3 meses no formulario': 'value="3"' in html,
+              'Plano de 6 meses no formulario': 'value="6"' in html,
+              'Plano de 12 meses no formulario': 'value="12"' in html,
+              'Checkout restrito a chave homologada': 'key.startswith("$aact_hmlg_")' in asaas,
+              'Sem liberacao real na evidencia': '"access_granted":False' in asaas,
+              'Sem chamada de producao Asaas neste modulo': 'https://api.asaas.com' not in asaas,
+          }
+          for label, ok in checks.items():
+              print(('OK' if ok else 'FALHA') + ': ' + label)
+          if not all(checks.values()):
+              raise SystemExit(1)
+          PY
       - name: Resumo da inspeção
         if: always()
         run: |
