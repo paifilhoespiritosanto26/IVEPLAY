@@ -301,6 +301,49 @@ jobs:
           print('OK: habilitacao exige escopo, configuracao e autorizacao explicita')
           print('Auditoria estrutural, nao substitui testes de integracao com ambiente isolado.')
           PY
+      - name: Testar isolamento MAC hospedado com clientes falsos
+        run: |
+          python - <<'PY'
+          import ast
+          import os
+          import re
+          from pathlib import Path
+          from unittest.mock import patch
+          source=ast.parse(Path('admin-platform/firestore_devices.py').read_text(encoding='utf-8'))
+          fn=next(n for n in source.body if isinstance(n,ast.FunctionDef) and n.name=='_mac_browser_checkout_scope')
+          class DeviceError(Exception): pass
+          class FakeClient:
+              def __init__(self,project,database):
+                  self.project=project
+                  self._database_string=database
+          scope={'DeviceError':DeviceError,'re':re}
+          exec(compile(ast.Module(body=[fn],type_ignores=[]),'<hosted-isolation>', 'exec'),scope)
+          check=scope['_mac_browser_checkout_scope']
+          ident='a'*32
+          base={'IVEPLAY_HOSTED_MAC_SANDBOX_EVIDENCE_ENABLED':'yes',
+                'IVEPLAY_PRIVATE_PILOT_ENABLED':'yes',
+                'IVEPLAY_PRIVATE_REGISTRATION_ONLY':'yes',
+                'IVEPLAY_PRIVATE_MAC_QUOTE_ENABLED':'yes',
+                'IVEPLAY_HOSTED_MAC_SANDBOX_INSTALLATION_ID':ident}
+          client=FakeClient('iveplay','projects/iveplay/databases/(default)')
+          def denied(label, client, variables):
+              with patch.dict(os.environ,variables,clear=True):
+                  try: check(client)
+                  except DeviceError:
+                      print('OK: bloqueou '+label)
+                      return
+              raise AssertionError('Acesso indevido: '+label)
+          with patch.dict(os.environ,base,clear=True):
+              assert check(client)==ident
+          denied('sem opt-in',client,{**base,'IVEPLAY_HOSTED_MAC_SANDBOX_EVIDENCE_ENABLED':'no'})
+          denied('projeto diferente',FakeClient('outro','projects/iveplay/databases/(default)'),base)
+          denied('banco diferente',FakeClient('iveplay','projects/iveplay/databases/teste'),base)
+          denied('instalacao invalida',client,{**base,'IVEPLAY_HOSTED_MAC_SANDBOX_INSTALLATION_ID':'invalido'})
+          denied('sem piloto',client,{**base,'IVEPLAY_PRIVATE_PILOT_ENABLED':'no'})
+          denied('sem cadastro privado',client,{**base,'IVEPLAY_PRIVATE_REGISTRATION_ONLY':'no'})
+          denied('sem cotacao MAC',client,{**base,'IVEPLAY_PRIVATE_MAC_QUOTE_ENABLED':'no'})
+          print('OK: validacao isolada de pre-condicoes, sem acessar Firestore.')
+          PY
       - name: Resumo da inspeção
         if: always()
         run: |
