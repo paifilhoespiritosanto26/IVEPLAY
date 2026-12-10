@@ -76,6 +76,23 @@ class FounderPermanentLicenseContractTests(unittest.TestCase):
         }
         self.assertFalse(state(device, self.now)["active"])
 
+    def test_archived_or_recovery_pending_founder_device_denies_access(self):
+        valid = {
+            **self.base,
+            "id": "a" * 32,
+            "license_kind": "founder_permanent",
+            "founder_grant": {
+                "authorized": True,
+                "founder_id": "founder-account-verified",
+                "installation_id": "a" * 32,
+                "granted_at": self.now - 100,
+                "revoked_at": None,
+            },
+        }
+        self.assertFalse(state({**valid, "archived_at": self.now - 1}, self.now)["active"])
+        self.assertFalse(state({**valid, "recovery_pending": True}, self.now)["active"])
+        self.assertFalse(state({**valid, "retired": True}, self.now)["active"])
+
     def test_revoked_founder_grant_denies_access(self):
         device = {
             **self.base,
