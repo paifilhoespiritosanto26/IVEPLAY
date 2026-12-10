@@ -38,9 +38,13 @@ def private_recovery_anchor_configuration():
 def verify_private_database(client):
     if client.project != "iveplay" or getattr(client, "_database_string", None) != "projects/iveplay/databases/(default)":
         raise RuntimeError("Unexpected client database")
+    import logging
+    logger = logging.getLogger(__name__)
+    logger.warning("private_guard stage=homologation_marker")
     marker = client.collection("system").document("homologation_guard").get(timeout=10,retry=None).to_dict()
     if marker != {"purpose":"iveplay-homologation","project":"iveplay","database":"(default)","synthetic_data_only":True} or marker.get("synthetic_data_only") is not True:
         raise RuntimeError("Invalid pilot guard")
+    logger.warning("private_guard stage=pilot_budget")
     budget = client.collection("system").document("private_pilot_budget_v1").get(timeout=10,retry=None).to_dict()
     if not isinstance(budget,dict):
         raise RuntimeError("Pilot budget document missing")
@@ -50,3 +54,4 @@ def verify_private_database(client):
         raise RuntimeError("Pilot budget remaining type invalid")
     if not 1 <= budget["remaining"] <= 2000:
         raise RuntimeError("Pilot budget remaining outside allowed range")
+    logger.warning("private_guard stage=verified")
