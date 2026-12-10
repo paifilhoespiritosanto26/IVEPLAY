@@ -13,14 +13,16 @@ def stage_registration(client, offer_id, request_id, full_name, email, whatsapp,
         raise ValueError("Invalid offer")
     if not isinstance(request_id,str) or not re.fullmatch(r"[a-f0-9]{32}",request_id):
         raise ValueError("Invalid request")
-    if not isinstance(full_name,str) or not 2<=len(full_name.strip())<=120:
+    full_name = "" if full_name is None else full_name
+    whatsapp = "" if whatsapp is None else whatsapp
+    if not isinstance(full_name,str) or (full_name.strip() and not 2<=len(full_name.strip())<=120):
         raise ValueError("Invalid name")
     if not isinstance(email,str) or len(email)>254 or not re.fullmatch(r"[^\s@]+@[^\s@]+\.[^\s@]+",email):
         raise ValueError("Invalid email")
-    if not isinstance(whatsapp,str) or not re.fullmatch(r"\+?[0-9 ()-]{10,25}",whatsapp) or not 10<=len(re.sub(r"\D","",whatsapp))<=15:
+    if not isinstance(whatsapp,str) or (whatsapp.strip() and (not re.fullmatch(r"\+?[0-9 ()-]{10,25}",whatsapp.strip()) or not 10<=len(re.sub(r"\D","",whatsapp))<=15)):
         raise ValueError("Invalid WhatsApp")
     key=username_key(username)
-    require_password(password)
+    require_password(password,6)
     if password!=confirm_password:
         raise ValueError("Passwords do not match")
     hashed=generate_password_hash(password)

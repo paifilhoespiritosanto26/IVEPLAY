@@ -193,7 +193,7 @@
     const order=await post("orders",request);
     if(order.offer_id!==id||order.price_cents!==o.price_cents||order.currency!=="BRL"||order.status!=="awaiting_payment_simulation")throw Error("Pedido divergente");
     const password=crypto.randomUUID()+crypto.randomUUID();
-    const registration=await post("registrations",{...request,full_name:"Comprador de Teste",email:random+"@example.invalid",whatsapp:"00000000000",username:"demo_"+random,password,confirm_password:password});
+    const registration=await post("registrations",{...request,email:random+"@example.invalid",username:"demo_"+random,password,confirm_password:password});
     if(registration.order_id!==order.order_id||registration.account_created!==false||registration.status!=="registration_staged_simulation")throw Error("Cadastro divergente");
     const charge=await post("charges",request);
     if(charge.order_id!==order.order_id||charge.amount_cents!==o.price_cents||charge.currency!=="BRL"||charge.status!=="unpaid_simulation"||!/^[a-f0-9]{64}$/.test(charge.charge_id))throw Error("Cobrança divergente");
