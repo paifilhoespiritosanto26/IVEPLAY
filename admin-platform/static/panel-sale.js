@@ -15,23 +15,49 @@
   const button=document.getElementById("simulatePurchase");
   if(o.preview_only===true){
    status.textContent="Oferta de homologação: nenhum cadastro real ou pagamento real.";
-   const preview=o.hosted_sandbox;
    const area=document.getElementById("chargePreview");
-   if(preview&&preview.environment==="sandbox"&&preview.amount_cents===o.price_cents){
-    area.hidden=false;
-    document.getElementById("chargeAmount").textContent=(o.price_cents/100).toLocaleString("pt-BR",{style:"currency",currency:"BRL"});
-    const money=c=>(c/100).toLocaleString("pt-BR",{style:"currency",currency:"BRL"});
-    if(preview.status==="pending_sandbox"&&typeof preview.encodedImage==="string"&&preview.encodedImage.length<=500000&&/^iVBORw0KGgo[A-Za-z0-9+/=]+$/.test(preview.encodedImage)&&typeof preview.payload==="string"&&preview.payload.length<=2048){
-     const img=document.createElement("img");img.src="data:image/png;base64,"+preview.encodedImage;img.width=220;img.height=220;img.alt="QR PIX Sandbox — não pagar com dinheiro real";
-     const code=document.createElement("textarea");code.value=preview.payload;code.readOnly=true;code.rows=4;
-     const copy=document.createElement("button");copy.type="button";copy.textContent="Copiar código PIX de teste";copy.onclick=async()=>{try{await navigator.clipboard.writeText(code.value);}catch(_){code.select();}};
-     area.append(img,code,copy);
-     document.getElementById("chargeState").textContent="PIX Sandbox preparado pelo Fundador. Não pague com dinheiro real.";
-    }else if(preview.status==="received_sandbox"&&preview.gross_cents===o.price_cents&&Number.isSafeInteger(preview.net_cents)&&preview.net_cents>=0&&preview.provider_fee_cents===preview.gross_cents-preview.net_cents){
+   const money=c=>(c/100).toLocaleString("pt-BR",{style:"currency",currency:"BRL"});
+   let timer=null,closed=false,busy=false,received=false,attempts=0,extras=[];
+   const clearExtras=()=>{extras.forEach(el=>el.remove());extras=[];};
+   const stop=()=>{if(timer!==null){clearTimeout(timer);timer=null;}};
+   const renderPreview=preview=>{
+    if(!preview||preview.environment!=="sandbox"||preview.amount_cents!==o.price_cents)return;
+    if(preview.status==="received_sandbox"&&preview.gross_cents===o.price_cents&&Number.isSafeInteger(preview.net_cents)&&preview.net_cents>=0&&preview.net_cents<=preview.gross_cents&&preview.provider_fee_cents===preview.gross_cents-preview.net_cents){
+     received=true;stop();clearExtras();area.hidden=false;
+     document.getElementById("chargeAmount").textContent=money(o.price_cents);
      document.getElementById("chargeState").textContent="PIX de teste verificado: bruto "+money(preview.gross_cents)+"; tarifa "+money(preview.provider_fee_cents)+"; líquido "+money(preview.net_cents)+". Nenhum acesso ou saldo real liberado.";
+     status.textContent="Pagamento Sandbox confirmado automaticamente. Nenhuma conta real foi criada.";
+    }else if(!received&&preview.status==="pending_sandbox"&&typeof preview.encodedImage==="string"&&preview.encodedImage.length<=500000&&/^iVBORw0KGgo[A-Za-z0-9+/=]+$/.test(preview.encodedImage)&&typeof preview.payload==="string"&&preview.payload.length>0&&preview.payload.length<=2048){
+     clearExtras();area.hidden=false;
+     document.getElementById("chargeAmount").textContent=money(o.price_cents);
+     const img=document.createElement("img");img.src="data:image/png;base64,"+preview.encodedImage;img.width=220;img.height=220;img.alt="QR PIX Sandbox — não pagar com dinheiro real";
+     const code=document.createElement("textarea");code.value=preview.payload;code.readOnly=true;code.rows=4;code.setAttribute("aria-label","Código PIX de teste");
+     const copy=document.createElement("button");copy.type="button";copy.textContent="Copiar código PIX de teste";copy.onclick=async()=>{try{await navigator.clipboard.writeText(code.value);}catch(_){code.select();}};
+     extras=[img,code,copy];area.append(...extras);
+     document.getElementById("chargeState").textContent="PIX Sandbox preparado pelo Fundador. Não pague com dinheiro real.";
     }
-   }
-   const refresh=document.createElement("button");refresh.type="button";refresh.textContent="Atualizar situação de teste";refresh.onclick=()=>location.reload();area.parentElement.append(refresh);
+   };
+   const refresh=document.createElement("button");refresh.type="button";refresh.textContent="Atualizar situação de teste";area.parentElement.append(refresh);
+   const schedule=()=>{stop();if(!closed&&!received&&attempts<180)timer=setTimeout(check,10000);};
+   const check=async()=>{
+    if(closed||received||busy)return;
+    busy=true;refresh.disabled=true;attempts++;
+    try{
+     const res=await fetch("/api/panel-sale/offers/"+encodeURIComponent(id),{cache:"no-store",credentials:"omit",signal:AbortSignal.timeout(10000)});
+     if(!res.ok)throw Error();
+     const current=await res.json();
+     if(closed)return;
+     if(current.offer_id!==id||current.preview_only!==true||current.environment!=="simulation"||current.payment_enabled!==false||current.price_cents!==o.price_cents||current.role!==o.role||current.mode!==o.mode||current.days!==o.days)throw Error();
+     if(!current.hosted_sandbox){clearExtras();document.getElementById("chargeState").textContent="Aguardando confirmação ou atualização do PIX de teste.";}
+     else renderPreview(current.hosted_sandbox);
+    }catch(_){if(!closed){clearExtras();status.textContent="Consulta indisponível. Nenhuma cobrança real foi gerada.";}}
+    finally{busy=false;refresh.disabled=received;schedule();}
+   };
+   refresh.onclick=()=>{if(!busy&&!received){attempts=0;stop();check();}};
+   window.addEventListener("pagehide",()=>{closed=true;stop();},{once:true});
+   renderPreview(o.hosted_sandbox);
+   refresh.disabled=received;
+   schedule();
    return;
   }
   button.hidden=false;
