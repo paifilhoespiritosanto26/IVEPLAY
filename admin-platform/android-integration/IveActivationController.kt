@@ -23,10 +23,29 @@ class IveActivationController(
     val panel = IveActivationPanel(activity, accent,
         onRefresh = { refresh() },
         onTrial = { submit(true) },
-        onPortal = { url ->
-            try { activity.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
-            catch (_: Exception) { Toast.makeText(activity, "Abra o endereço exibido em outro aparelho.", Toast.LENGTH_LONG).show() }
-        })
+        onPortal = { _ -> openActivationCheckout() })
+
+    /** Open only the authenticated checkout, never the unauthenticated visual preview. */
+    private fun openActivationCheckout() {
+        if (closed || busy) return
+        busy = true
+        worker.execute {
+            val checkout = try { client.activationCheckoutUrl() } catch (_: Exception) { null }
+            activity.runOnUiThread {
+                if (closed || activity.isFinishing || activity.isDestroyed) return@runOnUiThread
+                busy = false
+                if (checkout == null) {
+                    Toast.makeText(activity, "Checkout indisponível. Tente novamente mais tarde.", Toast.LENGTH_LONG).show()
+                    return@runOnUiThread
+                }
+                try {
+                    activity.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(checkout)))
+                } catch (_: Exception) {
+                    Toast.makeText(activity, "Não foi possível abrir o checkout.", Toast.LENGTH_LONG).show()
+                }
+            }
+        }
+    }
 
     fun refresh() = submit(false)
 
