@@ -391,6 +391,59 @@ jobs:
           assert invoked==[('x'*64,'a'*43)]
           print('OK: credencial valida encaminhada uma unica vez para o backend simulado')
           PY
+      - name: Verificar marcador de homologacao em transacao simulada
+        run: |
+          python - <<'PY'
+          import ast
+          import os
+          import re
+          from pathlib import Path
+          from unittest.mock import patch
+          source=ast.parse(Path('admin-platform/firestore_devices.py').read_text(encoding='utf-8'))
+          fn=next(n for n in source.body if isinstance(n,ast.FunctionDef) and n.name=='_mac_browser_checkout_scope')
+          class DeviceError(Exception): pass
+          class Client:
+              project='iveplay'
+              _database_string='projects/iveplay/databases/(default)'
+          class Snapshot:
+              def __init__(self,data): self.data=data
+              def to_dict(self): return self.data
+          class Reference:
+              def __init__(self,data): self.data=data
+              def get(self,transaction=None):
+                  assert transaction is tx
+                  return Snapshot(self.data)
+          tx=object()
+          valid={'purpose':'iveplay-homologation','project':'iveplay','database':'(default)','synthetic_data_only':True}
+          marker=[valid]
+          def ref(client,collection,key):
+              assert collection=='system' and key=='homologation_guard'
+              return Reference(marker[0])
+          scope={'DeviceError':DeviceError,'re':re,'ref':ref}
+          exec(compile(ast.Module(body=[fn],type_ignores=[]),'<scope>', 'exec'),scope)
+          check=scope['_mac_browser_checkout_scope']
+          ident='b'*32
+          env={'IVEPLAY_HOSTED_MAC_SANDBOX_EVIDENCE_ENABLED':'yes',
+               'IVEPLAY_PRIVATE_PILOT_ENABLED':'yes',
+               'IVEPLAY_PRIVATE_REGISTRATION_ONLY':'yes',
+               'IVEPLAY_PRIVATE_MAC_QUOTE_ENABLED':'yes',
+               'IVEPLAY_HOSTED_MAC_SANDBOX_INSTALLATION_ID':ident}
+          def denied(label,installation,data):
+              marker[0]=data
+              try: check(Client(),tx=tx,installation_id=installation)
+              except DeviceError:
+                  print('OK: bloqueou '+label)
+                  return
+              raise AssertionError('Autorizacao indevida: '+label)
+          with patch.dict(os.environ,env,clear=True):
+              assert check(Client(),tx=tx,installation_id=ident)==ident
+              denied('instalacao diferente','c'*32,valid)
+              denied('marcador ausente',ident,None)
+              denied('marcador nao sintetico',ident,{**valid,'synthetic_data_only':False})
+              denied('projeto de marcador incorreto',ident,{**valid,'project':'outro'})
+              denied('marcador com campos extras',ident,{**valid,'allow_real_clients':True})
+          print('OK: escopo transacional simulado bloqueia identificadores e marcadores incorretos; nenhuma escrita real.')
+          PY
       - name: Resumo da inspeção
         if: always()
         run: |
