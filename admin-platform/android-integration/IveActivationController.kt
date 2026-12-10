@@ -29,13 +29,15 @@ class IveActivationController(
     private fun openActivationCheckout() {
         if (closed || busy) return
         busy = true
+        onVerifiedAccess(false)
         worker.execute {
             val checkout = try { client.activationCheckoutUrl() } catch (_: Exception) { null }
             activity.runOnUiThread {
                 if (closed || activity.isFinishing || activity.isDestroyed) return@runOnUiThread
                 busy = false
                 if (checkout == null) {
-                    Toast.makeText(activity, "Checkout indisponível. Tente novamente mais tarde.", Toast.LENGTH_LONG).show()
+                    Toast.makeText(activity, "Checkout indisponível. Consulte novamente sua licença.", Toast.LENGTH_LONG).show()
+                    refresh()
                     return@runOnUiThread
                 }
                 try {
