@@ -242,6 +242,30 @@ jobs:
               urllib.request.Request = original_request
               urllib.request.build_opener = original_opener
           PY
+      - name: Auditar pre-condicoes de checkout hospedado sem segredos
+        run: |
+          python - <<'PY'
+          import ast
+          from pathlib import Path
+          source=Path('admin-platform/firestore_device_surface.py').read_text(encoding='utf-8')
+          tree=ast.parse(source)
+          lines=source.splitlines()
+          scope='\n'.join(lines[254:277])
+          checks={
+              'Opt-in explicito exigido': 'IVEPLAY_HOSTED_MAC_SANDBOX_EVIDENCE_ENABLED' in scope and '=="yes"' in scope,
+              'Exige modo privado': 'mac_checkout_enabled and private and persistent and registration_only' in scope,
+              'Verifica escopo do dispositivo': 'devices._mac_browser_checkout_scope(client)' in scope,
+              'Verifica configuracao Asaas': 'configuration()' in scope,
+              'Falha fechada': 'hosted_mac_evidence = False' in scope and 'except (devices.DeviceError,ReconciliationError)' in scope,
+              'Checkout apenas com escopo aprovado': 'if sandbox_browser_enabled or hosted_mac_evidence:' in source,
+              'Ambiente emulador exige demo': 'client.project.startswith("demo-")' in scope,
+          }
+          for label, ok in checks.items():
+              print(('OK' if ok else 'FALHA')+': '+label)
+          if not all(checks.values()):
+              raise SystemExit(1)
+          print('Inspecao offline: nenhuma variavel secreta consultada; nenhuma configuracao alterada.')
+          PY
       - name: Resumo da inspeção
         if: always()
         run: |
