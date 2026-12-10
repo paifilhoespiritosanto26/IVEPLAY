@@ -27,7 +27,9 @@ def reconcile_event(client, event_key):
     binding_ref = client.collection("private_asaas_sandbox_bindings").document(payment_id)
     binding = binding_ref.get().to_dict() or {}
     if binding.get("environment") != "sandbox" or binding.get("purpose") != "panel_sale_test":
-        return {"status": "unmatched"}
+        if binding:
+            return {"status": "unmatched"}
+        return _reconcile_hosted_offer(client, event_ref, event, payment_id)
     seller = binding.get("seller_id")
     if not isinstance(seller, str) or not re.fullmatch(r"[A-Za-z0-9_-]{1,128}", seller):
         return {"status": "unmatched"}
@@ -95,3 +97,69 @@ def reconcile_event(client, event_key):
     if result.get("notice_created"):
         event_ref.update({"push_result": {k: v for k, v in result.items() if k.startswith("push_")}})
     return result
+
+def _reconcile_hosted_offer(client, event_ref, event, payment_id):
+    """Update only the hosted Sandbox preview using independent provider evidence."""
+    if os.environ.get("IVEPLAY_HOSTED_PANEL_SANDBOX_ENABLED") != "yes":
+        return {"status": "unmatched"}
+    from asaas_hosted_panel_preview import config
+    from asaas_payment_reconciliation import ReconciliationError, retrieve_payment
+    from asaas_mac_checkout import verified_net_cents
+    from firestore_permissions import can_create_panel
+    index = auth.ref(client, "hosted_panel_sandbox_payment_ids", payment_id)
+    indexed = index.get().to_dict() or {}
+    offer_id = indexed.get("offer_id")
+    if not isinstance(offer_id, str) or not re.fullmatch(r"[A-Za-z0-9_-]{32}", offer_id):
+        return {"status": "unmatched"}
+    _, customer = config(client)
+    binding_ref = auth.ref(client, "hosted_panel_sandbox_bindings", offer_id)
+    binding = binding_ref.get().to_dict() or {}
+    amount = binding.get("amount_cents")
+    seller = binding.get("seller_id")
+    if (binding.get("status") != "bound" or binding.get("payment_id") != payment_id
+            or binding.get("offer_id") != offer_id or binding.get("environment") != "sandbox"
+            or binding.get("billing_type") != "PIX" or binding.get("customer_id") != customer
+            or binding.get("external_reference") != "iveplay-hosted-panel-" + offer_id
+            or type(amount) is not int or not 500 <= amount <= 10000
+            or not isinstance(seller, str) or not re.fullmatch(r"[A-Za-z0-9_-]{1,128}", seller)):
+        return {"status": "unmatched"}
+    try:
+        amounts = verified_net_cents(retrieve_payment(payment_id), payment_id, binding)
+    except ReconciliationError:
+        return {"status": "not_verified"}
+    result = {"offer_id": offer_id, "environment": "sandbox", "amount_cents": amount,
+              "payment_enabled": False, "access_granted": False, "wallet_credited": False,
+              "status": "received_sandbox", **amounts}
+    evidence = {**result, "payment_id": payment_id, "seller_id": seller}
+    receipt = auth.ref(client, "hosted_panel_sandbox_receipts", offer_id)
+    view = auth.ref(client, "hosted_panel_sandbox_views", offer_id)
+    offer_ref = auth.ref(client, "hosted_panel_offer_previews", offer_id)
+
+    @firestore.transactional
+    def finalize(tx):
+        current = event_ref.get(transaction=tx).to_dict() or {}
+        if current.get("status") == "verified_sandbox":
+            return {"status": "already_verified"}
+        if (current != event or index.get(transaction=tx).to_dict() != indexed
+                or binding_ref.get(transaction=tx).to_dict() != binding):
+            return {"status": "changed_retry"}
+        offer = offer_ref.get(transaction=tx).to_dict() or {}
+        if (offer.get("active") is not True or offer.get("seller_id") != seller
+                or offer.get("price_cents") != amount
+                or any(offer.get(k) != binding.get(k) for k in ("role", "mode", "days"))):
+            return {"status": "unmatched"}
+        now = int(time.time())
+        chain = auth.account_chain(client, tx, seller, now)
+        actor = chain[seller]
+        if actor.get("role") != "super_admin" or not can_create_panel(actor["role"], offer["role"]):
+            return {"status": "unmatched"}
+        old = receipt.get(transaction=tx).to_dict()
+        if old is not None and any(old.get(k) != v for k, v in evidence.items()):
+            return {"status": "unmatched"}
+        if old is None:
+            tx.create(receipt, {**evidence, "verified_at": now})
+        tx.set(view, {**result, "updated_at": now})
+        tx.update(event_ref, {"status": "verified_sandbox", "verified_at": now})
+        return {"status": "verified_sandbox", "hosted_preview_updated": True}
+    return finalize(client.transaction())
+
