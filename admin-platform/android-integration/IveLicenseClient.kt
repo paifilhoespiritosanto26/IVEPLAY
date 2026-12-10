@@ -14,6 +14,7 @@ import android.os.Looper
 import javax.net.ssl.HttpsURLConnection
 import java.security.KeyStore
 import java.security.SecureRandom
+import java.security.MessageDigest
 import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
@@ -97,8 +98,13 @@ class IveLicenseClient(context: Context, private val base: String, private val p
             return JSONObject(connection.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() })
         } finally { connection.disconnect() }
     }
+    /** Stable non-secret registration hint; server hashes it for replay restrictions. */
+    private fun deviceHint(): String {
+        val bytes = MessageDigest.getInstance("SHA-256").digest(("iveplay-registration-v1:" + product + ":" + deviceKey()).toByteArray(Charsets.UTF_8))
+        return bytes.joinToString("") { "%02x".format(it.toInt() and 255) }
+    }
     @Synchronized fun register(): JSONObject {
-        val result = call("/api/device/register","POST",JSONObject().put("app",product).put("device_key",deviceKey()),false)
+        val result = call("/api/device/register","POST",JSONObject().put("app",product).put("device_key",deviceKey()).put("device_hint",deviceHint()),false)
         val id = result.getString("id")
         val mac = result.getString("mac")
         require(id.matches(Regex("[a-f0-9]{32}")))
