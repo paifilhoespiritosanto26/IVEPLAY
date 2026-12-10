@@ -612,6 +612,58 @@ def claim(client,token,product,mac,code,*,hosted=False):
         return {"id":ident}
     return apply(client.transaction())
 
+
+def set_founder_permanent_license(client, token, ident, expected_mac, *, revoke=False):
+    """Authenticated internal admin operation; not exposed as a public HTTP route.
+
+    Never grant by MAC alone: bind to the existing installation and key index.
+    Caller must explicitly select an installation and confirm its MAC.
+    """
+    if (not isinstance(ident, str) or re.fullmatch(r"[0-9a-f]{32}", ident) is None
+            or not isinstance(expected_mac, str)
+            or re.fullmatch(r"02(?::[0-9A-F]{2}){5}", expected_mac) is None
+            or type(revoke) is not bool):
+        raise DeviceError("Invalid founder license request")
+    t = int(time.time())
+
+    @firestore.transactional
+    def apply(tx):
+        actor_id, actor = session_actor(client, tx, token, t)
+        if actor.get("role") != "super_admin":
+            raise AuthError("Founder authorization required")
+        doc = ref(client, "installations", ident)
+        row = doc.get(transaction=tx).to_dict()
+        if (not row or row.get("app") != "pro" or row.get("mac") != expected_mac
+                or row.get("blocked") or row.get("retired") or row.get("archived_at")
+                or row.get("recovery_pending")):
+            raise DeviceError("Founder installation unavailable")
+        mac_index = ref(client, "device_macs", digest("pro:" + expected_mac)).get(transaction=tx).to_dict()
+        key_hash = row.get("key_hash")
+        if (not isinstance(key_hash, str) or re.fullmatch(r"[0-9a-f]{64}", key_hash) is None
+                or mac_index != {"id": ident}
+                or ref(client, "device_keys", digest("pro:" + key_hash)).get(transaction=tx).to_dict() != {"id": ident}):
+            raise DeviceError("Founder installation identity mismatch")
+        grant = row.get("founder_grant")
+        if revoke:
+            if not isinstance(grant, dict) or grant.get("founder_id") != actor_id or grant.get("authorized") is not True or grant.get("revoked_at") is not None:
+                raise DeviceError("No active founder grant")
+            tx.update(doc, {"founder_grant": {**grant, "revoked_at": t}})
+        else:
+            if row.get("owner_id") not in (None, actor_id):
+                raise DeviceError("Device belongs to another seller")
+            if row.get("license_kind") == "paid" or (isinstance(grant, dict) and grant.get("authorized") is True and grant.get("revoked_at") is None):
+                raise DeviceError("Existing license requires review")
+            tx.update(doc, {"license_kind": "founder_permanent", "founder_grant": {
+                "authorized": True, "founder_id": actor_id,
+                "installation_id": ident, "granted_at": t, "revoked_at": None
+            }})
+        tx.create(ref(client, "audit_events", uuid.uuid4().hex), {
+            "actor_id": actor_id, "action": "founder.license_revoke" if revoke else "founder.license_grant",
+            "target_id": ident, "created_at": t, "mac": expected_mac
+        })
+        return {"ok": True, "installation_id": ident, "revoked": revoke}
+    return apply(client.transaction())
+
 def set_blocked(client,token,ident,blocked):
     if type(blocked) is not bool or not isinstance(ident,str) or not re.fullmatch(r"[0-9a-f]{32}",ident):
         raise DeviceError("Invalid parameters")
