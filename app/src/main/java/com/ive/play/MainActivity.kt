@@ -523,13 +523,21 @@ class MainActivity : Activity() {
         root.addView(text("Seu entretenimento em um só lugar", 16f, false, muted).apply { gravity = Gravity.CENTER })
         gap(18)
         if (BuildConfig.DEBUG && BuildConfig.LICENSE_PILOT_URL.isNotEmpty() && !addingList && showEntry) {
+            var entryButton: android.widget.Button? = null
             val controller = IveActivationController(this,
-                IveLicenseClient(this, BuildConfig.LICENSE_PILOT_URL, "original"), orange) {
-                // Pilot observes licensing only; playback enforcement is not enabled.
+                IveLicenseClient(this, BuildConfig.LICENSE_PILOT_URL, "original"), orange) { allowed ->
+                // Never open Xtream until the licensing API verifies active access.
+                entryButton?.isEnabled = allowed
+                if (allowed) {
+                    entryButton?.text = "CONTINUAR / ADICIONAR LISTA"
+                }
             }
             activationController = controller
             root.addView(controller.panel, LinearLayout.LayoutParams(-1,-2))
-            controller.panel.addEntryAction("ADICIONAR LISTA") { xtreamLogin(showEntry=false) }
+            entryButton = controller.panel.addEntryAction("AGUARDANDO LICENÇA") {
+                if (entryButton?.isEnabled == true) restoreSession()
+            }
+            entryButton?.isEnabled = false
             controller.refresh()
             return
         }
