@@ -129,3 +129,87 @@ def public_view(client,offer):
         fields=("gross_cents","net_cents","provider_fee_cents")
     else: return None
     return {k:row[k] for k in ("status","amount_cents","environment",*fields)}
+
+def buyer_demo(client, offer_id, request_id, action):
+    """Single-buyer reservation before PIX creation; only synthetic data, never login access."""
+    from firestore_auth import digest, account_chain
+    from firestore_permissions import can_create_panel
+    config(client)
+    if (not isinstance(offer_id,str) or not re.fullmatch(r"[A-Za-z0-9_-]{32}",offer_id)
+            or not isinstance(request_id,str) or not re.fullmatch(r"[a-f0-9]{64}",request_id)
+            or action not in ("stage","status")):
+        raise ValueError("Invalid buyer request")
+    identity=digest("hosted-panel-buyer:"+offer_id+":"+request_id)
+    offer_ref=ref(client,"hosted_panel_offer_previews",offer_id)
+    registration_ref=ref(client,"hosted_panel_sandbox_buyers",offer_id)
+    binding_ref=ref(client,"hosted_panel_sandbox_bindings",offer_id)
+    receipt_ref=ref(client,"hosted_panel_sandbox_receipts",offer_id)
+    demo_ref=ref(client,"hosted_panel_sandbox_demo_accounts",identity)
+    @firestore.transactional
+    def apply(tx):
+        now=int(time.time())
+        offer=offer_ref.get(transaction=tx).to_dict() or {}
+        if (offer.get("active") is not True or offer.get("role") not in ("chef_master","ultra_master","master_revenda")
+                or type(offer.get("price_cents")) is not int or not 500<=offer["price_cents"]<=10000):
+            raise AuthError("Offer unavailable")
+        seller=offer["seller_id"]
+        actor=account_chain(client,tx,seller,now)[seller]
+        if actor.get("role")!="super_admin" or not can_create_panel(actor["role"],offer["role"]):
+            raise AuthError("Founder-owned test offer required")
+        mode,days=offer.get("mode"),offer.get("days")
+        if not ((mode=="monthly" and type(days) is int and 1<=days<=31) or (mode=="credits" and days is None)):
+            raise AuthError("Invalid plan")
+        expected={"offer_id":offer_id,"seller_id":seller,"role":offer["role"],"mode":mode,"days":days,
+                  "amount_cents":offer["price_cents"],"environment":"sandbox"}
+        row=registration_ref.get(transaction=tx).to_dict()
+        binding=binding_ref.get(transaction=tx).to_dict() or {}
+        receipt=receipt_ref.get(transaction=tx).to_dict() or {}
+        demo=demo_ref.get(transaction=tx).to_dict()
+        base={"offer_id":offer_id,"environment":"sandbox","payment_enabled":False,
+              "access_granted":False,"wallet_credited":False,"amount_cents":expected["amount_cents"],
+              "role":expected["role"]}
+        if row is None:
+            if action!="stage" or binding or receipt or demo:
+                raise AuthError("Registration must precede payment")
+            tx.create(registration_ref,{**expected,"request_hash":identity,"created_at":now,
+                       "expires_at":now+172800,"status":"awaiting_payment_sandbox",
+                       "username":"demo_"+identity[:24],"email":identity[:24]+"@example.invalid"})
+            return {**base,"status":"awaiting_payment_sandbox","demo_created":False}
+        if (row.get("request_hash")!=identity or any(row.get(k)!=v for k,v in expected.items())
+                or type(row.get("expires_at")) is not int or row["expires_at"]<=now):
+            raise AuthError("Registration unavailable")
+        if not receipt:
+            if demo or row.get("status")!="awaiting_payment_sandbox":
+                raise AuthError("Registration conflict")
+            return {**base,"status":"awaiting_payment_sandbox","demo_created":False}
+        pid=binding.get("payment_id")
+        if (not isinstance(pid,str) or not re.fullmatch(r"pay_[A-Za-z0-9_-]{1,100}",pid)
+                or binding.get("status")!="bound" or binding.get("billing_type")!="PIX"
+                or binding.get("external_reference")!="iveplay-hosted-panel-"+offer_id
+                or any(binding.get(k)!=v for k,v in expected.items())
+                or (ref(client,"hosted_panel_sandbox_payment_ids",pid).get(transaction=tx).to_dict() or {}).get("offer_id")!=offer_id):
+            raise AuthError("Payment binding unavailable")
+        gross,net,fee=(receipt.get(k) for k in ("gross_cents","net_cents","provider_fee_cents"))
+        if (receipt.get("status")!="received_sandbox" or receipt.get("environment")!="sandbox"
+                or receipt.get("payment_id")!=pid or receipt.get("seller_id")!=seller
+                or receipt.get("offer_id")!=offer_id or receipt.get("amount_cents")!=expected["amount_cents"]
+                or receipt.get("payment_enabled") is not False or receipt.get("access_granted") is not False
+                or receipt.get("wallet_credited") is not False
+                or any(type(v) is not int or v<0 for v in (gross,net,fee))
+                or gross!=expected["amount_cents"] or net+fee!=gross
+                or type(receipt.get("verified_at")) is not int
+                or not row["created_at"]<=receipt["verified_at"]<=now):
+            raise AuthError("Verified payment required")
+        account={**expected,"request_hash":identity,"username":row["username"],"email":row["email"],
+                 "status":"registered_demo_only","payment_id":pid,"gross_cents":gross,
+                 "net_cents":net,"provider_fee_cents":fee,"access_granted":False,"wallet_credited":False}
+        if demo is None:
+            if row.get("status")!="awaiting_payment_sandbox":
+                raise AuthError("Registration conflict")
+            tx.create(demo_ref,{**account,"created_at":now})
+            tx.update(registration_ref,{"status":"registered_demo_only","completed_at":now})
+        elif row.get("status")!="registered_demo_only" or any(demo.get(k)!=v for k,v in account.items()):
+            raise AuthError("Registration conflict")
+        return {**base,"status":"registered_demo_only","demo_created":True,
+                "gross_cents":gross,"net_cents":net,"provider_fee_cents":fee}
+    return apply(client.transaction())
