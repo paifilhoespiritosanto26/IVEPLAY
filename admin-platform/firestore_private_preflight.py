@@ -47,11 +47,15 @@ def verify_private_database(client):
     logger.warning("private_guard stage=pilot_budget")
     budget = client.collection("system").document("private_pilot_budget_v1").get(timeout=10,retry=None).to_dict()
     if not isinstance(budget,dict):
+        logger.warning("private_guard rejected=missing_or_nonobject")
         raise RuntimeError("Pilot budget document missing")
     if budget.get("enabled") is not True:
+        logger.warning("private_guard rejected=disabled")
         raise RuntimeError("Pilot budget enabled flag invalid")
     if type(budget.get("remaining")) is not int:
+        logger.warning("private_guard rejected=remaining_type")
         raise RuntimeError("Pilot budget remaining type invalid")
     if not 1 <= budget["remaining"] <= 2000:
+        logger.warning("private_guard rejected=remaining_range")
         raise RuntimeError("Pilot budget remaining outside allowed range")
     logger.warning("private_guard stage=verified")
