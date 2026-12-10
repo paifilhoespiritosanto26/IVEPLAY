@@ -7,7 +7,7 @@ import founder_license_operator as operator
 
 class FounderLicenseOperatorTests(unittest.TestCase):
     def test_default_dry_run_never_creates_firestore_client(self):
-        args = ["operator", "--project", "iveplay", "--installation-id", "a" * 32,
+        args = ["operator", "--project", "demo-iveplay", "--installation-id", "a" * 32,
                 "--mac", "02:11:22:33:44:55"]
         with patch.object(sys, "argv", args), patch.object(operator.firestore, "Client") as client:
             operator.main()
