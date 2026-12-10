@@ -27,8 +27,28 @@ def state(row,t):
     # Legacy records are classified conservatively; never infer a paid plan
     # merely from historical use of a trial.
     kind = row.get("license_kind")
-    if kind not in ("trial","paid"):
+    if kind not in ("trial","paid","founder_permanent"):
         kind = "trial" if start is not None and expiry == start+3*86400 else "unknown"
+    grant = row.get("founder_grant")
+    founder_active = (
+        kind == "founder_permanent"
+        and row.get("app") == "pro"
+        and isinstance(row.get("id"), str)
+        and re.fullmatch(r"[0-9a-f]{32}", row["id"]) is not None
+        and isinstance(grant, dict)
+        and grant.get("authorized") is True
+        and isinstance(grant.get("founder_id"), str)
+        and bool(grant["founder_id"].strip())
+        and grant.get("installation_id") == row["id"]
+        and type(grant.get("granted_at")) is int
+        and 0 < grant["granted_at"] <= t
+        and grant.get("revoked_at") is None
+    )
+    if kind == "founder_permanent" and not founder_active:
+        # Fail closed for incomplete, revoked or mismatched founder grants.
+        return dict(recovery_pending=bool(row.get("recovery_pending",False)),license_kind="founder_permanent",mac=row["mac"],app=row["app"],active=False,blocked=bool(row["blocked"]),expires_at=None,trial_available=False,trial_used=row.get("trial_started_at") is not None,server_time=t)
+    if founder_active:
+        return dict(recovery_pending=False,license_kind="founder_permanent",mac=row["mac"],app=row["app"],active=not row["blocked"] and not row.get("retired",False),blocked=bool(row["blocked"]),expires_at=None,trial_available=False,trial_used=row.get("trial_started_at") is not None,server_time=t)
     return dict(recovery_pending=bool(row.get("recovery_pending",False)),license_kind=kind,mac=row["mac"],app=row["app"],active=not row["blocked"] and (row.get("expires_at") or 0)>t,blocked=bool(row["blocked"]),expires_at=row.get("expires_at"),trial_available=not row["blocked"] and not row.get("trial_restricted",False) and not row.get("recovery_pending",False) and row.get("trial_started_at") is None and (row.get("expires_at") or 0)<=t,trial_used=row.get("trial_started_at") is not None,server_time=t)
 
 def register(client,product,key,referral_code=None,*,automatic_trial=False,verified_device_subject=None,registration_hint=None, registration_trial_preview=False, clean_install_pilot=False, repeat_clean_pilot=False, customer_trial_preview=False):
