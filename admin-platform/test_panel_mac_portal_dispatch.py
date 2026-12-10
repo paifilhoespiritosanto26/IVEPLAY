@@ -49,7 +49,8 @@ class SameHostMacPortalTests(unittest.TestCase):
         original = panel.wsgi_app
         with patch.dict(os.environ, {"IVEPLAY_PANEL_MAC_PORTAL_ENABLED": "no"}):
             _attach_mac_portal(panel, object())
-        self.assertIs(panel.wsgi_app, original)
+        self.assertEqual(panel.wsgi_app, original)
+        self.assertNotIn("wsgi_app", panel.__dict__)
 
     def test_dispatch_preserves_separate_flask_guards(self):
         panel = Flask("panel")
@@ -100,7 +101,8 @@ class SameHostMacPortalTests(unittest.TestCase):
             "firestore_device_surface.create_private_device_app", side_effect=RuntimeError()
         ):
             _attach_mac_portal(panel, object())
-        self.assertIs(panel.wsgi_app, original)
+        self.assertEqual(panel.wsgi_app, original)
+        self.assertNotIn("wsgi_app", panel.__dict__)
 
 
 if __name__ == "__main__":
