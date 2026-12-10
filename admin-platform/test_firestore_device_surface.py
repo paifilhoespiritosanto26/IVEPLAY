@@ -34,6 +34,43 @@ class SurfaceTests(unittest.TestCase):
             submit.assert_not_called()
 
 
+    def test_founder_permanent_grant_revoke_and_owner_checks(self):
+        import firestore_devices as devices
+        from firestore_auth import bootstrap
+        from firestore_api_pilot import create_app
+        db=firestore.Client(project="demo-founder-license-"+uuid.uuid4().hex[:10])
+        try:
+            bootstrap(db,"chef","test-password-123456")
+            http=create_app(db).test_client()
+            session=http.post("/api/login",json={"username":"chef","password":"test-password-123456"}).json["token"]
+            key=secrets.token_hex(32)
+            device=devices.register(db,"pro",key)
+            ident=device["id"]
+            mac=device["mac"]
+            path="/api/founder/devices/"+ident+"/permanent-license"
+            grant={"mac":mac,"confirm":"GRANT_FOUNDER_PERMANENT"}
+            revoke={"mac":mac,"confirm":"REVOKE_FOUNDER_PERMANENT"}
+            auth={"Authorization":"Bearer "+session}
+            self.assertEqual(http.post(path,json=grant).status_code,400)
+            self.assertEqual(http.post(path,headers=auth,json={"mac":mac,"confirm":"WRONG"}).status_code,400)
+            self.assertEqual(http.post(path,headers=auth,json={**grant,"mac":"02:AA:BB:CC:DD:EE"}).status_code,400)
+            self.assertEqual(http.post(path,headers=auth,json=grant).status_code,200)
+            self.assertEqual(devices.status(db,ident,key)["license_kind"],"founder_permanent")
+            self.assertTrue(devices.status(db,ident,key)["active"])
+            self.assertEqual(http.post(path,headers=auth,json=grant).status_code,400)
+            second=devices.register(db,"pro",secrets.token_hex(32))
+            self.assertEqual(http.post("/api/founder/devices/"+second["id"]+"/permanent-license",headers=auth,json={"mac":second["mac"],"confirm":"GRANT_FOUNDER_PERMANENT"}).status_code,400)
+            self.assertEqual(http.delete(path,headers=auth,json=revoke).status_code,200)
+            self.assertFalse(devices.status(db,ident,key)["active"])
+            events=[doc.to_dict()["action"] for doc in db.collection("audit_events").stream()]
+            self.assertIn("founder.license_grant",events)
+            self.assertIn("founder.license_revoke",events)
+        finally:
+            for col in db.collections():
+                for doc in col.list_documents():
+                    doc.delete()
+            db.close()
+
     def test_mac_activation_quote_is_owner_bound_and_read_only(self):
         import firestore_devices as devices
         from firestore_auth import bootstrap
