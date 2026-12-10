@@ -56,6 +56,6 @@ def verify_private_database(client):
         logger.warning("private_guard rejected=remaining_type")
         raise RuntimeError("Pilot budget remaining type invalid")
     if not 1 <= budget["remaining"] <= 2000:
-        logger.warning("private_guard rejected=remaining_range")
+        logger.warning("private_guard rejected=remaining_range project=%s database=default collection=system document=private_pilot_budget_v1 remaining=%d", client.project, budget["remaining"])
         raise RuntimeError("Pilot budget remaining outside allowed range")
     logger.warning("private_guard stage=verified")
