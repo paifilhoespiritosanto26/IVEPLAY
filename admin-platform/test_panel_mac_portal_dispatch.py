@@ -4,7 +4,7 @@ import unittest
 from unittest.mock import patch
 
 from flask import Flask
-from panel_hosting_entrypoint import _attach_mac_portal, _mac_portal_route
+from panel_hosting_entrypoint import _attach_mac_portal, _mac_portal_route, _attach_mac_visual
 
 
 class SameHostMacPortalTests(unittest.TestCase):
@@ -103,6 +103,36 @@ class SameHostMacPortalTests(unittest.TestCase):
             _attach_mac_portal(panel, object())
         self.assertEqual(panel.wsgi_app, original)
         self.assertNotIn("wsgi_app", panel.__dict__)
+
+
+
+    def test_visual_preview_has_plans_and_preserves_panel(self):
+        panel = Flask("panel")
+
+        @panel.get("/admin")
+        def admin():
+            return "panel"
+
+        with patch.dict(os.environ, {"IVEPLAY_PANEL_MAC_VISUAL_ENABLED": "yes"}):
+            _attach_mac_visual(panel)
+        with panel.test_client() as http:
+            response = http.get("/activation-visual")
+            self.assertEqual(response.status_code, 200)
+            for label in ("R$ 5,00", "R$ 10,00", "R$ 20,00", "Teste visual"):
+                self.assertIn(label, response.get_data(as_text=True))
+            self.assertIn("form-action 'none'", response.headers["Content-Security-Policy"])
+            self.assertEqual(response.headers["Cache-Control"], "no-store")
+            self.assertEqual(http.get("/admin").data, b"panel")
+            self.assertEqual(http.post("/activation-visual").status_code, 404)
+            self.assertEqual(http.get("/activation-visual/assets/private.png").status_code, 404)
+            self.assertEqual(http.post("/api/activation-checkout/quote").status_code, 404)
+
+    def test_visual_preview_off_by_default(self):
+        panel = Flask("panel")
+        with patch.dict(os.environ, {"IVEPLAY_PANEL_MAC_VISUAL_ENABLED": "no"}):
+            _attach_mac_visual(panel)
+        self.assertNotIn("wsgi_app", panel.__dict__)
+        self.assertEqual(panel.test_client().get("/activation-visual").status_code, 404)
 
 
 if __name__ == "__main__":
