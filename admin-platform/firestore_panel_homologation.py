@@ -903,6 +903,16 @@ def create_panel_homologation_app(client):
         if (rule.rule == "/api/clients/<ident>/transfer-license" and method == "POST"
                 and os.environ.get("IVEPLAY_PANEL_MAC_TRANSFER_ENABLED") == "yes"):
             return None
+        # Hosted offer preview only. Never expose registration or checkout mutations.
+        if os.environ.get("IVEPLAY_HOSTED_PANEL_OFFER_PREVIEW")=="yes":
+            preview_rules={
+                "/api/panel-sale/offers":{"GET","POST"},
+                "/api/panel-sale/offers/<offer_id>/deactivate":{"POST"},
+                "/api/panel-sale/offers/<offer_id>":{"GET"},
+                "/panel-sale/<offer_id>":{"GET"},
+            }
+            if method in preview_rules.get(rule.rule,set()):
+                return None
         if method not in PANEL_RULES.get(rule.rule, set()):
             return jsonify(error="Unavailable in panel homologation"), 404
 
