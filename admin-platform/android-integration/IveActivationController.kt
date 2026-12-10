@@ -94,7 +94,8 @@ class IveActivationController(
             activity.runOnUiThread {
                 if (closed || activity.isFinishing || activity.isDestroyed) return@runOnUiThread
                 busy = false
-                mac = foundMac ?: mac
+                // Do not keep an old MAC visible or checkout enabled after failed verification.
+                mac = foundMac
                 address = foundAddress
                 panel.render(mac, message, address, trialAvailable, false)
                 panel.renderListOffer(priceCents, listTrialState)
