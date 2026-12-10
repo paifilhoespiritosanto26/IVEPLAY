@@ -13,6 +13,10 @@
   document.getElementById("offerPrice").textContent=(o.price_cents/100).toLocaleString("pt-BR",{style:"currency",currency:"BRL"});
   document.getElementById("previewForm").hidden=false;
   const button=document.getElementById("simulatePurchase");
+  if(o.preview_only===true){
+   status.textContent="Oferta de homologação: confira o painel, o preço e os campos de cadastro. Nenhum dado será enviado e nenhum pagamento será gerado.";
+   return;
+  }
   button.hidden=false;
   button.addEventListener("click",async()=>{
    button.disabled=true;
