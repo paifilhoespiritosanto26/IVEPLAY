@@ -54,6 +54,62 @@ def _attach_mac_portal(app, client):
     app.wsgi_app = dispatch
     logger.info("Same-host MAC homologation portal attached")
 
+
+def _attach_mac_visual(app):
+    """Read-only visual acceptance page, independent of payment credentials."""
+    import os
+    from pathlib import Path
+    from flask import send_from_directory
+    if os.environ.get("IVEPLAY_PANEL_MAC_VISUAL_ENABLED") != "yes":
+        return
+    visual = Flask("mac_visual", static_folder=None)
+
+    @visual.after_request
+    def visual_headers(response):
+        response.headers["Cache-Control"] = "no-store"
+        response.headers["X-Content-Type-Options"] = "nosniff"
+        response.headers["Referrer-Policy"] = "no-referrer"
+        response.headers["Content-Security-Policy"] = (
+            "default-src 'none'; img-src 'self'; style-src 'unsafe-inline'; "
+            "frame-ancestors 'none'; base-uri 'none'; form-action 'none'")
+        return response
+
+    @visual.get("/activation-visual/assets/<asset>")
+    def asset(asset):
+        files = {"logo.png": "logos/ativacao.png", "background.png": "backgrounds/ativacao_fundo.png"}
+        if asset not in files:
+            return "", 404
+        return send_from_directory(Path(__file__).resolve().parent / "static", files[asset], mimetype="image/png")
+
+    @visual.get("/activation-visual")
+    def page():
+        return """<!doctype html><html lang="pt-BR"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>IVEPLAY | Teste visual da ativação MAC</title><style>
+:root{color-scheme:dark}*{box-sizing:border-box}body{margin:0;background:#08090c;color:#f7f2ec;font:16px system-ui,sans-serif}
+body::before{content:"";position:fixed;inset:0;background:linear-gradient(rgba(8,9,12,.72),rgba(8,9,12,.92)),url('/activation-visual/assets/background.png') center/cover;z-index:-1}
+main{max-width:800px;margin:auto;padding:24px 16px}header{text-align:center}header img{width:180px;height:110px;object-fit:contain}h1{font-size:clamp(25px,5vw,34px);margin:10px 0}h1,h2,strong{color:#ffad4b}small,footer,.muted{color:#c7bbb0}section{background:rgba(25,20,17,.97);border:1px solid #a75b22;border-radius:16px;padding:18px;margin:14px 0}h2{font-size:20px;margin:0 0 12px}p{line-height:1.5;margin:8px 0}.notice{border:1px solid #a75b22;border-radius:10px;padding:12px;color:#ffd29a;background:#332014}
+.choices{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}fieldset{margin:0;padding:0;border:0}legend{margin-bottom:12px}.plan{display:flex;flex-direction:column;align-items:center;gap:8px;border:1px solid #78502d;border-radius:12px;padding:12px 4px;cursor:pointer;text-align:center}.plan:has(input:checked){border:2px solid #ffad4b;background:#332014;padding:11px 3px}.plan input{accent-color:#ffad4b}.plan strong{font-size:clamp(16px,4vw,24px)}.total{display:none;font-size:24px;font-weight:bold;color:#ffad4b}.pay:has(input[value="3"]:checked) .p3,.pay:has(input[value="6"]:checked) .p6,.pay:has(input[value="12"]:checked) .p12{display:block}button{width:100%;padding:14px;border:1px solid #a75b22;border-radius:10px;background:#332014;color:#ffd29a;font:inherit;opacity:.7}footer{text-align:center;font-size:13px;padding:12px}
+</style></head><body><main><header><img src="/activation-visual/assets/logo.png" alt="IVEPLAY ATIVAÇÃO"><h1>Portal de ativação IVEPLAY</h1><small>CHEF FUNDADOR • Teste visual</small></header>
+<p class="notice" role="status">Demonstração visual no servidor do painel. Não realiza pagamentos, consulta de clientes nem ativação de licenças.</p>
+<section><h2>1. Identificação do dispositivo</h2><p>Endereço MAC</p><p class="muted">Será identificado pelo aplicativo através do link seguro de ativação.</p><p>Operação: ativação ou renovação</p></section>
+<section class="pay"><h2>2. Escolha seu plano</h2><fieldset><legend>Período da licença</legend><div class="choices"><label class="plan"><input type="radio" name="plan" value="3"><span>3 meses</span><strong>R$ 5</strong></label><label class="plan"><input type="radio" name="plan" value="6"><span>6 meses</span><strong>R$ 10</strong></label><label class="plan"><input type="radio" name="plan" value="12" checked><span>12 meses</span><strong>R$ 20</strong></label></div></fieldset>
+<hr style="border:0;border-top:1px solid #78502d;margin:20px 0"><h2>3. Pagamento PIX</h2><p class="total p3">R$ 5,00</p><p class="total p6">R$ 10,00</p><p class="total p12">R$ 20,00</p><button type="button" disabled>Gerar PIX — teste visual</button><p class="muted">A licença somente será liberada após confirmação do pagamento pelo servidor. O PIX permanece desabilitado nesta demonstração.</p></section>
+<footer>IVEPLAY • Central de aplicativos</footer></main></body></html>"""
+
+    panel_wsgi = app.wsgi_app
+    allowed = {"/activation-visual", "/activation-visual/assets/logo.png",
+               "/activation-visual/assets/background.png"}
+
+    def dispatch(environ, start_response):
+        if (environ.get("REQUEST_METHOD") in ("GET", "HEAD")
+                and environ.get("PATH_INFO") in allowed):
+            return visual.wsgi_app(environ, start_response)
+        return panel_wsgi(environ, start_response)
+
+    app.wsgi_app = dispatch
+
+
 def build_app():
     from panel_icons import build_icons
     build_icons()
@@ -73,6 +129,7 @@ def build_app():
     try:
         app = create_panel_homologation_app(client)
         _attach_mac_portal(app, client)
+        _attach_mac_visual(app)
         try:
             from subscription_reminder_scheduler import start_scheduler
             if start_scheduler():
