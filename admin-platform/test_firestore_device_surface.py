@@ -51,7 +51,7 @@ class SurfaceTests(unittest.TestCase):
             grant={"mac":mac,"confirm":"GRANT_FOUNDER_PERMANENT"}
             revoke={"mac":mac,"confirm":"REVOKE_FOUNDER_PERMANENT"}
             auth={"Authorization":"Bearer "+session}
-            self.assertEqual(http.post(path,json=grant).status_code,400)
+            self.assertEqual(http.post(path,json=grant).status_code,403)
             self.assertEqual(http.post(path,headers=auth,json={"mac":mac,"confirm":"WRONG"}).status_code,400)
             self.assertEqual(http.post(path,headers=auth,json={**grant,"mac":"02:AA:BB:CC:DD:EE"}).status_code,400)
             self.assertEqual(http.post(path,headers=auth,json=grant).status_code,200)
