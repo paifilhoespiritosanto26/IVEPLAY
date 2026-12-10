@@ -2,6 +2,8 @@
 (()=>{
  // Native Android already plays the approved bundled introduction.
  if(navigator.userAgent.includes("IVEPLAYFounderNative/"))return;
+ // Show the browser introduction once per tab session, not on every navigation or login refresh.
+ try{if(sessionStorage.getItem("iveplay_panel_intro_shown")==="1")return;sessionStorage.setItem("iveplay_panel_intro_shown","1");}catch(_error){}
  const variants={super_admin:["CHEF FUNDADOR","chef-fundador.png"],chef_master:["CHEF ULTRA MASTER","super-admin.png"],ultra_master:["ULTRA MASTER","ultra-master.png"],master_revenda:["MASTER REVENDAS","master-revenda.png"]};
  const requested=new URLSearchParams(location.search).get("panel");
  const key=Object.prototype.hasOwnProperty.call(variants,requested)?requested:"super_admin";
