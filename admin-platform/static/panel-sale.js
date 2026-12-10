@@ -18,6 +18,40 @@
    const area=document.getElementById("chargePreview");
    const money=c=>(c/100).toLocaleString("pt-BR",{style:"currency",currency:"BRL"});
    let timer=null,closed=false,busy=false,received=false,attempts=0,extras=[];
+   const buyerButton=document.createElement("button");buyerButton.type="button";buyerButton.textContent="Cadastrar comprador de teste";
+   const buyerStatus=document.createElement("p");buyerStatus.setAttribute("role","status");
+   const form=document.getElementById("previewForm");form.parentElement.append(buyerButton,buyerStatus);
+   const storageKey="iveplay-hosted-demo:"+id;
+   let buyerKey="",buyerBusy=false,buyerDone=false;
+   try{buyerKey=sessionStorage.getItem(storageKey)||"";}catch(_){}
+   if(!/^[a-f0-9]{64}$/.test(buyerKey))buyerKey="";
+   const buyer=async(action)=>{
+    if(buyerBusy||buyerDone||closed)return;
+    buyerBusy=true;buyerButton.disabled=true;
+    try{
+     if(!buyerKey){
+      if(action!=="stage")return;
+      buyerKey=Array.from(crypto.getRandomValues(new Uint8Array(32)),v=>v.toString(16).padStart(2,"0")).join("");
+      try{sessionStorage.setItem(storageKey,buyerKey);}catch(_){}
+     }
+     const response=await fetch("/api/panel-sale/offers/"+encodeURIComponent(id)+"/buyer-demo",{method:"POST",credentials:"omit",cache:"no-store",headers:{"Content-Type":"application/json"},signal:AbortSignal.timeout(10000),body:JSON.stringify({request_id:buyerKey,action,confirm:"SANDBOX_ONLY"})});
+     if(!response.ok)throw Error();
+     const r=await response.json();
+     if(r.offer_id!==id||r.environment!=="sandbox"||r.payment_enabled!==false||r.access_granted!==false||r.wallet_credited!==false||r.amount_cents!==o.price_cents||r.role!==o.role)throw Error();
+     if(r.status==="awaiting_payment_sandbox"&&r.demo_created===false){
+      buyerStatus.textContent="Cadastro de teste reservado. O Fundador deve preparar o PIX desta oferta.";
+      buyerButton.textContent="Consultar meu cadastro de teste";
+     }else if(r.status==="registered_demo_only"&&r.demo_created===true&&r.gross_cents===o.price_cents&&Number.isSafeInteger(r.net_cents)&&r.net_cents>=0&&r.net_cents<=r.gross_cents&&r.provider_fee_cents===r.gross_cents-r.net_cents){
+      buyerDone=true;buyerStatus.textContent="Cadastro de demonstração concluído após PIX confirmado. Nenhum login ou saldo real foi liberado.";
+      buyerButton.hidden=true;
+     }else throw Error();
+    }catch(_){buyerStatus.textContent="Não foi possível concluir o cadastro de teste. Tente consultar a mesma oferta; não gere novo PIX.";}
+    finally{buyerBusy=false;buyerButton.disabled=buyerDone;}
+   };
+   buyerButton.onclick=()=>{if(buyerKey&&received)buyer("status");else buyer("stage");};
+   if(!buyerKey&&o.hosted_sandbox){buyerButton.hidden=true;buyerStatus.textContent="Esta cobrança já foi preparada. Solicite uma nova oferta para testar o cadastro antes do PIX.";}
+   else if(buyerKey){buyerButton.textContent="Consultar meu cadastro de teste";buyer("status");}
+
    const clearExtras=()=>{extras.forEach(el=>el.remove());extras=[];};
    const stop=()=>{if(timer!==null){clearTimeout(timer);timer=null;}};
    const renderPreview=preview=>{
@@ -27,6 +61,7 @@
      document.getElementById("chargeAmount").textContent=money(o.price_cents);
      document.getElementById("chargeState").textContent="PIX de teste verificado: bruto "+money(preview.gross_cents)+"; tarifa "+money(preview.provider_fee_cents)+"; líquido "+money(preview.net_cents)+". Nenhum acesso ou saldo real liberado.";
      status.textContent="Pagamento Sandbox confirmado automaticamente. Nenhuma conta real foi criada.";
+     if(buyerKey)buyer("status");else buyerButton.hidden=true;
     }else if(!received&&preview.status==="pending_sandbox"&&typeof preview.encodedImage==="string"&&preview.encodedImage.length<=500000&&/^iVBORw0KGgo[A-Za-z0-9+/=]+$/.test(preview.encodedImage)&&typeof preview.payload==="string"&&preview.payload.length>0&&preview.payload.length<=2048){
      clearExtras();area.hidden=false;
      document.getElementById("chargeAmount").textContent=money(o.price_cents);
