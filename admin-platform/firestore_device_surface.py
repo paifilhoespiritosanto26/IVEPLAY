@@ -254,7 +254,18 @@ def _build_device_app(client, *, persistent, enrollment_hash, private=False, rec
     sandbox_browser_enabled = (mac_checkout_enabled and not private
         and bool(os.environ.get("FIRESTORE_EMULATOR_HOST")) and client.project.startswith("demo-")
         and os.environ.get("IVEPLAY_MAC_SANDBOX_BROWSER_ENABLED")=="yes")
-    if sandbox_browser_enabled:
+    hosted_mac_evidence = False
+    if (mac_checkout_enabled and private and persistent and registration_only
+            and os.environ.get("IVEPLAY_HOSTED_MAC_SANDBOX_EVIDENCE_ENABLED")=="yes"):
+        from asaas_mac_checkout import configuration
+        from asaas_payment_reconciliation import ReconciliationError
+        try:
+            devices._mac_browser_checkout_scope(client)
+            configuration()
+            hosted_mac_evidence=True
+        except (devices.DeviceError,ReconciliationError):
+            app.logger.warning("Hosted MAC Sandbox evidence unavailable; existing device routes preserved")
+    if sandbox_browser_enabled or hosted_mac_evidence:
         from asaas_mac_checkout import configuration
         configuration()
         costs.update({"mac_sandbox_create":20,"mac_sandbox_qr":12,"mac_sandbox_status":10,"mac_sandbox_complete":20})
@@ -288,13 +299,13 @@ def _build_device_app(client, *, persistent, enrollment_hash, private=False, rec
             if denied is not None:
                 return denied
             options={"stage_order":True,"plan_months":data.get("plan_months",12)}
-            if sandbox_browser_enabled:
+            if sandbox_browser_enabled or hosted_mac_evidence:
                 options["checkout_session"]=True
             return jsonify(devices.redeem_activation_portal_ticket(client, data["ticket"], **options))
 
-        if sandbox_browser_enabled:
+        if sandbox_browser_enabled or hosted_mac_evidence:
             from asaas_payment_reconciliation import ReconciliationError
-            from asaas_mac_checkout import create_mac_sandbox_charge, complete_browser_mac_sandbox_order
+            from asaas_mac_checkout import create_mac_sandbox_charge, complete_browser_mac_sandbox_order, record_mac_sandbox_receipt
             from firestore_activation import ActivationError
             from asaas_sandbox_pix_qr import get_mac_sandbox_pix_qr, get_mac_sandbox_payment_status
 
@@ -325,6 +336,12 @@ def _build_device_app(client, *, persistent, enrollment_hash, private=False, rec
 
             @app.post("/api/activation-checkout/sandbox-complete")
             def mac_sandbox_complete():
+                if hosted_mac_evidence:
+                    def receipt_only(client, *, order_id, checkout_token):
+                        result=record_mac_sandbox_receipt(client,order_id=order_id,checkout_token=checkout_token)
+                        return {**result,"status":"verified_sandbox_evidence","real_funds_moved":False,
+                                "simulated_wallet_completed":False}
+                    return sandbox_browser_call(receipt_only)
                 return sandbox_browser_call(complete_browser_mac_sandbox_order)
 
         @app.get("/activation-checkout")
@@ -332,7 +349,7 @@ def _build_device_app(client, *, persistent, enrollment_hash, private=False, rec
             from flask import send_from_directory
             from pathlib import Path
             response = send_from_directory(Path(__file__).resolve().parent / "static", "activation-checkout.html")
-            response.headers["Content-Security-Policy"] = "default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'" + ("; img-src data:" if sandbox_browser_enabled else "")
+            response.headers["Content-Security-Policy"] = "default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'" + ("; img-src data:" if sandbox_browser_enabled or hosted_mac_evidence else "")
             return response
 
         @app.get("/activation-checkout.js")
