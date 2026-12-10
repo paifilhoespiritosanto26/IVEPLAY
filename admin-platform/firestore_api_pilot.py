@@ -924,6 +924,10 @@ def create_app(client):
                 preview = public_view(client,offer)
                 if preview is not None:
                     offer["hosted_sandbox"]=preview
+                if os.environ.get("IVEPLAY_HOSTED_BUYER_PIX_ENABLED")=="yes":
+                    from asaas_hosted_panel_preview import config as hosted_config
+                    hosted_config(client)
+                    offer["hosted_buyer_pix_available"]=500<=offer["price_cents"]<=10000
             except (RuntimeError,ReconciliationError):
                 pass
         from asaas_panel_sale_checkout import configuration
