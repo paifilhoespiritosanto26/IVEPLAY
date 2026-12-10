@@ -117,5 +117,14 @@ class IveLicenseClient(context: Context, private val base: String, private val p
     fun status(): JSONObject = call("/api/device/" + id())
     fun startTrial(): JSONObject = call("/api/device/" + id() + "/trial","POST")
     fun claimCode(): JSONObject = call("/api/device/" + id() + "/claim-code","POST")
+    /** A short-lived checkout URL bound to this authenticated installation, never to a typed MAC. */
+    fun activationCheckoutUrl(): String {
+        val response = call("/api/device/" + id() + "/activation-ticket", "POST", JSONObject())
+        val path = response.getString("portal_path")
+        require(Regex("^/activation-checkout#[A-Za-z0-9_-]{43}$").matches(path)) {
+            "Invalid activation checkout URL"
+        }
+        return base.trimEnd('/') + path
+    }
     fun portalConfig(): JSONObject = call("/api/device/portal-config",authenticated=false)
 }
