@@ -895,7 +895,12 @@ def create_panel_homologation_app(client):
         if request.content_length is None or not 1<=request.content_length<=1024:
             return jsonify(error="Invalid request"),400
         data=request.get_json(silent=True)
-        if not isinstance(data,dict) or set(data)!={"request_id","action","confirm"} or data["confirm"]!="SANDBOX_ONLY":
+        if not isinstance(data,dict):
+            return jsonify(error="Invalid request"),400
+        allowed={"request_id","action","confirm"}
+        if data.get("action")=="activate-demo":
+            allowed.add("password")
+        if set(data)!=allowed or data["confirm"]!="SANDBOX_ONLY":
             return jsonify(error="Explicit Sandbox action required"),400
         try:
             if data["action"] in ("prepare-pix","refresh-pix"):
@@ -906,7 +911,7 @@ def create_panel_homologation_app(client):
                                "prepare" if data["action"]=="prepare-pix" else "refresh",
                                buyer_request_id=data["request_id"])
             else:
-                result=buyer_demo(client,offer_id,data["request_id"],data["action"])
+                result=buyer_demo(client,offer_id,data["request_id"],data["action"],password=data.get("password"))
         except (ReconciliationError,RuntimeError):
             return jsonify(error="Sandbox registration unavailable"),409
         response=jsonify(result)
