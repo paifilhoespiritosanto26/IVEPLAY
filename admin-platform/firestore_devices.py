@@ -232,7 +232,7 @@ def status(client,ident,key):
     @firestore.transactional
     def apply(tx):
         _,row=authenticated_device(client,tx,ident,key)
-        return state(row,int(time.time()))
+        return state({**row, "id": ident},int(time.time()))
     return apply(client.transaction())
 
 
