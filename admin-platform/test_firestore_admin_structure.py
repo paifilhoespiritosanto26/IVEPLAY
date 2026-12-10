@@ -67,7 +67,7 @@ class AdminStructureTests(unittest.TestCase):
         self.assertEqual([k for k,v in Counter(names).items() if v>1],[])
     def test_literal_dom_references_exist(self):
         refs=set(re.findall(r'\$\("([^"]+)"\)',self.js))
-        dynamic_ids = {"mobileNotificationSettings", "notificationBell"}
+        dynamic_ids = {"mobileNotificationSettings", "notificationBell", "panelCustomerInviteShortcut"}
         for ident in dynamic_ids:
             self.assertRegex(self.js, r'\.id\s*=\s*"' + re.escape(ident) + r'"')
             self.assertIn('$("' + ident + '")?.remove()', self.js)

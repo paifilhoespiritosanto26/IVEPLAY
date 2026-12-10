@@ -57,7 +57,7 @@ def operate(client,token,offer_id,action,*,buyer_request_id=None):
                     or type(registration.get("expires_at")) is not int or registration["expires_at"]<=now
                     or not can_create_panel(actor["role"],row.get("role"))):
                 raise AuthError("Buyer reservation unavailable")
-        if actor["role"]!="super_admin" or row.get("seller_id")!=ident or row.get("active") is not True or type(row.get("price_cents")) is not int or not 500<=row["price_cents"]<=10000:
+        if actor["role"]!="super_admin" or row.get("seller_id")!=ident or row.get("active") is not True or type(row.get("price_cents")) is not int or not 500<=row["price_cents"]<=15000:
             raise AuthError("Founder-owned offer required")
         return {"offer_id":offer_id,"seller_id":ident,"customer_id":customer,
                 "amount_cents":row["price_cents"],"external_reference":"iveplay-hosted-panel-"+offer_id,
@@ -185,7 +185,7 @@ def buyer_demo(client, offer_id, request_id, action, *, password=None):
         now=int(time.time())
         offer=offer_ref.get(transaction=tx).to_dict() or {}
         if (offer.get("active") is not True or offer.get("role") not in ("chef_master","ultra_master","master_revenda")
-                or type(offer.get("price_cents")) is not int or not 500<=offer["price_cents"]<=10000):
+                or type(offer.get("price_cents")) is not int or not 500<=offer["price_cents"]<=15000):
             raise AuthError("Offer unavailable")
         seller=offer["seller_id"]
         actor=account_chain(client,tx,seller,now)[seller]

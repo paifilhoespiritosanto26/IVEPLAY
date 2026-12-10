@@ -33,7 +33,7 @@ const vm=require('node:vm'), fs=require('node:fs'), assert=require('node:assert/
   let result;
   if(url.includes('/offers/'))result={...common,offer_id:offer,environment:'simulation',role:'master_revenda',mode:'credits',days:null,price_cents:2000};
   else if(url.endsWith('/orders'))result={...common,offer_id:offer,order_id:order,price_cents:2000,status:'awaiting_payment_simulation'};
-  else if(url.endsWith('/registrations'))result={...common,order_id:order,account_created:false,status:'registration_staged_simulation'};
+  else if(url.endsWith('/registrations')){assert.equal(Object.hasOwn(body,'full_name'),false);assert.equal(Object.hasOwn(body,'whatsapp'),false);result={...common,order_id:order,account_created:false,status:'registration_staged_simulation'};}
   else if(url.endsWith('/charges'))result={...common,order_id:order,charge_id:charge,amount_cents:2000,status:'unpaid_simulation',expires_at:Math.floor(Date.now()/1000)+600};
   else if(url.endsWith('/charge-status')){
    if(++count<=3)throw Error('network');
@@ -46,7 +46,7 @@ const vm=require('node:vm'), fs=require('node:fs'), assert=require('node:assert/
   else throw Error('Unexpected request '+url);
   return {ok:true,json:async()=>result};
  };
- const context={document,fetch,location:{pathname:'/panel-sale/'+offer,assign(path){navigations++;loginPath=path;}},
+ const context={document,fetch,location:{pathname:'/panel-sale/'+offer,hash:'',assign(path){navigations++;loginPath=path;}},
   crypto:{randomUUID:()=> '12345678-1234-1234-1234-123456789abc'},AbortSignal:{timeout:()=>undefined},
   window:{addEventListener(name,fn){if(name==='pagehide')pagehide=fn;}},
   setTimeout(fn){const key=++nextTimer;timers.set(key,fn);return key;},clearTimeout(key){timers.delete(key);}};
@@ -117,7 +117,7 @@ const crypto=require('node:crypto').webcrypto;
   return {ok:true,json:async()=>r};
  };
  const context={document,fetch,crypto,TextEncoder,AbortSignal:{timeout:()=>undefined},confirm:()=>true,
-  location:{pathname:'/panel-sale/'+offer},sessionStorage:{getItem:k=>store.get(k),setItem:(k,v)=>store.set(k,v)},
+  location:{pathname:'/panel-sale/'+offer,hash:''},sessionStorage:{getItem:k=>store.get(k),setItem:(k,v)=>store.set(k,v)},
   window:{addEventListener(n,fn){if(n==='pagehide')pagehide=fn;}},
   setTimeout(fn){const k=++count;timers.set(k,fn);return k;},clearTimeout(k){timers.delete(k);}};
  const drain=()=>new Promise(resolve=>setTimeout(resolve,30));

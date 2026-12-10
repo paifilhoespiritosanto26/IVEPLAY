@@ -1113,7 +1113,7 @@ async function loadPanelOffers(){
    const choice=element("input");choice.type="checkbox";choice.style.width="auto";
    const choose=element("label");choose.append(choice,document.createTextNode(" Incluir no convite de cadastro"));box.append(choose);selection.push({id:r.offer_id,choice});
    const url=new URL("/panel-sale/"+r.offer_id,location.origin).href;
-   if(role==="super_admin"&&r.price_cents>=500&&r.price_cents<=10000){
+   if(role==="super_admin"&&r.price_cents>=500&&r.price_cents<=15000){
     const sandboxAction=async(kind)=>{
      if(g!==generation||!token)return;
      if(kind==="prepare"&&!confirm("Gerar uma cobrança PIX Sandbox para esta oferta? Nenhum dinheiro real."))return;
@@ -1188,6 +1188,7 @@ function syncFounderPanelPrice(force=false){
 $("panelSaleRole").addEventListener("change",()=>syncFounderPanelPrice(true));
 $("panelSaleForm").elements.mode.addEventListener("change",()=>syncFounderPanelPrice(true));
 function clearPanelSale(){
+ $("panelCustomerInviteShortcut")?.remove();
  const section=$("panelSalesSection");if(!section)return;
  section.hidden=true;$("panelOffersList").replaceChildren();$("panelOffersStatus").textContent="";panelOrders=[];$("panelOrdersList").replaceChildren();$("panelOrdersSummary").replaceChildren();$("panelOrdersStatus").textContent="";$("panelOrderFilter").value="all";$("panelSaleForm").reset();$("panelSaleRole").replaceChildren();$("panelSaleResult").replaceChildren();
 }
