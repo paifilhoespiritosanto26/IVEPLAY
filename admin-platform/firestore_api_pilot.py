@@ -339,6 +339,25 @@ def create_app(client):
         result=apply(client.transaction())
         return jsonify(result),200 if result["ok"] else 409
 
+    # Founder license management is initially emulator-only. Production requires
+    # a separate explicit deployment gate and end-to-end authorization review.
+    if os.environ.get("FIRESTORE_EMULATOR_HOST") and client.project.startswith("demo-"):
+        @app.post("/api/founder/devices/<ident>/permanent-license")
+        def founder_permanent_grant(ident):
+            d=body()
+            if set(d)!={"mac","confirm"} or d["confirm"]!="GRANT_FOUNDER_PERMANENT":
+                raise devices.DeviceError("Explicit founder confirmation required")
+            return jsonify(devices.set_founder_permanent_license(
+                client,token(),ident,d["mac"])),200
+
+        @app.delete("/api/founder/devices/<ident>/permanent-license")
+        def founder_permanent_revoke(ident):
+            d=body()
+            if set(d)!={"mac","confirm"} or d["confirm"]!="REVOKE_FOUNDER_PERMANENT":
+                raise devices.DeviceError("Explicit founder confirmation required")
+            return jsonify(devices.set_founder_permanent_license(
+                client,token(),ident,d["mac"],revoke=True)),200
+
     @app.patch("/api/clients/<ident>")
     def blocked(ident):
         d=body()
