@@ -444,6 +444,10 @@ def _build_device_app(client, *, persistent, enrollment_hash, private=False, rec
         # Static, read-only preview. No device lookup, credentials or payments.
         if not private:
             return "", 404
+        if os.environ.get("IVEPLAY_PRIVATE_PORTAL_PREVIEW_ENABLED") == "yes" and os.environ.get("IVEPLAY_PRIVATE_PAID_VISUAL_PORTAL_ENABLED") == "yes":
+            from flask import redirect
+            response = redirect("https://iveplay-painel-homologacao.onrender.com/activation-visual", code=302)
+            return response
         return """<!doctype html><html lang="pt-BR"><head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>IVEPLAY | Portal de homologação</title>
@@ -471,6 +475,8 @@ p{line-height:1.6}small,footer{color:#c7bbb0}footer{text-align:center;padding:18
         # Explicit opt-in, fixed HTTPS preview only; never advertise a payment URL.
         preview_enabled = private and os.environ.get("IVEPLAY_PRIVATE_PORTAL_PREVIEW_ENABLED") == "yes"
         portal_url = "https://iveplay-activation-homologacao.onrender.com/activation-preview" if preview_enabled else ""
+        if preview_enabled and os.environ.get("IVEPLAY_PRIVATE_PAID_VISUAL_PORTAL_ENABLED") == "yes":
+            portal_url = "https://iveplay-painel-homologacao.onrender.com/activation-visual"
         return jsonify(portal_url=portal_url, customer_trial_preview_enabled=customer_trial_preview, customer_trial_preview_apps=(sorted(devices.APPS) if customer_trial_all_apps else ['original']) if customer_trial_preview else [], automatic_app_trial_enabled=automatic_trial, app_check_probe_enabled=private and "app_check_probe" in app.view_functions, app_check_registration_required=app_check_verifier is not None, restricted_enrollment_enabled=private and enrollment_hash is not None, automatic_registration_enabled=registration_only or (not private and enrollment_hash is None and recovery_installation_id is None), registration_only_enabled=registration_only, private_identity_enabled=private and recovery_installation_id is not None, customer_recovery_enabled=not registration_only and enrollment_hash is None and (not private or recovery_installation_id is not None))
 
     return app
