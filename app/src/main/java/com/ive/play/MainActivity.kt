@@ -484,9 +484,9 @@ class MainActivity : Activity() {
         } catch (_: Exception) { emptyList() }
     }
 
-    private fun restoreSession() {
+    private fun restoreSession(verifiedLicense: Boolean = false) {
         val saved = savedLogin()
-        if(saved == null) { xtreamLogin(); return }
+        if(saved == null) { xtreamLogin(showEntry = !verifiedLicense); return }
         val host = saved.optString(0)
         val m3u = saved.optString(1) == "__M3U__"
         val credentials = if(m3u) "__M3U__" else URLEncoder.encode(saved.optString(1),"UTF-8") + "/" + URLEncoder.encode(saved.optString(2),"UTF-8")
@@ -535,7 +535,7 @@ class MainActivity : Activity() {
             activationController = controller
             root.addView(controller.panel, LinearLayout.LayoutParams(-1,-2))
             entryButton = controller.panel.addEntryAction("AGUARDANDO LICENÇA") {
-                if (entryButton?.isEnabled == true) restoreSession()
+                if (entryButton?.isEnabled == true) restoreSession(verifiedLicense = true)
             }
             entryButton?.isEnabled = false
             controller.refresh()
