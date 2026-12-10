@@ -91,8 +91,10 @@ class IveActivationPanel(context: Context, private val accent: Int,
     private fun tile(parent: LinearLayout, child: View) {
         parent.addView(child, LayoutParams(-1,-2).apply { bottomMargin=dp(8) })
     }
-    fun addEntryAction(title: String, callback: () -> Unit) {
-        tile(right, action(title,callback))
+    fun addEntryAction(title: String, callback: () -> Unit): Button {
+        val button = action(title, callback)
+        tile(right, button)
+        return button
     }
     init {
         orientation = HORIZONTAL
