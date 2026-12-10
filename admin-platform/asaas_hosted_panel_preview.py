@@ -21,7 +21,7 @@ def config(client):
         raise ReconciliationError("Sandbox unavailable")
     return key,customer
 
-def operate(client,token,offer_id,action):
+def operate(client,token,offer_id,action,*,buyer_request_id=None):
     key,customer=config(client)
     if not isinstance(offer_id,str) or not re.fullmatch(r"[A-Za-z0-9_-]{32}",offer_id) or action not in ("prepare","refresh"):
         raise ValueError("Invalid request")
@@ -29,9 +29,34 @@ def operate(client,token,offer_id,action):
     view=ref(client,"hosted_panel_sandbox_views",offer_id)
     receipt=ref(client,"hosted_panel_sandbox_receipts",offer_id)
     limit=ref(client,"private_integrations","hosted_panel_sandbox_rate")
+    buyer_hash=None
+    if buyer_request_id is not None:
+        from firestore_auth import digest
+        if (token is not None or os.getenv("IVEPLAY_HOSTED_BUYER_PIX_ENABLED")!="yes"
+                or not isinstance(buyer_request_id,str) or not re.fullmatch(r"[a-f0-9]{64}",buyer_request_id)):
+            raise AuthError("Buyer Sandbox PIX disabled")
+        buyer_hash=digest("hosted-panel-buyer:"+offer_id+":"+buyer_request_id)
     def current(tx):
-        ident,actor=session_actor(client,tx,token,int(time.time()))
+        now=int(time.time())
         row=ref(client,"hosted_panel_offer_previews",offer_id).get(transaction=tx).to_dict() or {}
+        if buyer_hash is None:
+            ident,actor=session_actor(client,tx,token,now)
+        else:
+            from firestore_auth import account_chain
+            from firestore_permissions import can_create_panel
+            ident=row.get("seller_id")
+            if not isinstance(ident,str) or not re.fullmatch(r"[A-Za-z0-9_-]{1,128}",ident):
+                raise AuthError("Offer unavailable")
+            actor=account_chain(client,tx,ident,now)[ident]
+            registration=ref(client,"hosted_panel_sandbox_buyers",offer_id).get(transaction=tx).to_dict() or {}
+            if (registration.get("request_hash")!=buyer_hash or registration.get("environment")!="sandbox"
+                    or registration.get("offer_id")!=offer_id or registration.get("seller_id")!=ident
+                    or registration.get("amount_cents")!=row.get("price_cents")
+                    or any(registration.get(k)!=row.get(k) for k in ("role","mode","days"))
+                    or registration.get("status") not in ("awaiting_payment_sandbox","registered_demo_only")
+                    or type(registration.get("expires_at")) is not int or registration["expires_at"]<=now
+                    or not can_create_panel(actor["role"],row.get("role"))):
+                raise AuthError("Buyer reservation unavailable")
         if actor["role"]!="super_admin" or row.get("seller_id")!=ident or row.get("active") is not True or type(row.get("price_cents")) is not int or not 500<=row["price_cents"]<=10000:
             raise AuthError("Founder-owned offer required")
         return {"offer_id":offer_id,"seller_id":ident,"customer_id":customer,
