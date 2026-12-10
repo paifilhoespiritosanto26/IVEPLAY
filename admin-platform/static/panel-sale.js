@@ -4,6 +4,36 @@
  const names={chef_master:"CHEF ULTRA MASTER",ultra_master:"ULTRA MASTER",master_revenda:"MASTER REVENDAS"};
  try{
   if(!/^[A-Za-z0-9_-]{32}$/.test(id))throw Error();
+  // A shared invitation lists existing offers; checkout still validates each offer server-side.
+  if(location.hash.startsWith("#convite=")){
+   const ids=location.hash.slice("#convite=".length).split(",");
+   if(ids.length<1||ids.length>20||ids[0]!==id||new Set(ids).size!==ids.length||ids.some(x=>!/^[A-Za-z0-9_-]{32}$/.test(x)))throw Error();
+   title.textContent="Escolha seu painel IVEPLAY";
+   status.textContent="Consultando opções de cadastro...";
+   const area=document.createElement("div");
+   area.setAttribute("aria-label","Painéis disponíveis");
+   title.parentElement.append(area);
+   const options=await Promise.allSettled(ids.map(async offerId=>{
+    const res=await fetch("/api/panel-sale/offers/"+encodeURIComponent(offerId),{cache:"no-store",credentials:"omit",signal:AbortSignal.timeout(10000)});
+    if(!res.ok)throw Error();
+    const o=await res.json();
+    if(o.offer_id!==offerId||o.environment!=="simulation"||o.payment_enabled!==false||!Object.hasOwn(names,o.role)||o.currency!=="BRL"||!Number.isSafeInteger(o.price_cents)||o.price_cents<1||o.price_cents>100000000||!["monthly","credits"].includes(o.mode)||(o.mode==="monthly"&&(!Number.isInteger(o.days)||o.days<1||o.days>31)))throw Error();
+    return o;
+   }));
+   let count=0;
+   for(const item of options){
+    if(item.status!=="fulfilled")continue;
+    const o=item.value,card=document.createElement("section"),heading=document.createElement("h3"),plan=document.createElement("p"),link=document.createElement("a");
+    heading.textContent=names[o.role];
+    plan.textContent=(o.mode==="monthly"?"Mensal — "+o.days+" dias":"Por créditos")+" • "+(o.price_cents/100).toLocaleString("pt-BR",{style:"currency",currency:"BRL"});
+    link.textContent="Escolher e continuar cadastro";
+    link.href="/panel-sale/"+o.offer_id;
+    card.append(heading,plan,link);area.append(card);count++;
+   }
+   status.textContent=count?"Escolha uma das ofertas disponíveis. Ambiente de teste: não pague com dinheiro real.":"Nenhuma oferta disponível. Solicite um novo convite ao vendedor.";
+   return;
+  }
+
   const response=await fetch("/api/panel-sale/offers/"+encodeURIComponent(id),{cache:"no-store",credentials:"omit"});
   if(!response.ok)throw Error();
   const o=await response.json();
