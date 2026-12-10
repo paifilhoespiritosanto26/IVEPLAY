@@ -25,7 +25,7 @@ class LicenseUnavailableException : IOException("Licensing service temporarily u
 class LicenseHttpException(val status: Int) : IOException("Licensing HTTP " + status)
 
 /** Integration module: call network methods off the UI thread. No playback changes. */
-class IveLicenseClient(context: Context, private val base: String, private val product: String) {
+class IveLicenseClient(context: Context, private val base: String, private val product: String, private val registrationAppCheckToken: (() -> String)? = null) {
     private val prefs = context.getSharedPreferences("ive_license_v1", Context.MODE_PRIVATE)
     private val alias = "ive_license_device_v1"
     init {
@@ -61,13 +61,13 @@ class IveLicenseClient(context: Context, private val base: String, private val p
         check(prefs.edit().putString("secret",Base64.encodeToString(c.iv+c.doFinal(secret.toByteArray()),Base64.NO_WRAP)).commit())
         return secret
     }
-    private fun call(path: String, method: String = "GET", data: JSONObject? = null, authenticated: Boolean = true): JSONObject {
+    private fun call(path: String, method: String = "GET", data: JSONObject? = null, authenticated: Boolean = true, appCheckToken: String? = null): JSONObject {
         check(Looper.myLooper() != Looper.getMainLooper()) { "Licensing must run off the UI thread" }
         // Retry only read-only requests; never replay trial or pairing mutations.
         val attempts = if (method == "GET") 3 else 1
         for (attempt in 0 until attempts) {
             try {
-                return callOnce(path, method, data, authenticated)
+                return callOnce(path, method, data, authenticated, appCheckToken)
             } catch (e: IOException) {
                 val temporary = e is LicenseUnavailableException || e is SocketTimeoutException ||
                     e is ConnectException || e is UnknownHostException
@@ -78,7 +78,7 @@ class IveLicenseClient(context: Context, private val base: String, private val p
         }
         throw LicenseUnavailableException()
     }
-    private fun callOnce(path: String, method: String, data: JSONObject?, authenticated: Boolean): JSONObject {
+    private fun callOnce(path: String, method: String, data: JSONObject?, authenticated: Boolean, appCheckToken: String?): JSONObject {
         val connection = URL(base.trimEnd('/') + path).openConnection() as HttpsURLConnection
         try {
             connection.instanceFollowRedirects = false
@@ -86,6 +86,7 @@ class IveLicenseClient(context: Context, private val base: String, private val p
             connection.readTimeout = 10000
             connection.requestMethod = method
             connection.setRequestProperty("Accept","application/json")
+            if (appCheckToken != null) connection.setRequestProperty("X-Firebase-AppCheck", appCheckToken)
             if (authenticated) connection.setRequestProperty("Authorization","Bearer " + deviceKey())
             if (data != null) {
                 connection.doOutput = true
@@ -104,7 +105,9 @@ class IveLicenseClient(context: Context, private val base: String, private val p
         return bytes.joinToString("") { "%02x".format(it.toInt() and 255) }
     }
     @Synchronized fun register(): JSONObject {
-        val result = call("/api/device/register","POST",JSONObject().put("app",product).put("device_key",deviceKey()).put("device_hint",deviceHint()),false)
+        // Registration tokens are single-use; never retry this POST with a consumed token.
+        val token = registrationAppCheckToken?.invoke()?.takeIf { it.length in 1..4096 }
+        val result = call("/api/device/register","POST",JSONObject().put("app",product).put("device_key",deviceKey()).put("device_hint",deviceHint()),false, token)
         val id = result.getString("id")
         val mac = result.getString("mac")
         require(id.matches(Regex("[a-f0-9]{32}")))
