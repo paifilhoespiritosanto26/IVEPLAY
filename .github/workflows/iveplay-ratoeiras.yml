@@ -98,6 +98,45 @@ jobs:
           if not all(checks.values()):
               raise SystemExit(1)
           PY
+      - name: Simular pagamentos Asaas sem rede nem Firestore
+        run: |
+          python - <<'PY'
+          import ast
+          from decimal import Decimal
+          from pathlib import Path
+          source = ast.parse(Path('admin-platform/asaas_mac_checkout.py').read_text(encoding='utf-8'))
+          names = {'match_payment', 'verified_net_cents'}
+          funcs = [node for node in source.body if isinstance(node, ast.FunctionDef) and node.name in names]
+          assert len(funcs) == len(names), 'Funcoes de conciliacao ausentes'
+          class ReconciliationError(Exception):
+              pass
+          scope = {'Decimal': Decimal, 'ReconciliationError': ReconciliationError}
+          exec(compile(ast.Module(body=funcs, type_ignores=[]), '<isolated-payment-validation>', 'exec'), scope)
+          match = scope['match_payment']
+          net = scope['verified_net_cents']
+          binding = {'customer_id':'cus_TESTE', 'external_reference':'iveplay-mac-TESTE', 'amount_cents':2000}
+          payment = {'id':'pay_TESTE', 'status':'PENDING', 'deleted':False, 'billingType':'PIX',
+                     'customer':'cus_TESTE', 'externalReference':'iveplay-mac-TESTE', 'value':Decimal('20.00')}
+          match(payment, 'pay_TESTE', binding, 'PENDING')
+          def rejects(label, fn):
+              try:
+                  fn()
+              except ReconciliationError:
+                  print('OK: bloqueou ' + label)
+                  return
+              raise AssertionError('Aceitou indevidamente: ' + label)
+          rejects('valor divergente', lambda: match({**payment, 'value':Decimal('10.00')}, 'pay_TESTE', binding, 'PENDING'))
+          rejects('cliente diferente', lambda: match({**payment, 'customer':'cus_OUTRO'}, 'pay_TESTE', binding, 'PENDING'))
+          rejects('pagamento excluido', lambda: match({**payment, 'deleted':True}, 'pay_TESTE', binding, 'PENDING'))
+          rejects('boleto em vez de PIX', lambda: match({**payment, 'billingType':'BOLETO'}, 'pay_TESTE', binding, 'PENDING'))
+          rejects('pagamento pendente como recebido', lambda: net(payment, 'pay_TESTE', binding))
+          received = {**payment, 'status':'RECEIVED', 'netValue':Decimal('19.00')}
+          result = net(received, 'pay_TESTE', binding)
+          assert result == {'gross_cents':2000, 'net_cents':1900, 'provider_fee_cents':100}
+          rejects('valor liquido negativo', lambda: net({**received, 'netValue':Decimal('-1')}, 'pay_TESTE', binding))
+          rejects('valor liquido maior que bruto', lambda: net({**received, 'netValue':Decimal('21')}, 'pay_TESTE', binding))
+          print('OK: conciliacao isolada com respostas simuladas; nenhum PIX emitido')
+          PY
       - name: Resumo da inspeção
         if: always()
         run: |
