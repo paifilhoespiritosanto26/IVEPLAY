@@ -361,7 +361,11 @@ jobs:
               def get_json(self,silent=False): return self.data
           class FakeResponse:
               def __init__(self,data,status): self.data,self.status=data,status
-          scope={'jsonify':lambda **kw:kw,'limited':lambda _:None}
+          class ReconciliationError(Exception): pass
+          class ActivationError(Exception): pass
+          scope={'jsonify':lambda value=None,**kw:value if value is not None else kw,
+                 'limited':lambda _:None,
+                 'ReconciliationError':ReconciliationError,'ActivationError':ActivationError}
           scope['request']=FakeRequest({'order_id':'x'*64},'Bearer '+'a'*43)
           exec(compile(ast.Module(body=[fn],type_ignores=[]),'<checkout-credentials>', 'exec'),scope)
           handler=scope['sandbox_browser_call']
