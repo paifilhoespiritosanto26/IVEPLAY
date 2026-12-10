@@ -59,7 +59,7 @@ jobs:
                   payload = json.load(response)
           except (urllib.error.URLError, ValueError, TimeoutError) as exc:
               raise SystemExit("::error::Homologation licensing health check failed: " + type(exc).__name__)
-          if payload.get("activation_ready") is not True:
+          if payload.get("ok") is not True or payload.get("mode") != "homologation":
               raise SystemExit("::error::Homologation activation is not ready. Fix server preflight before building a MAC APK.")
           print("Homologation activation API reports ready.")
           PY
