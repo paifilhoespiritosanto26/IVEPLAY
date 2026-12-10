@@ -208,7 +208,7 @@ function showPanelCustomer(p){
  const link=element("a","Abrir página de login");link.href=url.href;link.target="_blank";link.rel="noopener noreferrer";
  d.append(link,action("Copiar link de login",async()=>{if(g===generation){await navigator.clipboard.writeText(url.href);status.textContent="Link copiado. Use uma sessão separada para testar o login.";}}));
  d.append(element("p","Este endereço é apenas para clientes já cadastrados. Para um novo comprador, gere um link de cadastro e pagamento na Central de vendas."));
- if(p.parent_id===panelCustomerActorId&&(panelSaleRoles[role]||[]).includes(p.role)){d.append(action("Gerar link de cadastro e pagamento (teste)",()=>{if(g!==generation||!token)return;d.close();openPanelView("salesSection");$("panelSaleRole").value=p.role;$("panelSaleForm").scrollIntoView({block:"start"});$("panelSaleForm").elements.price.focus();}));}
+ if(p.parent_id===panelCustomerActorId&&(panelSaleRoles[role]||[]).includes(p.role)){d.append(action("Gerar link de cadastro e pagamento (teste)",()=>{if(g!==generation||!token)return;d.close();openPanelView("salesSection");$("panelSaleRole").value=p.role;syncFounderPanelPrice(true);$("panelSaleForm").scrollIntoView({block:"start"});$("panelSaleForm").elements.price.focus();}));}
  if(p.parent_id===panelCustomerActorId){const share=whatsappSaleLink(url.href,"Olá! Segue seu acesso ao painel "+(titles[p.role]||"IVEPLAY")+". Usuário: "+p.username+". Use sua senha cadastrada. Link:");share.textContent="Enviar login ao cliente cadastrado pelo WhatsApp";d.append(share);}
  if(p.parent_id===panelCustomerActorId){d.append(action("Editar informações",()=>{if(g===generation){d.close();editPanelCustomerContact(p);}}));}
  if(p.parent_id===panelCustomerActorId&&p.email_verified!==false&&(p.status==="active"||p.status==="blocked")){
@@ -1174,6 +1174,19 @@ async function loadPanelOrders(){
 $("refreshPanelOrders").addEventListener("click",()=>run(loadPanelOrders));
 $("panelOrderFilter").addEventListener("change",renderPanelOrders);
 const panelSaleRoles={super_admin:["chef_master","ultra_master","master_revenda"],chef_master:["ultra_master","master_revenda"],ultra_master:["master_revenda"],master_revenda:[]};
+const founderMonthlyPanelPrices=Object.freeze({master_revenda:50,ultra_master:100,chef_master:150});
+function syncFounderPanelPrice(force=false){
+ if(role!=="super_admin")return;
+ const f=$("panelSaleForm"), price=f.elements.price;
+ if(f.elements.mode.value!=="monthly"){
+  if(force)price.value="";
+  return;
+ }
+ const amount=founderMonthlyPanelPrices[f.elements.role.value];
+ if(Number.isFinite(amount)&&(force||!price.value))price.value=amount.toFixed(2);
+}
+$("panelSaleRole").addEventListener("change",()=>syncFounderPanelPrice(true));
+$("panelSaleForm").elements.mode.addEventListener("change",()=>syncFounderPanelPrice(true));
 function clearPanelSale(){
  const section=$("panelSalesSection");if(!section)return;
  section.hidden=true;$("panelOffersList").replaceChildren();$("panelOffersStatus").textContent="";panelOrders=[];$("panelOrdersList").replaceChildren();$("panelOrdersSummary").replaceChildren();$("panelOrdersStatus").textContent="";$("panelOrderFilter").value="all";$("panelSaleForm").reset();$("panelSaleRole").replaceChildren();$("panelSaleResult").replaceChildren();
@@ -1184,6 +1197,7 @@ function setupPanelSale(){
  const select=$("panelSaleRole"), previous=select.value;select.replaceChildren();
  for(const r of allowed){const option=element("option",titles[r]);option.value=r;select.append(option);}
  if(allowed.includes(previous))select.value=previous;
+ syncFounderPanelPrice();
  section.hidden=false;
  if(!$("panelCustomerInviteShortcut")){
   const shortcut=action("Enviar convite de cadastro",()=>{openPanelView("salesSection");$("panelSaleForm").scrollIntoView({block:"start"});});shortcut.id="panelCustomerInviteShortcut";
