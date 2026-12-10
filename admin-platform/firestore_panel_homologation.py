@@ -913,6 +913,10 @@ def create_panel_homologation_app(client):
             }
             if method in preview_rules.get(rule.rule,set()):
                 return None
+        if (os.environ.get("IVEPLAY_HOSTED_PANEL_OFFER_PREVIEW")=="yes"
+                and os.environ.get("IVEPLAY_HOSTED_PANEL_SANDBOX_ENABLED")=="yes"
+                and rule.rule=="/api/panel-sale/offers/<offer_id>/hosted-sandbox" and method=="POST"):
+            return None
         if method not in PANEL_RULES.get(rule.rule, set()):
             return jsonify(error="Unavailable in panel homologation"), 404
 
