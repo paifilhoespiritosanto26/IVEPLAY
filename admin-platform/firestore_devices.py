@@ -277,6 +277,30 @@ def issue_activation_portal_ticket(client, ident, key):
         return {"ticket": ticket, "expires_at": t + 300, "payment_available": False}
     return issue(client.transaction())
 
+def _mac_browser_checkout_scope(client, tx=None, installation_id=None):
+    """Allow the emulator or exactly one authorized synthetic hosted installation."""
+    import os
+    if os.environ.get("FIRESTORE_EMULATOR_HOST"):
+        from firestore_wallet_simulation import _guard
+        _guard(client)
+        return None
+    allowed=os.environ.get("IVEPLAY_HOSTED_MAC_SANDBOX_INSTALLATION_ID","")
+    if (os.environ.get("IVEPLAY_HOSTED_MAC_SANDBOX_EVIDENCE_ENABLED")!="yes"
+            or os.environ.get("IVEPLAY_PRIVATE_PILOT_ENABLED")!="yes"
+            or os.environ.get("IVEPLAY_PRIVATE_REGISTRATION_ONLY")!="yes"
+            or os.environ.get("IVEPLAY_PRIVATE_MAC_QUOTE_ENABLED")!="yes"
+            or client.project!="iveplay"
+            or getattr(client,"_database_string",None)!="projects/iveplay/databases/(default)"
+            or not re.fullmatch(r"[a-f0-9]{32}",allowed)):
+        raise DeviceError("Hosted MAC Sandbox unavailable")
+    if tx is not None:
+        if installation_id!=allowed:
+            raise DeviceError("Hosted MAC Sandbox installation unavailable")
+        marker=ref(client,"system","homologation_guard").get(transaction=tx).to_dict()
+        if marker!={"purpose":"iveplay-homologation","project":"iveplay","database":"(default)","synthetic_data_only":True}:
+            raise DeviceError("Synthetic pilot required")
+    return allowed
+
 def redeem_activation_portal_ticket(client, ticket, *, stage_order=False, plan_months=12, checkout_session=False):
     """Consume the short-lived proof and recheck the current license and offer."""
     if not isinstance(ticket, str) or not re.fullmatch(r"[A-Za-z0-9_-]{43}", ticket):
@@ -287,8 +311,7 @@ def redeem_activation_portal_ticket(client, ticket, *, stage_order=False, plan_m
     if checkout_session:
         from asaas_mac_checkout import configuration
         configuration()
-        from firestore_wallet_simulation import _guard
-        _guard(client)
+        hosted_scope = _mac_browser_checkout_scope(client)
     session = secrets.token_urlsafe(32) if checkout_session else None
     ticket_hash = digest(ticket)
     ticket_ref = ref(client, "activation_portal_tickets", ticket_hash)
@@ -308,6 +331,8 @@ def redeem_activation_portal_ticket(client, ticket, *, stage_order=False, plan_m
                 or not hmac.compare_digest(row["key_hash"], proof["key_hash"])
                 or row.get("owner_id") != proof.get("seller_id")):
             raise DeviceError("Invalid portal ticket")
+        if checkout_session:
+            _mac_browser_checkout_scope(client,tx,ident)
         quote = _activation_quote_in_transaction(client, tx, row, t, plan_months)
         if stage_order:
             # A staged order is immutable and does not initiate a payment.
@@ -348,15 +373,18 @@ def redeem_activation_portal_ticket(client, ticket, *, stage_order=False, plan_m
                         "seller_id":row["owner_id"],"key_hash":row["key_hash"],
                         "expires_at":min(expiry,t+900)})
                 quote.update(checkout_token=session,checkout_token_expires_at=min(expiry,t+900))
+                if hosted_scope is not None:
+                    quote["sandbox_evidence_only"]=True
         tx.delete(ticket_ref)
         tx.delete(pointer)
         return quote
     return redeem(client.transaction())
 
 def authenticated_checkout_session(client, tx, order_id, token, *, allow_fulfilled=False):
-    """Restricted emulator browser proof: never accepts or reveals a device key."""
-    from firestore_wallet_simulation import _guard
-    _guard(client)
+    """Restricted browser proof: never accepts or reveals a device key."""
+    hosted_scope=_mac_browser_checkout_scope(client)
+    if hosted_scope is not None and allow_fulfilled:
+        raise DeviceError("Hosted MAC Sandbox cannot fulfill licenses")
     if (not isinstance(order_id,str) or not re.fullmatch(r"[a-f0-9]{64}",order_id)
             or not isinstance(token,str) or not re.fullmatch(r"[A-Za-z0-9_-]{43}",token)):
         raise DeviceError("Invalid checkout proof")
@@ -368,6 +396,7 @@ def authenticated_checkout_session(client, tx, order_id, token, *, allow_fulfill
             or not isinstance(proof.get("token_hash"),str)
             or not hmac.compare_digest(proof["token_hash"],digest(token))):
         raise DeviceError("Invalid checkout proof")
+    _mac_browser_checkout_scope(client,tx,ident)
     order=ref(client,"activation_checkout_orders",order_id).get(transaction=tx).to_dict() or {}
     pointer=ref(client,"activation_order_pending",ident).get(transaction=tx).to_dict() or {}
     doc=ref(client,"installations",ident)
