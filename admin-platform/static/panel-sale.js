@@ -27,6 +27,32 @@
    const pixRefresh=document.createElement("button");pixRefresh.type="button";pixRefresh.textContent="Consultar o mesmo PIX de teste";pixRefresh.hidden=true;
    form.parentElement.append(pixButton,pixRefresh);
    let pixBusy=false;
+   const loginRetry=document.createElement("button");loginRetry.type="button";loginRetry.textContent="Concluir acesso de teste";loginRetry.hidden=true;
+   const loginInfo=document.createElement("section");loginInfo.hidden=true;form.parentElement.append(loginRetry,loginInfo);
+   let loginBusy=false;
+   const activateDemoLogin=async()=>{
+    if(loginBusy||closed||!buyerKey||!buyerDone||o.hosted_buyer_login_available!==true)return;
+    loginBusy=true;loginRetry.disabled=true;
+    try{
+     const bytes=await crypto.subtle.digest("SHA-256",new TextEncoder().encode("iveplay-sandbox-login-v1:"+id+":"+buyerKey));
+     const password="Teste!"+Array.from(new Uint8Array(bytes),v=>v.toString(16).padStart(2,"0")).join("");
+     const res=await fetch("/api/panel-sale/offers/"+encodeURIComponent(id)+"/buyer-demo",{method:"POST",credentials:"omit",cache:"no-store",headers:{"Content-Type":"application/json"},signal:AbortSignal.timeout(15000),body:JSON.stringify({request_id:buyerKey,action:"activate-demo",confirm:"SANDBOX_ONLY",password})});
+     if(!res.ok)throw Error();
+     const r=await res.json();
+     if(r.offer_id!==id||r.environment!=="sandbox"||r.payment_enabled!==false||r.access_granted!==false||r.wallet_credited!==false||r.amount_cents!==o.price_cents||r.role!==o.role||r.status!=="registered_demo_only"||r.demo_login_enabled!==true||typeof r.username!=="string"||!/^demo_[a-f0-9]{24}$/.test(r.username))throw Error();
+     const heading=document.createElement("h3");heading.textContent="Acesso de homologação liberado";
+     const user=document.createElement("p");user.textContent="Usuário de teste: "+r.username;
+     const pass=document.createElement("input");pass.type="password";pass.value=password;pass.readOnly=true;pass.setAttribute("aria-label","Senha de teste");
+     const copy=document.createElement("button");copy.type="button";copy.textContent="Copiar senha de teste";copy.onclick=async()=>{try{await navigator.clipboard.writeText(password);}catch(_){pass.type="text";pass.select();}};
+     const link=document.createElement("a");link.href="/admin";link.textContent="Abrir login do painel";
+     const note=document.createElement("p");note.textContent="Conta temporária de homologação. Nenhum pagamento ou saldo real.";
+     loginInfo.replaceChildren(heading,user,pass,copy,link,note);loginInfo.hidden=false;loginRetry.hidden=true;
+     buyerStatus.textContent="Pagamento Sandbox confirmado. Login temporário disponível.";
+    }catch(_){loginRetry.hidden=false;buyerStatus.textContent="Cadastro confirmado. Consulte novamente a liberação do mesmo acesso de teste.";}
+    finally{loginBusy=false;loginRetry.disabled=false;}
+   };
+   loginRetry.onclick=activateDemoLogin;
+
    const buyerPix=async(action)=>{
     if(pixBusy||buyerBusy||buyerDone||received||closed||!buyerKey||o.hosted_buyer_pix_available!==true)return;
     if(action==="prepare-pix"&&!confirm("Gerar somente uma cobrança Sandbox, sem dinheiro real?"))return;
@@ -66,6 +92,7 @@
       buyerButton.textContent="Consultar meu cadastro de teste";
      }else if(r.status==="registered_demo_only"&&r.demo_created===true&&r.gross_cents===o.price_cents&&Number.isSafeInteger(r.net_cents)&&r.net_cents>=0&&r.net_cents<=r.gross_cents&&r.provider_fee_cents===r.gross_cents-r.net_cents){
       buyerDone=true;buyerStatus.textContent="Cadastro de demonstração concluído após PIX confirmado. Nenhum login ou saldo real foi liberado.";
+      if(o.hosted_buyer_login_available===true)await activateDemoLogin();
       pixButton.hidden=true;pixRefresh.hidden=true;
       buyerButton.hidden=true;
      }else throw Error();
