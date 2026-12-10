@@ -266,6 +266,41 @@ jobs:
               raise SystemExit(1)
           print('Inspecao offline: nenhuma variavel secreta consultada; nenhuma configuracao alterada.')
           PY
+      - name: Simular falha fechada no checkout hospedado
+        run: |
+          python - <<'PY'
+          import ast
+          from pathlib import Path
+          src=Path('admin-platform/firestore_device_surface.py').read_text(encoding='utf-8')
+          tree=ast.parse(src)
+          assigns=[n for n in ast.walk(tree) if isinstance(n,ast.Assign) and any(isinstance(t,ast.Name) and t.id=='hosted_mac_evidence' for t in n.targets)]
+          assert any(isinstance(n.value,ast.Constant) and n.value.value is False for n in assigns), 'Inicializacao fechada ausente'
+          enables=[n for n in assigns if isinstance(n.value,ast.Constant) and n.value.value is True]
+          assert len(enables)==1, 'Quantidade inesperada de pontos de habilitacao'
+          enable=enables[0]
+          parents={}
+          for p in ast.walk(tree):
+              for child in ast.iter_child_nodes(p):
+                  parents[child]=p
+          def ancestors(node):
+              while node in parents:
+                  node=parents[node]
+                  yield node
+          ancestry=list(ancestors(enable))
+          assert any(isinstance(n,ast.Try) for n in ancestry), 'Habilitacao fora da verificacao protegida'
+          guarded=[n for n in ancestry if isinstance(n,ast.If)]
+          assert guarded, 'Habilitacao sem pre-condicoes'
+          condition=ast.unparse(guarded[0].test)
+          assert all(term in condition for term in ('mac_checkout_enabled','private','persistent','registration_only','IVEPLAY_HOSTED_MAC_SANDBOX_EVIDENCE_ENABLED')), 'Pre-condicoes ausentes'
+          enclosing_try=next(n for n in ancestry if isinstance(n,ast.Try))
+          before=src.splitlines()[enclosing_try.lineno-1:enable.lineno]
+          text='\n'.join(before)
+          assert 'devices._mac_browser_checkout_scope(client)' in text
+          assert 'configuration()' in text
+          assert any(isinstance(h.type,ast.Tuple) for h in enclosing_try.handlers), 'Excecoes nao tratadas'
+          print('OK: habilitacao exige escopo, configuracao e autorizacao explicita')
+          print('Auditoria estrutural, nao substitui testes de integracao com ambiente isolado.')
+          PY
       - name: Resumo da inspeção
         if: always()
         run: |
