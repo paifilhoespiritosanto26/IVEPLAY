@@ -75,6 +75,12 @@
     let paymentReceived=false, completed=false;
     const finish=async()=>{
      const out=await post("complete");
+     if(q.sandbox_evidence_only===true){
+      if(out.status!=="verified_sandbox_evidence"||out.wallet_credited!==false||out.real_funds_moved!==false||out.simulated_wallet_completed!==false||out.gross_cents!==plan.cents||!Number.isSafeInteger(out.net_cents)||out.net_cents<0||out.net_cents>plan.cents||out.provider_fee_cents!==plan.cents-out.net_cents)throw Error();
+      completed=true;check.hidden=true;
+      status.textContent="PIX Sandbox confirmado e comprovante registrado. Nenhuma licença ou saldo foi liberado.";
+      return;
+     }
      if(out.status!=="completed_simulation"||out.wallet_credited!==false||out.real_funds_moved!==false||out.simulated_wallet_completed!==true||!Number.isSafeInteger(out.net_cents)||out.net_cents<0||out.net_cents>plan.cents)throw Error();
      completed=true;check.hidden=true;
      status.textContent="Ativação de teste concluída. Licença e carteira simuladas atualizadas. Nenhuma licença real ou saldo real liberado.";
