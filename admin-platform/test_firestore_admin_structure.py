@@ -71,6 +71,13 @@ class AdminStructureTests(unittest.TestCase):
         for ident in dynamic_ids:
             self.assertRegex(self.js, r'\.id\s*=\s*"' + re.escape(ident) + r'"')
             self.assertIn('$("' + ident + '")?.remove()', self.js)
+        # The founder invitation controls are created and cleared as a group.
+        invite_ids = {"founderInviteResult", "founderInviteButton"}
+        for ident in invite_ids:
+            self.assertRegex(self.js, r'\.id\s*=\s*"' + re.escape(ident) + r'"')
+        self.assertIn('$("founderInvite").replaceChildren()', self.js)
+        self.assertIn("box.append(element", self.js)
+        dynamic_ids |= invite_ids
         self.assertFalse(dynamic_ids & set(self.markup.ids))
         self.assertEqual(refs-set(self.markup.ids)-dynamic_ids,set())
 
