@@ -162,6 +162,64 @@ jobs:
               raise SystemExit(1)
           print('Verificacao estatica; concorrencia e idempotencia reais ainda requerem testes com Firestore isolado.')
           PY
+      - name: Simular QR PIX com rede bloqueada
+        run: |
+          python - <<'PY'
+          import ast
+          import base64
+          import binascii
+          import json
+          from pathlib import Path
+          from unittest.mock import Mock
+          source = ast.parse(Path('admin-platform/asaas_sandbox_pix_qr.py').read_text(encoding='utf-8'))
+          fn = next(n for n in source.body if isinstance(n, ast.FunctionDef) and n.name == '_retrieve_qr')
+          class ReconciliationError(Exception):
+              pass
+          class FakeRequest:
+              def __init__(self, url, **kwargs):
+                  assert url.startswith('https://api-sandbox.asaas.com/v3/payments/')
+          class FakeResponse:
+              status = 200
+              def __init__(self, data):
+                  self.data = data
+              def __enter__(self): return self
+              def __exit__(self, *args): return False
+              def read(self, limit): return self.data
+          class FakeOpener:
+              def __init__(self): self.data = b''
+              def open(self, request, timeout): return FakeResponse(self.data)
+          opener = FakeOpener()
+          import urllib.request
+          scope = {'base64':base64, 'binascii':binascii, 'json':json,
+                   'ReconciliationError':ReconciliationError,
+                   'urllib':urllib, 'NoRedirect':lambda: None}
+          original_request = urllib.request.Request
+          original_opener = urllib.request.build_opener
+          urllib.request.Request = FakeRequest
+          urllib.request.build_opener = lambda *args: opener
+          try:
+              exec(compile(ast.Module(body=[fn], type_ignores=[]), '<offline-qr-test>', 'exec'), scope)
+              get_qr = scope['_retrieve_qr']
+              valid = {'encodedImage':base64.b64encode(b'\x89PNG\r\n\x1a\n' + b'test').decode(),
+                       'payload':'000201TESTPIX', 'expirationDate':'2027-01-01'}
+              def check_reject(label, data):
+                  opener.data = json.dumps(data).encode()
+                  try: get_qr('fake-key', 'pay_TESTE', 2000)
+                  except ReconciliationError:
+                      print('OK: rejeitou ' + label)
+                      return
+                  raise AssertionError('QR invalido aceito: ' + label)
+              opener.data = json.dumps(valid).encode()
+              result = get_qr('fake-key', 'pay_TESTE', 2000)
+              assert result['payload'] == valid['payload']
+              check_reject('imagem invalida', {**valid, 'encodedImage':'not-base64'})
+              check_reject('campo ausente', {k:v for k,v in valid.items() if k!='payload'})
+              check_reject('payload com controle', {**valid, 'payload':'ABC\nDEF'})
+              print('OK: QR simulado, sem chamadas externas')
+          finally:
+              urllib.request.Request = original_request
+              urllib.request.build_opener = original_opener
+          PY
       - name: Resumo da inspeção
         if: always()
         run: |
