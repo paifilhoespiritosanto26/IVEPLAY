@@ -42,7 +42,8 @@ jobs:
           import importlib
           for module in ("private_pro_hosting_entrypoint", "firestore_device_surface",
                          "firestore_private_preflight", "firestore_devices",
-                         "asaas_mac_checkout", "asaas_payment_reconciliation"):
+                         "asaas_mac_checkout", "asaas_payment_reconciliation",
+                         "asaas_sandbox_pix_qr"):
               importlib.import_module(module)
               print("Imported:", module)
           PY
