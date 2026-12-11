@@ -24,6 +24,8 @@ jobs:
         run: python -m unittest discover -s tests -p 'test_pro_activation_source_contract.py' -v
       - if: always()
         run: python -m unittest discover -s tests -p 'test_pro_render_readiness.py' -v
+      - if: always()
+        run: python -m unittest discover -s tests -p 'test_pro_checkout_static_contract.py' -v
   python-runtime-smoke:
     runs-on: ubuntu-latest
     steps:
