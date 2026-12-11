@@ -1,0 +1,24 @@
+name: MAC portal routing regression
+on:
+  push:
+    branches: ['feature/shared-activation-contract-20261211']
+    paths:
+      - 'admin-platform/test_panel_mac_portal_dispatch.py'
+      - 'admin-platform/panel_hosting_entrypoint.py'
+      - '.github/workflows/mac-portal-routing-check.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  portal-routing:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install server dependencies
+        run: pip install -r admin-platform/requirements.txt
+      - name: Test route allowlist and panel isolation
+        run: PYTHONPATH=admin-platform python -m unittest -v test_panel_mac_portal_dispatch
