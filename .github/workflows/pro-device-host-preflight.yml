@@ -1,0 +1,20 @@
+name: PRO device hosting preflight
+on:
+  push:
+    branches: ['audit/pro-device-host-entrypoint-20261211']
+    paths:
+      - 'admin-platform/private_pro_hosting_entrypoint.py'
+      - 'tests/test_private_pro_hosting_entrypoint.py'
+      - '.github/workflows/pro-device-host-preflight.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  fail-closed:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m unittest discover -s tests -p 'test_private_pro_hosting_entrypoint.py' -v
