@@ -274,6 +274,11 @@ class IveActivationController(
                     }
                     }
                 } catch (_: Exception) { /* Hide unverified commercial information. */ }
+                // Checkout must not depend on the optional portal-config endpoint.
+                // A valid device status can still produce a QR when config is unavailable.
+                if (!blocked && foundMac != null && !allowed) {
+                    foundAddress = try { client.activationCheckoutUrl() } catch (_: Exception) { null }
+                }
                 if (!(allowed && entryRequested)) try {
                     val config = configForRefresh()
                     if (BuildConfig.DEBUG && !trial && !blocked && foundMac != null &&
@@ -286,11 +291,6 @@ class IveActivationController(
                             }
                         }
                     }
-                    // QR must use a server-issued, installation-bound checkout ticket.
-                    // Never substitute the legacy activation-preview URL.
-                    foundAddress = if (!blocked && foundMac != null && !allowed) {
-                        try { client.activationCheckoutUrl() } catch (_: Exception) { null }
-                    } else null
                     canRecover = !blocked && config.optBoolean("customer_recovery_enabled", false)
                     if (config.optBoolean("registration_only_enabled", false)) {
                         trialAvailable = false
