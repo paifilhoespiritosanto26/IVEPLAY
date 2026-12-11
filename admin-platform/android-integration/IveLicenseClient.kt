@@ -34,7 +34,7 @@ class IveLicenseClient(context: Context, private val base: String, private val p
         require(IveActivationContract.validProduct(product))
         // The authenticated device API and public checkout may use separate HTTPS hosts.
         // Reject invalid origins before any registration or ticket request.
-        IveActivationContract.checkoutUrl(checkoutOrigin, "/activation-checkout#" + "A".repeat(43))
+        require(IveActivationContract.validOrigin(checkoutOrigin)) { "Invalid checkout origin" }
     }
     private fun key(): SecretKey {
         val ks = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
