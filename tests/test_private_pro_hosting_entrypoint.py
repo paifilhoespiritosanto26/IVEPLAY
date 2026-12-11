@@ -14,6 +14,15 @@ module = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(module)
 
 
+VALID_HOMOLOGATION = {
+    "IVEPLAY_PRIVATE_PILOT_ENABLED": "yes",
+    "IVEPLAY_HOMOLOGATION_PROJECT": "iveplay",
+    "IVEPLAY_HOMOLOGATION_DATABASE": "(default)",
+    "IVEPLAY_HOMOLOGATION_CONFIRMED": "yes",
+    "IVEPLAY_HOMOLOGATION_WRITE_TEST": "no",
+}
+
+
 class ProHostingStartupTests(unittest.TestCase):
     def test_disabled_by_default(self):
         with patch.dict(os.environ, {}, clear=True):
@@ -21,7 +30,7 @@ class ProHostingStartupTests(unittest.TestCase):
                 module.create_app()
 
     def test_requires_registration_only(self):
-        with patch.dict(os.environ, {"IVEPLAY_PRO_DEVICE_HOST_ENABLED": "yes"}, clear=True):
+        with patch.dict(os.environ, {**VALID_HOMOLOGATION, "IVEPLAY_PRO_DEVICE_HOST_ENABLED": "yes"}, clear=True):
             with self.assertRaisesRegex(RuntimeError, "Registration-only"):
                 module.create_app()
 
@@ -30,7 +39,7 @@ class ProHostingStartupTests(unittest.TestCase):
                "IVEPLAY_PRIVATE_REGISTRATION_ONLY": "yes",
                "IVEPLAY_PRIVATE_MAC_QUOTE_ENABLED": "yes",
                "IVEPLAY_PRIVATE_PRO_ROTATE_ENABLED": "yes"}
-        with patch.dict(os.environ, env, clear=True):
+        with patch.dict(os.environ, {**VALID_HOMOLOGATION, **env}, clear=True):
             with self.assertRaisesRegex(RuntimeError, "rotation"):
                 module.create_app()
 
@@ -39,7 +48,7 @@ class ProHostingStartupTests(unittest.TestCase):
                "IVEPLAY_PRIVATE_REGISTRATION_ONLY": "yes",
                "IVEPLAY_PRIVATE_MAC_QUOTE_ENABLED": "yes",
                "FIRESTORE_EMULATOR_HOST": "localhost:8080"}
-        with patch.dict(os.environ, env, clear=True):
+        with patch.dict(os.environ, {**VALID_HOMOLOGATION, **env}, clear=True):
             with self.assertRaisesRegex(RuntimeError, "Emulator"):
                 module.create_app()
 
@@ -63,7 +72,7 @@ class ProHostingStartupTests(unittest.TestCase):
                 "/api/device/<ident>", "/api/device/<ident>/activation-ticket",
                 "/activation-checkout")]
         surface.create_private_device_app = Mock(return_value=app)
-        with patch.dict(os.environ, env, clear=True), patch.dict(
+        with patch.dict(os.environ, {**VALID_HOMOLOGATION, **env}, clear=True), patch.dict(
             sys.modules, {"google": types.ModuleType("google"),
                           "google.cloud": types.ModuleType("google.cloud"),
                           "google.oauth2": types.ModuleType("google.oauth2"),
@@ -89,7 +98,7 @@ class ProHostingStartupTests(unittest.TestCase):
         app = Mock()
         app.url_map.iter_rules.return_value = [Mock(rule="/health")]
         surface.create_private_device_app = Mock(return_value=app)
-        with patch.dict(os.environ, env, clear=True), patch.dict(
+        with patch.dict(os.environ, {**VALID_HOMOLOGATION, **env}, clear=True), patch.dict(
             sys.modules, {"google": types.ModuleType("google"),
                           "google.cloud": types.ModuleType("google.cloud"),
                           "google.oauth2": types.ModuleType("google.oauth2"),
@@ -101,14 +110,14 @@ class ProHostingStartupTests(unittest.TestCase):
         client.close.assert_called_once()
 
     def test_checkout_requires_opt_in(self):
-        with patch.dict(os.environ, {
+        with patch.dict(os.environ, {**VALID_HOMOLOGATION,
             "IVEPLAY_PRO_DEVICE_HOST_ENABLED": "yes",
             "IVEPLAY_PRIVATE_REGISTRATION_ONLY": "yes"}, clear=True):
             with self.assertRaisesRegex(RuntimeError, "checkout"):
                 module.create_app()
 
     def test_recovery_identity_is_forbidden(self):
-        with patch.dict(os.environ, {
+        with patch.dict(os.environ, {**VALID_HOMOLOGATION,
             "IVEPLAY_PRO_DEVICE_HOST_ENABLED": "yes",
             "IVEPLAY_PRIVATE_REGISTRATION_ONLY": "yes",
             "IVEPLAY_PRIVATE_MAC_QUOTE_ENABLED": "yes",
@@ -117,7 +126,7 @@ class ProHostingStartupTests(unittest.TestCase):
                 module.create_app()
 
     def test_recovery_mode_is_forbidden(self):
-        with patch.dict(os.environ, {
+        with patch.dict(os.environ, {**VALID_HOMOLOGATION,
             "IVEPLAY_PRO_DEVICE_HOST_ENABLED": "yes",
             "IVEPLAY_PRIVATE_REGISTRATION_ONLY": "yes",
             "IVEPLAY_PRIVATE_MAC_QUOTE_ENABLED": "yes",
@@ -126,7 +135,7 @@ class ProHostingStartupTests(unittest.TestCase):
                 module.create_app()
 
     def test_multi_app_registration_is_forbidden(self):
-        with patch.dict(os.environ, {
+        with patch.dict(os.environ, {**VALID_HOMOLOGATION,
             "IVEPLAY_PRO_DEVICE_HOST_ENABLED": "yes",
             "IVEPLAY_PRIVATE_REGISTRATION_ONLY": "yes",
             "IVEPLAY_PRIVATE_MAC_QUOTE_ENABLED": "yes",
@@ -135,12 +144,26 @@ class ProHostingStartupTests(unittest.TestCase):
                 module.create_app()
 
     def test_scoped_trial_mac_is_forbidden(self):
-        with patch.dict(os.environ, {
+        with patch.dict(os.environ, {**VALID_HOMOLOGATION,
             "IVEPLAY_PRO_DEVICE_HOST_ENABLED": "yes",
             "IVEPLAY_PRIVATE_REGISTRATION_ONLY": "yes",
             "IVEPLAY_PRIVATE_MAC_QUOTE_ENABLED": "yes",
             "IVEPLAY_PRIVATE_SCOPED_TRIAL_MAC": "02:00:00:00:00:01"}, clear=True):
             with self.assertRaisesRegex(RuntimeError, "trial MAC"):
+                module.create_app()
+
+    def test_rejects_unconfirmed_homologation(self):
+        env = {**VALID_HOMOLOGATION, "IVEPLAY_PRO_DEVICE_HOST_ENABLED": "yes",
+               "IVEPLAY_HOMOLOGATION_CONFIRMED": "no"}
+        with patch.dict(os.environ, env, clear=True):
+            with self.assertRaisesRegex(RuntimeError, "Homologation"):
+                module.create_app()
+
+    def test_rejects_wrong_firestore_project(self):
+        env = {**VALID_HOMOLOGATION, "IVEPLAY_PRO_DEVICE_HOST_ENABLED": "yes",
+               "IVEPLAY_HOMOLOGATION_PROJECT": "other"}
+        with patch.dict(os.environ, env, clear=True):
+            with self.assertRaisesRegex(RuntimeError, "project"):
                 module.create_app()
 
     def test_no_import_side_effects(self):
