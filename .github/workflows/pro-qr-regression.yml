@@ -1,0 +1,26 @@
+name: PRO secure MAC QR regression
+on:
+  push:
+    branches: ['feature/pro-qr-contract-integration-20261211']
+    paths:
+      - 'admin-platform/android-integration/**'
+      - 'app/**'
+      - '.github/workflows/pro-qr-regression.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+      - name: Compile real PRO code and test MAC QR contract
+        run: gradle :app:compileDebugKotlin :app:testDebugUnitTest --no-daemon
