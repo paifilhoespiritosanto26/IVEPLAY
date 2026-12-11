@@ -4,6 +4,8 @@ on:
     branches: ['feature/shared-activation-contract-20261211']
     paths:
       - 'admin-platform/android-integration/**'
+      - 'app/build.gradle.kts'
+      - 'app/src/test/**'
       - '.github/workflows/shared-activation-check.yml'
   workflow_dispatch:
 permissions:
@@ -22,4 +24,4 @@ jobs:
         with:
           gradle-version: '8.9'
       - name: Compile shared MAC and QR module
-        run: gradle :app:compileDebugKotlin --no-daemon
+        run: gradle :app:compileDebugKotlin :app:testDebugUnitTest --no-daemon
