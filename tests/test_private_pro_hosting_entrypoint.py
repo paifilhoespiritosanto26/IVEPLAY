@@ -125,6 +125,24 @@ class ProHostingStartupTests(unittest.TestCase):
             with self.assertRaisesRegex(RuntimeError, "recovery"):
                 module.create_app()
 
+    def test_multi_app_registration_is_forbidden(self):
+        with patch.dict(os.environ, {
+            "IVEPLAY_PRO_DEVICE_HOST_ENABLED": "yes",
+            "IVEPLAY_PRIVATE_REGISTRATION_ONLY": "yes",
+            "IVEPLAY_PRIVATE_MAC_QUOTE_ENABLED": "yes",
+            "IVEPLAY_PRIVATE_MULTI_APP_REGISTRATION": "yes"}, clear=True):
+            with self.assertRaisesRegex(RuntimeError, "multi-app"):
+                module.create_app()
+
+    def test_scoped_trial_mac_is_forbidden(self):
+        with patch.dict(os.environ, {
+            "IVEPLAY_PRO_DEVICE_HOST_ENABLED": "yes",
+            "IVEPLAY_PRIVATE_REGISTRATION_ONLY": "yes",
+            "IVEPLAY_PRIVATE_MAC_QUOTE_ENABLED": "yes",
+            "IVEPLAY_PRIVATE_SCOPED_TRIAL_MAC": "02:00:00:00:00:01"}, clear=True):
+            with self.assertRaisesRegex(RuntimeError, "trial MAC"):
+                module.create_app()
+
     def test_no_import_side_effects(self):
         self.assertTrue(callable(module.create_app))
         self.assertFalse(hasattr(module, "app"))
