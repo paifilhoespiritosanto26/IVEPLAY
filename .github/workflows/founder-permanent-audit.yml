@@ -1,0 +1,27 @@
+name: Founder permanent state audit
+on:
+  push:
+    branches: ['audit/founder-permanent-server-20261211']
+    paths:
+      - 'admin-platform/firestore_devices.py'
+      - 'admin-platform/test_founder_permanent_state.py'
+      - '.github/workflows/founder-permanent-audit.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  state-tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install device state dependencies
+        run: pip install google-cloud-firestore
+      - name: Validate syntax and founder permanent authorization rules
+        run: |
+          python -m py_compile admin-platform/firestore_devices.py admin-platform/test_founder_permanent_state.py
+          cd admin-platform
+          python -m unittest -v test_founder_permanent_state
