@@ -295,10 +295,7 @@ class IveLicenseClient(context: Context, private val base: String, private val p
     fun activationCheckoutUrl(): String {
         val response = call("/api/device/" + id() + "/activation-ticket", "POST", JSONObject())
         val path = response.getString("portal_path")
-        require(Regex("^/activation-checkout#[A-Za-z0-9_-]{43}$").matches(path)) {
-            "Invalid checkout ticket path"
-        }
-        return base.trimEnd('/') + path
+        return IveActivationContract.checkoutUrl(base, path)
     }
 
     fun portalConfig(): JSONObject {
