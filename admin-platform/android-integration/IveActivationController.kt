@@ -242,7 +242,9 @@ class IveActivationController(
                 canPair = foundMac != null && !blocked && !recoveryPending
                 deadline = IveLicensePolicy.deadline(foundMac, state.getBoolean("active"), blocked,
                     if (state.isNull("expires_at")) 0L else state.getLong("expires_at"),
-                    state.getLong("server_time"), started)
+                    state.getLong("server_time"), started,
+                    state.optString("app") == "pro" && state.optString("license_kind") == "founder_permanent" &&
+                        state.has("expires_at") && state.isNull("expires_at"))
                 allowed = !recoveryPending && deadline > android.os.SystemClock.elapsedRealtime()
                 trialAvailable = foundMac != null && !blocked && !recoveryPending && !allowed && state.getBoolean("trial_available")
                 val expired = foundMac != null && !blocked && !recoveryPending && !state.getBoolean("active") &&
