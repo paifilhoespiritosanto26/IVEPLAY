@@ -31,7 +31,7 @@ class IveLicenseClient(context: Context, private val base: String, private val p
     init {
         val url = URL(base)
         require(url.protocol == "https" && url.userInfo == null && url.host.isNotBlank())
-        require(product in setOf("original", "premium", "pro", "ultra_hd"))
+        require(IveActivationContract.validProduct(product))
     }
     private fun key(): SecretKey {
         val ks = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
@@ -111,7 +111,7 @@ class IveLicenseClient(context: Context, private val base: String, private val p
         val id = result.getString("id")
         val mac = result.getString("mac")
         require(id.matches(Regex("[a-f0-9]{32}")))
-        require(mac.matches(Regex("02(?::[0-9A-F]{2}){5}")))
+        require(IveActivationContract.validMac(mac))
         check(prefs.getString("id", null)?.let { it == id } ?: true) {
             "Server returned a different installation identity"
         }
@@ -130,10 +130,7 @@ class IveLicenseClient(context: Context, private val base: String, private val p
     fun activationCheckoutUrl(): String {
         val response = call("/api/device/" + id() + "/activation-ticket", "POST", JSONObject())
         val path = response.getString("portal_path")
-        require(Regex("^/activation-checkout#[A-Za-z0-9_-]{43}$").matches(path)) {
-            "Invalid activation checkout URL"
-        }
-        return base.trimEnd('/') + path
+        return IveActivationContract.checkoutUrl(base, path)
     }
     fun portalConfig(): JSONObject = call("/api/device/portal-config",authenticated=false)
 }
