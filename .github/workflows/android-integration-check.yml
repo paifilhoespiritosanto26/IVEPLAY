@@ -1,7 +1,7 @@
 name: Android integration compile check
 on:
   push:
-    branches: [iveplay-pro-ativacao-piloto, 'fix/pro-founder-license-lease']
+    branches: [iveplay-pro-ativacao-piloto, 'fix/pro-founder-license-lease', 'fix/pro-founder-qr-homologacao']
     paths:
       - 'app/**'
       - 'admin-platform/android-integration/**'
