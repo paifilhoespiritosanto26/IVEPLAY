@@ -23,6 +23,16 @@ class IveActivationContractTest {
         }
     }
 
+    @Test fun distinctCheckoutHostMustBeStrictHttpsOrigin() {
+        assertTrue(IveActivationContract.validOrigin("https://checkout.example.org"))
+        assertTrue(IveActivationContract.validOrigin("https://checkout.example.org/"))
+        for (invalid in listOf("http://checkout.example.org", "https://user@checkout.example.org",
+            "https://checkout.example.org/path", "https://checkout.example.org?x=1",
+            "https://checkout.example.org/#fragment", "not a URL")) {
+            assertFalse(IveActivationContract.validOrigin(invalid))
+        }
+    }
+
     @Test fun checkoutUsesOnlyValidHttpsOriginAndTicket() {
         assertEquals("https://example.org" + path, IveActivationContract.checkoutUrl("https://example.org/", path))
         for (base in listOf("http://example.org", "https://user@example.org", "https://example.org/other", "https://example.org?x=1", "https://example.org/#fragment")) {
