@@ -9,6 +9,16 @@ class IveLicensePolicyTest {
         assertEquals(31000L, IveLicensePolicy.deadline(mac,true,false,500,100,1000))
         assertEquals(3000L, IveLicensePolicy.deadline(mac,true,false,102,100,1000))
     }
+    @Test fun permanentFounderStillRequiresShortServerLease() {
+        assertEquals(31000L, IveLicensePolicy.deadline(mac,true,false,0,100,1000,true))
+        assertEquals(0L, IveLicensePolicy.deadline(mac,false,false,0,100,1000,true))
+        assertEquals(0L, IveLicensePolicy.deadline(mac,true,true,0,100,1000,true))
+        assertEquals(0L, IveLicensePolicy.deadline(mac,true,false,0,100,1000))
+        assertEquals(0L, IveLicensePolicy.deadline(mac,true,false,500,100,1000,true))
+        assertEquals(0L, IveLicensePolicy.deadline(null,true,false,0,100,1000,true))
+        assertEquals(0L, IveLicensePolicy.deadline(mac,true,false,0,0,1000,true))
+        assertEquals(0L, IveLicensePolicy.deadline(mac,true,false,0,100,Long.MAX_VALUE,true))
+    }
     @Test fun renewsOnlyWithinWindowAndBeforeExpiry() {
         org.junit.Assert.assertFalse(IveLicensePolicy.shouldRenew(31000L,1000L))
         org.junit.Assert.assertFalse(IveLicensePolicy.shouldRenew(31000L,15999L))
