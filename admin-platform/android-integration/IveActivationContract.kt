@@ -12,11 +12,16 @@ object IveActivationContract {
     fun validProduct(product: String): Boolean = product in products
     fun validMac(mac: String?): Boolean = mac != null && macPattern.matches(mac)
 
+    fun validOrigin(base: String): Boolean = try {
+        val root = java.net.URI(base)
+        root.scheme == "https" && root.host != null && root.userInfo == null &&
+            root.query == null && root.fragment == null &&
+            (root.rawPath.isNullOrEmpty() || root.rawPath == "/")
+    } catch (_: Exception) { false }
+
     fun checkoutUrl(base: String, path: String): String {
         val root = java.net.URI(base)
-        require(root.scheme == "https" && root.host != null && root.userInfo == null &&
-                root.query == null && root.fragment == null &&
-                (root.rawPath.isNullOrEmpty() || root.rawPath == "/")) {
+        require(validOrigin(base)) {
             "Invalid licensing server origin"
         }
         require(ticketPath.matches(path)) { "Invalid authenticated activation ticket" }
