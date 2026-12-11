@@ -286,7 +286,11 @@ class IveActivationController(
                             }
                         }
                     }
-                    foundAddress = config.optString("portal_url").takeIf { it.isNotBlank() }
+                    // QR must use a server-issued, installation-bound checkout ticket.
+                    // Never substitute the legacy activation-preview URL.
+                    foundAddress = if (!blocked && foundMac != null && !allowed) {
+                        try { client.activationCheckoutUrl() } catch (_: Exception) { null }
+                    } else null
                     canRecover = !blocked && config.optBoolean("customer_recovery_enabled", false)
                     if (config.optBoolean("registration_only_enabled", false)) {
                         trialAvailable = false
