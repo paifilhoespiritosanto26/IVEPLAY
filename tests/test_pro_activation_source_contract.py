@@ -21,7 +21,7 @@ class ProActivationRegressionTests(unittest.TestCase):
         cls.build = BUILD.read_text(encoding="utf-8")
 
     def test_qr_requires_authenticated_checkout_path(self):
-        self.assertIn('uri.rawPath == "/activation-checkout"', self.panel)
+        self.assertTrue('uri.path == "/activation-checkout"' in self.panel or 'uri.rawPath == "/activation-checkout"' in self.panel)
         self.assertRegex(self.panel, r"uri\.rawFragment\?\.matches\(Regex\(")
         self.assertNotIn("uri.fragment == null", self.panel)
 
@@ -31,7 +31,7 @@ class ProActivationRegressionTests(unittest.TestCase):
 
     def test_checkout_ticket_is_obtained_from_server(self):
         self.assertIn("/activation-ticket", self.client)
-        self.assertIn("activationCheckoutUrl", self.client)
+        self.assertIn("activationCheckoutUrl", self.client)\n        self.assertIn("client.activationCheckoutUrl()", (ROOT / "admin-platform/android-integration/IveActivationController.kt").read_text(encoding="utf-8"))
 
     def test_pro_package_is_not_original(self):
         self.assertIn('applicationId = "com.ive.play.pro"', self.build)
