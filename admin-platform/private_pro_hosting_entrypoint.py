@@ -1,0 +1,39 @@
+"""Opt-in, fail-closed WSGI entrypoint for PRO-only private device homologation.
+
+Do not point Render at this module before explicit preflight and staging approval.
+No panel, administrator, or public enrollment application is mounted.
+"""
+import os
+
+def create_app():
+    if os.environ.get("IVEPLAY_PRO_DEVICE_HOST_ENABLED") != "yes":
+        raise RuntimeError("PRO device hosting disabled")
+    if os.environ.get("IVEPLAY_PRIVATE_REGISTRATION_ONLY") != "yes":
+        raise RuntimeError("Registration-only pilot required")
+    if os.environ.get("IVEPLAY_PRIVATE_PRO_ROTATE_ENABLED", "no") != "no":
+        raise RuntimeError("Device rotation must be disabled")
+    if os.environ.get("FIRESTORE_EMULATOR_HOST"):
+        raise RuntimeError("Emulator not allowed in private hosting")
+
+    from google.cloud import firestore
+    from google.oauth2 import service_account
+    from firestore_device_surface import create_private_device_app
+
+    credentials = service_account.Credentials.from_service_account_file(
+        "/etc/secrets/firebase-service-account.json"
+    )
+    if (credentials.project_id != "iveplay"
+            or credentials.service_account_email != "iveplay-render@iveplay.iam.gserviceaccount.com"):
+        raise RuntimeError("Unexpected service account")
+    client = firestore.Client(project="iveplay", database="(default)", credentials=credentials)
+    try:
+        app = create_private_device_app(client)
+        required = {"/api/device/register", "/api/device/portal-config",
+                    "/api/device/<ident>", "/api/device/<ident>/activation-ticket",
+                    "/activation-checkout"}
+        if not required.issubset({rule.rule for rule in app.url_map.iter_rules()}):
+            raise RuntimeError("Required PRO device routes unavailable")
+        return app
+    except Exception:
+        client.close()
+        raise
