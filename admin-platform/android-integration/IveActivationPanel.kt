@@ -293,7 +293,8 @@ class IveActivationPanel(context: Context, private val accent: Int,
             try {
                 val uri = URI(it)
                 it.length <= 2048 && uri.scheme == "https" && !uri.host.isNullOrBlank() &&
-                    uri.userInfo == null && uri.fragment == null
+                    uri.userInfo == null && uri.rawQuery == null && uri.path == "/activation-checkout" &&
+                    uri.rawFragment?.matches(Regex("[A-Za-z0-9_-]{43}")) == true
             } catch (_: Exception) { false }
         }
         urlLabel.text = portalUrl ?: "Endereço ainda indisponível"
