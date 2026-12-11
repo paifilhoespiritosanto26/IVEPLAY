@@ -15,6 +15,8 @@ jobs:
           python-version: '3.12'
       - run: python -m unittest discover -s tests -p 'test_pro_integration_readiness.py' -v
       - if: always()
+        run: python -m unittest discover -s tests -p 'test_pro_backend_dependency_closure.py' -v
+      - if: always()
         run: python -m unittest discover -s tests -p 'test_private_pro_hosting_entrypoint.py' -v
       - if: always()
         run: python -m unittest discover -s tests -p 'test_mac_portal_routing_contract.py' -v
