@@ -90,6 +90,28 @@ class SameHostMacPortalTests(unittest.TestCase):
             self.assertEqual(http.post("/api/activation-checkout/quote").status_code, 403)
             self.assertEqual(http.post("/api/device/register").status_code, 404)
 
+    def test_checkout_disabled_when_pilot_flags_missing_or_rotation_enabled(self):
+        valid = {"IVEPLAY_PANEL_MAC_PORTAL_ENABLED": "yes",
+                 "IVEPLAY_PRIVATE_REGISTRATION_ONLY": "yes",
+                 "IVEPLAY_PRIVATE_MAC_QUOTE_ENABLED": "yes",
+                 "IVEPLAY_PRIVATE_PRO_ROTATE_ENABLED": "no"}
+        for changed, value in (
+            ("IVEPLAY_PANEL_MAC_PORTAL_ENABLED", "no"),
+            ("IVEPLAY_PRIVATE_REGISTRATION_ONLY", "no"),
+            ("IVEPLAY_PRIVATE_MAC_QUOTE_ENABLED", "no"),
+            ("IVEPLAY_PRIVATE_PRO_ROTATE_ENABLED", "yes"),
+        ):
+            with self.subTest(flag=changed):
+                panel = Flask("panel")
+                original = panel.wsgi_app
+                flags = dict(valid)
+                flags[changed] = value
+                with patch.dict(os.environ, flags):
+                    _attach_mac_portal(panel, object())
+                self.assertIs(panel.wsgi_app, original)
+                self.assertEqual(panel.test_client().get("/activation-checkout").status_code, 404)
+                self.assertEqual(panel.test_client().post("/api/activation-checkout/quote").status_code, 404)
+
     def test_failed_device_factory_keeps_panel(self):
         panel = Flask("panel")
         original = panel.wsgi_app
