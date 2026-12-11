@@ -84,7 +84,11 @@ class IveActivationController(
                         listTrialState = offer.optJSONObject("trial")?.optString("state")
                     }
                 } catch (_: Exception) { /* Hide unverified commercial information. */ }
-                // A static preview URL cannot identify this installation. Checkout URL is issued on tap.
+                // QR uses an authenticated, installation-bound checkout URL, not the visual preview.
+                // Ticket failures must not change the verified license state.
+                if (foundMac != null && !blocked && !allowed) {
+                    foundAddress = try { client.activationCheckoutUrl() } catch (_: Exception) { null }
+                }
             } catch (_: LicenseUnavailableException) {
                 allowed = false
                 trialAvailable = false
