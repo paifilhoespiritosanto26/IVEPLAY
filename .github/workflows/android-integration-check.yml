@@ -26,6 +26,17 @@ jobs:
           gradle-version: '8.9'
       - name: Compile Kotlin without publishing APK
         run: gradle :app:compileDebugKotlin :app:testDebugUnitTest --no-daemon
+      - name: Assemble homologation APK (not for installation over existing PRO)
+        if: github.ref == 'refs/heads/fix/pro-founder-qr-homologacao'
+        run: gradle :app:assembleDebug --no-daemon
+      - name: Upload isolated homologation APK
+        if: github.ref == 'refs/heads/fix/pro-founder-qr-homologacao'
+        uses: actions/upload-artifact@v4
+        with:
+          name: IVEPLAY-PRO-QR-HOMOLOGACAO-DEBUG-NAO-INSTALAR
+          path: app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+          retention-days: 7
 
       - name: Verify isolated identification endpoint
         if: github.event_name == 'push' && github.ref == 'refs/heads/iveplay-pro-ativacao-piloto'
