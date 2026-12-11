@@ -7,15 +7,16 @@ from firestore_panel_homologation import create_panel_homologation_app
 
 
 def _mac_portal_route(method, path):
-    """Explicit device checkout routes only; never forward enrollment or admin."""
+    """Allowlist only the PRO device API and MAC checkout; never forward admin."""
     import re
     if method in ("GET", "HEAD"):
         return (path in ("/activation-preview", "/activation-preview/assets/logo.png",
                          "/activation-preview/assets/background.png", "/activation-checkout",
-                         "/activation-checkout.js")
+                         "/activation-checkout.js", "/api/device/portal-config")
+                or re.fullmatch(r"/api/device/[0-9a-f]{32}", path) is not None
                 or re.fullmatch(r"/api/device/[0-9a-f]{32}/activation-quote", path) is not None)
     if method == "POST":
-        return (path in ("/api/activation-checkout/quote",
+        return (path in ("/api/device/register", "/api/activation-checkout/quote",
                          "/api/activation-checkout/sandbox-charge",
                          "/api/activation-checkout/sandbox-qr",
                          "/api/activation-checkout/sandbox-status",
@@ -39,7 +40,9 @@ def _attach_mac_portal(app, client):
         device_app = create_private_device_app(client)
         rules = {rule.rule for rule in device_app.url_map.iter_rules()}
         if not {"/activation-preview", "/activation-checkout",
-                "/api/activation-checkout/quote"}.issubset(rules):
+                "/api/activation-checkout/quote", "/api/device/register",
+                "/api/device/portal-config", "/api/device/<ident>",
+                "/api/device/<ident>/activation-ticket"}.issubset(rules):
             raise RuntimeError("Checkout routes unavailable")
     except Exception as exc:
         logger.warning("Same-host MAC portal unavailable (%s)", type(exc).__name__)
