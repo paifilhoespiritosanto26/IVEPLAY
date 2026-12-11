@@ -18,6 +18,17 @@ def create_app():
         raise RuntimeError("Legacy PRO recovery must be disabled")
     if os.environ.get("IVEPLAY_PRIVATE_PRO_RECOVERY_INSTALLATION_ID"):
         raise RuntimeError("Legacy PRO recovery identity must be absent")
+    for flag in ("IVEPLAY_PRIVATE_MULTI_APP_REGISTRATION",
+                 "IVEPLAY_PRIVATE_CLEAN_INSTALL_TRIAL",
+                 "IVEPLAY_PRIVATE_REPEAT_CLEAN_TRIAL",
+                 "IVEPLAY_PRIVATE_CUSTOMER_TRIAL_PREVIEW",
+                 "IVEPLAY_PRIVATE_CUSTOMER_TRIAL_ALL_APPS"):
+        if os.environ.get(flag, "no") != "no":
+            raise RuntimeError("PRO-only hosting requires disabled trial and multi-app flags")
+    for key in ("IVEPLAY_PRIVATE_SCOPED_TRIAL_MAC",
+                "IVEPLAY_PRIVATE_ORIGINAL_TRIAL_MAC"):
+        if os.environ.get(key):
+            raise RuntimeError("PRO-only hosting cannot scope a trial MAC")
     if os.environ.get("FIRESTORE_EMULATOR_HOST"):
         raise RuntimeError("Emulator not allowed in private hosting")
 
