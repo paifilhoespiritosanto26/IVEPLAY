@@ -19,7 +19,7 @@ jobs:
         with:
           python-version: '3.12'
       - name: Install device state dependencies
-        run: pip install google-cloud-firestore
+        run: pip install -r admin-platform/requirements.txt
       - name: Validate syntax and founder permanent authorization rules
         run: |
           python -m py_compile admin-platform/firestore_devices.py admin-platform/test_founder_permanent_state.py
