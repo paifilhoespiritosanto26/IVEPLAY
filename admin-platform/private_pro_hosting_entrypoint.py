@@ -12,6 +12,12 @@ def create_app():
         raise RuntimeError("Registration-only pilot required")
     if os.environ.get("IVEPLAY_PRIVATE_PRO_ROTATE_ENABLED", "no") != "no":
         raise RuntimeError("Device rotation must be disabled")
+    if os.environ.get("IVEPLAY_PRIVATE_MAC_QUOTE_ENABLED") != "yes":
+        raise RuntimeError("MAC checkout routes must be explicitly enabled")
+    if os.environ.get("IVEPLAY_PRIVATE_PRO_RECOVERY_ENABLED", "no") != "no":
+        raise RuntimeError("Legacy PRO recovery must be disabled")
+    if os.environ.get("IVEPLAY_PRIVATE_PRO_RECOVERY_INSTALLATION_ID"):
+        raise RuntimeError("Legacy PRO recovery identity must be absent")
     if os.environ.get("FIRESTORE_EMULATOR_HOST"):
         raise RuntimeError("Emulator not allowed in private hosting")
 
