@@ -58,4 +58,4 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.9'
-      - run: gradle :app:compileDebugKotlin :app:testDebugUnitTest --no-daemon
+      - run: gradle :app:compileDebugKotlin :app:testDebugUnitTest --no-daemon --stacktrace
