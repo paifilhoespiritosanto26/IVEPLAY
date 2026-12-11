@@ -291,6 +291,16 @@ class IveLicenseClient(context: Context, private val base: String, private val p
         prefs.getString("display_portal_v1", null)?.takeIf { it == "https://iveplay-activation-homologacao.onrender.com/activation-preview" }
         else null
 
+    /** Authenticated, short-lived checkout link for the registered installation. */
+    fun activationCheckoutUrl(): String {
+        val response = call("/api/device/" + id() + "/activation-ticket", "POST", JSONObject())
+        val path = response.getString("portal_path")
+        require(Regex("^/activation-checkout#[A-Za-z0-9_-]{43}$").matches(path)) {
+            "Invalid activation checkout URL"
+        }
+        return base.trimEnd('/') + path
+    }
+
     fun portalConfig(): JSONObject {
         val config = call("/api/device/portal-config",authenticated=false)
         val url = config.optString("portal_url")
