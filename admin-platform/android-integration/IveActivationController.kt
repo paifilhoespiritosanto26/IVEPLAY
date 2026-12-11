@@ -31,7 +31,8 @@ class IveActivationController(
         busy = true
         onVerifiedAccess(false)
         worker.execute {
-            val checkout = try { client.activationCheckoutUrl() } catch (_: Exception) { null }
+            // Reuse the QR ticket already displayed. Issuing another ticket would invalidate it.
+            val checkout = address ?: try { client.activationCheckoutUrl() } catch (_: Exception) { null }
             activity.runOnUiThread {
                 if (closed || activity.isFinishing || activity.isDestroyed) return@runOnUiThread
                 busy = false
