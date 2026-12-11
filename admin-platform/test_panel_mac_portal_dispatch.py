@@ -108,7 +108,7 @@ class SameHostMacPortalTests(unittest.TestCase):
                 flags[changed] = value
                 with patch.dict(os.environ, flags):
                     _attach_mac_portal(panel, object())
-                self.assertIs(panel.wsgi_app, original)
+                self.assertNotIn("wsgi_app", panel.__dict__)
                 self.assertEqual(panel.test_client().get("/activation-checkout").status_code, 404)
                 self.assertEqual(panel.test_client().post("/api/activation-checkout/quote").status_code, 404)
 
