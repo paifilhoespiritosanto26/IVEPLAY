@@ -1,0 +1,25 @@
+name: Shared activation compile check
+on:
+  push:
+    branches: ['feature/shared-activation-contract-20261211']
+    paths:
+      - 'admin-platform/android-integration/**'
+      - '.github/workflows/shared-activation-check.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  compile:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+      - name: Compile shared MAC and QR module
+        run: gradle :app:compileDebugKotlin --no-daemon
