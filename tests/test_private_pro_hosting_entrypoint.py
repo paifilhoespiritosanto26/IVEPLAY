@@ -61,7 +61,10 @@ class ProHostingStartupTests(unittest.TestCase):
                 "/activation-checkout")]
         surface.create_private_device_app = Mock(return_value=app)
         with patch.dict(os.environ, env, clear=True), patch.dict(
-            sys.modules, {"google.cloud.firestore": cloud,
+            sys.modules, {"google": types.ModuleType("google"),
+                          "google.cloud": types.ModuleType("google.cloud"),
+                          "google.oauth2": types.ModuleType("google.oauth2"),
+                          "google.cloud.firestore": cloud,
                           "google.oauth2.service_account": credential,
                           "firestore_device_surface": surface}):
             self.assertIs(module.create_app(), app)
@@ -83,7 +86,10 @@ class ProHostingStartupTests(unittest.TestCase):
         app.url_map.iter_rules.return_value = [Mock(rule="/health")]
         surface.create_private_device_app = Mock(return_value=app)
         with patch.dict(os.environ, env, clear=True), patch.dict(
-            sys.modules, {"google.cloud.firestore": cloud,
+            sys.modules, {"google": types.ModuleType("google"),
+                          "google.cloud": types.ModuleType("google.cloud"),
+                          "google.oauth2": types.ModuleType("google.oauth2"),
+                          "google.cloud.firestore": cloud,
                           "google.oauth2.service_account": credential,
                           "firestore_device_surface": surface}):
             with self.assertRaisesRegex(RuntimeError, "routes unavailable"):
