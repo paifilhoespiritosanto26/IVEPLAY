@@ -28,6 +28,7 @@ class ProHostingStartupTests(unittest.TestCase):
     def test_rejects_rotation(self):
         env = {"IVEPLAY_PRO_DEVICE_HOST_ENABLED": "yes",
                "IVEPLAY_PRIVATE_REGISTRATION_ONLY": "yes",
+               "IVEPLAY_PRIVATE_MAC_QUOTE_ENABLED": "yes",
                "IVEPLAY_PRIVATE_PRO_ROTATE_ENABLED": "yes"}
         with patch.dict(os.environ, env, clear=True):
             with self.assertRaisesRegex(RuntimeError, "rotation"):
@@ -36,6 +37,7 @@ class ProHostingStartupTests(unittest.TestCase):
     def test_rejects_emulator(self):
         env = {"IVEPLAY_PRO_DEVICE_HOST_ENABLED": "yes",
                "IVEPLAY_PRIVATE_REGISTRATION_ONLY": "yes",
+               "IVEPLAY_PRIVATE_MAC_QUOTE_ENABLED": "yes",
                "FIRESTORE_EMULATOR_HOST": "localhost:8080"}
         with patch.dict(os.environ, env, clear=True):
             with self.assertRaisesRegex(RuntimeError, "Emulator"):
@@ -43,7 +45,8 @@ class ProHostingStartupTests(unittest.TestCase):
 
     def test_valid_mocked_startup_has_required_routes(self):
         env = {"IVEPLAY_PRO_DEVICE_HOST_ENABLED": "yes",
-               "IVEPLAY_PRIVATE_REGISTRATION_ONLY": "yes"}
+               "IVEPLAY_PRIVATE_REGISTRATION_ONLY": "yes",
+               "IVEPLAY_PRIVATE_MAC_QUOTE_ENABLED": "yes"}
         credential = types.ModuleType("google.oauth2.service_account")
         identity = Mock(project_id="iveplay",
                         service_account_email="iveplay-render@iveplay.iam.gserviceaccount.com")
@@ -72,7 +75,8 @@ class ProHostingStartupTests(unittest.TestCase):
 
     def test_missing_route_closes_client(self):
         env = {"IVEPLAY_PRO_DEVICE_HOST_ENABLED": "yes",
-               "IVEPLAY_PRIVATE_REGISTRATION_ONLY": "yes"}
+               "IVEPLAY_PRIVATE_REGISTRATION_ONLY": "yes",
+               "IVEPLAY_PRIVATE_MAC_QUOTE_ENABLED": "yes"}
         credential = types.ModuleType("google.oauth2.service_account")
         credential.Credentials = Mock()
         credential.Credentials.from_service_account_file.return_value = Mock(
@@ -95,6 +99,31 @@ class ProHostingStartupTests(unittest.TestCase):
             with self.assertRaisesRegex(RuntimeError, "routes unavailable"):
                 module.create_app()
         client.close.assert_called_once()
+
+    def test_checkout_requires_opt_in(self):
+        with patch.dict(os.environ, {
+            "IVEPLAY_PRO_DEVICE_HOST_ENABLED": "yes",
+            "IVEPLAY_PRIVATE_REGISTRATION_ONLY": "yes"}, clear=True):
+            with self.assertRaisesRegex(RuntimeError, "checkout"):
+                module.create_app()
+
+    def test_recovery_identity_is_forbidden(self):
+        with patch.dict(os.environ, {
+            "IVEPLAY_PRO_DEVICE_HOST_ENABLED": "yes",
+            "IVEPLAY_PRIVATE_REGISTRATION_ONLY": "yes",
+            "IVEPLAY_PRIVATE_MAC_QUOTE_ENABLED": "yes",
+            "IVEPLAY_PRIVATE_PRO_RECOVERY_INSTALLATION_ID": "abc"}, clear=True):
+            with self.assertRaisesRegex(RuntimeError, "recovery identity"):
+                module.create_app()
+
+    def test_recovery_mode_is_forbidden(self):
+        with patch.dict(os.environ, {
+            "IVEPLAY_PRO_DEVICE_HOST_ENABLED": "yes",
+            "IVEPLAY_PRIVATE_REGISTRATION_ONLY": "yes",
+            "IVEPLAY_PRIVATE_MAC_QUOTE_ENABLED": "yes",
+            "IVEPLAY_PRIVATE_PRO_RECOVERY_ENABLED": "yes"}, clear=True):
+            with self.assertRaisesRegex(RuntimeError, "recovery"):
+                module.create_app()
 
     def test_no_import_side_effects(self):
         self.assertTrue(callable(module.create_app))
