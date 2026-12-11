@@ -1,0 +1,24 @@
+name: PRO activation regression guards
+on:
+  push:
+    branches:
+      - audit/pro-activation-regression-20261211
+    paths:
+      - 'tests/test_pro_activation_source_contract.py'
+      - 'admin-platform/android-integration/**'
+      - 'app/build.gradle.kts'
+      - '.github/workflows/pro-activation-regression.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  source-contract:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Check PRO activation source contracts
+        run: python -m unittest discover -s tests -p 'test_pro_activation_source_contract.py' -v
