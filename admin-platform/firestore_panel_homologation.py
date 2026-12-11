@@ -14,6 +14,7 @@ PANEL_RULES = {
     "/admin": {"GET"},
     "/api/login": {"POST"},
     "/api/founder/setup": {"POST"},
+    "/api/founder/device-permanent-grant": {"POST"},
     "/api/logout": {"POST"},
     "/api/session/resume": {"POST"},
     "/api/me": {"GET"},
@@ -118,6 +119,55 @@ def create_panel_homologation_app(client):
             return jsonify(error="Invalid operation"), 400
         auth.bootstrap(client, data["username"], data["password"], require_new=True, email=data["email"])
         return jsonify(ok=True), 201
+
+    @app.post("/api/founder/device-permanent-grant")
+    def founder_device_permanent_grant():
+        """Explicit founder-authorized grant for one authenticated installation."""
+        import re
+        import time
+        import uuid
+        from google.cloud import firestore
+        import firestore_auth as auth
+        import firestore_devices as devices
+        header = request.headers.get("Authorization", "")
+        if not header.startswith("Bearer ") or len(header) > 300:
+            raise auth.AuthError("Invalid session")
+        data = request.get_json(silent=True)
+        if not isinstance(data, dict) or set(data) != {"installation_id", "mac", "confirm"}:
+            raise ValueError("Invalid grant request")
+        ident, mac = data["installation_id"], data["mac"]
+        if (not isinstance(ident, str) or not re.fullmatch(r"[0-9a-f]{32}", ident)
+                or mac != "02:69:E2:51:8C:81"
+                or data["confirm"] != "GRANT_FOUNDER_PRO_PERMANENT"):
+            raise ValueError("Invalid grant scope")
+        now = int(time.time())
+        @firestore.transactional
+        def grant(tx):
+            actor_id, actor = auth.session_actor(client, tx, header[7:], now)
+            if actor.get("role") != "super_admin":
+                raise auth.AuthError("Founder only")
+            doc = auth.ref(client, "installations", ident)
+            row = doc.get(transaction=tx).to_dict()
+            index = auth.ref(client, "device_macs", devices.digest("pro:" + mac))
+            mapping = index.get(transaction=tx).to_dict()
+            if (not row or row.get("app") != "pro" or row.get("mac") != mac
+                    or not mapping or mapping.get("id") != ident
+                    or row.get("blocked") or row.get("retired") or row.get("archived_at")
+                    or row.get("recovery_pending") or row.get("owner_id") is not None
+                    or row.get("license_kind") == "paid"):
+                raise ValueError("Device not eligible")
+            if row.get("license_kind") == "founder_permanent" and row.get("founder_grant_verified") is True:
+                return {"ok": True, "already_granted": True}
+            if row.get("license_kind") not in ("trial", None):
+                raise ValueError("Device not eligible")
+            tx.update(doc, {"license_kind": "founder_permanent", "founder_grant_verified": True,
+                            "founder_granted_at": now, "founder_granted_by": actor_id,
+                            "expires_at": None, "trial_restricted": True})
+            tx.create(auth.ref(client, "audit_events", uuid.uuid4().hex),
+                      {"actor_id": actor_id, "action": "device.founder_permanent_grant",
+                       "target_id": ident, "created_at": now})
+            return {"ok": True, "already_granted": False}
+        return jsonify(grant(client.transaction()))
 
     # Device enrollment is separately feature-gated; no sending is enabled here.
     if os.environ.get("IVEPLAY_NOTIFICATION_DEVICE_REGISTRY") == "yes":
