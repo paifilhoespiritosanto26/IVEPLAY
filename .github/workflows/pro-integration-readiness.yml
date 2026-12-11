@@ -41,7 +41,8 @@ jobs:
           python - <<'PY'
           import importlib
           for module in ("private_pro_hosting_entrypoint", "firestore_device_surface",
-                         "firestore_private_preflight", "firestore_devices"):
+                         "firestore_private_preflight", "firestore_devices",
+                         "asaas_mac_checkout", "asaas_payment_reconciliation"):
               importlib.import_module(module)
               print("Imported:", module)
           PY
