@@ -52,7 +52,11 @@ class MainActivity : Activity() {
                         renewedTrial = state.getBoolean("active") &&
                             !state.getBoolean("blocked") && state.optString("license_kind", "unknown") == "trial"
                         IveLicensePolicy.deadline(state.getString("mac"), state.getBoolean("active"),
-                            state.getBoolean("blocked"), state.getLong("expires_at"), state.getLong("server_time"), started)
+                            state.getBoolean("blocked") || state.optBoolean("recovery_pending", false),
+                            if (state.isNull("expires_at")) 0L else state.getLong("expires_at"),
+                            state.getLong("server_time"), started,
+                            state.optString("app") == "pro" && state.optString("license_kind") == "founder_permanent" &&
+                                state.has("expires_at") && state.isNull("expires_at"))
                     } catch (_: Exception) { 0L }
                     runOnUiThread {
                         if (generation != licenseGeneration || isDestroyed || isFinishing) return@runOnUiThread
