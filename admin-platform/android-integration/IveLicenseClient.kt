@@ -24,14 +24,17 @@ class LicenseUnavailableException : IOException("Licensing service temporarily u
 class LicenseHttpException(val status: Int) : IOException("Licensing HTTP " + status)
 
 /** Integration module: call network methods off the UI thread. No playback changes. */
-class IveLicenseClient(context: Context, private val base: String, private val product: String, private val enrollmentTokenProvider: (() -> String)? = null) {
+class IveLicenseClient(context: Context, private val base: String, private val product: String, private val enrollmentTokenProvider: (() -> String)? = null, private val checkoutOrigin: String = base) {
     private val appContext = context.applicationContext
     private val prefs = context.getSharedPreferences("ive_license_v1", Context.MODE_PRIVATE)
     private val alias = "ive_license_device_v1"
     init {
         val url = URL(base)
         require(url.protocol == "https" && url.userInfo == null && url.host.isNotBlank())
-        require(product in setOf("original", "premium", "pro", "ultra_hd"))
+        require(IveActivationContract.validProduct(product))
+        // The authenticated device API and public checkout may use separate HTTPS hosts.
+        // Reject invalid origins before any registration or ticket request.
+        IveActivationContract.checkoutUrl(checkoutOrigin, "/activation-checkout#" + "A".repeat(43))
     }
     private fun key(): SecretKey {
         val ks = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
@@ -295,7 +298,7 @@ class IveLicenseClient(context: Context, private val base: String, private val p
     fun activationCheckoutUrl(): String {
         val response = call("/api/device/" + id() + "/activation-ticket", "POST", JSONObject())
         val path = response.getString("portal_path")
-        return IveActivationContract.checkoutUrl(base, path)
+        return IveActivationContract.checkoutUrl(checkoutOrigin, path)
     }
 
     fun portalConfig(): JSONObject {
