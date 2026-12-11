@@ -26,20 +26,8 @@ jobs:
           gradle-version: '8.9'
       - name: Compile Kotlin without publishing APK
         run: gradle :app:compileDebugKotlin :app:testDebugUnitTest --no-daemon
-      - name: Assemble homologation APK (not for installation over existing PRO)
-        if: github.ref == 'refs/heads/fix/pro-founder-qr-homologacao'
-        run: gradle :app:assembleDebug --no-daemon
-      - name: Upload isolated homologation APK
-        if: github.ref == 'refs/heads/fix/pro-founder-qr-homologacao'
-        uses: actions/upload-artifact@v4
-        with:
-          name: IVEPLAY-PRO-QR-HOMOLOGACAO-DEBUG-NAO-INSTALAR
-          path: app/build/outputs/apk/debug/app-debug.apk
-          if-no-files-found: error
-          retention-days: 7
-
       - name: Verify isolated identification endpoint
-        if: github.event_name == 'push' && github.ref == 'refs/heads/iveplay-pro-ativacao-piloto'
+        if: github.event_name == 'push' && (github.ref == 'refs/heads/iveplay-pro-ativacao-piloto' || github.ref == 'refs/heads/fix/pro-founder-qr-homologacao')
         run: |
           python - <<'PY'
           import json, urllib.request, urllib.error
@@ -82,7 +70,7 @@ jobs:
                       raise
           PY
       - name: Prepare permanent PRO signing key
-        if: github.event_name == 'push' && github.ref == 'refs/heads/iveplay-pro-ativacao-piloto'
+        if: github.event_name == 'push' && (github.ref == 'refs/heads/iveplay-pro-ativacao-piloto' || github.ref == 'refs/heads/fix/pro-founder-qr-homologacao')
         env:
           KEYSTORE_B64: ${{ secrets.KEYSTORE_BASE64 }}
           STORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
@@ -131,7 +119,7 @@ jobs:
           echo "Signing alias verified."
           printf 'IVEPLAY_SIGNING_FILE=%s\n' "$RUNNER_TEMP/iveplay-pro.jks" >> "$GITHUB_ENV"
       - name: Assemble identification APK only
-        if: github.event_name == 'push' && github.ref == 'refs/heads/iveplay-pro-ativacao-piloto'
+        if: github.event_name == 'push' && (github.ref == 'refs/heads/iveplay-pro-ativacao-piloto' || github.ref == 'refs/heads/fix/pro-founder-qr-homologacao')
         env:
           IVEPLAY_SIGNING_STORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
           IVEPLAY_SIGNING_ALIAS: ${{ secrets.KEY_ALIAS }}
@@ -155,7 +143,7 @@ jobs:
           cd identification-output
           sha256sum IVEPLAY-PRO-IDENTIFICACAO.apk > SHA256SUMS.txt
       - uses: actions/upload-artifact@v4
-        if: github.event_name == 'push' && github.ref == 'refs/heads/iveplay-pro-ativacao-piloto'
+        if: github.event_name == 'push' && (github.ref == 'refs/heads/iveplay-pro-ativacao-piloto' || github.ref == 'refs/heads/fix/pro-founder-qr-homologacao')
         with:
           name: IVEPLAY-PRO-IDENTIFICACAO
           path: identification-output/
