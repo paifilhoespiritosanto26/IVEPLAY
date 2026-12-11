@@ -284,11 +284,6 @@ class IveActivationController(
                             }
                         }
                     }
-                    // Only a fresh authenticated checkout ticket can power the QR.
-                    // A visual preview is never presented as a payment or activation route.
-                    if (foundMac != null && !blocked && !recoveryPending && !allowed) {
-                        foundAddress = try { client.activationCheckoutUrl() } catch (_: Exception) { null }
-                    }
                     canRecover = !blocked && config.optBoolean("customer_recovery_enabled", false)
                     if (config.optBoolean("registration_only_enabled", false)) {
                         trialAvailable = false
@@ -297,6 +292,11 @@ class IveActivationController(
                     }
                 }
                 catch (_: Exception) { /* Status remains authoritative; portal may be unavailable. */ }
+                // A temporary configuration outage must not suppress an authenticated
+                // activation ticket. Never substitute the visual preview for checkout.
+                if (foundMac != null && !blocked && !recoveryPending && !allowed) {
+                    foundAddress = try { client.activationCheckoutUrl() } catch (_: Exception) { null }
+                }
             } catch (_: LicenseUnavailableException) {
                 allowed = false
                 trialAvailable = false
