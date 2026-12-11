@@ -132,7 +132,7 @@ class IveActivationPanel(context: Context, private val accent: Int,
     }
     /** Called on the main thread with verified status; never enable trial on network error. */
     fun render(mac: String?, state: String, address: String?, trialAvailable: Boolean, busy: Boolean) {
-        val validMac = mac?.takeIf { it.matches(Regex("02(?::[0-9A-F]{2}){5}")) }
+        val validMac = mac?.takeIf { IveActivationContract.validMac(it) }
         macLabel.text = "MAC: " + (validMac ?: "aguardando identificação")
         stateLabel.text = state
         portalUrl = address?.takeIf {
