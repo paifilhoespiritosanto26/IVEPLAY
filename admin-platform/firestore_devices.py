@@ -34,7 +34,7 @@ def state(row,t):
         kind = "trial" if start is not None and expiry == start+3*86400 else "unknown"
     active = (not row["blocked"] and not row.get("recovery_pending", False)
               and (permanent_founder or (expiry or 0) > t))
-    return dict(recovery_pending=bool(row.get("recovery_pending",False)),license_kind=kind,mac=row["mac"],app=row["app"],active=active,blocked=bool(row["blocked"]),expires_at=row.get("expires_at"),trial_available=not row["blocked"] and not row.get("trial_restricted",False) and not row.get("recovery_pending",False) and row.get("trial_started_at") is None and (row.get("expires_at") or 0)<=t,trial_used=row.get("trial_started_at") is not None,server_time=t)
+    return dict(recovery_pending=bool(row.get("recovery_pending",False)),license_kind=kind,mac=row["mac"],app=row["app"],active=active,blocked=bool(row["blocked"]),expires_at=row.get("expires_at"),trial_available=not permanent_founder and not row["blocked"] and not row.get("trial_restricted",False) and not row.get("recovery_pending",False) and row.get("trial_started_at") is None and (row.get("expires_at") or 0)<=t,trial_used=row.get("trial_started_at") is not None,server_time=t)
 
 def register(client,product,key,referral_code=None,*,automatic_trial=False,verified_device_subject=None,registration_hint=None, registration_trial_preview=False, clean_install_pilot=False, repeat_clean_pilot=False, customer_trial_preview=False):
     # Opt-in until reinstall identity and admission are verified.
