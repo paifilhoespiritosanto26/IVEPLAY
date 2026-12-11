@@ -67,10 +67,16 @@ class IveActivationController(
             var message = "Não foi possível verificar a ativação. Consulte novamente."
             try {
                 val state = if (trial) client.startTrial() else client.status()
-                foundMac = state.getString("mac").takeIf { it.matches(Regex("02(?::[0-9A-F]{2}){5}")) }
+                foundMac = state.getString("mac").takeIf { IveActivationContract.validMac(it) }
                 val blocked = state.getBoolean("blocked")
-                allowed = foundMac != null && !blocked && state.getBoolean("active") &&
-                    state.getLong("expires_at") > state.getLong("server_time")
+                val recoveryPending = state.optBoolean("recovery_pending", false)
+                val permanentFounder = state.optString("app") == "pro" &&
+                    state.optString("license_kind") == "founder_permanent" &&
+                    state.has("expires_at") && state.isNull("expires_at")
+                val expiringLicense = !state.isNull("expires_at") &&
+                    state.optLong("expires_at", 0L) > state.optLong("server_time", Long.MAX_VALUE)
+                allowed = foundMac != null && !blocked && !recoveryPending &&
+                    state.optBoolean("active", false) && (permanentFounder || expiringLicense)
                 trialAvailable = foundMac != null && !blocked && !allowed && state.getBoolean("trial_available")
                 message = when {
                     blocked -> "Licença bloqueada. Procure seu revendedor."
