@@ -284,7 +284,11 @@ class IveActivationController(
                             }
                         }
                     }
-                    foundAddress = config.optString("portal_url").takeIf { it.isNotBlank() }
+                    // Only a fresh authenticated checkout ticket can power the QR.
+                    // A visual preview is never presented as a payment or activation route.
+                    if (foundMac != null && !blocked && !recoveryPending && !allowed) {
+                        foundAddress = try { client.activationCheckoutUrl() } catch (_: Exception) { null }
+                    }
                     canRecover = !blocked && config.optBoolean("customer_recovery_enabled", false)
                     if (config.optBoolean("registration_only_enabled", false)) {
                         trialAvailable = false
