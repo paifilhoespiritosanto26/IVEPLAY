@@ -8,6 +8,16 @@ import os
 def create_app():
     if os.environ.get("IVEPLAY_PRO_DEVICE_HOST_ENABLED") != "yes":
         raise RuntimeError("PRO device hosting disabled")
+    if os.environ.get("IVEPLAY_PRIVATE_PILOT_ENABLED") != "yes":
+        raise RuntimeError("Private pilot must be enabled")
+    if os.environ.get("IVEPLAY_HOMOLOGATION_PROJECT") != "iveplay":
+        raise RuntimeError("Unexpected homologation project")
+    if os.environ.get("IVEPLAY_HOMOLOGATION_DATABASE") != "(default)":
+        raise RuntimeError("Unexpected homologation database")
+    if os.environ.get("IVEPLAY_HOMOLOGATION_CONFIRMED") != "yes":
+        raise RuntimeError("Homologation must be explicitly confirmed")
+    if os.environ.get("IVEPLAY_HOMOLOGATION_WRITE_TEST") != "no":
+        raise RuntimeError("Synthetic startup writes must be disabled")
     if os.environ.get("IVEPLAY_PRIVATE_REGISTRATION_ONLY") != "yes":
         raise RuntimeError("Registration-only pilot required")
     if os.environ.get("IVEPLAY_PRIVATE_PRO_ROTATE_ENABLED", "no") != "no":
