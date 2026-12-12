@@ -23,5 +23,12 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.9'
-      - name: Compile Android debug Kotlin without publishing an APK
-        run: gradle :app:compileDebugKotlin --no-daemon
+      - name: Compile and assemble isolated Android debug build
+        run: gradle :app:assembleDebug --no-daemon
+      - name: Preserve technical debug APK for internal inspection
+        uses: actions/upload-artifact@v4
+        with:
+          name: IVEPLAY-TECHNICAL-DEBUG-NOT-RELEASE
+          path: app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+          retention-days: 3
