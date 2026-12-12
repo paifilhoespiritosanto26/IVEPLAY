@@ -12,6 +12,41 @@ class GuardTests(unittest.TestCase):
             with self.assertRaises(RuntimeError):
                 create_device_app(None)
 
+    def test_founder_license_route_not_exposed_for_real_project(self):
+        from unittest.mock import Mock
+        from firestore_api_pilot import create_app
+        db = Mock(project="iveplay")
+        path = "/api/founder/devices/" + "a"*32 + "/permanent-license"
+        for emulator in (None, "127.0.0.1:8080"):
+            env = {} if emulator is None else {"FIRESTORE_EMULATOR_HOST": emulator}
+            with patch.dict(os.environ, env, clear=True):
+                http = create_app(db).test_client()
+                self.assertEqual(http.post(path, json={"mac":"02:11:22:33:44:55","confirm":"GRANT_FOUNDER_PERMANENT"}).status_code, 404)
+                self.assertEqual(http.delete(path, json={"mac":"02:11:22:33:44:55","confirm":"REVOKE_FOUNDER_PERMANENT"}).status_code, 404)
+
+    def test_private_device_surface_does_not_expose_founder_admin_grant(self):
+        # Regression guard: the real device-facing service must never gain an
+        # administrative license route by accidentally reusing emulator routes.
+        from unittest.mock import Mock
+        from firestore_device_surface import _build_device_app
+        db = Mock(project="iveplay")
+        ident = "a" * 32
+        path = "/api/founder/devices/" + ident + "/permanent-license"
+        with patch.dict(os.environ, {}, clear=True):
+            http = _build_device_app(
+                db, persistent=False, enrollment_hash=None, private=True
+            ).test_client()
+            for method, confirmation in (
+                ("post", "GRANT_FOUNDER_PERMANENT"),
+                ("delete", "REVOKE_FOUNDER_PERMANENT"),
+            ):
+                response = getattr(http, method)(
+                    path,
+                    json={"mac": "02:11:22:33:44:55", "confirm": confirmation},
+                    headers={"Authorization": "Bearer " + "b" * 64},
+                )
+                self.assertEqual(response.status_code, 404)
+
 @unittest.skipUnless(os.environ.get("FIRESTORE_EMULATOR_HOST"), "Requires emulator")
 class SurfaceTests(unittest.TestCase):
     def test_seller_recovery_device_route(self):
@@ -33,6 +68,43 @@ class SurfaceTests(unittest.TestCase):
             self.assertEqual(private.post(path,json={"seller_id":"seller"},headers=headers).status_code,404)
             submit.assert_not_called()
 
+
+    def test_founder_permanent_grant_revoke_and_owner_checks(self):
+        import firestore_devices as devices
+        from firestore_auth import bootstrap
+        from firestore_api_pilot import create_app
+        db=firestore.Client(project="demo-founder-license-"+uuid.uuid4().hex[:10])
+        try:
+            bootstrap(db,"chef","test-password-123456")
+            http=create_app(db).test_client()
+            session=http.post("/api/login",json={"username":"chef","password":"test-password-123456"}).json["token"]
+            key=secrets.token_hex(32)
+            device=devices.register(db,"pro",key)
+            ident=device["id"]
+            mac=device["mac"]
+            path="/api/founder/devices/"+ident+"/permanent-license"
+            grant={"mac":mac,"confirm":"GRANT_FOUNDER_PERMANENT"}
+            revoke={"mac":mac,"confirm":"REVOKE_FOUNDER_PERMANENT"}
+            auth={"Authorization":"Bearer "+session}
+            self.assertEqual(http.post(path,json=grant).status_code,403)
+            self.assertEqual(http.post(path,headers=auth,json={"mac":mac,"confirm":"WRONG"}).status_code,400)
+            self.assertEqual(http.post(path,headers=auth,json={**grant,"mac":"02:AA:BB:CC:DD:EE"}).status_code,400)
+            self.assertEqual(http.post(path,headers=auth,json=grant).status_code,200)
+            self.assertEqual(devices.status(db,ident,key)["license_kind"],"founder_permanent")
+            self.assertTrue(devices.status(db,ident,key)["active"])
+            self.assertEqual(http.post(path,headers=auth,json=grant).status_code,400)
+            second=devices.register(db,"pro",secrets.token_hex(32))
+            self.assertEqual(http.post("/api/founder/devices/"+second["id"]+"/permanent-license",headers=auth,json={"mac":second["mac"],"confirm":"GRANT_FOUNDER_PERMANENT"}).status_code,400)
+            self.assertEqual(http.delete(path,headers=auth,json=revoke).status_code,200)
+            self.assertFalse(devices.status(db,ident,key)["active"])
+            events=[doc.to_dict()["action"] for doc in db.collection("audit_events").stream()]
+            self.assertIn("founder.license_grant",events)
+            self.assertIn("founder.license_revoke",events)
+        finally:
+            for col in db.collections():
+                for doc in col.list_documents():
+                    doc.delete()
+            db.close()
 
     def test_mac_activation_quote_is_owner_bound_and_read_only(self):
         import firestore_devices as devices

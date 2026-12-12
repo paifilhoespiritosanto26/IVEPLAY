@@ -69,11 +69,13 @@ class IveActivationController(
                 val state = if (trial) client.startTrial() else client.status()
                 foundMac = state.getString("mac").takeIf { it.matches(Regex("02(?::[0-9A-F]{2}){5}")) }
                 val blocked = state.getBoolean("blocked")
+                val founderPermanent = state.optString("license_kind") == "founder_permanent"
                 allowed = foundMac != null && !blocked && state.getBoolean("active") &&
-                    state.getLong("expires_at") > state.getLong("server_time")
+                    (founderPermanent || state.optLong("expires_at", 0L) > state.getLong("server_time"))
                 trialAvailable = foundMac != null && !blocked && !allowed && state.getBoolean("trial_available")
                 message = when {
                     blocked -> "Licença bloqueada. Procure seu revendedor."
+                    allowed && founderPermanent -> "Licença permanente do fundador"
                     allowed -> "Licença ativa"
                     else -> "Ativação necessária"
                 }

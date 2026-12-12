@@ -27,8 +27,28 @@ def state(row,t):
     # Legacy records are classified conservatively; never infer a paid plan
     # merely from historical use of a trial.
     kind = row.get("license_kind")
-    if kind not in ("trial","paid"):
+    if kind not in ("trial","paid","founder_permanent"):
         kind = "trial" if start is not None and expiry == start+3*86400 else "unknown"
+    grant = row.get("founder_grant")
+    founder_active = (
+        kind == "founder_permanent"
+        and row.get("app") == "pro"
+        and isinstance(row.get("id"), str)
+        and re.fullmatch(r"[0-9a-f]{32}", row["id"]) is not None
+        and isinstance(grant, dict)
+        and grant.get("authorized") is True
+        and isinstance(grant.get("founder_id"), str)
+        and bool(grant["founder_id"].strip())
+        and grant.get("installation_id") == row["id"]
+        and type(grant.get("granted_at")) is int
+        and 0 < grant["granted_at"] <= t
+        and grant.get("revoked_at") is None
+    )
+    if kind == "founder_permanent" and not founder_active:
+        # Fail closed for incomplete, revoked or mismatched founder grants.
+        return dict(recovery_pending=bool(row.get("recovery_pending",False)),license_kind="founder_permanent",mac=row["mac"],app=row["app"],active=False,blocked=bool(row["blocked"]),expires_at=None,trial_available=False,trial_used=row.get("trial_started_at") is not None,server_time=t)
+    if founder_active:
+        return dict(recovery_pending=False,license_kind="founder_permanent",mac=row["mac"],app=row["app"],active=not row["blocked"] and not row.get("retired",False) and not row.get("archived_at") and not row.get("recovery_pending",False),blocked=bool(row["blocked"]),expires_at=None,trial_available=False,trial_used=row.get("trial_started_at") is not None,server_time=t)
     return dict(recovery_pending=bool(row.get("recovery_pending",False)),license_kind=kind,mac=row["mac"],app=row["app"],active=not row["blocked"] and (row.get("expires_at") or 0)>t,blocked=bool(row["blocked"]),expires_at=row.get("expires_at"),trial_available=not row["blocked"] and not row.get("trial_restricted",False) and not row.get("recovery_pending",False) and row.get("trial_started_at") is None and (row.get("expires_at") or 0)<=t,trial_used=row.get("trial_started_at") is not None,server_time=t)
 
 def register(client,product,key,referral_code=None,*,automatic_trial=False,verified_device_subject=None,registration_hint=None, registration_trial_preview=False, clean_install_pilot=False, repeat_clean_pilot=False, customer_trial_preview=False):
@@ -212,7 +232,7 @@ def status(client,ident,key):
     @firestore.transactional
     def apply(tx):
         _,row=authenticated_device(client,tx,ident,key)
-        return state(row,int(time.time()))
+        return state({**row, "id": ident},int(time.time()))
     return apply(client.transaction())
 
 
@@ -590,6 +610,68 @@ def claim(client,token,product,mac,code,*,hosted=False):
         tx.update(doc,{"owner_id":actor_id})
         tx.create(ref(client,"audit_events",uuid.uuid4().hex),{"actor_id":actor_id,"action":"client.claim","target_id":ident,"created_at":t})
         return {"id":ident}
+    return apply(client.transaction())
+
+
+def set_founder_permanent_license(client, token, ident, expected_mac, *, revoke=False):
+    """Authenticated internal admin operation; not exposed as a public HTTP route.
+
+    Never grant by MAC alone: bind to the existing installation and key index.
+    Caller must explicitly select an installation and confirm its MAC.
+    """
+    if (not isinstance(ident, str) or re.fullmatch(r"[0-9a-f]{32}", ident) is None
+            or not isinstance(expected_mac, str)
+            or re.fullmatch(r"02(?::[0-9A-F]{2}){5}", expected_mac) is None
+            or type(revoke) is not bool):
+        raise DeviceError("Invalid founder license request")
+    t = int(time.time())
+
+    @firestore.transactional
+    def apply(tx):
+        actor_id, actor = session_actor(client, tx, token, t)
+        if actor.get("role") != "super_admin":
+            raise AuthError("Founder authorization required")
+        doc = ref(client, "installations", ident)
+        row = doc.get(transaction=tx).to_dict()
+        if (not row or row.get("app") != "pro" or row.get("mac") != expected_mac
+                or row.get("blocked") or row.get("retired") or row.get("archived_at")
+                or row.get("recovery_pending")):
+            raise DeviceError("Founder installation unavailable")
+        mac_index = ref(client, "device_macs", digest("pro:" + expected_mac)).get(transaction=tx).to_dict()
+        key_hash = row.get("key_hash")
+        if (not isinstance(key_hash, str) or re.fullmatch(r"[0-9a-f]{64}", key_hash) is None
+                or mac_index != {"id": ident}
+                or ref(client, "device_keys", digest("pro:" + key_hash)).get(transaction=tx).to_dict() != {"id": ident}):
+            raise DeviceError("Founder installation identity mismatch")
+        # One founder installation at a time. The lock is read before any writes,
+        # so competing grant transactions cannot both succeed.
+        binding_ref = ref(client, "founder_device_bindings", actor_id)
+        binding = binding_ref.get(transaction=tx).to_dict()
+        grant = row.get("founder_grant")
+        if revoke:
+            if binding != {"installation_id": ident}: 
+                raise DeviceError("Founder binding mismatch")
+            if not isinstance(grant, dict) or grant.get("founder_id") != actor_id or grant.get("authorized") is not True or grant.get("revoked_at") is not None:
+                raise DeviceError("No active founder grant")
+            tx.update(doc, {"founder_grant": {**grant, "revoked_at": t}})
+            tx.delete(binding_ref)
+        else:
+            if binding is not None:
+                raise DeviceError("Founder already has a bound installation")
+            if row.get("owner_id") not in (None, actor_id):
+                raise DeviceError("Device belongs to another seller")
+            if row.get("license_kind") == "paid" or (isinstance(grant, dict) and grant.get("authorized") is True and grant.get("revoked_at") is None):
+                raise DeviceError("Existing license requires review")
+            tx.create(binding_ref, {"installation_id": ident})
+            tx.update(doc, {"license_kind": "founder_permanent", "founder_grant": {
+                "authorized": True, "founder_id": actor_id,
+                "installation_id": ident, "granted_at": t, "revoked_at": None
+            }})
+        tx.create(ref(client, "audit_events", uuid.uuid4().hex), {
+            "actor_id": actor_id, "action": "founder.license_revoke" if revoke else "founder.license_grant",
+            "target_id": ident, "created_at": t, "mac": expected_mac
+        })
+        return {"ok": True, "installation_id": ident, "revoked": revoke}
     return apply(client.transaction())
 
 def set_blocked(client,token,ident,blocked):

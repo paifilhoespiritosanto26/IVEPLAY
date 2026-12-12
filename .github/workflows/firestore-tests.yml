@@ -1,6 +1,9 @@
 name: Firestore migration tests
 on:
   push:
+    branches: [iveplay-firestore-migracao, fix/founder-permanent-license]
+    paths: ['admin-platform/**', '.github/workflows/firestore-tests.yml']
+  pull_request:
     branches: [iveplay-firestore-migracao]
     paths: ['admin-platform/**', '.github/workflows/firestore-tests.yml']
   workflow_dispatch:
