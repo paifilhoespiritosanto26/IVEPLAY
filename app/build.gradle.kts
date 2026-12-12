@@ -30,7 +30,12 @@ android {
             buildConfigField("String", "ENROLLMENT_FIREBASE_SENDER_ID", "\"" + firebaseSenderId + "\"")
             buildConfigField("String", "LICENSE_PILOT_URL", "\"" + pilotUrl + "\"")
         }
-        release { buildConfigField("String", "LICENSE_PILOT_URL", "\"\"") }
+        release {
+            buildConfigField("String", "LICENSE_PILOT_URL", "\"\"")
+            buildConfigField("String", "ENROLLMENT_FIREBASE_APP_ID", "\"\"")
+            buildConfigField("String", "ENROLLMENT_FIREBASE_API_KEY", "\"\"")
+            buildConfigField("String", "ENROLLMENT_FIREBASE_SENDER_ID", "\"\"")
+        }
     }
 
     // Compile the shared licensing client without enabling a production endpoint.
