@@ -49,6 +49,15 @@ class FounderStatusTests(unittest.TestCase):
                 self.assertFalse(result["active"])
                 self.assertFalse(result["trial_available"])
 
+    def test_transfer_rejects_founder_license_before_mutation(self):
+        source = SOURCE.read_text(encoding="utf-8")
+        tree = ast.parse(source)
+        transfer = next(node for node in tree.body if isinstance(node, ast.FunctionDef) and node.name == "transfer_license")
+        checks = [node for node in ast.walk(transfer) if isinstance(node, ast.Compare)
+                  and any(isinstance(comp, ast.Constant) and comp.value == "founder_permanent" for comp in node.comparators)]
+        self.assertTrue(checks, "Founder transfer must be explicitly rejected")
+        self.assertIn("Founder license cannot be transferred", ast.get_source_segment(source, transfer))
+
     def test_paid_and_expired(self):
         paid = state(record(license_kind="paid", expires_at=NOW + 60), NOW)
         expired = state(record(license_kind="paid", expires_at=NOW - 60), NOW)
