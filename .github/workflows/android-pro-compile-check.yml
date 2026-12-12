@@ -31,6 +31,7 @@ jobs:
           test -z "$(grep -E '^iveLicensePilotUrl=' gradle.properties 2>/dev/null || true)"
           test -z "$(grep -E '^iveLicensePilotUrl=' app/gradle.properties 2>/dev/null || true)"
           grep -F 'applicationId = "com.ive.play"' app/build.gradle.kts
+          grep -F 'applicationIdSuffix = ".technical"' app/build.gradle.kts
           grep -F 'IveLicenseClient(this, BuildConfig.LICENSE_PILOT_URL, "pro")' app/src/main/java/com/ive/play/MainActivity.kt
       - name: Preserve technical debug APK for internal inspection
         uses: actions/upload-artifact@v4
