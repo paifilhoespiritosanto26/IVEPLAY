@@ -21,6 +21,7 @@ class IveActivationController(
     private var mac: String? = null
     private var address: String? = null
     private var addressIssuedAtMs: Long = 0L
+    private var awaitingCheckoutReturn = false
     val panel = IveActivationPanel(activity, accent,
         onRefresh = { refresh() },
         onTrial = { refresh() },
@@ -51,6 +52,7 @@ class IveActivationController(
                 }
                 try {
                     activity.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(checkout)))
+                    awaitingCheckoutReturn = true
                     // A browser ticket may be redeemed or expire while the app is away.
                     address = null
                     addressIssuedAtMs = 0L
@@ -59,6 +61,13 @@ class IveActivationController(
                     Toast.makeText(activity, "Não foi possível abrir o checkout.", Toast.LENGTH_LONG).show()
                 }
             }
+        }
+    }
+
+    fun onActivityResumed() {
+        if (awaitingCheckoutReturn && !closed) {
+            awaitingCheckoutReturn = false
+            refresh() // Verify server state after browser checkout; never assume payment.
         }
     }
 
