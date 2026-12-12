@@ -47,7 +47,7 @@ def state(row,t):
         license_kind="founder_permanent" if founder_authorized else kind,
         mac=row["mac"], app=row["app"], active=active,
         blocked=bool(row["blocked"]), expires_at=expiry,
-        trial_available=not founder_authorized and not row["blocked"]
+        trial_available=kind != "unknown" and not founder_authorized and not row["blocked"]
             and not row.get("trial_restricted", False)
             and not row.get("recovery_pending", False)
             and start is None and (expiry or 0) <= t,
