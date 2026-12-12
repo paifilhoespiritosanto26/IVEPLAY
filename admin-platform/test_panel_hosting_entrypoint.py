@@ -65,7 +65,7 @@ class PanelHostingEntrypointTests(unittest.TestCase):
             self.assertEqual(http.get("/api/device/register").data, b"panel")
             self.assertEqual(http.post("/api/device/" + ident + "/recovery-code").data, b"panel")
             self.assertEqual(http.post("/api/device/recover").data, b"panel")
-            self.assertEqual(http.delete("/api/device/" + ident).data, b"panel")
+            self.assertEqual(http.delete("/api/device/" + ident).status_code, 405)
 
     def test_device_api_flag_off_keeps_registration_on_panel(self):
         from flask import Flask
