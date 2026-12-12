@@ -33,7 +33,7 @@ def state(row,t):
         and kind == "founder_permanent"
         and expiry is None
         and type(row.get("founder_authorized_at")) is int
-        and row["founder_authorized_at"] > 0
+        and 0 < row["founder_authorized_at"] <= t
         and row.get("founder_authorization_source") == "admin_verified_v1"
         and not row.get("blocked")
         and not row.get("retired")
