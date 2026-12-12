@@ -31,7 +31,8 @@ def state(row,t):
     founder_authorized = (
         row.get("app") == "pro"
         and kind == "founder_permanent"
-        and expiry is None
+        and "expires_at" in row and expiry is None
+        and not row.get("archived_at")
         and type(row.get("founder_authorized_at")) is int
         and 0 < row["founder_authorized_at"] <= t
         and row.get("founder_authorization_source") == "admin_verified_v1"
@@ -39,7 +40,9 @@ def state(row,t):
         and not row.get("retired")
         and not row.get("recovery_pending")
     )
-    if not founder_authorized and kind not in ("trial", "paid"):
+    if kind == "founder_permanent" and not founder_authorized:
+        kind = "unknown"
+    elif not founder_authorized and kind not in ("trial", "paid"):
         kind = "trial" if start is not None and expiry == start + 3 * 86400 else "unknown"
     active = founder_authorized or (kind in ("trial", "paid") and not row["blocked"] and (expiry or 0) > t)
     return dict(
@@ -241,6 +244,8 @@ def status(client,ident,key):
 MAC_LICENSE_PLANS = {3: (90, 500), 6: (180, 1000), 12: (365, 2000)}
 
 def _activation_quote_in_transaction(client, tx, row, t, plan_months=12):
+    if row.get("license_kind") == "founder_permanent":
+        raise DeviceError("Activation quote unavailable")
     if type(plan_months) is not int or plan_months not in MAC_LICENSE_PLANS:
         raise DeviceError("Invalid MAC plan")
     duration_days, plan_cents = MAC_LICENSE_PLANS[plan_months]
@@ -450,7 +455,7 @@ def scoped_pilot_trial_status(client, ident, key, allowed_mac):
     @firestore.transactional
     def apply(tx):
         doc, row = authenticated_device(client, tx, ident, key)
-        if row.get("app") != "pro" or row.get("mac") != allowed_mac:
+        if row.get("license_kind") == "founder_permanent" or row.get("app") != "pro" or row.get("mac") != allowed_mac:
             return state(row, t)
         if row.get("blocked") or row.get("retired") or row.get("recovery_pending") or row.get("owner_id") is not None or row.get("trial_started_at") is not None or row.get("expires_at") is not None:
             return state(row, t)
@@ -526,7 +531,7 @@ def trial(client,ident,key):
     @firestore.transactional
     def apply(tx):
         doc,row=authenticated_device(client,tx,ident,key)
-        if row.get("trial_restricted") is True or row.get("recovery_pending") is True or row.get("trial_started_at") is not None or row["blocked"] or (row.get("expires_at") or 0)>t:
+        if row.get("license_kind") == "founder_permanent" or row.get("trial_restricted") is True or row.get("recovery_pending") is True or row.get("trial_started_at") is not None or row["blocked"] or (row.get("expires_at") or 0)>t:
             raise DeviceError("Trial unavailable")
         update={"trial_started_at":t,"expires_at":t+3*86400,"license_kind":"trial"}
         tx.update(doc,update)
@@ -562,7 +567,7 @@ def claim_code(client,ident,key,*,hosted=False):
             hosted_mac_pairing_scope(client,tx,ident)
             if row.get("retired") or row.get("archived_at") or row.get("license_kind")=="paid":
                 raise DeviceError("Hosted pairing unavailable")
-        if row.get("recovery_pending") is True or row.get("owner_id") is not None or row["blocked"]:
+        if row.get("license_kind") == "founder_permanent" or row.get("recovery_pending") is True or row.get("owner_id") is not None or row["blocked"]:
             raise DeviceError("Pairing unavailable")
         tx.set(ref(client,"device_claim_codes",ident),{"code_hash":digest(code),"expires_at":t+600})
         return {"claim_code":code,"expires_at":t+600}
@@ -587,7 +592,7 @@ def claim(client,token,product,mac,code,*,hosted=False):
         row=doc.get(transaction=tx).to_dict()
         pair=ref(client,"device_claim_codes",ident)
         proof=pair.get(transaction=tx).to_dict()
-        if not row or row.get("owner_id") is not None or row["blocked"] or not proof or proof.get("recovery_preview") is True or proof["expires_at"]<=t or not hmac.compare_digest(proof["code_hash"],digest(code)):
+        if not row or row.get("license_kind") == "founder_permanent" or row.get("owner_id") is not None or row["blocked"] or not proof or proof.get("recovery_preview") is True or proof["expires_at"]<=t or not hmac.compare_digest(proof["code_hash"],digest(code)):
             raise DeviceError("Pairing denied")
         if hosted:
             if row.get("retired") or row.get("archived_at") or row.get("recovery_pending") or row.get("license_kind")=="paid":
@@ -670,7 +675,7 @@ def transfer_license(client,token,source_id,target_mac,code,*,seller_request_pre
                 raise DeviceError("Transfer request unavailable")
         elif (target and target.get("recovery_pending") is True) or (proof and proof.get("recovery_preview") is True):
             raise DeviceError("Target unavailable")
-        if not target or target.get("retired") or target.get("archived_at") or target["app"]!=source["app"] or target.get("owner_id") is not None or target.get("blocked") or target.get("trial_started_at") is not None or (target.get("expires_at") or 0)>t or not proof or proof["expires_at"]<=t or not hmac.compare_digest(proof["code_hash"],digest(code)):
+        if not target or target.get("license_kind") == "founder_permanent" or target.get("retired") or target.get("archived_at") or target["app"]!=source["app"] or target.get("owner_id") is not None or target.get("blocked") or target.get("trial_started_at") is not None or (target.get("expires_at") or 0)>t or not proof or proof["expires_at"]<=t or not hmac.compare_digest(proof["code_hash"],digest(code)):
             raise DeviceError("Target unavailable")
         source_contact_doc=ref(client,"client_contacts",source_id)
         target_contact_doc=ref(client,"client_contacts",target_id)
@@ -705,6 +710,8 @@ def request_seller_recovery_preview(client, ident, key, seller_id):
     @firestore.transactional
     def apply(tx):
         doc,row=authenticated_device(client,tx,ident,key)
+        if row.get("license_kind") == "founder_permanent":
+            raise DeviceError("Recovery preview unavailable")
         seller=ref(client,"accounts",seller_id).get(transaction=tx).to_dict()
         if not seller or seller.get("status")!="active" or seller.get("role") not in ("super_admin","chef_master","ultra_master","master_revenda") or (seller.get("expires_at") is not None and seller["expires_at"]<=t):
             raise DeviceError("Recovery unavailable")
@@ -746,7 +753,7 @@ def list_seller_recovery_preview(client, token):
             if not isinstance(request_ref,str) or not hmac.compare_digest(digest(request_ref),proof.get("code_hash","")):
                 continue
             target=ref(client,"installations",snap.id).get(transaction=tx).to_dict()
-            if not target or target.get("owner_id") is not None or target.get("blocked") or target.get("retired") or target.get("trial_started_at") is not None or target.get("expires_at") is not None:
+            if not target or target.get("license_kind") == "founder_permanent" or target.get("owner_id") is not None or target.get("blocked") or target.get("retired") or target.get("trial_started_at") is not None or target.get("expires_at") is not None:
                 continue
             if target.get("mac")!=proof.get("target_mac") or target.get("app")!=proof.get("app"):
                 continue
@@ -774,7 +781,7 @@ def recover_installation(client,token,source_id,target_mac,code,reactivation_mon
         source=source_doc.get(transaction=tx).to_dict()
         if not source or not (source.get("owner_id")==actor_id or (source.get("owner_id") is None and actor["role"]=="super_admin")):
             raise AuthError("Forbidden")
-        if source.get("blocked") or source.get("retired"):
+        if source.get("license_kind") == "founder_permanent" or source.get("blocked") or source.get("retired"):
             raise DeviceError("Source unavailable")
         product=source["app"]
         target_index=ref(client,"device_macs",digest(product+":"+target_mac.upper()))
@@ -786,7 +793,7 @@ def recover_installation(client,token,source_id,target_mac,code,reactivation_mon
         target=target_doc.get(transaction=tx).to_dict()
         proof_doc=ref(client,"device_claim_codes",target_id)
         proof=proof_doc.get(transaction=tx).to_dict()
-        if not target or target.get("app")!=product or target.get("owner_id") is not None or target.get("blocked") or target.get("retired") or target.get("trial_started_at") is not None or target.get("expires_at") is not None or not proof or proof["expires_at"]<=t or not hmac.compare_digest(proof["code_hash"],digest(code)):
+        if not target or target.get("license_kind") == "founder_permanent" or target.get("app")!=product or target.get("owner_id") is not None or target.get("blocked") or target.get("retired") or target.get("trial_started_at") is not None or target.get("expires_at") is not None or not proof or proof["expires_at"]<=t or not hmac.compare_digest(proof["code_hash"],digest(code)):
             raise DeviceError("Target unavailable")
         if proof.get("recovery_preview") is True:
             import os

@@ -52,7 +52,8 @@ def _attach_mac_portal(app, client):
         required = {"/activation-preview", "/activation-checkout",
                     "/api/activation-checkout/quote"}
         if device_api_enabled:
-            required.update({"/api/device/register", "/api/device/<ident>",
+            required.update({"/activation-checkout.js", "/api/device/<ident>/activation-ticket",
+                             "/api/device/register", "/api/device/<ident>",
                              "/api/device/<ident>/streaming-offer",
                              "/api/device/portal-config"})
         if not required.issubset(rules):
