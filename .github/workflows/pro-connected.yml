@@ -1,0 +1,71 @@
+name: IVEPLAY PRO connected homologation
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    if: github.ref == 'refs/heads/work/pro-conectado-20261212'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: python3 admin-platform/check_connected_host.py
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+      - name: Assemble signed PRO with Firebase App Check
+        env:
+          KEYSTORE_B64: ${{ secrets.KEYSTORE_BASE64 }}
+          IVEPLAY_SIGNING_STORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          IVEPLAY_SIGNING_ALIAS: ${{ secrets.KEY_ALIAS }}
+          IVEPLAY_SIGNING_KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+          ORG_GRADLE_PROJECT_iveFirebaseApiKey: ${{ secrets.IVEPLAY_PRO_FIREBASE_API_KEY }}
+          ORG_GRADLE_PROJECT_iveLicensePilotUrl: https://iveplay-painel-homologacao.onrender.com
+          ORG_GRADLE_PROJECT_iveFirebaseAppId: '1:370715519704:android:31565b8029db5a335e05ad'
+          ORG_GRADLE_PROJECT_iveFirebaseSenderId: '370715519704'
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          test -n "$ORG_GRADLE_PROJECT_iveFirebaseApiKey"
+          export IVEPLAY_SIGNING_FILE="$(mktemp "$RUNNER_TEMP/pro.XXXXXXXX.jks")"
+          trap 'rm -f "$IVEPLAY_SIGNING_FILE"' EXIT
+          printf '%s' "$KEYSTORE_B64" | base64 -d > "$IVEPLAY_SIGNING_FILE"
+          unset KEYSTORE_B64
+          gradle :app:assembleDebug --no-daemon
+      - name: Verify identity, signature and connected configuration
+        shell: bash
+        run: |
+          set -euo pipefail
+          file=app/build/outputs/apk/debug/app-debug.apk
+          signer="$(find "$ANDROID_HOME/build-tools" -name apksigner -type f | sort -V | tail -1)"
+          actual="$("$signer" verify --print-certs "$file" | awk '/^Signer #[0-9]+ certificate SHA-256 digest:/ {print $NF}')"
+          test "${actual,,}" = "94c4321f87cf493380f67344629792aafeb296bce585ab32a021a09db05b4d8f"
+          aapt="$(dirname "$signer")/aapt"
+          "$aapt" dump badging "$file" > "$RUNNER_TEMP/manifest.txt"
+          grep -F "package: name='com.ive.play.pro' versionCode='3'" "$RUNNER_TEMP/manifest.txt"
+          python3 - <<'PY'
+          import zipfile
+          with zipfile.ZipFile("app/build/outputs/apk/debug/app-debug.apk") as apk:
+              dex = b"".join(apk.read(n) for n in apk.namelist() if n.endswith(".dex"))
+              for value in (b"https://iveplay-painel-homologacao.onrender.com",b"1:370715519704:android:31565b8029db5a335e05ad",b"founder_permanent",b"activation-ticket"):
+                  if value not in dex:
+                      raise SystemExit("Missing connected configuration")
+          PY
+          mkdir output
+          cp "$file" output/IVEPLAY-PRO-HOMOLOGACAO.apk
+          cd output
+          sha256sum *.apk > SHA256SUMS
+      - uses: actions/upload-artifact@v4
+        with:
+          name: IVEPLAY-PRO-HOMOLOGACAO
+          path: output/
+          if-no-files-found: error
+          retention-days: 7

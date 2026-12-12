@@ -288,7 +288,7 @@ class IveLicenseClient(context: Context, private val base: String, private val p
         prefs.getString("mac", null)?.takeIf { it.matches(Regex("02(?::[0-9A-F]{2}){5}")) }
         else null
     fun cachedDisplayPortal(): String? = if (cachedDisplayMac() != null)
-        prefs.getString("display_portal_v1", null)?.takeIf { it == "https://iveplay-activation-homologacao.onrender.com/activation-preview" }
+        prefs.getString("display_portal_v1", null)?.takeIf { it == "https://iveplay-painel-homologacao.onrender.com/activation-preview" }
         else null
 
     /** Authenticated, short-lived checkout URL bound to this installation. Never use a visual preview. */
@@ -304,7 +304,7 @@ class IveLicenseClient(context: Context, private val base: String, private val p
     fun portalConfig(): JSONObject {
         val config = call("/api/device/portal-config",authenticated=false)
         val url = config.optString("portal_url")
-        if (url == "https://iveplay-activation-homologacao.onrender.com/activation-preview")
+        if (url == "https://iveplay-painel-homologacao.onrender.com/activation-preview")
             prefs.edit().putString("display_portal_v1", url).apply()
         else prefs.edit().remove("display_portal_v1").apply()
         return config

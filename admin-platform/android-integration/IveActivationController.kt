@@ -31,6 +31,15 @@ class IveActivationController(
             catch (_: Exception) { Toast.makeText(activity, "Abra o endereço exibido em outro aparelho.", Toast.LENGTH_LONG).show() }
         }, onRecovery = { promptRecovery() }, onSaveRecovery = { saveRecoveryCode() })
 
+    init {
+        if (BuildConfig.DEBUG) panel.bindInstallationDetails {
+            if (!closed && !busy) worker.execute {
+                val id = try { client.enrollmentFingerprint() } catch (_: Exception) { null }
+                activity.runOnUiThread { showPilotIdentification(id) }
+            }
+        }
+    }
+
     private var appCheckProbeAttempted = false
     private var expiryNoticeShown = false
     private var pendingEntry: (() -> Unit)? = null
@@ -168,7 +177,7 @@ class IveActivationController(
     private fun showPilotIdentification(enrollmentId: String?) {
         if (!BuildConfig.DEBUG || enrollmentId == null || closed || activity.isFinishing || activity.isDestroyed) return
         val persistentHint = try { client.persistentDeviceHint() } catch (_: Exception) { null }
-        val diagnostic = "Identificação da instalação (muda após reinstalação):\n" + enrollmentId +
+        val diagnostic = "MAC: " + (mac ?: "indisponível") + "\nIdentificação da instalação (muda após reinstalação):\n" + enrollmentId +
             "\n\nIdentificação persistente do aparelho (somente diagnóstico):\n" +
             (persistentHint ?: "Indisponível neste aparelho")
         android.app.AlertDialog.Builder(activity)

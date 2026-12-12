@@ -119,6 +119,11 @@ class IveActivationPanel(context: Context, private val accent: Int,
         background=surface(); minHeight=dp(36); setPadding(dp(8),dp(6),dp(8),dp(6))
         setOnClickListener { callback() }
     }
+    fun bindInstallationDetails(show: () -> Unit) {
+        macLabel.setOnLongClickListener { show(); true }
+        macLabel.contentDescription = "MAC. Segure para ver a identificação da instalação."
+    }
+
     private val macLabel = label("MAC: aguardando identificação", 14f)
     private val stateLabel = label("Aguardando servidor de ativação", 13f)
     private val urlLabel = label("Endereço ainda indisponível", 12f)
