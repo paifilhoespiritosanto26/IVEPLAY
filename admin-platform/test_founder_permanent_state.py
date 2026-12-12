@@ -37,6 +37,7 @@ class FounderStatusTests(unittest.TestCase):
             {"founder_authorized_at": True},
             {"app": "premium"},
             {"expires_at": NOW + 500},
+            {"expires_at": NOW + 500, "founder_authorization_source": None},
             {"blocked": True},
             {"retired": True},
             {"recovery_pending": True},
@@ -44,6 +45,7 @@ class FounderStatusTests(unittest.TestCase):
             with self.subTest(changes=changes):
                 result = state(record(**changes), NOW)
                 self.assertNotEqual(result["license_kind"], "founder_permanent")
+                self.assertFalse(result["active"])
 
     def test_paid_and_expired(self):
         paid = state(record(license_kind="paid", expires_at=NOW + 60), NOW)
