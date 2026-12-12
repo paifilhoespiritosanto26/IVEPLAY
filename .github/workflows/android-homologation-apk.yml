@@ -138,7 +138,7 @@ jobs:
           IVEPLAY_SIGNING_KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
           ACTIVATION_URL: ${{ inputs.activation_url }}
           CHECKOUT_ORIGIN: ${{ inputs.checkout_origin }}
-        run: gradle :app:testDebugUnitTest :app:assembleDebug --no-daemon "-PiveLicensePilotUrl=$ACTIVATION_URL" "-PiveCheckoutOrigin=$CHECKOUT_ORIGIN"
+        run: gradle :app:testDebugUnitTest :app:assembleDebug --no-daemon --stacktrace "-PiveLicensePilotUrl=$ACTIVATION_URL" "-PiveCheckoutOrigin=$CHECKOUT_ORIGIN"
       - name: Identify APK and checksum
         run: |
           mkdir -p pilot-output
