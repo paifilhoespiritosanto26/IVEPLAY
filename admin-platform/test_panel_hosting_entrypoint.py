@@ -42,7 +42,7 @@ class PanelHostingEntrypointTests(unittest.TestCase):
         for route in ("/activation-preview", "/activation-checkout", "/api/activation-checkout/quote",
                       "/api/device/register", "/api/device/<ident>",
                       "/api/device/<ident>/streaming-offer", "/api/device/portal-config"):
-            device.add_url_rule(route, endpoint=route, view_func=lambda: "device", methods=["GET", "POST"])
+            device.add_url_rule(route, endpoint=route, view_func=lambda **kwargs: "device", methods=["GET", "POST"])
         flags = {"IVEPLAY_PANEL_MAC_PORTAL_ENABLED": "yes",
                  "IVEPLAY_PANEL_DEVICE_API_ENABLED": "yes",
                  "IVEPLAY_PRIVATE_REGISTRATION_ONLY": "yes",
