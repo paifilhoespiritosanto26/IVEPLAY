@@ -49,9 +49,14 @@ def _attach_mac_portal(app, client):
         from firestore_device_surface import create_private_device_app
         device_app = create_private_device_app(client)
         rules = {rule.rule for rule in device_app.url_map.iter_rules()}
-        if not {"/activation-preview", "/activation-checkout",
-                "/api/activation-checkout/quote"}.issubset(rules):
-            raise RuntimeError("Checkout routes unavailable")
+        required = {"/activation-preview", "/activation-checkout",
+                    "/api/activation-checkout/quote"}
+        if device_api_enabled:
+            required.update({"/api/device/register", "/api/device/<ident>",
+                             "/api/device/<ident>/streaming-offer",
+                             "/api/device/portal-config"})
+        if not required.issubset(rules):
+            raise RuntimeError("Required device or checkout routes unavailable")
     except Exception as exc:
         logger.warning("Same-host MAC portal unavailable (%s)", type(exc).__name__)
         return
