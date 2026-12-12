@@ -38,7 +38,7 @@ android {
             buildConfigField("String", "ENROLLMENT_FIREBASE_APP_ID", "\"\"")
             buildConfigField("String", "ENROLLMENT_FIREBASE_API_KEY", "\"\"")
             buildConfigField("String", "ENROLLMENT_FIREBASE_SENDER_ID", "\"\"")
-            buildConfigField("String", "ENROLLMENT_FIREBASE_PROJECT_ID", "\"" + firebaseSenderId + "\"")
+            buildConfigField("String", "ENROLLMENT_FIREBASE_PROJECT_ID", "\"\"")
         }
     }
 
