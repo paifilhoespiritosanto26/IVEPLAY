@@ -49,9 +49,9 @@ class IveActivationController(
         }
     }
 
-    fun refresh() = submit(false)
+    fun refresh() = submit()
 
-    private fun submit(trial: Boolean) {
+    private fun submit() {
         if (closed || busy) return
         busy = true
         onVerifiedAccess(false)
