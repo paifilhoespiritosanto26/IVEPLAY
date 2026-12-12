@@ -36,6 +36,7 @@ class MainActivity : Activity() {
     private var streamBase = ""
     private var streamCredentials = ""
     private var activationController: IveActivationController? = null
+    private var verifiedLicenseForSession = false
 
     data class MediaEntry(val name: String, val url: String, val group: String, val kind: String = "TV ao Vivo", val seriesId: String = "", val streamId: String = "", val artwork: String = "", val description: String = "")
 
@@ -482,6 +483,10 @@ class MainActivity : Activity() {
     }
 
     private fun restoreSession(verifiedLicense: Boolean = false) {
+        if (BuildConfig.DEBUG && !verifiedLicenseForSession) {
+            xtreamLogin(showEntry = true)
+            return
+        }
         val saved = savedLogin()
         if(saved == null) { xtreamLogin(showEntry = !verifiedLicense); return }
         val host = saved.optString(0)
@@ -523,11 +528,12 @@ class MainActivity : Activity() {
             root.addView(text("Versão técnica sem servidor de ativação configurado. Acesso bloqueado até a homologação.", 16f, true, orange))
             return
         }
-        if (BuildConfig.DEBUG && BuildConfig.LICENSE_PILOT_URL.isNotEmpty() && !addingList && showEntry) {
+        if (BuildConfig.DEBUG && BuildConfig.LICENSE_PILOT_URL.isNotEmpty() && !verifiedLicenseForSession) {
             var entryButton: android.widget.Button? = null
             val controller = IveActivationController(this,
                 IveLicenseClient(this, BuildConfig.LICENSE_PILOT_URL, "pro"), orange) { allowed ->
                 // Never open Xtream until the licensing API verifies active access.
+                verifiedLicenseForSession = allowed
                 entryButton?.isEnabled = allowed
                 if (allowed) {
                     entryButton?.text = "CONTINUAR / ADICIONAR LISTA"
