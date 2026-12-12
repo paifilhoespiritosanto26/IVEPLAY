@@ -1,0 +1,25 @@
+"""Static contract for isolated PRO licensing; no network or Firestore writes."""
+import pathlib
+import unittest
+
+ROOT = pathlib.Path(__file__).resolve().parents[1]
+
+class AndroidProContractTests(unittest.TestCase):
+    def test_pro_product_is_used(self):
+        main = (ROOT / "app/src/main/java/com/ive/play/MainActivity.kt").read_text()
+        self.assertIn('IveLicenseClient(this, BuildConfig.LICENSE_PILOT_URL, "pro")', main)
+        self.assertNotIn('IveLicenseClient(this, BuildConfig.LICENSE_PILOT_URL, "original")', main)
+
+    def test_response_requires_pro_app(self):
+        controller = (ROOT / "admin-platform/android-integration/IveActivationController.kt").read_text()
+        self.assertIn('state.optString("app") == "pro" && state.getBoolean("active")', controller)
+        self.assertIn('state.optString("license_kind") == "founder_permanent"', controller)
+
+    def test_debug_package_is_separate_and_endpoint_opt_in(self):
+        gradle = (ROOT / "app/build.gradle.kts").read_text()
+        self.assertIn('applicationIdSuffix = ".technical"', gradle)
+        self.assertIn('providers.gradleProperty("iveLicensePilotUrl").orElse("").get()', gradle)
+        self.assertIn('release { buildConfigField("String", "LICENSE_PILOT_URL", "\\\"\\\"") }', gradle)
+
+if __name__ == "__main__":
+    unittest.main()
