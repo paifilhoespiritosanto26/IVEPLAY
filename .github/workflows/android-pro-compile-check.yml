@@ -110,6 +110,14 @@ jobs:
         run: |
           # Do not leave the pilot client configuration in a retained workspace.
           sed -i '/^iveLicensePilotUrl=/d; /^iveFirebaseAppId=/d; /^iveFirebaseApiKey=/d; /^iveFirebaseSenderId=/d; /^iveFirebaseProjectId=/d' gradle.properties
+      - name: Record connected APK signing certificate fingerprint
+        if: ${{ github.event_name == 'workflow_dispatch' && inputs.connected_pilot }}
+        run: |
+          # Firebase App Check / Play Integrity registration depends on the
+          # certificate signing this exact APK, not merely the Firebase app ID.
+          APKSIGNER="$(find "$ANDROID_HOME/build-tools" -maxdepth 2 -type f -name apksigner | sort -V | tail -1)"
+          test -n "$APKSIGNER"
+          "$APKSIGNER" verify --verbose --print-certs app/build/outputs/apk/debug/app-debug.apk | grep -E 'Signer #1 certificate SHA-256 digest|Verified using'
       - name: Create connected APK checksum
         if: ${{ github.event_name == 'workflow_dispatch' && inputs.connected_pilot }}
         run: |
