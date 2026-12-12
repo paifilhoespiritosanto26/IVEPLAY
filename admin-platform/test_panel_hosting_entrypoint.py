@@ -3,6 +3,19 @@ from unittest.mock import Mock, patch
 import panel_hosting_entrypoint as entry
 
 class PanelHostingEntrypointTests(unittest.TestCase):
+    def test_device_api_route_allowlist(self):
+        route = entry._private_device_route
+        device = "a" * 32
+        self.assertTrue(route("POST", "/api/device/register"))
+        self.assertTrue(route("GET", "/api/device/" + device))
+        self.assertTrue(route("GET", "/api/device/" + device + "/streaming-offer"))
+        self.assertTrue(route("POST", "/api/device/" + device + "/trial"))
+        self.assertFalse(route("GET", "/api/device/register"))
+        self.assertFalse(route("POST", "/api/device/" + device))
+        self.assertFalse(route("POST", "/api/device/" + device + "/transfer"))
+        self.assertFalse(route("POST", "/api/admin/activate"))
+        self.assertFalse(route("POST", "/api/activation-checkout/sandbox-charge"))
+
     def test_disabled_is_unavailable(self):
         with patch.dict("os.environ",{},clear=True):
             http=entry.select_app().test_client()
