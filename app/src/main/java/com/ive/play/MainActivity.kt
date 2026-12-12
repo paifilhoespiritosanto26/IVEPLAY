@@ -142,7 +142,7 @@ class MainActivity : Activity() {
             setOnClickListener { drawerOpen = !drawerOpen; if (drawerOpen) showMenu() else navigate(currentPage) }
         }
         bar.addView(menuButton, LinearLayout.LayoutParams(dp(barHeight), dp(barHeight)))
-        bar.addView(ImageView(this).apply { setImageResource(R.drawable.ive_brand); scaleType = ImageView.ScaleType.FIT_START; contentDescription = "IVEPLAY ORIGINAL" }, LinearLayout.LayoutParams(0, dp(barHeight), 1f))
+        bar.addView(ImageView(this).apply { setImageResource(R.drawable.ive_brand); scaleType = ImageView.ScaleType.FIT_START; contentDescription = "IVEPLAY PRO" }, LinearLayout.LayoutParams(0, dp(barHeight), 1f))
         bar.addView(text("⌕", 30f, true).apply {
             gravity = Gravity.CENTER
             setOnClickListener { catalog("Buscar") }
