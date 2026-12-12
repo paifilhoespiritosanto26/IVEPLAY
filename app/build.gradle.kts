@@ -30,7 +30,7 @@ android {
             buildConfigField("String", "ENROLLMENT_FIREBASE_APP_ID", "\"" + firebaseAppId + "\"")
             buildConfigField("String", "ENROLLMENT_FIREBASE_API_KEY", "\"" + firebaseApiKey + "\"")
             buildConfigField("String", "ENROLLMENT_FIREBASE_SENDER_ID", "\"" + firebaseSenderId + "\"")
-            buildConfigField("String", "ENROLLMENT_FIREBASE_PROJECT_ID", "\\\"" + firebaseProjectId + "\\\"")
+            buildConfigField("String", "ENROLLMENT_FIREBASE_PROJECT_ID", "\"" + firebaseProjectId + "\"")
             buildConfigField("String", "LICENSE_PILOT_URL", "\"" + pilotUrl + "\"")
         }
         release {
@@ -38,7 +38,7 @@ android {
             buildConfigField("String", "ENROLLMENT_FIREBASE_APP_ID", "\"\"")
             buildConfigField("String", "ENROLLMENT_FIREBASE_API_KEY", "\"\"")
             buildConfigField("String", "ENROLLMENT_FIREBASE_SENDER_ID", "\"\"")
-            buildConfigField("String", "ENROLLMENT_FIREBASE_PROJECT_ID", "\\\"\\\"")
+            buildConfigField("String", "ENROLLMENT_FIREBASE_PROJECT_ID", "\"" + firebaseSenderId + "\"")
         }
     }
 
