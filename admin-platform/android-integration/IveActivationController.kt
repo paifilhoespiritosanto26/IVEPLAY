@@ -50,6 +50,9 @@ class IveActivationController(
                 }
                 try {
                     activity.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(checkout)))
+                    // A browser ticket may be redeemed or expire while the app is away.
+                    address = null
+                    addressIssuedAtMs = 0L
                 } catch (_: Exception) {
                     Toast.makeText(activity, "Não foi possível abrir o checkout.", Toast.LENGTH_LONG).show()
                 }
