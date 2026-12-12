@@ -2,9 +2,6 @@ name: IVEPLAY PRO connected homologation
 on:
   push:
     branches: ['work/pro-conectado-20261212']
-    paths: ['.github/workflows/pro-connected.yml']
-  push:
-    branches: ['work/pro-conectado-20261212']
     paths: ['.github/workflows/pro-connected.yml', 'app/build.gradle.kts', 'admin-platform/android-integration/**']
   workflow_dispatch:
 permissions:
