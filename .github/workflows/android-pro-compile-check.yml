@@ -51,6 +51,14 @@ jobs:
           test -n "$FIREBASE_API_KEY"
           test -n "$FIREBASE_SENDER_ID"
           test -n "$FIREBASE_PROJECT_ID"
+          case "$PILOT_URL" in
+            https://*/*|https://*@*|http://*|https://localhost*|https://127.*) echo "Invalid pilot host" >&2; exit 1 ;;
+            https://*) ;;
+            *) echo "HTTPS pilot host required" >&2; exit 1 ;;
+          esac
+          case "$PILOT_URL" in
+            *' '*|*'#'*|*'?'*|*'\\'* ) echo "Invalid pilot URL" >&2; exit 1 ;;
+          esac
           printf 'iveLicensePilotUrl=%s\niveFirebaseAppId=%s\niveFirebaseApiKey=%s\niveFirebaseSenderId=%s\niveFirebaseProjectId=%s\n' "$PILOT_URL" "$FIREBASE_APP_ID" "$FIREBASE_API_KEY" "$FIREBASE_SENDER_ID" "$FIREBASE_PROJECT_ID" > app/gradle.properties
       - name: Verify Android PRO integration contract
         run: python3 -m unittest discover -s admin-platform -p test_android_pro_contract.py -v
