@@ -5,6 +5,13 @@ import unittest
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 
 class AndroidProContractTests(unittest.TestCase):
+    def test_pro_launcher_identity(self):
+        manifest = (ROOT / "app/src/main/AndroidManifest.xml").read_text()
+        main = (ROOT / "app/src/main/java/com/ive/play/MainActivity.kt").read_text()
+        self.assertIn('android:label="IVEPLAY PRO"', manifest)
+        self.assertIn('contentDescription = "IVEPLAY PRO"', main)
+        self.assertNotIn('contentDescription = "IVEPLAY ORIGINAL"', main)
+
     def test_pro_product_is_used(self):
         main = (ROOT / "app/src/main/java/com/ive/play/MainActivity.kt").read_text()
         self.assertIn('IveLicenseClient(this, BuildConfig.LICENSE_PILOT_URL, "pro") { IveAppCheckEnrollment.token(this) }', main)
