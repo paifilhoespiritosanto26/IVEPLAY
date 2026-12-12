@@ -20,9 +20,11 @@ class IveActivationController(
     private var busy = false
     private var mac: String? = null
     private var address: String? = null
+    private var addressIssuedAtMs: Long = 0L
+    private var awaitingCheckoutReturn = false
     val panel = IveActivationPanel(activity, accent,
         onRefresh = { refresh() },
-        onTrial = { submit(true) },
+        onTrial = { refresh() },
         onPortal = { openActivationCheckout() })
 
     /** Open only the authenticated checkout, never the unauthenticated visual preview. */
@@ -30,18 +32,31 @@ class IveActivationController(
         if (closed || busy) return
         busy = true
         onVerifiedAccess(false)
+        val cachedCheckout = address?.takeIf {
+            android.os.SystemClock.elapsedRealtime() - addressIssuedAtMs < 60_000L
+        }
         worker.execute {
-            val checkout = try { client.activationCheckoutUrl() } catch (_: Exception) { null }
+            // Reuse the short-lived URL already issued during refresh when present.
+            // Avoid consuming another activation ticket for the same tap.
+            val checkout = cachedCheckout ?: try { client.activationCheckoutUrl() } catch (_: Exception) { null }
             activity.runOnUiThread {
                 if (closed || activity.isFinishing || activity.isDestroyed) return@runOnUiThread
                 busy = false
                 if (checkout == null) {
+                    address = null
+                    addressIssuedAtMs = 0L
+                    panel.render(mac, "Checkout indisponível. Consulte novamente.", null, false, false)
                     Toast.makeText(activity, "Checkout indisponível. Consulte novamente sua licença.", Toast.LENGTH_LONG).show()
                     refresh()
                     return@runOnUiThread
                 }
                 try {
                     activity.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(checkout)))
+                    awaitingCheckoutReturn = true
+                    // A browser ticket may be redeemed or expire while the app is away.
+                    address = null
+                    addressIssuedAtMs = 0L
+                    panel.render(mac, "Confira a ativação ao retornar ao aplicativo.", null, false, false)
                 } catch (_: Exception) {
                     Toast.makeText(activity, "Não foi possível abrir o checkout.", Toast.LENGTH_LONG).show()
                 }
@@ -49,9 +64,16 @@ class IveActivationController(
         }
     }
 
-    fun refresh() = submit(false)
+    fun onActivityResumed() {
+        if (awaitingCheckoutReturn && !closed) {
+            awaitingCheckoutReturn = false
+            refresh() // Verify server state after browser checkout; never assume payment.
+        }
+    }
 
-    private fun submit(trial: Boolean) {
+    fun refresh() = submit()
+
+    private fun submit() {
         if (closed || busy) return
         busy = true
         onVerifiedAccess(false)
@@ -66,12 +88,16 @@ class IveActivationController(
             var trialAvailable = false
             var message = "Não foi possível verificar a ativação. Consulte novamente."
             try {
-                val state = if (trial) client.startTrial() else client.status()
+                val state = client.status()
                 foundMac = state.getString("mac").takeIf { it.matches(Regex("02(?::[0-9A-F]{2}){5}")) }
                 val blocked = state.getBoolean("blocked")
-                allowed = foundMac != null && !blocked && state.getBoolean("active") &&
-                    state.getLong("expires_at") > state.getLong("server_time")
-                trialAvailable = foundMac != null && !blocked && !allowed && state.getBoolean("trial_available")
+                val founderPermanent = state.optString("app") == "pro" &&
+                    state.optString("license_kind") == "founder_permanent" &&
+                    state.has("expires_at") && state.isNull("expires_at")
+                allowed = foundMac != null && !blocked && state.optString("app") == "pro" && state.getBoolean("active") &&
+                    (founderPermanent || (!state.isNull("expires_at") &&
+                        state.getLong("expires_at") > state.getLong("server_time")))
+                trialAvailable = false // Homologation host does not expose trial mutation.
                 message = when {
                     blocked -> "Licença bloqueada. Procure seu revendedor."
                     allowed -> "Licença ativa"
@@ -103,6 +129,7 @@ class IveActivationController(
                 // Do not keep an old MAC visible or checkout enabled after failed verification.
                 mac = foundMac
                 address = foundAddress
+                addressIssuedAtMs = if (foundAddress != null) android.os.SystemClock.elapsedRealtime() else 0L
                 panel.render(mac, message, address, trialAvailable, false)
                 panel.renderListOffer(priceCents, listTrialState)
                 onVerifiedAccess(allowed)

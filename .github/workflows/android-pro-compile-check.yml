@@ -1,0 +1,143 @@
+name: Android PRO compile verification
+on:
+  push:
+    branches:
+      - fix/pro-founder-permanent-server-homologacao
+    paths:
+      - 'app/**'
+      - 'admin-platform/android-integration/**'
+      - 'admin-platform/test_android_pro_contract.py'
+      - 'build.gradle.kts'
+      - 'settings.gradle.kts'
+      - 'gradle.properties'
+      - '.github/workflows/android-pro-compile-check.yml'
+  workflow_dispatch:
+    inputs:
+      connected_pilot:
+        description: "Build connected homologation APK using configured secrets"
+        type: boolean
+        default: false
+permissions:
+  contents: read
+jobs:
+  compile:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Use preinstalled Android SDK
+        run: |
+          test -n "$ANDROID_HOME"
+          test -d "$ANDROID_HOME/platforms/android-35"
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+      - name: Configure connected pilot
+        if: ${{ github.event_name == 'workflow_dispatch' && inputs.connected_pilot }}
+        env:
+          PILOT_URL: ${{ secrets.IVEPLAY_PRO_PILOT_URL }}
+          FIREBASE_APP_ID: ${{ secrets.IVEPLAY_PRO_FIREBASE_APP_ID }}
+          FIREBASE_API_KEY: ${{ secrets.IVEPLAY_PRO_FIREBASE_API_KEY }}
+          FIREBASE_SENDER_ID: ${{ secrets.IVEPLAY_PRO_FIREBASE_SENDER_ID }}
+          FIREBASE_PROJECT_ID: ${{ secrets.IVEPLAY_PRO_FIREBASE_PROJECT_ID }}
+        run: |
+          set -eu
+          test -n "$PILOT_URL"
+          test "$PILOT_URL" = "https://iveplay-painel-homologacao.onrender.com"
+          test -n "$FIREBASE_APP_ID"
+          test -n "$FIREBASE_API_KEY"
+          test -n "$FIREBASE_SENDER_ID"
+          test -n "$FIREBASE_PROJECT_ID"
+          test "$FIREBASE_PROJECT_ID" = "iveplay"
+          test "$FIREBASE_APP_ID" = "1:370715519704:android:31565b8029db5a335e05ad"
+          # These values become public APK client identifiers; reject malformed inputs.
+          [[ "$FIREBASE_APP_ID" =~ ^1:[0-9]+:android:[a-f0-9]+$ ]] || exit 1
+          [[ "$FIREBASE_API_KEY" =~ ^AIza[A-Za-z0-9_-]{35}$ ]] || exit 1
+          [[ "$FIREBASE_SENDER_ID" =~ ^[0-9]+$ ]] || exit 1
+          [[ "$FIREBASE_PROJECT_ID" =~ ^[a-z][a-z0-9-]{4,62}$ ]] || exit 1
+          test "${FIREBASE_APP_ID#1:}" != "$FIREBASE_APP_ID"
+          [[ "$FIREBASE_APP_ID" == "1:${FIREBASE_SENDER_ID}:android:"* ]] || exit 1
+          case "$PILOT_URL" in
+            https://*/*|https://*@*|http://*|https://localhost*|https://127.*) echo "Invalid pilot host" >&2; exit 1 ;;
+            https://*) ;;
+            *) echo "HTTPS pilot host required" >&2; exit 1 ;;
+          esac
+          case "$PILOT_URL" in
+            *' '*|*'#'*|*'?'*|*'\\'* ) echo "Invalid pilot URL" >&2; exit 1 ;;
+          esac
+          umask 077
+          printf 'iveLicensePilotUrl=%s\niveFirebaseAppId=%s\niveFirebaseApiKey=%s\niveFirebaseSenderId=%s\niveFirebaseProjectId=%s\n' "$PILOT_URL" "$FIREBASE_APP_ID" "$FIREBASE_API_KEY" "$FIREBASE_SENDER_ID" >> gradle.properties
+      - name: Verify Android PRO integration contract
+        run: python3 -m unittest discover -s admin-platform -p test_android_pro_contract.py -v
+      - name: Compile and assemble isolated Android debug build
+        run: gradle :app:assembleDebug --no-daemon --stacktrace
+      - name: Verify technical APK remains disconnected from live licensing
+        if: ${{ !(github.event_name == 'workflow_dispatch' && inputs.connected_pilot) }}
+        run: |
+          test -f app/build/outputs/apk/debug/app-debug.apk
+          test -z "$(grep -E '^iveLicensePilotUrl=' gradle.properties 2>/dev/null || true)"
+          test -z "$(grep -E '^iveLicensePilotUrl=' app/gradle.properties 2>/dev/null || true)"
+          grep -F 'applicationId = "com.ive.play"' app/build.gradle.kts
+          grep -F 'applicationIdSuffix = ".technical"' app/build.gradle.kts
+          grep -F 'IveLicenseClient(this, BuildConfig.LICENSE_PILOT_URL, "pro")' app/src/main/java/com/ive/play/MainActivity.kt
+      - name: Verify actual installed package identifier
+        run: |
+          AAPT="$(find "$ANDROID_HOME/build-tools" -maxdepth 2 -type f -name aapt | sort -V | tail -1)"
+          test -n "$AAPT"
+          "$AAPT" dump badging app/build/outputs/apk/debug/app-debug.apk | grep -F "package: name='com.ive.play.technical'"
+      - name: Record technical APK integrity digest
+        run: |
+          sha256sum app/build/outputs/apk/debug/app-debug.apk
+          test -s app/build/outputs/apk/debug/app-debug.apk
+      - name: Verify connected build embeds intended server and Firebase configuration
+        if: ${{ github.event_name == 'workflow_dispatch' && inputs.connected_pilot }}
+        run: |
+          set -eu
+          test -s app/build/outputs/apk/debug/app-debug.apk
+          test -s gradle.properties
+          grep -q '^iveLicensePilotUrl=https://' gradle.properties
+          grep -q '^iveFirebaseAppId=1:' gradle.properties
+          grep -q '^iveFirebaseApiKey=AIza' gradle.properties
+          grep -q '^iveFirebaseProjectId=[a-z]' gradle.properties
+          AAPT="$(find "$ANDROID_HOME/build-tools" -maxdepth 2 -type f -name aapt | sort -V | tail -1)"
+          "$AAPT" dump badging app/build/outputs/apk/debug/app-debug.apk | grep -F "package: name='com.ive.play.technical'"
+      - name: Remove connected configuration from runner
+        if: ${{ always() && github.event_name == 'workflow_dispatch' && inputs.connected_pilot }}
+        run: |
+          # Do not leave the pilot client configuration in a retained workspace.
+          sed -i '/^iveLicensePilotUrl=/d; /^iveFirebaseAppId=/d; /^iveFirebaseApiKey=/d; /^iveFirebaseSenderId=/d; /^iveFirebaseProjectId=/d' gradle.properties
+      - name: Record connected APK signing certificate fingerprint
+        if: ${{ github.event_name == 'workflow_dispatch' && inputs.connected_pilot }}
+        run: |
+          # Firebase App Check / Play Integrity registration depends on the
+          # certificate signing this exact APK, not merely the Firebase app ID.
+          APKSIGNER="$(find "$ANDROID_HOME/build-tools" -maxdepth 2 -type f -name apksigner | sort -V | tail -1)"
+          test -n "$APKSIGNER"
+          "$APKSIGNER" verify --verbose --print-certs app/build/outputs/apk/debug/app-debug.apk | grep -E 'Signer #1 certificate SHA-256 digest|Verified using'
+      - name: Create connected APK checksum
+        if: ${{ github.event_name == 'workflow_dispatch' && inputs.connected_pilot }}
+        run: |
+          cd app/build/outputs/apk/debug
+          sha256sum app-debug.apk > SHA256SUMS
+      - name: Preserve connected homologation APK
+        if: ${{ github.event_name == 'workflow_dispatch' && inputs.connected_pilot }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: IVEPLAY-PRO-CONNECTED-HOMOLOGATION-APK
+          path: |
+            app/build/outputs/apk/debug/app-debug.apk
+            app/build/outputs/apk/debug/SHA256SUMS
+          if-no-files-found: error
+          retention-days: 7
+      - name: Preserve technical debug APK for internal inspection
+        if: ${{ !(github.event_name == 'workflow_dispatch' && inputs.connected_pilot) }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: IVEPLAY-TECHNICAL-DEBUG-NOT-RELEASE
+          path: app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+          retention-days: 3

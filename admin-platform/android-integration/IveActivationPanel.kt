@@ -117,7 +117,8 @@ class IveActivationPanel(context: Context, private val accent: Int,
         urlLabel.setOnClickListener { if(portalButton.isEnabled) onPortal() }
         urlLabel.isFocusable=true
         tile(left,portalButton)
-        tile(left,trialButton)
+        // Trial issuance is not available on the guarded homologation host.
+        trialButton.visibility = View.GONE
         tile(left,stateLabel)
         tile(left,refreshButton)
         listOffer.addView(label("Lista de canais",15f).apply { setTextColor(accent) })
