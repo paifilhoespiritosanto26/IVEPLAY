@@ -20,6 +20,7 @@ class IveActivationController(
     private var busy = false
     private var mac: String? = null
     private var address: String? = null
+    private var addressIssuedAtMs: Long = 0L
     val panel = IveActivationPanel(activity, accent,
         onRefresh = { refresh() },
         onTrial = { refresh() },
@@ -33,7 +34,7 @@ class IveActivationController(
         worker.execute {
             // Reuse the short-lived URL already issued during refresh when present.
             // Avoid consuming another activation ticket for the same tap.
-            val checkout = address ?: try { client.activationCheckoutUrl() } catch (_: Exception) { null }
+            val checkout = address?.takeIf { android.os.SystemClock.elapsedRealtime() - addressIssuedAtMs < 60_000L }\n                ?: try { client.activationCheckoutUrl() } catch (_: Exception) { null }
             activity.runOnUiThread {
                 if (closed || activity.isFinishing || activity.isDestroyed) return@runOnUiThread
                 busy = false
@@ -109,6 +110,7 @@ class IveActivationController(
                 // Do not keep an old MAC visible or checkout enabled after failed verification.
                 mac = foundMac
                 address = foundAddress
+                addressIssuedAtMs = if (foundAddress != null) android.os.SystemClock.elapsedRealtime() else 0L
                 panel.render(mac, message, address, trialAvailable, false)
                 panel.renderListOffer(priceCents, listTrialState)
                 onVerifiedAccess(allowed)
