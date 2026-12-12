@@ -10,6 +10,12 @@ class AndroidProContractTests(unittest.TestCase):
         self.assertIn('IveLicenseClient(this, BuildConfig.LICENSE_PILOT_URL, "pro")', main)
         self.assertNotIn('IveLicenseClient(this, BuildConfig.LICENSE_PILOT_URL, "original")', main)
 
+    def test_technical_build_fails_closed_without_server(self):
+        main = (ROOT / "app/src/main/java/com/ive/play/MainActivity.kt").read_text()
+        self.assertIn('if (BuildConfig.DEBUG && BuildConfig.LICENSE_PILOT_URL.isEmpty())', main)
+        self.assertIn('Acesso bloqueado até a homologação.', main)
+        self.assertIn('xtreamLogin(showEntry = true)', main)
+
     def test_response_requires_pro_app(self):
         controller = (ROOT / "admin-platform/android-integration/IveActivationController.kt").read_text()
         self.assertIn('state.optString("app") == "pro" && state.getBoolean("active")', controller)
