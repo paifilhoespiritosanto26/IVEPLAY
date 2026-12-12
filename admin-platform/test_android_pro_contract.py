@@ -32,7 +32,11 @@ class AndroidProContractTests(unittest.TestCase):
         gradle = (ROOT / "app/build.gradle.kts").read_text()
         self.assertIn('applicationIdSuffix = ".technical"', gradle)
         self.assertIn('providers.gradleProperty("iveLicensePilotUrl").orElse("").get()', gradle)
-        self.assertIn('release { buildConfigField("String", "LICENSE_PILOT_URL", "\\\"\\\"") }', gradle)
+        release_block = gradle.split("        release {", 1)[1].split("\n        }", 1)[0]
+        self.assertIn('buildConfigField("String", "LICENSE_PILOT_URL", "\\\"\\\"")', release_block)
+        self.assertIn('buildConfigField("String", "ENROLLMENT_FIREBASE_APP_ID", "\\\"\\\"")', release_block)
+        self.assertIn('buildConfigField("String", "ENROLLMENT_FIREBASE_API_KEY", "\\\"\\\"")', release_block)
+        self.assertIn('buildConfigField("String", "ENROLLMENT_FIREBASE_SENDER_ID", "\\\"\\\"")', release_block)
 
 if __name__ == "__main__":
     unittest.main()
