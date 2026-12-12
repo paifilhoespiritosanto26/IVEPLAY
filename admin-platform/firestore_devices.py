@@ -24,12 +24,34 @@ def validate_key(key):
 def state(row,t):
     start = row.get("trial_started_at")
     expiry = row.get("expires_at")
-    # Legacy records are classified conservatively; never infer a paid plan
-    # merely from historical use of a trial.
     kind = row.get("license_kind")
-    if kind not in ("trial","paid"):
-        kind = "trial" if start is not None and expiry == start+3*86400 else "unknown"
-    return dict(recovery_pending=bool(row.get("recovery_pending",False)),license_kind=kind,mac=row["mac"],app=row["app"],active=not row["blocked"] and (row.get("expires_at") or 0)>t,blocked=bool(row["blocked"]),expires_at=row.get("expires_at"),trial_available=not row["blocked"] and not row.get("trial_restricted",False) and not row.get("recovery_pending",False) and row.get("trial_started_at") is None and (row.get("expires_at") or 0)<=t,trial_used=row.get("trial_started_at") is not None,server_time=t)
+    # A permanent founder license is never inferred from a missing expiry or
+    # from a client-supplied field. It requires a separately provisioned,
+    # server-controlled authorization marker on a PRO installation.
+    founder_authorized = (
+        row.get("app") == "pro"
+        and kind == "founder_permanent"
+        and expiry is None
+        and type(row.get("founder_authorized_at")) is int
+        and row["founder_authorized_at"] > 0
+        and row.get("founder_authorization_source") == "admin_verified_v1"
+        and not row.get("blocked")
+        and not row.get("retired")
+        and not row.get("recovery_pending")
+    )
+    if not founder_authorized and kind not in ("trial", "paid"):
+        kind = "trial" if start is not None and expiry == start + 3 * 86400 else "unknown"
+    active = founder_authorized or (not row["blocked"] and (expiry or 0) > t)
+    return dict(
+        recovery_pending=bool(row.get("recovery_pending", False)),
+        license_kind="founder_permanent" if founder_authorized else kind,
+        mac=row["mac"], app=row["app"], active=active,
+        blocked=bool(row["blocked"]), expires_at=expiry,
+        trial_available=not founder_authorized and not row["blocked"]
+            and not row.get("trial_restricted", False)
+            and not row.get("recovery_pending", False)
+            and start is None and (expiry or 0) <= t,
+        trial_used=start is not None, server_time=t)
 
 def register(client,product,key,referral_code=None,*,automatic_trial=False,verified_device_subject=None,registration_hint=None, registration_trial_preview=False, clean_install_pilot=False, repeat_clean_pilot=False, customer_trial_preview=False):
     # Opt-in until reinstall identity and admission are verified.
