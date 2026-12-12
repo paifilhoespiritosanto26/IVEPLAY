@@ -31,7 +31,9 @@ class IveActivationController(
         busy = true
         onVerifiedAccess(false)
         worker.execute {
-            val checkout = try { client.activationCheckoutUrl() } catch (_: Exception) { null }
+            // Reuse the short-lived URL already issued during refresh when present.
+            // Avoid consuming another activation ticket for the same tap.
+            val checkout = address ?: try { client.activationCheckoutUrl() } catch (_: Exception) { null }
             activity.runOnUiThread {
                 if (closed || activity.isFinishing || activity.isDestroyed) return@runOnUiThread
                 busy = false
