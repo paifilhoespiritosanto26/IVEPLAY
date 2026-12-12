@@ -38,6 +38,13 @@ class AndroidProContractTests(unittest.TestCase):
         self.assertIn('state.optString("app") == "pro" && state.getBoolean("active")', controller)
         self.assertIn('state.optString("license_kind") == "founder_permanent"', controller)
 
+    def test_homologation_does_not_offer_unsupported_trial(self):
+        controller = (ROOT / "admin-platform/android-integration/IveActivationController.kt").read_text()
+        panel = (ROOT / "admin-platform/android-integration/IveActivationPanel.kt").read_text()
+        self.assertNotIn("client.startTrial()", controller)
+        self.assertIn("trialAvailable = false", controller)
+        self.assertIn("trialButton.visibility = View.GONE", panel)
+
     def test_debug_package_is_separate_and_endpoint_opt_in(self):
         gradle = (ROOT / "app/build.gradle.kts").read_text()
         self.assertIn('applicationIdSuffix = ".technical"', gradle)
