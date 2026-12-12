@@ -14,12 +14,14 @@ android {
     val firebaseAppId = providers.gradleProperty("iveFirebaseAppId").orElse("").get()
     val firebaseApiKey = providers.gradleProperty("iveFirebaseApiKey").orElse("").get()
     val firebaseSenderId = providers.gradleProperty("iveFirebaseSenderId").orElse("").get()
-    val firebaseValues = listOf(firebaseAppId, firebaseApiKey, firebaseSenderId)
+    val firebaseProjectId = providers.gradleProperty("iveFirebaseProjectId").orElse("").get()
+    val firebaseValues = listOf(firebaseAppId, firebaseApiKey, firebaseSenderId, firebaseProjectId)
     require(firebaseValues.all { it.isEmpty() } || (
         Regex("1:[0-9]+:android:[a-f0-9]+").matches(firebaseAppId) &&
         Regex("AIza[A-Za-z0-9_-]{35}").matches(firebaseApiKey) &&
         Regex("[0-9]+").matches(firebaseSenderId) &&
-        firebaseAppId.split(":")[1] == firebaseSenderId
+        firebaseAppId.split(":")[1] == firebaseSenderId &&
+        Regex("[a-z][a-z0-9-]{4,62}").matches(firebaseProjectId)
     )) { "Incomplete Firebase client configuration" }
     buildTypes {
         debug {
@@ -63,6 +65,7 @@ android {
 dependencies {
     implementation(platform("com.google.firebase:firebase-bom:34.11.0"))
     implementation("com.google.firebase:firebase-appcheck-playintegrity")
+    implementation("com.google.android.gms:play-services-tasks:18.2.0")
 
     implementation("com.google.zxing:core:3.5.3")
     implementation("androidx.media3:media3-exoplayer-dash:1.4.1")
