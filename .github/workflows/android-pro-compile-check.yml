@@ -23,6 +23,8 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.9'
+      - name: Verify Android PRO integration contract
+        run: python3 -m unittest discover -s admin-platform -p test_android_pro_contract.py -v
       - name: Compile and assemble isolated Android debug build
         run: gradle :app:assembleDebug --no-daemon
       - name: Verify technical APK remains disconnected from live licensing
