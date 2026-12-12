@@ -23,5 +23,26 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.9'
+      - name: Verify split-host wiring and signing gates
+        run: |
+          python - <<'PY'
+          from pathlib import Path
+          gradle = Path("app/build.gradle.kts").read_text()
+          main = Path("app/src/main/java/com/ive/play/MainActivity.kt").read_text()
+          workflow = Path(".github/workflows/android-homologation-apk.yml").read_text()
+          client = Path("admin-platform/android-integration/IveLicenseClient.kt").read_text()
+          checks = {
+              "checkout property": 'iveCheckoutOrigin' in gradle,
+              "checkout build config": 'CHECKOUT_ORIGIN' in gradle,
+              "app checkout wiring": 'checkoutOrigin = BuildConfig.CHECKOUT_ORIGIN.ifBlank' in main,
+              "separate client checkout": 'IveActivationContract.checkoutUrl(checkoutOrigin, path)' in client,
+              "approved checkout gate": 'IVEPLAY_CHECKOUT_ORIGIN' in workflow,
+              "required signing": 'KEYSTORE_BASE64' in workflow and 'apksigner' in workflow,
+          }
+          for label, ok in checks.items():
+              print(f"{label}: {'OK' if ok else 'FAIL'}")
+          if not all(checks.values()):
+              raise SystemExit("PRO homologation wiring incomplete")
+          PY
       - name: Compile real PRO code and test MAC QR contract
         run: gradle :app:compileDebugKotlin :app:testDebugUnitTest --no-daemon
