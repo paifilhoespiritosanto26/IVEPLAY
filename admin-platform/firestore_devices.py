@@ -652,6 +652,9 @@ def transfer_license(client,token,source_id,target_mac,code,*,seller_request_pre
         source=source_doc.get(transaction=tx).to_dict()
         if not source or source.get("owner_id")!=actor_id:
             raise AuthError("Forbidden")
+        # Founder authorization is device-bound and must never be transferred by a seller.
+        if source.get("license_kind") == "founder_permanent":
+            raise DeviceError("Founder license cannot be transferred")
         if source.get("retired") or source.get("archived_at") or source.get("blocked") or (source.get("expires_at") or 0)<=t:
             raise DeviceError("Source license unavailable")
         index=ref(client,"device_macs",digest(source["app"]+":"+target_mac.upper())).get(transaction=tx).to_dict()
