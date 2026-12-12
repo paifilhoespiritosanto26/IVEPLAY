@@ -100,6 +100,12 @@ jobs:
           with opener.open(origin + "/activation-checkout", timeout=90) as response:
               if response.status != 200 or response.headers.get_content_type() != "text/html":
                   raise SystemExit("Checkout page is not ready")
+              page = response.read(131072).decode("utf-8", "replace").lower()
+              if "<html" not in page or "activation-checkout" not in page:
+                  raise SystemExit("Checkout page does not expose expected activation interface")
+          with opener.open(origin + "/activation-checkout.js", timeout=30) as response:
+              if response.status != 200 or not response.read(131072).strip():
+                  raise SystemExit("Checkout application script is unavailable")
           for route in ("/api/admin/apps", "/api/wallet", "/api/login"):
               try:
                   with opener.open(origin + route, timeout=15):
