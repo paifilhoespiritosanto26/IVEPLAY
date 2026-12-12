@@ -14,6 +14,12 @@ class PanelHostingEntrypointTests(unittest.TestCase):
         self.assertFalse(route("GET", "/api/device/register"))
         self.assertFalse(route("POST", "/api/device/" + device))
         self.assertFalse(route("POST", "/api/device/" + device + "/transfer"))
+        self.assertFalse(route("DELETE", "/api/device/" + device))
+        self.assertFalse(route("PATCH", "/api/device/" + device))
+        self.assertFalse(route("POST", "/api/device/" + device + "/recovery-code"))
+        self.assertFalse(route("POST", "/api/device/recover"))
+        self.assertFalse(route("GET", "/api/device/" + device + "/recovery-identity"))
+        self.assertFalse(route("GET", "/api/device/" + device + "/activation-quote"))
         self.assertFalse(route("POST", "/api/admin/activate"))
         self.assertFalse(route("POST", "/api/activation-checkout/sandbox-charge"))
 
