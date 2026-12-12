@@ -47,6 +47,7 @@ class FounderStatusTests(unittest.TestCase):
                 result = state(record(**changes), NOW)
                 self.assertNotEqual(result["license_kind"], "founder_permanent")
                 self.assertFalse(result["active"])
+                self.assertFalse(result["trial_available"])
 
     def test_paid_and_expired(self):
         paid = state(record(license_kind="paid", expires_at=NOW + 60), NOW)
