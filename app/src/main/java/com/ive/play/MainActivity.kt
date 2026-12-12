@@ -45,11 +45,8 @@ class MainActivity : Activity() {
         history.addAll(getPreferences(MODE_PRIVATE).getString("history", "")!!.split("\n").filter { it.isNotBlank() })
         // Always present the device licensing entry before restoring a saved IPTV session
         // in the configured homologation pilot. No playback authorization is inferred here.
-        if (BuildConfig.DEBUG && BuildConfig.LICENSE_PILOT_URL.isNotEmpty()) {
-            xtreamLogin(showEntry = true)
-        } else {
-            restoreSession()
-        }
+        // A technical PRO build must never bypass licensing when the pilot URL is absent.
+        xtreamLogin(showEntry = true)
     }
 
     private fun dp(value: Int) = (value * resources.displayMetrics.density).toInt()
@@ -522,6 +519,10 @@ class MainActivity : Activity() {
         root.addView(text("♛ IVEPLAY", 30f, true, orange).apply { gravity = Gravity.CENTER })
         root.addView(text("Seu entretenimento em um só lugar", 16f, false, muted).apply { gravity = Gravity.CENTER })
         gap(18)
+        if (BuildConfig.DEBUG && BuildConfig.LICENSE_PILOT_URL.isEmpty()) {
+            root.addView(text("Versão técnica sem servidor de ativação configurado. Acesso bloqueado até a homologação.", 16f, true, orange))
+            return
+        }
         if (BuildConfig.DEBUG && BuildConfig.LICENSE_PILOT_URL.isNotEmpty() && !addingList && showEntry) {
             var entryButton: android.widget.Button? = null
             val controller = IveActivationController(this,
