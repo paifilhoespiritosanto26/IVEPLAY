@@ -45,6 +45,6 @@ jobs:
               raise SystemExit("PRO homologation wiring incomplete")
           PY
       - name: Compile real PRO code and test MAC QR contract
-        run: gradle :app:compileDebugKotlin :app:testDebugUnitTest --no-daemon
+        run: gradle :app:compileDebugKotlin :app:testDebugUnitTest --no-daemon --stacktrace
       - name: Compile PRO with distinct approved-format checkout origin
-        run: gradle :app:compileDebugKotlin --no-daemon -PiveCheckoutOrigin=https://checkout.example.org
+        run: gradle :app:compileDebugKotlin --no-daemon --stacktrace -PiveCheckoutOrigin=https://checkout.example.org
