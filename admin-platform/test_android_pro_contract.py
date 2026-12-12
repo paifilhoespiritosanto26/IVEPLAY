@@ -25,6 +25,14 @@ class AndroidProContractTests(unittest.TestCase):
         self.assertNotIn('BuildConfig.DEBUG && BuildConfig.LICENSE_PILOT_URL.isNotEmpty()', main)
         self.assertIn('if (!verifiedLicenseForSession)', main)
 
+    def test_app_check_enrollment_is_required(self):
+        main = (ROOT / "app/src/main/java/com/ive/play/MainActivity.kt").read_text()
+        attestation = (ROOT / "admin-platform/android-integration/IveAppCheckEnrollment.kt").read_text()
+        self.assertIn("IveAppCheckEnrollment.token(this)", main)
+        self.assertIn("PlayIntegrityAppCheckProviderFactory.getInstance()", attestation)
+        self.assertIn("getAppCheckToken(false)", attestation)
+        self.assertIn("ENROLLMENT_FIREBASE_PROJECT_ID", attestation)
+
     def test_response_requires_pro_app(self):
         controller = (ROOT / "admin-platform/android-integration/IveActivationController.kt").read_text()
         self.assertIn('state.optString("app") == "pro" && state.getBoolean("active")', controller)
