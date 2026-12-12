@@ -11,7 +11,11 @@ android {
     val pilotUrl = providers.gradleProperty("iveLicensePilotUrl").orElse("").get()
     require(pilotUrl.isEmpty() || Regex("https://[A-Za-z0-9.-]+(:[0-9]+)?").matches(pilotUrl))
     buildTypes {
-        debug { buildConfigField("String", "LICENSE_PILOT_URL", "\"" + pilotUrl + "\"") }
+        debug {
+            // Technical builds must never replace the installed IVEPLAY application.
+            applicationIdSuffix = ".technical"
+            buildConfigField("String", "LICENSE_PILOT_URL", "\"" + pilotUrl + "\"")
+        }
         release { buildConfigField("String", "LICENSE_PILOT_URL", "\"\"") }
     }
 
