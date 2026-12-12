@@ -51,6 +51,13 @@ jobs:
           test -n "$FIREBASE_API_KEY"
           test -n "$FIREBASE_SENDER_ID"
           test -n "$FIREBASE_PROJECT_ID"
+          # These values become public APK client identifiers; reject malformed inputs.
+          [[ "$FIREBASE_APP_ID" =~ ^1:[0-9]+:android:[a-f0-9]+$ ]] || exit 1
+          [[ "$FIREBASE_API_KEY" =~ ^AIza[A-Za-z0-9_-]{35}$ ]] || exit 1
+          [[ "$FIREBASE_SENDER_ID" =~ ^[0-9]+$ ]] || exit 1
+          [[ "$FIREBASE_PROJECT_ID" =~ ^[a-z][a-z0-9-]{4,62}$ ]] || exit 1
+          test "${FIREBASE_APP_ID#1:}" != "$FIREBASE_APP_ID"
+          test "${FIREBASE_APP_ID#1:${FIREBASE_SENDER_ID}:}" != "$FIREBASE_APP_ID"
           case "$PILOT_URL" in
             https://*/*|https://*@*|http://*|https://localhost*|https://127.*) echo "Invalid pilot host" >&2; exit 1 ;;
             https://*) ;;
