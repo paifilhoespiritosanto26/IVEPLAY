@@ -35,6 +35,7 @@ class FounderStatusTests(unittest.TestCase):
             {"founder_authorization_source": "self_claimed"},
             {"founder_authorized_at": None},
             {"founder_authorized_at": True},
+            {"founder_authorized_at": NOW + 86400},
             {"app": "premium"},
             {"expires_at": NOW + 500},
             {"expires_at": NOW + 500, "founder_authorization_source": None},
