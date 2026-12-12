@@ -1,7 +1,7 @@
 name: Android integration compile check
 on:
   push:
-    branches: [iveplay-firestore-migracao]
+    branches: [iveplay-firestore-migracao, 'fix/founder-permanent-license-state']
     paths:
       - 'app/**'
       - 'admin-platform/android-integration/**'

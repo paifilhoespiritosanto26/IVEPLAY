@@ -6,6 +6,30 @@ from unittest.mock import patch
 from google.cloud import firestore
 from firestore_device_surface import create_device_app
 
+class FounderPermanentStateTests(unittest.TestCase):
+    def test_verified_founder_grant_is_permanent_only_for_pro(self):
+        from firestore_devices import state
+        base = {"mac": "02:69:E2:51:8C:81", "app": "pro", "blocked": False,
+                "license_kind": "founder_permanent", "founder_grant_verified": True,
+                "expires_at": None, "trial_started_at": 100, "trial_restricted": True}
+        result = state(base, 9999999999)
+        self.assertTrue(result["active"])
+        self.assertIsNone(result["expires_at"])
+        self.assertFalse(result["trial_available"])
+        self.assertFalse(state({**base, "founder_grant_verified": False}, 9999999999)["active"])
+        self.assertFalse(state({**base, "app": "original"}, 9999999999)["active"])
+        self.assertFalse(state({**base, "blocked": True}, 9999999999)["active"])
+        self.assertFalse(state({**base, "retired": True}, 9999999999)["active"])
+
+    def test_customer_paid_and_trial_rules_remain_unchanged(self):
+        from firestore_devices import state
+        base = {"mac": "02:00:00:00:00:01", "app": "pro", "blocked": False,
+                "trial_started_at": 100, "expires_at": 200}
+        self.assertFalse(state({**base, "license_kind": "trial"}, 201)["active"])
+        self.assertTrue(state({**base, "license_kind": "paid"}, 199)["active"])
+        self.assertFalse(state({**base, "license_kind": "paid"}, 201)["active"])
+
+
 class GuardTests(unittest.TestCase):
     def test_refuses_missing_emulator(self):
         with patch.dict(os.environ, {}, clear=True):
