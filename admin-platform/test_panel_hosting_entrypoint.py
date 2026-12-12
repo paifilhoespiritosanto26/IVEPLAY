@@ -17,6 +17,21 @@ class PanelHostingEntrypointTests(unittest.TestCase):
         self.assertFalse(route("POST", "/api/admin/activate"))
         self.assertFalse(route("POST", "/api/activation-checkout/sandbox-charge"))
 
+    def test_device_api_requires_all_routes_before_mount(self):
+        from flask import Flask
+        panel = Flask("panel-incomplete")
+        device = Flask("device-incomplete")
+        for route in ("/activation-preview", "/activation-checkout", "/api/activation-checkout/quote"):
+            device.add_url_rule(route, endpoint=route, view_func=lambda: "checkout")
+        flags = {"IVEPLAY_PANEL_MAC_PORTAL_ENABLED": "yes",
+                 "IVEPLAY_PANEL_DEVICE_API_ENABLED": "yes",
+                 "IVEPLAY_PRIVATE_REGISTRATION_ONLY": "yes",
+                 "IVEPLAY_PRIVATE_MAC_QUOTE_ENABLED": "yes"}
+        with patch.dict("os.environ", flags, clear=True), patch("firestore_device_surface.create_private_device_app", return_value=device):
+            with self.assertLogs(entry.logger.name, level="WARNING"):
+                entry._attach_mac_portal(panel, Mock())
+        self.assertEqual(panel.test_client().post("/api/device/register").status_code, 404)
+
     def test_disabled_is_unavailable(self):
         with patch.dict("os.environ",{},clear=True):
             http=entry.select_app().test_client()
