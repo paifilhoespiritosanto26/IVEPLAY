@@ -3,6 +3,14 @@ on:
   push:
     branches:
       - fix/pro-founder-permanent-server-homologacao
+    paths:
+      - 'app/**'
+      - 'admin-platform/android-integration/**'
+      - 'admin-platform/test_android_pro_contract.py'
+      - 'build.gradle.kts'
+      - 'settings.gradle.kts'
+      - 'gradle.properties'
+      - '.github/workflows/android-pro-compile-check.yml'
   workflow_dispatch:
 permissions:
   contents: read
