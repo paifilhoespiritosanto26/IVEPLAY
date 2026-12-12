@@ -1,5 +1,11 @@
 name: IVEPLAY PRO connected homologation
 on:
+  push:
+    branches: ['work/pro-conectado-20261212']
+    paths: ['.github/workflows/pro-connected.yml']
+  push:
+    branches: ['work/pro-conectado-20261212']
+    paths: ['.github/workflows/pro-connected.yml', 'app/build.gradle.kts', 'admin-platform/android-integration/**']
   workflow_dispatch:
 permissions:
   contents: read
@@ -20,7 +26,16 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.9'
+      - name: Determine connected build availability
+        id: config
+        env:
+          READY: ${{ secrets.IVEPLAY_PRO_FIREBASE_API_KEY != '' }}
+        run: echo "ready=$READY" >> "$GITHUB_OUTPUT"
+      - name: Verify modified PRO Android sources when client configuration is pending
+        if: steps.config.outputs.ready != 'true'
+        run: gradle :app:compileDebugKotlin --no-daemon
       - name: Assemble signed PRO with Firebase App Check
+        if: steps.config.outputs.ready == 'true'
         env:
           KEYSTORE_B64: ${{ secrets.KEYSTORE_BASE64 }}
           IVEPLAY_SIGNING_STORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
@@ -41,6 +56,7 @@ jobs:
           unset KEYSTORE_B64
           gradle :app:assembleDebug --no-daemon
       - name: Verify identity, signature and connected configuration
+        if: steps.config.outputs.ready == 'true'
         shell: bash
         run: |
           set -euo pipefail
@@ -64,6 +80,7 @@ jobs:
           cd output
           sha256sum *.apk > SHA256SUMS
       - uses: actions/upload-artifact@v4
+        if: steps.config.outputs.ready == 'true'
         with:
           name: IVEPLAY-PRO-HOMOLOGACAO
           path: output/
