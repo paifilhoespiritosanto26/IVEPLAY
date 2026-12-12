@@ -6,6 +6,11 @@ on:
         description: Authorized HTTPS homologation endpoint
         required: true
         type: string
+      checkout_origin:
+        description: Authorized public HTTPS checkout origin (optional)
+        required: false
+        default: ""
+        type: string
       enrollment_only:
         description: Build identification APK before private API activation
         required: true
@@ -30,6 +35,21 @@ jobs:
           approved=os.environ["APPROVED_URL"]
           if not approved or url != approved or not re.fullmatch(r"https://[A-Za-z0-9.-]+(?::[0-9]+)?",url):
               raise SystemExit("Configure an approved homologation endpoint before building.")
+          PY
+      - name: Validate separate public checkout origin
+        env:
+          CHECKOUT_ORIGIN: ${{ inputs.checkout_origin }}
+          APPROVED_CHECKOUT_ORIGIN: ${{ vars.IVEPLAY_CHECKOUT_ORIGIN }}
+          ENROLLMENT_ONLY: ${{ inputs.enrollment_only }}
+        run: |
+          python - <<'PY'
+          import os, re
+          checkout = os.environ["CHECKOUT_ORIGIN"]
+          approved = os.environ["APPROVED_CHECKOUT_ORIGIN"]
+          if checkout and (checkout != approved or not re.fullmatch(r"https://[A-Za-z0-9.-]+(?::[0-9]+)?", checkout)):
+              raise SystemExit("Checkout origin must match the approved HTTPS endpoint")
+          if not checkout and os.environ["ENROLLMENT_ONLY"] != "true":
+              raise SystemExit("Functional PRO build requires an approved checkout origin")
           PY
       - name: Verify HTTPS homologation service before build
         env:
@@ -87,7 +107,8 @@ jobs:
           IVEPLAY_SIGNING_ALIAS: ${{ secrets.KEY_ALIAS }}
           IVEPLAY_SIGNING_KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
           ACTIVATION_URL: ${{ inputs.activation_url }}
-        run: gradle :app:testDebugUnitTest :app:assembleDebug --no-daemon "-PiveLicensePilotUrl=$ACTIVATION_URL"
+          CHECKOUT_ORIGIN: ${{ inputs.checkout_origin }}
+        run: gradle :app:testDebugUnitTest :app:assembleDebug --no-daemon "-PiveLicensePilotUrl=$ACTIVATION_URL" "-PiveCheckoutOrigin=$CHECKOUT_ORIGIN"
       - name: Identify APK and checksum
         run: |
           mkdir -p pilot-output
