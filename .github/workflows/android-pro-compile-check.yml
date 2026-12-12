@@ -1,0 +1,53 @@
+name: Android PRO compile verification
+on:
+  push:
+    branches:
+      - fix/pro-founder-permanent-server-homologacao
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  compile:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Use preinstalled Android SDK
+        run: |
+          test -n "$ANDROID_HOME"
+          test -d "$ANDROID_HOME/platforms/android-35"
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+      - name: Verify Android PRO integration contract
+        run: python3 -m unittest discover -s admin-platform -p test_android_pro_contract.py -v
+      - name: Compile and assemble isolated Android debug build
+        run: gradle :app:assembleDebug --no-daemon --stacktrace
+      - name: Verify technical APK remains disconnected from live licensing
+        run: |
+          test -f app/build/outputs/apk/debug/app-debug.apk
+          test -z "$(grep -E '^iveLicensePilotUrl=' gradle.properties 2>/dev/null || true)"
+          test -z "$(grep -E '^iveLicensePilotUrl=' app/gradle.properties 2>/dev/null || true)"
+          grep -F 'applicationId = "com.ive.play"' app/build.gradle.kts
+          grep -F 'applicationIdSuffix = ".technical"' app/build.gradle.kts
+          grep -F 'IveLicenseClient(this, BuildConfig.LICENSE_PILOT_URL, "pro")' app/src/main/java/com/ive/play/MainActivity.kt
+      - name: Verify actual installed package identifier
+        run: |
+          AAPT="$(find "$ANDROID_HOME/build-tools" -maxdepth 2 -type f -name aapt | sort -V | tail -1)"
+          test -n "$AAPT"
+          "$AAPT" dump badging app/build/outputs/apk/debug/app-debug.apk | grep -F "package: name='com.ive.play.technical'"
+      - name: Record technical APK integrity digest
+        run: |
+          sha256sum app/build/outputs/apk/debug/app-debug.apk
+          test -s app/build/outputs/apk/debug/app-debug.apk
+      - name: Preserve technical debug APK for internal inspection
+        uses: actions/upload-artifact@v4
+        with:
+          name: IVEPLAY-TECHNICAL-DEBUG-NOT-RELEASE
+          path: app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+          retention-days: 3

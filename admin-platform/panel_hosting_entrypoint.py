@@ -24,11 +24,22 @@ def _mac_portal_route(method, path):
     return False
 
 
+def _private_device_route(method, path):
+    """Allow only existing guarded device endpoints; never admin or financial mutations."""
+    import re
+    if method in ("GET", "HEAD"):
+        return path == "/api/device/portal-config" or re.fullmatch(r"/api/device/[0-9a-f]{32}(?:/streaming-offer)?", path) is not None
+    if method == "POST":
+        return path == "/api/device/register" or re.fullmatch(r"/api/device/[0-9a-f]{32}/(?:trial|claim-code)", path) is not None
+    return False
+
+
 def _attach_mac_portal(app, client):
     """Opt-in same-host homologation; retain all original device guards."""
     import os
     if os.environ.get("IVEPLAY_PANEL_MAC_PORTAL_ENABLED") != "yes":
         return
+    device_api_enabled = os.environ.get("IVEPLAY_PANEL_DEVICE_API_ENABLED") == "yes"
     if (os.environ.get("IVEPLAY_PRIVATE_REGISTRATION_ONLY") != "yes"
             or os.environ.get("IVEPLAY_PRIVATE_MAC_QUOTE_ENABLED") != "yes"
             or os.environ.get("IVEPLAY_PRIVATE_PRO_ROTATE_ENABLED", "no") != "no"):
@@ -47,7 +58,8 @@ def _attach_mac_portal(app, client):
     panel_wsgi = app.wsgi_app
 
     def dispatch(environ, start_response):
-        if _mac_portal_route(environ.get("REQUEST_METHOD", ""), environ.get("PATH_INFO", "")):
+        method, path = environ.get("REQUEST_METHOD", ""), environ.get("PATH_INFO", "")
+        if _mac_portal_route(method, path) or (device_api_enabled and _private_device_route(method, path)):
             return device_app.wsgi_app(environ, start_response)
         return panel_wsgi(environ, start_response)
 

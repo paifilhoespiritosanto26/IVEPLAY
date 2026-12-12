@@ -1,0 +1,22 @@
+name: PRO device host routing tests
+on:
+  push:
+    branches: [fix/pro-founder-permanent-server-homologacao]
+    paths:
+      - 'admin-platform/panel_hosting_entrypoint.py'
+      - 'admin-platform/test_panel_hosting_entrypoint.py'
+      - '.github/workflows/pro-device-host-routing-tests.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  routing:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install -r admin-platform/requirements.txt
+      - run: python -m unittest discover -s admin-platform -p test_panel_hosting_entrypoint.py -v

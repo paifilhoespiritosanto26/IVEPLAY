@@ -1,0 +1,25 @@
+name: Founder permanent license regression
+on:
+  push:
+    branches:
+      - fix/pro-founder-permanent-server-homologacao
+  pull_request:
+    paths:
+      - 'admin-platform/firestore_devices.py'
+      - 'admin-platform/test_founder_permanent_state.py'
+      - '.github/workflows/founder-permanent-regression.yml'
+  workflow_dispatch:
+jobs:
+  state-regression:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Compile and run isolated state regression tests
+        run: |
+          python -m py_compile admin-platform/firestore_devices.py admin-platform/test_founder_permanent_state.py
+          python -m unittest discover -s admin-platform -p test_founder_permanent_state.py -v
