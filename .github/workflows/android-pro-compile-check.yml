@@ -26,7 +26,7 @@ jobs:
       - name: Verify Android PRO integration contract
         run: python3 -m unittest discover -s admin-platform -p test_android_pro_contract.py -v
       - name: Compile and assemble isolated Android debug build
-        run: gradle :app:assembleDebug --no-daemon
+        run: gradle :app:assembleDebug --no-daemon --stacktrace
       - name: Verify technical APK remains disconnected from live licensing
         run: |
           test -f app/build/outputs/apk/debug/app-debug.apk
