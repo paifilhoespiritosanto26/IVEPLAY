@@ -41,7 +41,7 @@ def state(row,t):
     )
     if not founder_authorized and kind not in ("trial", "paid"):
         kind = "trial" if start is not None and expiry == start + 3 * 86400 else "unknown"
-    active = founder_authorized or (not row["blocked"] and (expiry or 0) > t)
+    active = founder_authorized or (kind in ("trial", "paid") and not row["blocked"] and (expiry or 0) > t)
     return dict(
         recovery_pending=bool(row.get("recovery_pending", False)),
         license_kind="founder_permanent" if founder_authorized else kind,
