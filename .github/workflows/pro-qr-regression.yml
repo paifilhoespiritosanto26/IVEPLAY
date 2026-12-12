@@ -6,6 +6,7 @@ on:
       - 'admin-platform/android-integration/**'
       - 'app/**'
       - '.github/workflows/pro-qr-regression.yml'
+      - '.github/workflows/android-homologation-apk.yml'
   workflow_dispatch:
 permissions:
   contents: read
