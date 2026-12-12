@@ -72,7 +72,7 @@ class IveActivationController(
                 val founderPermanent = state.optString("app") == "pro" &&
                     state.optString("license_kind") == "founder_permanent" &&
                     state.has("expires_at") && state.isNull("expires_at")
-                allowed = foundMac != null && !blocked && state.getBoolean("active") &&
+                allowed = foundMac != null && !blocked && state.optString("app") == "pro" && state.getBoolean("active") &&
                     (founderPermanent || (!state.isNull("expires_at") &&
                         state.getLong("expires_at") > state.getLong("server_time")))
                 trialAvailable = foundMac != null && !blocked && !allowed && state.getBoolean("trial_available")
