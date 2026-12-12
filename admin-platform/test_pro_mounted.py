@@ -48,3 +48,22 @@ class Mounted(unittest.TestCase):
         with patch.object(self.device.url_map,"iter_rules",return_value=iter(rules)):
             entry._attach_mac_portal(self.panel,self.db)
         self.assertEqual(self.panel.test_client().get("/api/device/portal-config").data,b"panel")
+
+    def test_founder_status_via_mounted_api(self):
+        entry._attach_mac_portal(self.panel,self.db)
+        now = 1800000000
+        row = dict(app="pro", mac="02:AA:BB:CC:DD:EE", blocked=False, expires_at=None,
+                   license_kind="founder_permanent", founder_authorized_at=now-1,
+                   founder_authorization_source="admin_verified_v1")
+        with patch.object(surface,"reserve",return_value=(True,0)), \
+             patch.object(surface.PersistentPilotBudget,"reserve",return_value=True), \
+             patch.object(surface.devices,"status",return_value=surface.devices.state(row,now)) as status:
+            ident = "b"*32
+            key = "a"*64
+            response = self.panel.test_client().get("/api/device/"+ident,
+                headers={"Authorization":"Bearer "+key})
+            self.assertEqual(response.status_code,200)
+            status.assert_called_once_with(self.db,ident,key)
+            self.assertTrue(response.json["active"])
+            self.assertIsNone(response.json["expires_at"])
+            self.assertNotIn("founder_authorization_source",response.json)
