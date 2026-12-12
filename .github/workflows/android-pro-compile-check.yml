@@ -35,6 +35,11 @@ jobs:
           grep -F 'applicationId = "com.ive.play"' app/build.gradle.kts
           grep -F 'applicationIdSuffix = ".technical"' app/build.gradle.kts
           grep -F 'IveLicenseClient(this, BuildConfig.LICENSE_PILOT_URL, "pro")' app/src/main/java/com/ive/play/MainActivity.kt
+      - name: Verify actual installed package identifier
+        run: |
+          AAPT="$(find "$ANDROID_HOME/build-tools" -maxdepth 2 -type f -name aapt | sort -V | tail -1)"
+          test -n "$AAPT"
+          "$AAPT" dump badging app/build/outputs/apk/debug/app-debug.apk | grep -F "package: name='com.ive.play.technical'"
       - name: Record technical APK integrity digest
         run: |
           sha256sum app/build/outputs/apk/debug/app-debug.apk
