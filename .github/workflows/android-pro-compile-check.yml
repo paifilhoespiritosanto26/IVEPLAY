@@ -105,6 +105,11 @@ jobs:
           grep -q '^iveFirebaseProjectId=[a-z]' gradle.properties
           AAPT="$(find "$ANDROID_HOME/build-tools" -maxdepth 2 -type f -name aapt | sort -V | tail -1)"
           "$AAPT" dump badging app/build/outputs/apk/debug/app-debug.apk | grep -F "package: name='com.ive.play.technical'"
+      - name: Remove connected configuration from runner
+        if: ${{ always() && github.event_name == 'workflow_dispatch' && inputs.connected_pilot }}
+        run: |
+          # Do not leave the pilot client configuration in a retained workspace.
+          sed -i '/^iveLicensePilotUrl=/d; /^iveFirebaseAppId=/d; /^iveFirebaseApiKey=/d; /^iveFirebaseSenderId=/d; /^iveFirebaseProjectId=/d' gradle.properties
       - name: Preserve connected homologation APK
         if: ${{ github.event_name == 'workflow_dispatch' && inputs.connected_pilot }}
         uses: actions/upload-artifact@v4
