@@ -531,7 +531,7 @@ class MainActivity : Activity() {
         if (BuildConfig.LICENSE_PILOT_URL.isNotEmpty() && !verifiedLicenseForSession) {
             var entryButton: android.widget.Button? = null
             val controller = IveActivationController(this,
-                IveLicenseClient(this, BuildConfig.LICENSE_PILOT_URL, "pro"), orange) { allowed ->
+                IveLicenseClient(this, BuildConfig.LICENSE_PILOT_URL, "pro") { IveAppCheckEnrollment.token(this) }, orange) { allowed ->
                 // Never open Xtream until the licensing API verifies active access.
                 verifiedLicenseForSession = allowed
                 entryButton?.isEnabled = allowed
