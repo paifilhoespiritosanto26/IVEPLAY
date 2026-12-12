@@ -44,6 +44,7 @@ class IveActivationController(
                 if (checkout == null) {
                     address = null
                     addressIssuedAtMs = 0L
+                    panel.render(mac, "Checkout indisponível. Consulte novamente.", null, false, false)
                     Toast.makeText(activity, "Checkout indisponível. Consulte novamente sua licença.", Toast.LENGTH_LONG).show()
                     refresh()
                     return@runOnUiThread
@@ -53,6 +54,7 @@ class IveActivationController(
                     // A browser ticket may be redeemed or expire while the app is away.
                     address = null
                     addressIssuedAtMs = 0L
+                    panel.render(mac, "Confira a ativação ao retornar ao aplicativo.", null, false, false)
                 } catch (_: Exception) {
                     Toast.makeText(activity, "Não foi possível abrir o checkout.", Toast.LENGTH_LONG).show()
                 }
