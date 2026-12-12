@@ -7,7 +7,7 @@ ROOT = pathlib.Path(__file__).resolve().parents[1]
 class AndroidProContractTests(unittest.TestCase):
     def test_pro_product_is_used(self):
         main = (ROOT / "app/src/main/java/com/ive/play/MainActivity.kt").read_text()
-        self.assertIn('IveLicenseClient(this, BuildConfig.LICENSE_PILOT_URL, "pro")', main)
+        self.assertIn('IveLicenseClient(this, BuildConfig.LICENSE_PILOT_URL, "pro") { IveAppCheckEnrollment.token(this) }', main)
         self.assertNotIn('IveLicenseClient(this, BuildConfig.LICENSE_PILOT_URL, "original")', main)
 
     def test_technical_build_fails_closed_without_server(self):
