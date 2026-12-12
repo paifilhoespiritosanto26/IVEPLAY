@@ -10,6 +10,8 @@ android {
     buildFeatures { buildConfig = true }
     val pilotUrl = providers.gradleProperty("iveLicensePilotUrl").orElse("").get()
     require(pilotUrl.isEmpty() || Regex("https://[A-Za-z0-9.-]+(:[0-9]+)?").matches(pilotUrl))
+    val checkoutOrigin = providers.gradleProperty("iveCheckoutOrigin").orElse("").get()
+    require(checkoutOrigin.isEmpty() || Regex("https://[A-Za-z0-9.-]+(:[0-9]+)?").matches(checkoutOrigin))
     // Public Firebase client configuration, never a service account credential.
     val firebaseAppId = providers.gradleProperty("iveFirebaseAppId").orElse("").get()
     val firebaseApiKey = providers.gradleProperty("iveFirebaseApiKey").orElse("").get()
@@ -38,12 +40,16 @@ android {
     buildTypes {
         debug {
             buildConfigField("String", "LICENSE_PILOT_URL", "\"" + pilotUrl + "\"")
+            buildConfigField("String", "CHECKOUT_ORIGIN", "\"" + checkoutOrigin + "\"")
             buildConfigField("String", "ENROLLMENT_FIREBASE_APP_ID", "\"" + firebaseAppId + "\"")
             buildConfigField("String", "ENROLLMENT_FIREBASE_API_KEY", "\"" + firebaseApiKey + "\"")
             buildConfigField("String", "ENROLLMENT_FIREBASE_SENDER_ID", "\"" + firebaseSenderId + "\"")
             if (stableSigning != null) signingConfig = stableSigning
         }
-        release { buildConfigField("String", "LICENSE_PILOT_URL", "\"\"") }
+        release {
+            buildConfigField("String", "LICENSE_PILOT_URL", "\"\"")
+            buildConfigField("String", "CHECKOUT_ORIGIN", "\"\"")
+        }
     }
 
     // Compile the shared licensing client without enabling a production endpoint.
