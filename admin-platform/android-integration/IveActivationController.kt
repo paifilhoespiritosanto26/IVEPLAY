@@ -31,10 +31,13 @@ class IveActivationController(
         if (closed || busy) return
         busy = true
         onVerifiedAccess(false)
+        val cachedCheckout = address?.takeIf {
+            android.os.SystemClock.elapsedRealtime() - addressIssuedAtMs < 60_000L
+        }
         worker.execute {
             // Reuse the short-lived URL already issued during refresh when present.
             // Avoid consuming another activation ticket for the same tap.
-            val checkout = address?.takeIf { android.os.SystemClock.elapsedRealtime() - addressIssuedAtMs < 60_000L }\n                ?: try { client.activationCheckoutUrl() } catch (_: Exception) { null }
+            val checkout = cachedCheckout ?: try { client.activationCheckoutUrl() } catch (_: Exception) { null }
             activity.runOnUiThread {
                 if (closed || activity.isFinishing || activity.isDestroyed) return@runOnUiThread
                 busy = false
