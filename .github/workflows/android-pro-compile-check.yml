@@ -110,12 +110,19 @@ jobs:
         run: |
           # Do not leave the pilot client configuration in a retained workspace.
           sed -i '/^iveLicensePilotUrl=/d; /^iveFirebaseAppId=/d; /^iveFirebaseApiKey=/d; /^iveFirebaseSenderId=/d; /^iveFirebaseProjectId=/d' gradle.properties
+      - name: Create connected APK checksum
+        if: ${{ github.event_name == 'workflow_dispatch' && inputs.connected_pilot }}
+        run: |
+          cd app/build/outputs/apk/debug
+          sha256sum app-debug.apk > SHA256SUMS
       - name: Preserve connected homologation APK
         if: ${{ github.event_name == 'workflow_dispatch' && inputs.connected_pilot }}
         uses: actions/upload-artifact@v4
         with:
           name: IVEPLAY-PRO-CONNECTED-HOMOLOGATION-APK
-          path: app/build/outputs/apk/debug/app-debug.apk
+          path: |
+            app/build/outputs/apk/debug/app-debug.apk
+            app/build/outputs/apk/debug/SHA256SUMS
           if-no-files-found: error
           retention-days: 7
       - name: Preserve technical debug APK for internal inspection
