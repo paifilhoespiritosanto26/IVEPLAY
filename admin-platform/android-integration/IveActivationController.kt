@@ -22,7 +22,7 @@ class IveActivationController(
     private var address: String? = null
     val panel = IveActivationPanel(activity, accent,
         onRefresh = { refresh() },
-        onTrial = { submit(true) },
+        onTrial = { refresh() },
         onPortal = { openActivationCheckout() })
 
     /** Open only the authenticated checkout, never the unauthenticated visual preview. */
@@ -66,7 +66,7 @@ class IveActivationController(
             var trialAvailable = false
             var message = "Não foi possível verificar a ativação. Consulte novamente."
             try {
-                val state = if (trial) client.startTrial() else client.status()
+                val state = client.status()
                 foundMac = state.getString("mac").takeIf { it.matches(Regex("02(?::[0-9A-F]{2}){5}")) }
                 val blocked = state.getBoolean("blocked")
                 val founderPermanent = state.optString("app") == "pro" &&
@@ -75,7 +75,7 @@ class IveActivationController(
                 allowed = foundMac != null && !blocked && state.optString("app") == "pro" && state.getBoolean("active") &&
                     (founderPermanent || (!state.isNull("expires_at") &&
                         state.getLong("expires_at") > state.getLong("server_time")))
-                trialAvailable = foundMac != null && !blocked && !allowed && state.getBoolean("trial_available")
+                trialAvailable = false // Homologation host does not expose trial mutation.
                 message = when {
                     blocked -> "Licença bloqueada. Procure seu revendedor."
                     allowed -> "Licença ativa"
