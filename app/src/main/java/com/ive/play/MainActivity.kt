@@ -139,7 +139,7 @@ class MainActivity : Activity() {
     }
 
     private fun licensingClient(): IveLicenseClient =
-        IveLicenseClient(this, BuildConfig.LICENSE_PILOT_URL, "pro") { enrollmentProvider.invoke() }
+        IveLicenseClient(this, BuildConfig.LICENSE_PILOT_URL, "pro", enrollmentTokenProvider = { enrollmentProvider.invoke() })
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
