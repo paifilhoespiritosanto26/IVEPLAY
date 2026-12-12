@@ -16,6 +16,13 @@ class AndroidProContractTests(unittest.TestCase):
         self.assertIn('Acesso bloqueado até a homologação.', main)
         self.assertIn('xtreamLogin(showEntry = true)', main)
 
+    def test_alternate_navigation_requires_verified_session(self):
+        main = (ROOT / "app/src/main/java/com/ive/play/MainActivity.kt").read_text()
+        self.assertIn('private var verifiedLicenseForSession = false', main)
+        self.assertIn('verifiedLicenseForSession = allowed', main)
+        self.assertIn('BuildConfig.LICENSE_PILOT_URL.isNotEmpty() && !verifiedLicenseForSession', main)
+        self.assertIn('if (BuildConfig.DEBUG && !verifiedLicenseForSession)', main)
+
     def test_response_requires_pro_app(self):
         controller = (ROOT / "admin-platform/android-integration/IveActivationController.kt").read_text()
         self.assertIn('state.optString("app") == "pro" && state.getBoolean("active")', controller)
