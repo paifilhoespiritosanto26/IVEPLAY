@@ -58,6 +58,22 @@ class PanelHostingEntrypointTests(unittest.TestCase):
             self.assertEqual(http.post("/api/device/" + ident + "/claim-code").data, b"panel")
             self.assertEqual(http.get("/api/device/register").data, b"panel")
 
+    def test_device_api_flag_off_keeps_registration_on_panel(self):
+        from flask import Flask
+        panel = Flask("panel-no-device-api")
+        device = Flask("device-no-device-api")
+        for route in ("/activation-preview", "/activation-checkout", "/api/activation-checkout/quote"):
+            device.add_url_rule(route, endpoint=route, view_func=lambda: "device")
+        @panel.post("/api/device/register")
+        def registration_fallback():
+            return "panel"
+        flags = {"IVEPLAY_PANEL_MAC_PORTAL_ENABLED": "yes",
+                 "IVEPLAY_PRIVATE_REGISTRATION_ONLY": "yes",
+                 "IVEPLAY_PRIVATE_MAC_QUOTE_ENABLED": "yes"}
+        with patch.dict("os.environ", flags, clear=True), patch("firestore_device_surface.create_private_device_app", return_value=device):
+            entry._attach_mac_portal(panel, Mock())
+        self.assertEqual(panel.test_client().post("/api/device/register").data, b"panel")
+
     def test_disabled_is_unavailable(self):
         with patch.dict("os.environ",{},clear=True):
             http=entry.select_app().test_client()
