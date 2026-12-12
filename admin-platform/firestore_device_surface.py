@@ -444,7 +444,10 @@ def _build_device_app(client, *, persistent, enrollment_hash, private=False, rec
         # Static, read-only preview. No device lookup, credentials or payments.
         if not private:
             return "", 404
-        if os.environ.get("IVEPLAY_PRIVATE_PORTAL_PREVIEW_ENABLED") == "yes" and os.environ.get("IVEPLAY_PRIVATE_PAID_VISUAL_PORTAL_ENABLED") == "yes":
+        if (os.environ.get("IVEPLAY_PRIVATE_PORTAL_PREVIEW_ENABLED") == "yes"
+                and os.environ.get("IVEPLAY_PRIVATE_PAID_VISUAL_PORTAL_ENABLED") == "yes"
+                and not (os.environ.get("IVEPLAY_PANEL_MAC_PORTAL_ENABLED") == "yes"
+                         and os.environ.get("IVEPLAY_PANEL_DEVICE_API_ENABLED") == "yes")):
             from flask import redirect
             response = redirect("https://iveplay-painel-homologacao.onrender.com/activation-visual", code=302)
             return response
