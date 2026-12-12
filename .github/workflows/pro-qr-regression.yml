@@ -46,3 +46,5 @@ jobs:
           PY
       - name: Compile real PRO code and test MAC QR contract
         run: gradle :app:compileDebugKotlin :app:testDebugUnitTest --no-daemon
+      - name: Compile PRO with distinct approved-format checkout origin
+        run: gradle :app:compileDebugKotlin --no-daemon -PiveCheckoutOrigin=https://checkout.example.org
