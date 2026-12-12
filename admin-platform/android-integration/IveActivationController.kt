@@ -42,6 +42,8 @@ class IveActivationController(
                 if (closed || activity.isFinishing || activity.isDestroyed) return@runOnUiThread
                 busy = false
                 if (checkout == null) {
+                    address = null
+                    addressIssuedAtMs = 0L
                     Toast.makeText(activity, "Checkout indisponível. Consulte novamente sua licença.", Toast.LENGTH_LONG).show()
                     refresh()
                     return@runOnUiThread
