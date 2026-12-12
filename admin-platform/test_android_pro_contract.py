@@ -12,7 +12,7 @@ class AndroidProContractTests(unittest.TestCase):
 
     def test_technical_build_fails_closed_without_server(self):
         main = (ROOT / "app/src/main/java/com/ive/play/MainActivity.kt").read_text()
-        self.assertIn('if (BuildConfig.DEBUG && BuildConfig.LICENSE_PILOT_URL.isEmpty())', main)
+        self.assertIn('if (BuildConfig.LICENSE_PILOT_URL.isEmpty())', main)
         self.assertIn('Acesso bloqueado até a homologação.', main)
         self.assertIn('xtreamLogin(showEntry = true)', main)
 
@@ -21,7 +21,9 @@ class AndroidProContractTests(unittest.TestCase):
         self.assertIn('private var verifiedLicenseForSession = false', main)
         self.assertIn('verifiedLicenseForSession = allowed', main)
         self.assertIn('BuildConfig.LICENSE_PILOT_URL.isNotEmpty() && !verifiedLicenseForSession', main)
-        self.assertIn('if (BuildConfig.DEBUG && !verifiedLicenseForSession)', main)
+        self.assertNotIn('BuildConfig.DEBUG && !verifiedLicenseForSession', main)
+        self.assertNotIn('BuildConfig.DEBUG && BuildConfig.LICENSE_PILOT_URL.isNotEmpty()', main)
+        self.assertIn('if (!verifiedLicenseForSession)', main)
 
     def test_response_requires_pro_app(self):
         controller = (ROOT / "admin-platform/android-integration/IveActivationController.kt").read_text()
