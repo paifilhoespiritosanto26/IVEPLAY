@@ -36,6 +36,9 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.9'
+      - name: Require operational same-host checkout and App Check
+        if: ${{ github.event_name == 'workflow_dispatch' && inputs.connected_pilot }}
+        run: python3 admin-platform/check_connected_host.py
       - name: Configure connected pilot
         if: ${{ github.event_name == 'workflow_dispatch' && inputs.connected_pilot }}
         env:
@@ -110,14 +113,33 @@ jobs:
         run: |
           # Do not leave the pilot client configuration in a retained workspace.
           sed -i '/^iveLicensePilotUrl=/d; /^iveFirebaseAppId=/d; /^iveFirebaseApiKey=/d; /^iveFirebaseSenderId=/d; /^iveFirebaseProjectId=/d' gradle.properties
-      - name: Record connected APK signing certificate fingerprint
+      - name: Sign isolated homologation package with approved App Check certificate
         if: ${{ github.event_name == 'workflow_dispatch' && inputs.connected_pilot }}
+        env:
+          KEYSTORE_B64: ${{ secrets.KEYSTORE_BASE64 }}
+          STORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+          EXPECTED_SHA: ${{ vars.IVEPLAY_PRO_TECHNICAL_CERT_SHA256 }}
+          REGISTERED_PACKAGE: ${{ vars.IVEPLAY_PRO_FIREBASE_PACKAGE }}
+        shell: bash
         run: |
-          # Firebase App Check / Play Integrity registration depends on the
-          # certificate signing this exact APK, not merely the Firebase app ID.
-          APKSIGNER="$(find "$ANDROID_HOME/build-tools" -maxdepth 2 -type f -name apksigner | sort -V | tail -1)"
-          test -n "$APKSIGNER"
-          "$APKSIGNER" verify --verbose --print-certs app/build/outputs/apk/debug/app-debug.apk | grep -E 'Signer #1 certificate SHA-256 digest|Verified using'
+          set -euo pipefail
+          test "$REGISTERED_PACKAGE" = com.ive.play.technical
+          expected="${EXPECTED_SHA//:/}"
+          [[ "$expected" =~ ^[a-fA-F0-9]{64}$ ]]
+          test -n "$KEYSTORE_B64" && test -n "$KEY_ALIAS" || exit 1
+          test -n "$STORE_PASSWORD" && test -n "$KEY_PASSWORD" || exit 1
+          umask 077
+          keyfile="$(mktemp "$RUNNER_TEMP/pro.XXXXXXXX")"
+          trap 'rm -f "$keyfile"' EXIT
+          printf '%s' "$KEYSTORE_B64" | base64 --decode > "$keyfile"
+          signer="$(find "$ANDROID_HOME/build-tools" -maxdepth 2 -type f -name apksigner | sort -V | tail -1)"
+          apk=app/build/outputs/apk/debug/app-debug.apk
+          "$signer" sign --ks "$keyfile" --ks-key-alias "$KEY_ALIAS" --ks-pass env:STORE_PASSWORD --key-pass env:KEY_PASSWORD --out "$apk.signed" "$apk"
+          actual="$("$signer" verify --print-certs "$apk.signed" | awk '/^Signer #[0-9]+ certificate SHA-256 digest:/ {print $NF}')"
+          test "${actual,,}" = "${expected,,}"
+          mv "$apk.signed" "$apk"
       - name: Create connected APK checksum
         if: ${{ github.event_name == 'workflow_dispatch' && inputs.connected_pilot }}
         run: |
