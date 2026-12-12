@@ -47,6 +47,7 @@ class AndroidProContractTests(unittest.TestCase):
         self.assertIn('buildConfigField("String", "ENROLLMENT_FIREBASE_APP_ID", "\\\"\\\"")', release_block)
         self.assertIn('buildConfigField("String", "ENROLLMENT_FIREBASE_API_KEY", "\\\"\\\"")', release_block)
         self.assertIn('buildConfigField("String", "ENROLLMENT_FIREBASE_SENDER_ID", "\\\"\\\"")', release_block)
+        self.assertIn('buildConfigField("String", "ENROLLMENT_FIREBASE_PROJECT_ID", "\\\"\\\"")', release_block)
 
 if __name__ == "__main__":
     unittest.main()
