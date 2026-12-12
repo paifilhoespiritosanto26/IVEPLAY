@@ -46,9 +46,10 @@ jobs:
           import os, re
           checkout = os.environ["CHECKOUT_ORIGIN"]
           approved = os.environ["APPROVED_CHECKOUT_ORIGIN"]
-          if checkout and (checkout != approved or not re.fullmatch(r"https://[A-Za-z0-9.-]+(?::[0-9]+)?", checkout)):
-              raise SystemExit("Checkout origin must match the approved HTTPS endpoint")
-          if not checkout and os.environ["ENROLLMENT_ONLY"] != "true":
+          if checkout:
+              if checkout != approved or not re.fullmatch(r"https://[A-Za-z0-9.-]+(?::[0-9]+)?", checkout):
+                  raise SystemExit("Checkout origin must match the approved HTTPS endpoint")
+          elif os.environ["ENROLLMENT_ONLY"] != "true":
               raise SystemExit("Functional PRO build requires an approved checkout origin")
           PY
       - name: Verify HTTPS homologation service before build
