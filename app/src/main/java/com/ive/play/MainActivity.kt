@@ -483,7 +483,7 @@ class MainActivity : Activity() {
     }
 
     private fun restoreSession(verifiedLicense: Boolean = false) {
-        if (BuildConfig.DEBUG && !verifiedLicenseForSession) {
+        if (!verifiedLicenseForSession) {
             xtreamLogin(showEntry = true)
             return
         }
@@ -524,11 +524,11 @@ class MainActivity : Activity() {
         root.addView(text("♛ IVEPLAY", 30f, true, orange).apply { gravity = Gravity.CENTER })
         root.addView(text("Seu entretenimento em um só lugar", 16f, false, muted).apply { gravity = Gravity.CENTER })
         gap(18)
-        if (BuildConfig.DEBUG && BuildConfig.LICENSE_PILOT_URL.isEmpty()) {
+        if (BuildConfig.LICENSE_PILOT_URL.isEmpty()) {
             root.addView(text("Versão técnica sem servidor de ativação configurado. Acesso bloqueado até a homologação.", 16f, true, orange))
             return
         }
-        if (BuildConfig.DEBUG && BuildConfig.LICENSE_PILOT_URL.isNotEmpty() && !verifiedLicenseForSession) {
+        if (BuildConfig.LICENSE_PILOT_URL.isNotEmpty() && !verifiedLicenseForSession) {
             var entryButton: android.widget.Button? = null
             val controller = IveActivationController(this,
                 IveLicenseClient(this, BuildConfig.LICENSE_PILOT_URL, "pro"), orange) { allowed ->
