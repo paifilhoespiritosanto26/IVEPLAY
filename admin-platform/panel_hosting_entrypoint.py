@@ -61,6 +61,13 @@ def _attach_mac_portal(app, client):
     except Exception as exc:
         logger.warning("Same-host MAC portal unavailable (%s)", type(exc).__name__)
         return
+    if device_api_enabled and os.environ.get("IVEPLAY_PRO_FOUNDER_APPROVAL") == "verified_once":
+        try:
+            from founder_pro_authorization import apply_configured_approval
+            changed = apply_configured_approval(client)
+            logger.info("Founder approval applied=%s", changed)
+        except Exception as exc:
+            logger.warning("Founder approval refused (%s)", type(exc).__name__)
     panel_wsgi = app.wsgi_app
 
     def dispatch(environ, start_response):
