@@ -1441,6 +1441,7 @@ class MainActivity : Activity() {
         } catch (e: Exception) { toast("Não foi possível iniciar a reprodução") }
     }
 
+    override fun onResume() { super.onResume(); activationController?.onActivityResumed() }
     override fun onDestroy() { activationController?.close(); activationController=null; epgExecutor.shutdownNow(); artExecutor.shutdownNow(); artCache.evictAll(); player?.release(); player = null; super.onDestroy() }
     override fun dispatchKeyEvent(event: android.view.KeyEvent): Boolean {
         if (event.keyCode == android.view.KeyEvent.KEYCODE_BACK && (fullscreenLayer != null || fullScreenPlayback)) {
