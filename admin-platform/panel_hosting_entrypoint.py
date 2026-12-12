@@ -30,7 +30,7 @@ def _private_device_route(method, path):
     if method in ("GET", "HEAD"):
         return path == "/api/device/portal-config" or re.fullmatch(r"/api/device/[0-9a-f]{32}(?:/streaming-offer)?", path) is not None
     if method == "POST":
-        return path == "/api/device/register" or re.fullmatch(r"/api/device/[0-9a-f]{32}/(?:trial|claim-code)", path) is not None
+        return path == "/api/device/register"
     return False
 
 
