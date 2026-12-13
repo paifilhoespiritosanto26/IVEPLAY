@@ -20,6 +20,8 @@ on:
       - 'admin-platform/test_mac_pix_asaas_production_lookup.py'
       - 'admin-platform/mac_pix_readonly_reconciliation.py'
       - 'admin-platform/test_mac_pix_readonly_reconciliation.py'
+      - 'admin-platform/mac_pix_emulator_atomic_fulfillment.py'
+      - 'admin-platform/test_mac_pix_emulator_atomic_fulfillment.py'
       - '.github/workflows/mac-pix-validation.yml'
   workflow_dispatch:
 jobs:
