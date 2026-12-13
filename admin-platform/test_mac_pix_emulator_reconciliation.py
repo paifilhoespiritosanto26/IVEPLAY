@@ -25,13 +25,13 @@ class ReconciliationTests(unittest.TestCase):
     def setUp(self):
         self.client = Client()
         self.client.data[("activation_checkout_orders", OID)]["payment_id"] = PID
-        self.client.data[("seller_accounts", "seller1")] = {"active": True, "blocked": False}
+        self.client.data[("accounts", "seller1")] = {"active": True, "blocked": False}
         self.receipt = dict(environment="production", verified=True,
                             order_id=OID, payment_id=PID, seller_id="seller1",
                             installation_id=IID, amount_cents=2000)
 
     def test_inactive_seller_record_blocks_provider(self):
-        self.client.data[("seller_accounts", "seller1")]["active"] = False
+        self.client.data[("accounts", "seller1")]["active"] = False
         with patch("mac_pix_emulator_reconciliation._guard"):
             provider = unittest.mock.Mock()
             with self.assertRaises(MacPaymentValidationError):
@@ -41,7 +41,7 @@ class ReconciliationTests(unittest.TestCase):
             provider.assert_not_called()
 
     def test_missing_seller_record_blocks_provider(self):
-        self.client.data.pop(("seller_accounts", "seller1"))
+        self.client.data.pop(("accounts", "seller1"))
         with patch("mac_pix_emulator_reconciliation._guard"):
             provider = unittest.mock.Mock()
             with self.assertRaises(MacPaymentValidationError):
