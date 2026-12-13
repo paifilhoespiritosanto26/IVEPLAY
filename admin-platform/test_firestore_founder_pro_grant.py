@@ -94,6 +94,28 @@ class FounderProGrantTests(unittest.TestCase):
             grant.grant_founder_pro_license(self.client, "token", self.installation_id, self.mac)
         self.tx.update.assert_not_called()
 
+    def test_existing_founder_grant_without_guard_denied(self):
+        row = self.docs[("installations", self.installation_id)]
+        row.update(license_kind="founder_permanent",
+                   founder_authorization_source="admin_verified_v1",
+                   founder_authorized_at=1234)
+        with self.assertRaises(grant.FounderGrantError):
+            grant.grant_founder_pro_license(self.client, "token", self.installation_id, self.mac)
+        self.tx.update.assert_not_called()
+
+    def test_existing_founder_grant_with_guard_is_idempotent(self):
+        row = self.docs[("installations", self.installation_id)]
+        row.update(license_kind="founder_permanent",
+                   founder_authorization_source="admin_verified_v1",
+                   founder_authorized_at=1234)
+        self.docs[("system", "founder_pro_permanent_grant_v1")] = {
+            "installation_id": self.installation_id, "actor_id": "founder"
+        }
+        result = grant.grant_founder_pro_license(
+            self.client, "token", self.installation_id, self.mac)
+        self.assertEqual(result["status"], "already_authorized")
+        self.tx.update.assert_not_called()
+
     def test_paid_license_denied(self):
         self.docs[("installations", self.installation_id)]["license_kind"] = "paid"
         with self.assertRaises(grant.FounderGrantError):
