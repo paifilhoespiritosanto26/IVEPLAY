@@ -9,7 +9,7 @@ from mac_pix_fulfillment_preflight import plan_mac_fulfillment
 
 
 def plan_mac_pix_transaction(*, receipt, order, binding, device, payment_index,
-                             prior_event, wallet, account_eligible, now):
+                             prior_event, wallet, account, account_eligible, now):
     if type(now) is not int or now <= 0:
         raise MacPaymentValidationError("Invalid transaction time")
     if account_eligible is not True:
@@ -27,7 +27,14 @@ def plan_mac_pix_transaction(*, receipt, order, binding, device, payment_index,
             device.get("license_kind") not in ("trial", "paid") or
             type(device.get("expires_at")) is not int):
         raise MacPaymentValidationError("Device state invalid")
-    unlimited = wallet.get("unlimited") is True
+    if (not isinstance(account, dict) or account.get("status") != "active"
+            or account.get("role") not in ("super_admin", "chef_master", "ultra_master", "master_revenda")
+            or account.get("blocked") is True):
+        raise MacPaymentValidationError("Seller account unavailable")
+    role = account["role"]
+    unlimited = (role in ("super_admin", "chef_master")
+                 or (role == "ultra_master" and type(wallet.get("unlimited_until")) is int
+                     and wallet["unlimited_until"] > now))
     balance = wallet.get("balance")
     if not unlimited and (type(balance) is not int or balance < 1):
         raise MacPaymentValidationError("Insufficient credits")
