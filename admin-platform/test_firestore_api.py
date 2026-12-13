@@ -567,6 +567,19 @@ class ApiTests(unittest.TestCase):
         self.assertEqual(receipt["added_days"],365)
         self.assertFalse(receipt["bank_payment_verified"])
         self.assertEqual(receipt["expires_at"],self.db.collection("installations").document(ident).get().to_dict()["expires_at"])
+        # Exercise the existing internal plan-aware activation in the emulator.
+        from firestore_activation import activate_annual
+        for months in (3,6):
+            activate_annual(self.db,master,ident,uuid.uuid4().hex,plan_months=months)
+        result=self.call("GET",path,mt)
+        self.assertEqual(result.status_code,200)
+        self.assertEqual(len(result.json),3)
+        by_days={row["added_days"]:row for row in result.json}
+        self.assertEqual(set(by_days),{90,180,365})
+        self.assertEqual(by_days[90]["recorded_amount_cents"],500)
+        self.assertEqual(by_days[180]["recorded_amount_cents"],1000)
+        self.assertTrue(all(row["bank_payment_verified"] is False for row in result.json))
+        self.assertEqual(self.call("GET",path,other).json,[])
 
     def test_supported_apps_license_lifecycle(self):
         master,mt=self.panel(self.chef,"licseller","master_revenda")
