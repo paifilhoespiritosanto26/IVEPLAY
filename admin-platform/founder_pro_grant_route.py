@@ -17,7 +17,7 @@ def register_founder_pro_grant_route(app, client):
     @app.post("/api/founder/pro/permanent-license")
     def founder_pro_permanent_license():
         header = request.headers.get("Authorization", "")
-        if not header.startswith("Bearer ") or len(header) > 300:
+        if not header.startswith("Bearer ") or not re.fullmatch(r"Bearer [A-Za-z0-9_-]{43}", header):
             return jsonify(error="Unauthorized"), 401
         payload = request.get_json(silent=True)
         if not isinstance(payload, dict) or set(payload) != {"installation_id", "expected_mac"}:
