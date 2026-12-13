@@ -80,6 +80,58 @@ class ReconciliationTests(unittest.TestCase):
                             payment_lookup=provider)
             provider.assert_not_called()
 
+    def test_sandbox_order_never_calls_provider(self):
+        self.client.data[("activation_checkout_orders", OID)]["environment"] = "sandbox"
+        with patch("mac_pix_emulator_reconciliation._guard"):
+            provider = unittest.mock.Mock()
+            with self.assertRaises(MacPaymentValidationError):
+                reconcile_and_fulfill_emulator_only(
+                    self.client, OID, account_eligible=True, now=200,
+                    payment_lookup=provider)
+            provider.assert_not_called()
+
+    def test_wrong_stored_order_identity_never_calls_provider(self):
+        self.client.data[("activation_checkout_orders", OID)]["order_id"] = "c"*64
+        with patch("mac_pix_emulator_reconciliation._guard"):
+            provider = unittest.mock.Mock()
+            with self.assertRaises(MacPaymentValidationError):
+                reconcile_and_fulfill_emulator_only(
+                    self.client, OID, account_eligible=True, now=200,
+                    payment_lookup=provider)
+            provider.assert_not_called()
+
+    def test_non_dict_receipt_never_commits(self):
+        with patch("mac_pix_emulator_reconciliation._guard"), patch(
+             "mac_pix_emulator_reconciliation.fulfill_mac_pix_emulator_only") as commit:
+            for receipt in (None, "paid", True, []):
+                with self.subTest(receipt=receipt):
+                    with self.assertRaises(MacPaymentValidationError):
+                        reconcile_and_fulfill_emulator_only(
+                            self.client, OID, account_eligible=True, now=200,
+                            payment_lookup=lambda _: receipt)
+            commit.assert_not_called()
+
+    def test_missing_verified_flag_never_commits(self):
+        receipt = dict(self.receipt)
+        receipt.pop("verified")
+        with patch("mac_pix_emulator_reconciliation._guard"), patch(
+             "mac_pix_emulator_reconciliation.fulfill_mac_pix_emulator_only") as commit:
+            with self.assertRaises(MacPaymentValidationError):
+                reconcile_and_fulfill_emulator_only(
+                    self.client, OID, account_eligible=True, now=200,
+                    payment_lookup=lambda _: receipt)
+            commit.assert_not_called()
+
+    def test_pending_provider_receipt_never_commits(self):
+        receipt = dict(self.receipt, verified=False, status="PENDING")
+        with patch("mac_pix_emulator_reconciliation._guard"), patch(
+             "mac_pix_emulator_reconciliation.fulfill_mac_pix_emulator_only") as commit:
+            with self.assertRaises(MacPaymentValidationError):
+                reconcile_and_fulfill_emulator_only(
+                    self.client, OID, account_eligible=True, now=200,
+                    payment_lookup=lambda _: receipt)
+            commit.assert_not_called()
+
     def test_no_emulator_refuses_before_provider_lookup(self):
         provider = unittest.mock.Mock()
         with patch.dict(os.environ, {'FIRESTORE_EMULATOR_HOST': ''}):
