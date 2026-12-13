@@ -318,7 +318,7 @@ def _build_device_app(client, *, persistent, enrollment_hash, private=False, rec
                 options["checkout_session"]=True
             try:
                 result = devices.redeem_activation_portal_ticket(client, data["ticket"], **options)
-            except ValueError as exc:
+            except (devices.DeviceError, ValueError, RuntimeError) as exc:
                 # Never log the browser ticket, MAC, payment ID or raw exception.
                 reasons = {
                     "Invalid portal ticket": "ticket_invalid_or_superseded",
