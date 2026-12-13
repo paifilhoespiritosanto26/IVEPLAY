@@ -53,6 +53,14 @@ def send_notice(client, account_id, category, *, notice_kind=None):
             app = firebase_admin.get_app("iveplay-notifications")
     if app.project_id != "iveplay":
         raise RuntimeError("Unexpected FCM project")
+    return _deliver_registered_notice(client, account_id, category, notice_kind, app)
+
+
+def _deliver_registered_notice(client, account_id, category, notice_kind, app):
+    """Shared delivery to authenticated, opted-in registrations in the supplied database."""
+    import firebase_admin
+    from firebase_admin import messaging
+    title, body = NOTICE_TEXT[notice_kind]
     collection = client.collection("private_notification_devices")
     sent = failed = candidates = 0
     diagnostics = {}
