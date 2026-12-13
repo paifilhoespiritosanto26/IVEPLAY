@@ -7,6 +7,7 @@ on:
       - 'admin-platform/founder_pro_grant_route.py'
       - 'admin-platform/firestore_panel_homologation.py'
       - 'admin-platform/test_founder_pro_backend_boundary.py'
+      - 'admin-platform/test_founder_pro_panel_wiring.py'
       - '.github/workflows/founder-pro-backend-tests.yml'
   workflow_dispatch:
 permissions:
@@ -25,6 +26,6 @@ jobs:
       - name: Install dependencies
         run: python -m pip install --disable-pip-version-check google-cloud-firestore werkzeug flask
       - name: Syntax check
-        run: python -m py_compile admin-platform/firestore_founder_pro_grant.py admin-platform/founder_pro_grant_route.py admin-platform/firestore_panel_homologation.py admin-platform/test_founder_pro_backend_boundary.py
+        run: python -m py_compile admin-platform/firestore_founder_pro_grant.py admin-platform/founder_pro_grant_route.py admin-platform/firestore_panel_homologation.py admin-platform/test_founder_pro_backend_boundary.py admin-platform/test_founder_pro_panel_wiring.py
       - name: Ten backend boundary tests
-        run: cd admin-platform && python -m unittest -v test_founder_pro_backend_boundary
+        run: cd admin-platform && python -m unittest -v test_founder_pro_backend_boundary test_founder_pro_panel_wiring
