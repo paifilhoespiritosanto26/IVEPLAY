@@ -9,6 +9,7 @@ on:
       - 'admin-platform/mac_pix_transaction_plan.py'
       - 'admin-platform/mac_pix_fulfillment_preflight.py'
       - 'admin-platform/test_mac_pix_firestore_real_emulator.py'
+      - 'admin-platform/mac-pix-firebase-emulator.json'
       - '.github/workflows/mac-pix-firestore-emulator.yml'
   workflow_dispatch:
 
@@ -40,7 +41,7 @@ jobs:
         run: |
           firebase emulators:start --only firestore --project demo-mac-pix-atomic --config admin-platform/mac-pix-firebase-emulator.json > /tmp/mac-pix-firestore.log 2>&1 &
           for i in $(seq 1 60); do
-            if curl -fsS http://127.0.0.1:8080 >/dev/null 2>&1; then exit 0; fi
+            if curl --silent --max-time 2 --output /dev/null http://127.0.0.1:8080; then exit 0; fi
             sleep 1
           done
           cat /tmp/mac-pix-firestore.log
