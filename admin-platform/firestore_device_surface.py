@@ -287,6 +287,8 @@ def _build_device_app(client, *, persistent, enrollment_hash, private=False, rec
         def activation_ticket(ident):
             secret = key()
             if request.get_json(silent=True) != {}:
+                # Log only a fixed category, never request bodies or credentials.
+                app.logger.warning("activation-ticket denied: category=invalid_request_shape")
                 raise ValueError("Invalid request")
             denied = limited("quote")
             if denied is not None:
