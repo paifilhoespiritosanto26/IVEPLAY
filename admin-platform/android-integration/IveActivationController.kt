@@ -307,7 +307,7 @@ class IveActivationController(
                 // activation ticket. Never substitute the visual preview for checkout.
                 if (foundMac != null && !blocked && !recoveryPending && !allowed) {
                     foundAddress = try { client.activationCheckoutUrl() } catch (e: LicenseHttpException) {
-                        if (BuildConfig.DEBUG) message += " (Portal HTTP " + e.status + ")"
+                        if (BuildConfig.DEBUG) message += " (Ratoeira: " + e.diagnostic() + ")"
                         null
                     } catch (_: Exception) {
                         if (BuildConfig.DEBUG) message += " (Portal indisponível)"
@@ -325,7 +325,7 @@ class IveActivationController(
                     enrollmentDenied = true
                     message = if (BuildConfig.DEBUG) "Novo aparelho aguardando autorização de homologação (HTTP 403)." else "Cadastro temporariamente indisponível. Consulte seu revendedor."
                 } else if (BuildConfig.DEBUG) {
-                    message = "Consulta de ativação recusada (HTTP " + e.status + ")."
+                    message = "Consulta de ativação recusada (Ratoeira: " + e.diagnostic() + ")."
                 }
             } catch (_: Exception) {
                 allowed = false
