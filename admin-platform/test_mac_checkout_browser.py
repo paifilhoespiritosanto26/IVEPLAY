@@ -16,12 +16,15 @@ const vm=require('node:vm'),fs=require('node:fs'),assert=require('node:assert/st
  const section={querySelector:()=>disabled,append(...els){controls.push(...els);}};
  function node(){return {hidden:true,disabled:false,textContent:'',value:'',setAttribute(){},removeAttribute(){},closest(){return section;},addEventListener(n,fn){this[n]=fn;}};}
  const document={getElementById(id){if(!nodes.has(id))nodes.set(id,node());return nodes.get(id);},querySelector(){return {value:'3'};},createElement:node};
- let status='pending_sandbox',copied='',hashRemoved=false;
+ let status='pending_sandbox',copied='',hashRemoved=false,failQr=true;
  const fetch=async(url,opts)=>{
   const body=JSON.parse(opts.body);calls.push({url,body,headers:opts.headers});
   let out={environment:'sandbox',order_id:order,amount_cents:500,access_granted:false,wallet_credited:false};
   if(url.endsWith('/quote'))out={app:'pro',mac:'02:00:00:00:00:01',plan_months:3,duration_days:90,amount_cents:500,currency:'BRL',operation:'activation',payment_available:false,order_id:order,order_status:'staged',order_expires_at:Math.floor(Date.now()/1000)+1200,checkout_token:token,checkout_token_expires_at:Math.floor(Date.now()/1000)+600};
-  else if(url.endsWith('/sandbox-qr'))out={...out,encodedImage:'iVBORw0KGgoAAA==',payload:'FIXTURE'};
+  else if(url.endsWith('/sandbox-qr')){
+   if(failQr)return {ok:false,status:503};
+   out={...out,encodedImage:'iVBORw0KGgoAAA==',payload:'FIXTURE'};
+  }
   else if(url.endsWith('/sandbox-status'))out={...out,status};
   else if(url.endsWith('/sandbox-complete'))out={...out,status:'completed_simulation',real_funds_moved:false,simulated_wallet_completed:true,net_cents:400};
   return {ok:true,json:async()=>out};
@@ -33,6 +36,12 @@ const vm=require('node:vm'),fs=require('node:fs'),assert=require('node:assert/st
  await disabled.onclick();
  assert.equal(disabled.disabled,true);
  const [notice,qr,payload,copy,readQr,check]=controls;
+ assert.equal(qr.hidden,true);
+ const diagnostic=document.getElementById('status').textContent;
+ assert.match(diagnostic,/Etapa: qr \| HTTP 503/);
+ assert.ok(!diagnostic.includes(token)&&!diagnostic.includes(ticket));
+ failQr=false;
+ await readQr.onclick();
  assert.equal(qr.hidden,false);
  assert.equal(payload.value,'FIXTURE');
  await copy.onclick();assert.equal(copied,'FIXTURE');
