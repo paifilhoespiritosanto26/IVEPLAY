@@ -23,7 +23,7 @@
    requireOk(response);
    const q=await response.json();
    const names={original:"IVEPLAY ORIGINAL",pro:"IVEPLAY PRO",premium:"IVEPLAY PREMIUM",ultra_hd:"IVEPLAY ULTRA HD"};
-   if(!Object.hasOwn(names,q.app)||!/^02(?::[0-9A-Fa-f]{2}){5}$/.test(q.mac)||q.plan_months!==months||q.duration_days!==plan.days||q.amount_cents!==plan.cents||q.currency!=="BRL"||!["activation","renewal"].includes(q.operation)||q.payment_available!==false||!/^[a-f0-9]{64}$/.test(q.order_id)||q.order_status!=="staged"||!Number.isSafeInteger(q.order_expires_at)||q.order_expires_at<=0)throw Error();
+   if(!Object.hasOwn(names,q.app)||!/^02(?::[0-9A-Fa-f]{2}){5}$/.test(q.mac)||q.plan_months!==months||q.duration_days!==plan.days||q.amount_cents!==plan.cents||q.currency!=="BRL"||!["activation","renewal"].includes(q.operation)||q.payment_available!==false||!/^[a-f0-9]{64}$/.test(q.order_id)||!["staged","sandbox_charge_bound"].includes(q.order_status)||!Number.isSafeInteger(q.order_expires_at)||q.order_expires_at<=0)throw Error();
    byId("app").textContent=names[q.app];
    byId("mac").textContent=q.mac;
    byId("operation").textContent=q.operation==="renewal"?"Renovação":"Ativação";
@@ -44,8 +44,12 @@
     section.append(notice,qr,payload,copy,readQr,check);
     const explanation=disabled.previousElementSibling;
     if(explanation&&explanation.tagName==="P")explanation.textContent="Cobrança de homologação: gere o QR Code e o PIX copia-e-cola para este pedido. Nenhuma licença real será liberada.";
-    disabled.textContent="Gerar PIX de teste";disabled.disabled=false;
-    status.textContent="Pedido de teste preparado. Nenhum pagamento real.";
+    const resumed=q.order_status==="sandbox_charge_bound";
+    disabled.textContent=resumed?"PIX anterior vinculado":"Gerar PIX de teste";disabled.disabled=resumed;
+    status.textContent=resumed?"Pedido anterior recuperado. Consulte o pagamento existente.":"Pedido de teste preparado. Nenhum pagamento real.";
+    if(resumed){readQr.hidden=false;check.hidden=false;
+      if(explanation&&explanation.tagName==="P")explanation.textContent="Retomada do mesmo pedido Sandbox. Não será criada outra cobrança.";}
+
     const post=async(action)=>{
      if(Date.now()>=q.checkout_token_expires_at*1000)throw Error();
      const r=await fetch("/api/activation-checkout/sandbox-"+action,{method:"POST",credentials:"omit",cache:"no-store",
@@ -106,7 +110,7 @@
      }catch(_){status.textContent=paymentReceived?"PIX de teste confirmado. Consulte a conclusão do mesmo pedido. Nenhuma licença real foi liberada.":"Consulta indisponível. Nenhuma licença real foi liberada.";}
      finally{check.disabled=completed;}
     };
-   }
+   }else if(q.order_status==="sandbox_charge_bound"){throw Error();}
   }catch(error){
    plans.hidden=true;status.textContent="Não foi possível preparar o pedido. Abra novamente a ativação no aplicativo. Nenhum pagamento foi realizado."+failureDetail("quote",error);
   }
