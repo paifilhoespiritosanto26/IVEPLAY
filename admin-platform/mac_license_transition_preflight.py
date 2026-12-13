@@ -1,0 +1,47 @@
+"""Read-only preflight for MAC checkout license transitions.
+
+No Firestore writes, no wallet changes, no external calls. A successful
+preflight is NOT authorization to grant access; the caller must independently
+verify the production payment and recheck all records atomically.
+"""
+import re
+
+
+class MacTransitionError(ValueError):
+    pass
+
+
+def preflight_mac_transition(validated, order, receipt, prior_event=None):
+    if not all(isinstance(x, dict) for x in (validated, order, receipt)):
+        raise MacTransitionError("Missing checkout records")
+    # Sandbox receipts must NEVER activate real devices.
+    if (validated.get("environment") != "production"
+            or order.get("environment") != "production"
+            or receipt.get("environment") != "production"):
+        raise MacTransitionError("Production-only license transition")
+    payment_id = validated.get("payment_id")
+    order_id = order.get("order_id")
+    if (not isinstance(payment_id, str)
+            or not re.fullmatch(r"pay_[A-Za-z0-9_-]{1,100}", payment_id)
+            or not isinstance(order_id, str)
+            or not re.fullmatch(r"[a-f0-9]{64}", order_id)):
+        raise MacTransitionError("Invalid transaction identity")
+    fields = ("seller_id", "installation_id", "plan_months",
+              "duration_days", "amount_cents")
+    if (any(order.get(k) != validated.get(k) or receipt.get(k) != validated.get(k)
+            for k in fields)
+            or order.get("payment_id") != payment_id
+            or receipt.get("payment_id") != payment_id
+            or receipt.get("order_id") != order_id
+            or receipt.get("verified") is not True
+            or order.get("status") != "payment_verified"):
+        raise MacTransitionError("Unverified checkout state")
+    if prior_event is not None:
+        if not isinstance(prior_event, dict):
+            raise MacTransitionError("Invalid previous event")
+        if (prior_event.get("payment_id") != payment_id
+                or prior_event.get("order_id") != order_id
+                or any(prior_event.get(k) != validated.get(k) for k in fields)):
+            raise MacTransitionError("Conflicting duplicate payment")
+        return {"replayed": True, "payment_id": payment_id, "order_id": order_id}
+    return {"replayed": False, "payment_id": payment_id, "order_id": order_id}
