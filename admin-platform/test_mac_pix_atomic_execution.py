@@ -138,6 +138,40 @@ class AtomicExecutionTests(unittest.TestCase):
             self.execute()
         self.assertEqual(self.client.data, before)
 
+    def test_blocked_device_cannot_activate(self):
+        self.client.data[("installations", IID)]["blocked"] = True
+        before = copy.deepcopy(self.client.data)
+        with self.assertRaises(MacPaymentValidationError):
+            self.execute()
+        self.assertEqual(self.client.data, before)
+
+    def test_wrong_payment_index_cannot_activate(self):
+        self.client.data[("private_asaas_mac_payment_ids", PID)]["order_id"] = "c"*64
+        before = copy.deepcopy(self.client.data)
+        with self.assertRaises(MacPaymentValidationError):
+            self.execute()
+        self.assertEqual(self.client.data, before)
+
+    def test_unlimited_wallet_does_not_debit(self):
+        self.client.data[("credit_wallets", "seller1")] = {"unlimited": True, "balance": 0}
+        self.execute()
+        self.assertEqual(self.client.data[("credit_wallets", "seller1")]["balance"], 0)
+
+    def test_inactive_seller_rolls_back(self):
+        before = copy.deepcopy(self.client.data)
+        tx = self.client.transaction()
+        def transactional(fn):
+            def wrapper(*args):
+                result = fn(tx)
+                tx.commit()
+                return result
+            return wrapper
+        with self.env, patch("mac_pix_emulator_atomic_fulfillment.firestore.transactional", transactional):
+            with self.assertRaises(MacPaymentValidationError):
+                fulfill_mac_pix_emulator_only(
+                    self.client, receipt=self.receipt, account_eligible=False, now=200)
+        self.assertEqual(self.client.data, before)
+
     def test_device_changed_rolls_back_all_writes(self):
         self.client.data[("installations", IID)]["mac"] = "WRONG"
         before = copy.deepcopy(self.client.data)
