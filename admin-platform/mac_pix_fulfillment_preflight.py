@@ -55,7 +55,10 @@ def plan_mac_fulfillment(*, receipt, order, binding, device, payment_index, prio
             or device.get("expires_at") != binding.get("license_expires_at")
             or device.get("blocked") or device.get("retired")
             or device.get("archived_at") or device.get("recovery_pending")
-            or device.get("license_kind") == "founder_permanent"):
+            or device.get("license_kind") == "founder_permanent"
+            or binding.get("operation") not in ("activation", "renewal")
+            or order.get("operation") != binding.get("operation")
+            or binding.get("operation") != ("renewal" if device.get("license_kind") == "paid" else "activation")):
         raise MacPaymentValidationError("Device no longer eligible")
     if prior_event is not None:
         if not isinstance(prior_event, dict) or any(prior_event.get(k) != v for k, v in (
