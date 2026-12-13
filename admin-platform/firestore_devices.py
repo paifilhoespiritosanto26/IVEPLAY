@@ -592,7 +592,7 @@ def claim(client,token,product,mac,code,*,hosted=False):
         row=doc.get(transaction=tx).to_dict()
         pair=ref(client,"device_claim_codes",ident)
         proof=pair.get(transaction=tx).to_dict()
-        if not row or row.get("license_kind") == "founder_permanent" or row.get("owner_id") is not None or row["blocked"] or not proof or proof.get("recovery_preview") is True or proof["expires_at"]<=t or not hmac.compare_digest(proof["code_hash"],digest(code)):
+        if not row or row.get("license_kind") == "founder_permanent" or row.get("owner_id") is not None or row["blocked"] or row.get("retired") or row.get("archived_at") or row.get("recovery_pending") or not proof or proof.get("recovery_preview") is True or proof["expires_at"]<=t or not hmac.compare_digest(proof["code_hash"],digest(code)):
             raise DeviceError("Pairing denied")
         if hosted:
             if row.get("retired") or row.get("archived_at") or row.get("recovery_pending") or row.get("license_kind")=="paid":
