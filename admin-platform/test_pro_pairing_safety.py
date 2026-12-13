@@ -30,6 +30,18 @@ class PairingSafetyTests(unittest.TestCase):
         self.assertIn('tx.update(doc,{"owner_id":actor_id})', source)
         self.assertIn('"action":"client.claim"', source)
 
+    def test_registration_without_referral_does_not_invent_seller(self):
+        source = SOURCE.read_text(encoding="utf-8")
+        register = next(n for n in ast.parse(source).body if isinstance(n, ast.FunctionDef) and n.name == "register")
+        body = ast.get_source_segment(source, register)
+        self.assertIn("if referral_code is not None else None", body)
+        self.assertIn("owner_id=seller['seller_id'] if seller else None", body)
+
+    def test_hosted_claim_code_is_explicitly_guarded(self):
+        source = Path(__file__).with_name("firestore_device_surface.py").read_text(encoding="utf-8")
+        self.assertIn("devices.claim_code(client, ident, secret, hosted=registration_only)", source)
+        self.assertIn('IVEPLAY_HOSTED_MAC_PAIRING_ENABLED', SOURCE.read_text(encoding="utf-8"))
+
     def test_claim_code_requires_device_auth(self):
         source = ast.get_source_segment(SOURCE.read_text(encoding="utf-8"), self.claim_code)
         self.assertIn("authenticated_device(client,tx,ident,key)", source)
