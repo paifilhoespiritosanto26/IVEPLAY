@@ -1,7 +1,21 @@
 """Tests for inspection input guards without contacting Firestore."""
 import os
+import sys
+import types
 import unittest
 from unittest.mock import patch
+
+# CI runs pure input guards without installing the Firestore SDK.
+if "google.cloud.firestore" not in sys.modules:
+    google = types.ModuleType("google")
+    google.__path__ = []
+    cloud = types.ModuleType("google.cloud")
+    cloud.__path__ = []
+    firestore = types.ModuleType("google.cloud.firestore")
+    firestore.transactional = lambda fn: fn
+    sys.modules.setdefault("google", google)
+    sys.modules.setdefault("google.cloud", cloud)
+    sys.modules.setdefault("google.cloud.firestore", firestore)
 from mac_pix_firestore_inspection import inspect_mac_pix_transaction
 from mac_pix_payment_validation import MacPaymentValidationError
 
