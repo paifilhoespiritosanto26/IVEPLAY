@@ -1,0 +1,42 @@
+import unittest
+from mac_license_transition_preflight import preflight_mac_transition, MacTransitionError
+
+
+def records(environment="production"):
+    validated=dict(environment=environment, payment_id="pay_123", seller_id="seller",
+                   installation_id="a"*32, plan_months=12, duration_days=365, amount_cents=2000)
+    order=dict(validated, order_id="b"*64, status="payment_verified")
+    receipt=dict(validated, order_id=order["order_id"], verified=True)
+    return validated,order,receipt
+
+
+class TransitionTests(unittest.TestCase):
+    def test_production_preflight(self):
+        self.assertFalse(preflight_mac_transition(*records())["replayed"])
+
+    def test_sandbox_cannot_grant_live_license(self):
+        for position in range(3):
+            rows=list(records())
+            rows[position]["environment"]="sandbox"
+            with self.subTest(position=position), self.assertRaises(MacTransitionError):
+                preflight_mac_transition(*rows)
+
+    def test_reject_inconsistent_receipt(self):
+        for field,value in (("verified",False),("payment_id","pay_other"),
+                            ("amount_cents",500),("order_id","c"*64)):
+            rows=list(records())
+            rows[2][field]=value
+            with self.subTest(field=field),self.assertRaises(MacTransitionError):
+                preflight_mac_transition(*rows)
+
+    def test_replay_and_conflict(self):
+        rows=records()
+        previous=dict(rows[0],order_id=rows[1]["order_id"])
+        self.assertTrue(preflight_mac_transition(*rows,prior_event=previous)["replayed"])
+        previous["payment_id"]="pay_different"
+        with self.assertRaises(MacTransitionError):
+            preflight_mac_transition(*rows,prior_event=previous)
+
+
+if __name__=="__main__":
+    unittest.main()
