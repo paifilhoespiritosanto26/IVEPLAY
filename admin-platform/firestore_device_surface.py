@@ -291,7 +291,16 @@ def _build_device_app(client, *, persistent, enrollment_hash, private=False, rec
             denied = limited("quote")
             if denied is not None:
                 return denied
-            result = devices.issue_activation_portal_ticket(client, ident, secret)
+            try:
+                result = devices.issue_activation_portal_ticket(client, ident, secret)
+            except devices.DeviceError as exc:
+                # Expose only fixed business-state codes after device authentication.
+                code = str(exc)
+                if code in {"seller_not_linked", "seller_account_unavailable",
+                            "seller_storefront_unavailable", "seller_storefront_mismatch",
+                            "founder_license_not_for_sale"}:
+                    return jsonify(error="Activation unavailable", code=code), 400
+                raise
             ticket = result.pop("ticket")
             return jsonify(**result, portal_path="/activation-checkout#" + ticket), 201
 
