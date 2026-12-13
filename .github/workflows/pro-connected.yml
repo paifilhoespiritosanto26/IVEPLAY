@@ -4,11 +4,14 @@ on:
     branches: ['work/pro-conectado-20261212']
     paths: ['.github/workflows/pro-connected.yml', 'app/build.gradle.kts', 'admin-platform/android-integration/**']
   workflow_dispatch:
+  pull_request:
+    branches: ['work/pro-conectado-20261212']
+    paths: ['.github/workflows/pro-connected.yml', 'app/build.gradle.kts', 'admin-platform/android-integration/**']
 permissions:
   contents: read
 jobs:
   build:
-    if: github.ref == 'refs/heads/work/pro-conectado-20261212'
+    if: github.event_name == 'pull_request' || github.ref == 'refs/heads/work/pro-conectado-20261212'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -26,7 +29,7 @@ jobs:
       - name: Determine connected build availability
         id: config
         env:
-          READY: ${{ secrets.IVEPLAY_PRO_FIREBASE_API_KEY != '' && secrets.KEYSTORE_BASE64 != '' && secrets.KEYSTORE_PASSWORD != '' && secrets.KEY_ALIAS != '' && secrets.KEY_PASSWORD != '' }}
+          READY: ${{ github.event_name != 'pull_request' && secrets.IVEPLAY_PRO_FIREBASE_API_KEY != '' && secrets.KEYSTORE_BASE64 != '' && secrets.KEYSTORE_PASSWORD != '' && secrets.KEY_ALIAS != '' && secrets.KEY_PASSWORD != '' }}
         run: echo "ready=$READY" >> "$GITHUB_OUTPUT"
       - name: Fail explicitly when a connected APK was requested without configuration
         if: ${{ github.event_name == 'workflow_dispatch' && steps.config.outputs.ready != 'true' }}
@@ -34,7 +37,7 @@ jobs:
           echo "::error::Connected APK was requested, but Firebase API key or one or more signing secrets are missing. No APK was generated."
           exit 1
       - name: Verify modified PRO Android sources when client configuration is pending
-        if: ${{ github.event_name == 'push' && steps.config.outputs.ready != 'true' }}
+        if: ${{ (github.event_name == 'push' || github.event_name == 'pull_request') && steps.config.outputs.ready != 'true' }}
         run: gradle :app:compileDebugKotlin --no-daemon
       - name: Assemble signed PRO with Firebase App Check
         if: steps.config.outputs.ready == 'true'
