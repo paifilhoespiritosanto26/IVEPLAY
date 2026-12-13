@@ -1,11 +1,7 @@
 """Offline tests: no Asaas calls, Firestore writes, or charges."""
-import copy
-import sys
-import types
+from unittest.mock import patch
 import unittest
 
-sys.modules.setdefault("firestore_devices", types.SimpleNamespace(
-    MAC_LICENSE_PLANS={3: (90, 500), 6: (180, 1000), 12: (365, 2000)}))
 from mac_payment_fulfillment_guard import validate_mac_payment, MacFulfillmentError
 
 
@@ -30,6 +26,12 @@ def fixtures():
 
 
 class FulfillmentGuardTests(unittest.TestCase):
+    def setUp(self):
+        self._mock = patch.dict('sys.modules', {'firestore_devices': __import__('types').SimpleNamespace(
+            MAC_LICENSE_PLANS={3: (90, 500), 6: (180, 1000), 12: (365, 2000)})})
+        self._mock.start()
+        self.addCleanup(self._mock.stop)
+
     def test_valid_payment(self):
         p, b, d = fixtures()
         result = validate_mac_payment(p, b, d)
