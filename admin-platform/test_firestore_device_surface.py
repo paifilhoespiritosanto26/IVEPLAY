@@ -236,6 +236,34 @@ class SurfaceTests(unittest.TestCase):
             with self.assertRaises(devices.DeviceError):
                 validate(rotated)
             fresh=issue()
+            order_ref=db.collection("activation_checkout_orders").document(fresh["order_id"])
+            saved=order_ref.get().to_dict()
+            order_ref.update({"status":"sandbox_charge_bound","expires_at":1})
+            binding_ref=db.collection("private_asaas_mac_orders").document(fresh["order_id"])
+            binding={k:saved[k] for k in ("installation_id","seller_id","key_hash","app","mac","amount_cents","currency","duration_days","plan_months","operation","license_expires_at")}
+            binding.update(order_id=fresh["order_id"],status="bound",environment="sandbox",
+                           billing_type="PIX",customer_id="cus_test",payment_id="pay_fixture",
+                           external_reference="iveplay-mac-"+fresh["order_id"])
+            binding_ref.set(binding)
+            index=db.collection("private_asaas_mac_payment_ids").document("pay_fixture")
+            index.set({"order_id":fresh["order_id"]})
+            with self.assertRaises(devices.DeviceError):
+                issue(6)
+            index.update({"order_id":"a"*64})
+            with self.assertRaises(devices.DeviceError):
+                issue()
+            index.update({"order_id":fresh["order_id"]})
+            resumed=issue()
+            self.assertEqual(resumed["order_id"],fresh["order_id"])
+            self.assertEqual(resumed["order_status"],"sandbox_charge_bound")
+            self.assertEqual(validate(resumed),device["id"])
+            self.assertEqual(binding_ref.get().to_dict(),binding)
+            self.assertEqual(len(list(db.collection("activation_checkout_orders").stream())),1)
+            self.assertFalse(order_ref.get().to_dict()["access_granted"])
+            self.assertFalse(list(db.collection("activation_sales").stream()))
+            with self.assertRaises(devices.DeviceError):
+                validate(fresh)
+            fresh=resumed
             db.collection("installations").document(device["id"]).update({"blocked":True})
             with self.assertRaises(devices.DeviceError):
                 validate(fresh)
