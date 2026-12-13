@@ -125,6 +125,20 @@ class AtomicExecutionTests(unittest.TestCase):
         self.assertEqual(self.client.data[("mac_pix_fulfillment_events", PID)]["payment_id"],
                          PID)
 
+    def test_unprivileged_account_cannot_debit_or_activate(self):
+        self.client.data[("accounts", "seller1")]["role"] = "visitor"
+        before = copy.deepcopy(self.client.data)
+        with self.assertRaises(MacPaymentValidationError):
+            self.execute()
+        self.assertEqual(self.client.data, before)
+
+    def test_missing_account_cannot_debit_or_activate(self):
+        self.client.data.pop(("accounts", "seller1"))
+        before = copy.deepcopy(self.client.data)
+        with self.assertRaises(MacPaymentValidationError):
+            self.execute()
+        self.assertEqual(self.client.data, before)
+
     def test_duplicate_payment_cannot_debit_twice(self):
         self.execute()
         before = copy.deepcopy(self.client.data)
