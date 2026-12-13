@@ -20,7 +20,7 @@ class FulfillmentPreflightTests(unittest.TestCase):
                         "external_reference": "iveplay-mac-" + "a"*64,
                       "license_expires_at": 100}
         self.binding = {**self.order, "payment_id": "pay_1", "app": "pro",
-                        "mac": "AB:CD:EF", "key_hash": "key",
+                        "mac": "AA:BB:CC", "key_hash": "key",
                         "license_expires_at": 100}
         self.device = {"owner_id": "seller1", "app": "pro", "mac": "AB:CD:EF",
                        "key_hash": "key", "expires_at": 100,
