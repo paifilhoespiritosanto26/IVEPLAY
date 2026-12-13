@@ -33,6 +33,20 @@ def preflight_mac_transition(validated, order, receipt, prior_event=None):
         raise MacTransitionError("Checkout reference mismatch")
     fields = ("seller_id", "installation_id", "plan_months",
               "duration_days", "amount_cents")
+    # Validate each record independently; equality alone accepts missing fields
+    # and Python's bool/int and float/int equivalence.
+    plans = {3: (90, 500), 6: (180, 1000), 12: (365, 2000)}
+    for row in (validated, order, receipt):
+        seller, installation = row.get("seller_id"), row.get("installation_id")
+        months, days, cents = (row.get(k) for k in
+                               ("plan_months", "duration_days", "amount_cents"))
+        if (not isinstance(seller, str)
+                or not re.fullmatch(r"[A-Za-z0-9_-]{1,128}", seller)
+                or not isinstance(installation, str)
+                or not re.fullmatch(r"[a-f0-9]{32}", installation)
+                or any(type(v) is not int for v in (months, days, cents))
+                or plans.get(months) != (days, cents)):
+            raise MacTransitionError("Invalid MAC checkout terms")
     if (any(order.get(k) != validated.get(k) or receipt.get(k) != validated.get(k)
             for k in fields)
             or order.get("payment_id") != payment_id
