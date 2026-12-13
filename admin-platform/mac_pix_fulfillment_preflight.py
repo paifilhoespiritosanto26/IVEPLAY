@@ -26,7 +26,11 @@ def plan_mac_fulfillment(*, receipt, order, binding, device, payment_index, prio
     if any(row.get("seller_id") != seller or row.get("installation_id") != installation
            for row in (order, binding)):
         raise MacPaymentValidationError("Installation binding mismatch")
-    if (order.get("environment") != "production"
+    if (order.get("payment_id") not in (None, payment_id)
+            or binding.get("billing_type") != "PIX"
+            or binding.get("currency") != "BRL"
+            or binding.get("external_reference") != "iveplay-mac-" + order_id
+            or order.get("environment") != "production"
             or binding.get("environment") != "production"
             or order.get("status") != "bound"
             or binding.get("status") != "bound"
@@ -40,7 +44,11 @@ def plan_mac_fulfillment(*, receipt, order, binding, device, payment_index, prio
             or binding.get("duration_days") != PLANS[months][0]
             or receipt.get("amount_cents") != PLANS[months][1]):
         raise MacPaymentValidationError("Plan mismatch")
-    if (device.get("owner_id") != seller
+    if (order.get("app") != binding.get("app")
+            or order.get("mac") != binding.get("mac")
+            or order.get("key_hash") != binding.get("key_hash")
+            or order.get("license_expires_at") != binding.get("license_expires_at")
+            or device.get("owner_id") != seller
             or device.get("app") != binding.get("app")
             or device.get("mac") != binding.get("mac")
             or device.get("key_hash") != binding.get("key_hash")
