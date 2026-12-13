@@ -50,7 +50,14 @@ class CommercialFulfillmentTests(unittest.TestCase):
             c=Mock()
             c.document.side_effect=lambda ident:self.docs[col,ident]
             return c
-        self.db.collection.side_effect=collection
+        self.notice=Mock()
+        self.notice.get.return_value.to_dict.return_value=None
+        self.notice.get.return_value.exists=False
+        recipient=Mock()
+        recipient.collection.return_value.document.return_value=self.notice
+        recipients=Mock()
+        recipients.document.side_effect=lambda ident: recipient if ident=="seller" else None
+        self.db.collection.side_effect=lambda col: recipients if col=="notification_inboxes" else collection(col)
         self.lookup=Mock(return_value=self.payment)
         for p in (patch.dict(os.environ,{"IVEPLAY_COMMERCIAL_FULFILLMENT_ENABLED":"yes"}),
                   patch("mac_commercial_fulfillment.verify_commercial_configuration",return_value=("iveplay","commercial")),
@@ -76,8 +83,21 @@ class CommercialFulfillmentTests(unittest.TestCase):
         self.tx.update.assert_any_call(self.docs["credit_wallets","seller"],{"balance":2})
         self.tx.update.assert_any_call(self.docs["commercial_wallets","seller"],
                                        {"available_cents":2900,"revision":5})
-        self.assertEqual(self.tx.create.call_count,4)
+        self.assertEqual(self.tx.create.call_count,5)
+        notice = next(call.args[1] for call in self.tx.create.call_args_list
+                      if call.args[0] is self.notice)
+        self.assertEqual(notice["fulfillment_id"],self.fid)
+        self.assertEqual(notice["environment"],"production")
+        self.assertEqual(notice["category"],"sales")
+        self.assertFalse(notice["read"])
+        self.assertFalse(notice["push_pending"])
         self.tx.delete.assert_called_once_with(self.docs["commercial_mac_pending",self.ident])
+
+    def test_existing_notice_without_fulfillment_blocks_transaction(self):
+        self.notice.get.return_value.to_dict.return_value={"fulfillment_id":self.fid}
+        with self.assertRaises(MacTransitionError):
+            self.run_event()
+        self.assert_no_writes()
 
     def test_disabled_never_queries_provider(self):
         with patch.dict(os.environ,{"IVEPLAY_COMMERCIAL_FULFILLMENT_ENABLED":"no"}):
