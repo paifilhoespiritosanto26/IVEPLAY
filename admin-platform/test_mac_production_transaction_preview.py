@@ -69,6 +69,36 @@ class PreviewTransactionTests(unittest.TestCase):
         self.assertFalse(self.doc("preview_mac_pending",self.ident).get().exists)
         self.assertEqual(len(list(self.db.collection("preview_mac_deposits").stream())),1)
 
+    def test_concurrent_duplicate_payment_only_fulfills_once(self):
+        from concurrent.futures import ThreadPoolExecutor
+        from threading import Barrier
+        barrier = Barrier(2)
+        def confirm():
+            barrier.wait(timeout=10)
+            return self.run_payment()
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            results = list(pool.map(lambda _: confirm(), range(2)))
+        self.assertEqual(sorted(r["replayed"] for r in results), [False, True])
+        self.assertEqual({r["expires_at"] for r in results}, {self.now+365*86400})
+        self.assertEqual(self.doc("credit_wallets", "seller").get().to_dict()["balance"], 2)
+        wallet = self.doc("preview_mac_wallets", "seller").get().to_dict()
+        self.assertEqual((wallet["available_cents"], wallet["revision"]), (2900, 5))
+        self.assertEqual(len(list(self.db.collection("preview_mac_deposits").stream())), 1)
+
+    def test_conflicting_deposit_replay_fails_without_second_credit(self):
+        self.run_payment()
+        self.doc("preview_mac_deposits", self.pid).update({"amount_cents": 2000})
+        with self.assertRaises(MacTransitionError):
+            self.run_payment()
+        self.assertEqual(self.doc("preview_mac_wallets", "seller").get().to_dict()["available_cents"], 2900)
+        self.assertEqual(self.doc("credit_wallets", "seller").get().to_dict()["balance"], 2)
+
+    def test_blocked_device_cannot_be_activated_by_payment(self):
+        self.doc("installations", self.ident).update({"blocked": True})
+        with self.assertRaises(MacTransitionError):
+            self.run_payment()
+        self.assert_unchanged()
+
     def test_invalid_payment_and_wrong_index_leave_state_unchanged(self):
         self.payment["status"]="PENDING"
         with self.assertRaises(MacTransitionError):
