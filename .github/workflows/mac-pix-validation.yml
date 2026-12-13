@@ -7,6 +7,8 @@ on:
     paths:
       - 'admin-platform/mac_pix_payment_validation.py'
       - 'admin-platform/test_mac_pix_payment_validation.py'
+      - 'admin-platform/mac_pix_fulfillment_preflight.py'
+      - 'admin-platform/test_mac_pix_fulfillment_preflight.py'
       - '.github/workflows/mac-pix-validation.yml'
   workflow_dispatch:
 jobs:
@@ -20,4 +22,4 @@ jobs:
           python-version: '3.11'
       - name: Unit tests (no credentials or network)
         working-directory: admin-platform
-        run: python -m unittest -v test_mac_pix_payment_validation.py
+        run: python -m unittest -v test_mac_pix_payment_validation.py test_mac_pix_fulfillment_preflight.py
