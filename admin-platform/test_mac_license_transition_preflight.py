@@ -241,5 +241,66 @@ class FulfillmentPlanningTests(DeviceTransitionTests):
                         del row[field]
 
 
+class ProductionLookupTests(unittest.TestCase):
+    def setUp(self):
+        import os
+        from unittest.mock import patch
+        self.env = {"ASAAS_ENVIRONMENT":"production",
+                    "IVEPLAY_ASAAS_PRODUCTION_MAC_READ":"yes",
+                    "IVEPLAY_ASAAS_PRODUCTION_READ_KEY":"$aact_prod_test_not_a_secret"}
+        self.environment = patch.dict(os.environ, self.env, clear=True)
+        self.environment.start()
+        self.addCleanup(self.environment.stop)
+        self.network = patch("asaas_payment_reconciliation.urllib.request.build_opener")
+        self.opener = self.network.start()
+        self.addCleanup(self.network.stop)
+
+    def test_disabled_or_wrong_environment_never_calls_network(self):
+        import os
+        from unittest.mock import patch
+        from asaas_payment_reconciliation import retrieve_production_mac_payment, ReconciliationError
+        for change in ({"ASAAS_ENVIRONMENT":"sandbox"},
+                       {"IVEPLAY_ASAAS_PRODUCTION_MAC_READ":"no"},
+                       {"IVEPLAY_ASAAS_PRODUCTION_READ_KEY":"$aact_hmlg_fake"},
+                       {"FIRESTORE_EMULATOR_HOST":"localhost:8080"}):
+            with self.subTest(change=change), patch.dict(os.environ,change), self.assertRaises(ReconciliationError):
+                retrieve_production_mac_payment("pay_123")
+        self.opener.assert_not_called()
+
+    def test_reject_fixture_identifier_and_path(self):
+        from asaas_payment_reconciliation import retrieve_production_mac_payment
+        for ident in ("pay_fixture_123","pay_123/other"):
+            with self.assertRaises(ValueError):
+                retrieve_production_mac_payment(ident)
+        self.opener.assert_not_called()
+
+    def test_independent_lookup_and_normalization(self):
+        from asaas_payment_reconciliation import verify_production_mac_order, NoRedirect
+        order = records()[1]
+        order.update(customer_id="cus_test", billing_type="PIX")
+        response = self.opener.return_value.open.return_value.__enter__.return_value
+        response.status = 200
+        response.read.return_value = ('{"id":"pay_123","status":"RECEIVED","deleted":false,'
+            '"billingType":"PIX","customer":"cus_test","externalReference":"'
+            + order["external_reference"] + '","value":20.00,"netValue":19.00}').encode()
+        validated, receipt = verify_production_mac_order(order)
+        request = self.opener.return_value.open.call_args.args[0]
+        self.assertEqual(request.full_url,"https://api.asaas.com/v3/payments/pay_123")
+        self.assertEqual(request.get_method(),"GET")
+        self.assertIsInstance(self.opener.call_args.args[0],NoRedirect)
+        self.assertEqual(receipt["net_cents"],1900)
+        self.assertFalse(receipt["access_granted"])
+        self.assertEqual(validated["payment_id"],"pay_123")
+
+    def test_reject_unexpected_response(self):
+        from asaas_payment_reconciliation import retrieve_production_mac_payment, ReconciliationError
+        response = self.opener.return_value.open.return_value.__enter__.return_value
+        response.status = 200
+        for raw in (b'{"id":"pay_other"}',b'not json',b' '*131073):
+            response.read.return_value = raw
+            with self.assertRaises(ReconciliationError):
+                retrieve_production_mac_payment("pay_123")
+
+
 if __name__=="__main__":
     unittest.main()
