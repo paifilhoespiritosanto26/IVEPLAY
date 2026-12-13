@@ -31,6 +31,10 @@ def validate_mac_payment(payment, binding, device):
             or not isinstance(binding.get("external_reference"), str)
             or not re.fullmatch(r"iveplay-mac-[a-f0-9]{64}", binding["external_reference"])):
         raise MacFulfillmentError("Invalid payment binding")
+    if (not isinstance(binding.get("order_id"), str)
+            or not re.fullmatch(r"[a-f0-9]{64}", binding["order_id"])
+            or binding["external_reference"] != "iveplay-mac-" + binding["order_id"]):
+        raise MacFulfillmentError("Payment order binding mismatch")
     if (payment.get("id") != binding["payment_id"]
             or payment.get("status") != "RECEIVED"
             or payment.get("deleted") is not False
