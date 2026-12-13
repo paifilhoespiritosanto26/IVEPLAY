@@ -5,6 +5,7 @@ Only use with a payment independently retrieved from the matching Asaas
 environment and an immutable server-created checkout binding.
 """
 from decimal import Decimal, InvalidOperation
+import re
 
 
 class MacFulfillmentError(ValueError):
@@ -23,8 +24,13 @@ def validate_mac_payment(payment, binding, device):
         raise MacFulfillmentError("Unknown payment environment")
     if binding.get("billing_type") != "PIX" or binding.get("currency") != "BRL":
         raise MacFulfillmentError("Unexpected payment method")
-    if not isinstance(binding.get("payment_id"), str) or not binding["payment_id"].startswith("pay_"):
+    if not isinstance(binding.get("payment_id"), str) or not re.fullmatch(r"pay_[A-Za-z0-9_-]{1,100}", binding["payment_id"]):
         raise MacFulfillmentError("Missing payment identity")
+    if (not isinstance(binding.get("customer_id"), str)
+            or not re.fullmatch(r"cus_[A-Za-z0-9_-]{1,100}", binding["customer_id"])
+            or not isinstance(binding.get("external_reference"), str)
+            or not re.fullmatch(r"iveplay-mac-[a-f0-9]{64}", binding["external_reference"])):
+        raise MacFulfillmentError("Invalid payment binding")
     if (payment.get("id") != binding["payment_id"]
             or payment.get("status") != "RECEIVED"
             or payment.get("deleted") is not False
@@ -32,7 +38,9 @@ def validate_mac_payment(payment, binding, device):
             or payment.get("customer") != binding.get("customer_id")
             or payment.get("externalReference") != binding.get("external_reference")):
         raise MacFulfillmentError("Provider payment mismatch")
-    if (not binding.get("seller_id") or not binding.get("installation_id")
+    if (not isinstance(binding.get("seller_id"), str) or not binding["seller_id"]
+            or not isinstance(binding.get("installation_id"), str)
+            or not re.fullmatch(r"[a-f0-9]{32}", binding["installation_id"])
             or device.get("id") != binding["installation_id"]
             or device.get("owner_id") != binding["seller_id"]
             or device.get("key_hash") != binding.get("key_hash")
