@@ -251,6 +251,8 @@ def _activation_quote_in_transaction(client, tx, row, t, plan_months=12):
     duration_days, plan_cents = MAC_LICENSE_PLANS[plan_months]
     from firestore_auth import account_chain
     seller = row.get("owner_id")
+    if seller is None:
+        raise DeviceError("Seller attribution missing")
     if (not isinstance(seller, str) or not re.fullmatch(r"[A-Za-z0-9_-]{1,128}", seller)
             or row.get("blocked") or row.get("retired") or row.get("archived_at")
             or row.get("recovery_pending") or row.get("app") not in APPS):
