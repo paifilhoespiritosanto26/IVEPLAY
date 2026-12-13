@@ -1,5 +1,5 @@
 import unittest
-from mac_license_transition_preflight import preflight_mac_transition, MacTransitionError, plan_mac_device_transition, validate_mac_provider_payment
+from mac_license_transition_preflight import preflight_mac_transition, MacTransitionError, plan_mac_device_transition, validate_mac_provider_payment, plan_mac_fulfillment
 
 
 def records(environment="production"):
@@ -171,6 +171,60 @@ class ProviderPaymentTests(unittest.TestCase):
     def test_sandbox_order_is_rejected(self):
         with self.assertRaises(MacTransitionError):
             validate_mac_provider_payment(self.payment, dict(self.order, environment="sandbox"))
+
+
+class FulfillmentPlanningTests(DeviceTransitionTests):
+    def setUp(self):
+        super().setUp()
+        self.rows[1]["currency"] = "BRL"
+        self.rows[2].update(gross_cents=2000, net_cents=1900, provider_fee_cents=100)
+        self.account = dict(role="master_revenda", status="active")
+        self.credits = dict(account_id="seller", balance=3, unlimited_until=None)
+        self.pending = dict(order_id=self.rows[1]["order_id"])
+
+    def fulfillment(self):
+        return plan_mac_fulfillment(*self.rows, self.device, self.account,
+                                    self.credits, self.pending, self.now)
+
+    def test_combined_records(self):
+        result = self.fulfillment()
+        self.assertEqual(result["credit_wallet_update"], {"balance":2})
+        self.assertEqual(result["credit_event"]["quantity"], 1)
+        self.assertEqual(result["sale"]["cost_cents"], 250)
+        self.assertEqual(result["sale"]["event_id"], result["request_id"])
+        self.assertEqual(result["financial_evidence"]["net_cents"], 1900)
+        self.assertEqual(result["device_update"]["expires_at"], self.now+365*86400)
+        self.assertEqual(self.fulfillment()["request_id"], result["request_id"])
+        self.assertEqual(self.credits["balance"], 3)
+
+    def test_unlimited_seller(self):
+        self.account["role"] = "chef_master"
+        self.credits["balance"] = 0
+        result = self.fulfillment()
+        self.assertEqual(result["credit_wallet_update"], {})
+        self.assertEqual(result["sale"]["cost_cents"], 0)
+
+    def test_reject_unavailable_seller_and_invalid_credit(self):
+        for row, field, value in ((self.account,"status","blocked"),
+                                  (self.account,"source","hosted_panel_sandbox_login"),
+                                  (self.account,"expires_at",self.now),
+                                  (self.credits,"balance",0),
+                                  (self.credits,"balance",True),
+                                  (self.credits,"account_id","another"),
+                                  (self.pending,"order_id","c"*64),
+                                  (self.rows[2],"net_cents",2001),
+                                  (self.rows[2],"provider_fee_cents",99)):
+            with self.subTest(field=field,value=value):
+                existed, old = field in row, row.get(field)
+                row[field] = value
+                try:
+                    with self.assertRaises(MacTransitionError):
+                        self.fulfillment()
+                finally:
+                    if existed:
+                        row[field] = old
+                    else:
+                        del row[field]
 
 
 if __name__=="__main__":
