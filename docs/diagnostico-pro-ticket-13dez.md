@@ -56,3 +56,12 @@ A atribuição autorizada **já existe** em `firestore_devices.py`:
 - `hosted_mac_pairing_scope` restringe o fluxo hospedado a uma única instalação sintética, exigindo configuração explícita. **Não é uma solução de pareamento geral de clientes reais.**
 
 Conclusão: o caminho correto para a instalação sintética de homologação é o pareamento já existente, não alterar `owner_id` diretamente. Para produção, é preciso projetar o vínculo autorizado com vendedor real e provas de posse, sem relaxar os guardas de homologação. A hipótese de `owner_id` ausente no aparelho real continua não confirmada.
+
+## Validação de integração — 13/12
+
+- GitHub Actions run 49123312404: **23 testes aprovados**, incluindo quatro testes de integração do painel montado com a API de dispositivos.
+- Correção do import inexistente `check_connected_host` em `test_pro_mounted.py` aplicada na branch de diagnóstico.
+- Comparação com `iveplay-firestore-migracao`: branch de diagnóstico 18 commits à frente, 0 atrás (sem merge).
+- Render ainda serve commit `a9833811646dd825d80f51afe4c1aea2669b14e8`; não houve publicação das mudanças.
+- `asaas_mac_checkout.py` permanece restrito ao Sandbox: PIX de produção ainda não foi validado.
+- Próximo gate: revisão de integração e implantação controlada do diagnóstico, sem habilitar cobrança real; confirmar categoria do HTTP 400 em teste autorizado.
