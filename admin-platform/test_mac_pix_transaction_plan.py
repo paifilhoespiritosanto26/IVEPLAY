@@ -13,9 +13,13 @@ class MacPixTransactionPlanTests(unittest.TestCase):
                             installation_id=iid, amount_cents=2000)
         self.order = dict(order_id=oid, seller_id="seller1", installation_id=iid,
                           environment="production", status="bound", amount_cents=2000,
-                          plan_months=12, duration_days=365)
+                          plan_months=12, duration_days=365,
+                          app="pro", mac="AA:BB:CC", key_hash="key",
+                          license_expires_at=100)
         self.binding = dict(self.order, payment_id="pay_123", app="pro",
-                            mac="AA:BB:CC", key_hash="key", license_expires_at=100)
+                            mac="AA:BB:CC", key_hash="key", license_expires_at=100,
+                            billing_type="PIX", currency="BRL",
+                            external_reference="iveplay-mac-" + oid)
         self.device = dict(owner_id="seller1", app="pro", mac="AA:BB:CC",
                            key_hash="key", expires_at=100, license_kind="trial")
         self.index = {"order_id": oid}
