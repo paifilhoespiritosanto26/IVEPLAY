@@ -8,7 +8,7 @@ from mac_payment_fulfillment_guard import validate_mac_payment, MacFulfillmentEr
 def fixtures():
     ident = "a" * 32
     order = "b" * 64
-    binding = dict(environment="sandbox", billing_type="PIX", currency="BRL",
+    binding = dict(order_id=order, environment="sandbox", billing_type="PIX", currency="BRL",
                    payment_id="pay_test123", customer_id="cus_test123",
                    external_reference="iveplay-mac-" + order,
                    seller_id="seller_1", installation_id=ident,
@@ -37,6 +37,20 @@ class FulfillmentGuardTests(unittest.TestCase):
         result = validate_mac_payment(p, b, d)
         self.assertEqual(result["installation_id"], d["id"])
         self.assertEqual(result["amount_cents"], 2000)
+
+    def test_all_offered_plans(self):
+        for months, days, cents in ((3, 90, 500), (6, 180, 1000), (12, 365, 2000)):
+            with self.subTest(months=months):
+                p, b, d = fixtures()
+                b.update(plan_months=months, duration_days=days, amount_cents=cents)
+                p["value"] = cents // 100
+                self.assertEqual(validate_mac_payment(p, b, d)["duration_days"], days)
+
+    def test_reject_order_reference_mismatch(self):
+        p, b, d = fixtures()
+        b["order_id"] = "c" * 64
+        with self.assertRaises(MacFulfillmentError):
+            validate_mac_payment(p, b, d)
 
     def test_reject_payment_mismatch(self):
         for field, value in (("status", "PENDING"), ("deleted", True),
