@@ -36,6 +36,11 @@ class FounderProHTTPBackendTests(unittest.TestCase):
     def test_05_extra_field(self):
         self.assertEqual(self.client.post(self.url, headers=self.headers, json={**self.payload, "founder": True}).status_code, 400)
 
+    def test_05b_oversized_body_rejected(self):
+        response = self.client.post(self.url, headers=self.headers,
+                                    data="x" * 2048, content_type="application/json")
+        self.assertEqual(response.status_code, 400)
+
     def test_06_invalid_id(self):
         self.assertEqual(self.client.post(self.url, headers=self.headers, json={**self.payload, "installation_id": "invalid"}).status_code, 400)
 
