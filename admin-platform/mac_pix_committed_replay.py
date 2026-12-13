@@ -32,6 +32,11 @@ def verify_committed_mac_fulfillment(*, receipt, order, binding, device,
             or event.get("amount_cents") != receipt.get("amount_cents")
             or event.get("plan_months") != order.get("plan_months")
             or binding.get("plan_months") != order.get("plan_months")
+            or order.get("amount_cents") != receipt.get("amount_cents")
+            or binding.get("amount_cents") != receipt.get("amount_cents")
+            or device.get("app") != binding.get("app")
+            or device.get("mac") != binding.get("mac")
+            or device.get("key_hash") != binding.get("key_hash")
             or device.get("owner_id") != seller
             or device.get("license_kind") not in ("paid", "founder_permanent")):
         raise MacPaymentValidationError("Committed event mismatch")
