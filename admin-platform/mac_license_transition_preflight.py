@@ -36,10 +36,8 @@ def preflight_mac_transition(validated, order, receipt, prior_event=None):
             or receipt.get("verified") is not True
             or order.get("status") != "payment_verified"):
         raise MacTransitionError("Unverified checkout state")
-    if (receipt.get("access_granted") is not False
-            or receipt.get("wallet_credited") is not False
-            or receipt.get("verified_payment_id") != payment_id):
-        raise MacTransitionError("Payment receipt cannot authorize fulfillment")
+    if receipt.get("verified_payment_id") != payment_id:
+        raise MacTransitionError("Payment receipt identity mismatch")
     if prior_event is not None:
         if not isinstance(prior_event, dict):
             raise MacTransitionError("Invalid previous event")
@@ -47,5 +45,10 @@ def preflight_mac_transition(validated, order, receipt, prior_event=None):
                 or prior_event.get("order_id") != order_id
                 or any(prior_event.get(k) != validated.get(k) for k in fields)):
             raise MacTransitionError("Conflicting duplicate payment")
+        if (receipt.get("access_granted") is not True
+                or receipt.get("wallet_credited") is not True):
+            raise MacTransitionError("Replayed event has inconsistent fulfillment state")
         return {"replayed": True, "payment_id": payment_id, "order_id": order_id}
+    if receipt.get("access_granted") is not False or receipt.get("wallet_credited") is not False:
+        raise MacTransitionError("Payment receipt already fulfilled")
     return {"replayed": False, "payment_id": payment_id, "order_id": order_id}
