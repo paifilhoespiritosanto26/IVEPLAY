@@ -43,6 +43,35 @@ class TransitionTests(unittest.TestCase):
             with self.subTest(index=index), self.assertRaises(MacTransitionError):
                 preflight_mac_transition(*rows)
 
+    def test_all_supported_plans(self):
+        for months, days, cents in ((3, 90, 500), (6, 180, 1000), (12, 365, 2000)):
+            rows = records()
+            for row in rows:
+                row.update(plan_months=months, duration_days=days, amount_cents=cents)
+            with self.subTest(months=months):
+                self.assertFalse(preflight_mac_transition(*rows)["replayed"])
+
+    def test_reject_equal_but_invalid_terms(self):
+        for field, value in (("seller_id", None), ("seller_id", "bad/path"),
+                             ("installation_id", "invalid"), ("plan_months", 1),
+                             ("plan_months", 12.0), ("duration_days", 366),
+                             ("duration_days", 365.0), ("amount_cents", 500),
+                             ("amount_cents", 2000.0), ("amount_cents", True)):
+            rows = records()
+            for row in rows:
+                row[field] = value
+            with self.subTest(field=field, value=value), self.assertRaises(MacTransitionError):
+                preflight_mac_transition(*rows)
+
+    def test_reject_missing_terms_in_all_records(self):
+        for field in ("seller_id", "installation_id", "plan_months",
+                      "duration_days", "amount_cents"):
+            rows = records()
+            for row in rows:
+                del row[field]
+            with self.subTest(field=field), self.assertRaises(MacTransitionError):
+                preflight_mac_transition(*rows)
+
     def test_reject_partial_or_unrecorded_fulfillment(self):
         rows=records()
         rows[2]["access_granted"]=True
