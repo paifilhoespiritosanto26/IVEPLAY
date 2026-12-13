@@ -73,7 +73,7 @@ class Client:
     def __init__(self):
         order = dict(order_id=OID, seller_id="seller1", installation_id=IID,
                      environment="production", status="bound", amount_cents=2000,
-                     plan_months=12, duration_days=365, app="pro",
+                     plan_months=12, duration_days=365, operation="activation", app="pro",
                      mac="AA:BB:CC", key_hash="key", license_expires_at=100)
         binding = dict(order, payment_id=PID, billing_type="PIX", currency="BRL",
                        external_reference="iveplay-mac-" + OID)
