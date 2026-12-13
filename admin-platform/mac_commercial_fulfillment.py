@@ -72,7 +72,15 @@ def fulfill_commercial_mac_event(client, event_key):
         settled_ref = ref(client,"commercial_mac_receipts",pid)
         event_ref = ref(client,"credit_events",fid)
         sale_ref = ref(client,"activation_sales",fid)
-        deposit, settled, credit_event, sale = map(read,(deposit_ref,settled_ref,event_ref,sale_ref))
+        notice_ref = ref(client,"notification_inboxes",seller).collection("items").document(fid)
+        deposit, settled, credit_event, sale, notice = map(
+            read,(deposit_ref,settled_ref,event_ref,sale_ref,notice_ref))
+        notice_fields = {
+            "title":"Pagamento PIX confirmado",
+            "body":"Uma venda de licença IVEPLAY foi concluída. Consulte sua carteira.",
+            "category":"sales", "environment":"production",
+            "notice_kind":"sales", "fulfillment_id":fid,
+        }
         if order["status"]=="fulfilled":
             expected = dict(receipt,access_granted=True,wallet_credited=True)
             if (not all(isinstance(x,dict) for x in (deposit,settled,credit_event,sale))
@@ -89,6 +97,9 @@ def fulfill_commercial_mac_event(client, event_key):
                     or type(credit_event.get("expires_at")) is not int
                     or order.get("fulfilled_expires_at")!=credit_event["expires_at"]):
                 raise MacTransitionError("Inconsistent settled payment")
+            if (not isinstance(notice,dict)
+                    or any(notice.get(k)!=v for k,v in notice_fields.items())):
+                raise MacTransitionError("Missing or inconsistent sale notification")
             expiry=credit_event["expires_at"]
             if event["status"]=="fulfilled":
                 if event.get("expires_at")!=expiry:
@@ -96,7 +107,7 @@ def fulfill_commercial_mac_event(client, event_key):
             else:
                 tx.update(inbox,{"status":"fulfilled","expires_at":expiry})
             return {"status":"fulfilled","replayed":True,"expires_at":expiry}
-        if event["status"]!="verified" or any(x is not None for x in (deposit,settled,credit_event,sale)):
+        if event["status"]!="verified" or any(x is not None for x in (deposit,settled,credit_event,sale,notice)):
             raise MacTransitionError("Conflicting prior fulfillment")
         chain = account_chain(client,tx,seller,now)
         if any(x.get("source")=="hosted_panel_sandbox_login" for x in chain.values()):
@@ -117,6 +128,7 @@ def fulfill_commercial_mac_event(client, event_key):
         tx.create(settled_ref,dict(receipt,access_granted=True,wallet_credited=True))
         tx.create(event_ref,dict(plan["credit_event"],**validated,order_id=oid))
         tx.create(sale_ref,plan["sale"])
+        tx.create(notice_ref,dict(notice_fields,created_at=now,read=False,push_pending=False))
         tx.update(order_ref,{"status":"fulfilled","fulfillment_id":fid,"fulfilled_expires_at":expiry})
         tx.update(inbox,{"status":"fulfilled","expires_at":expiry})
         tx.delete(pending_ref)
