@@ -37,14 +37,19 @@ jobs:
         run: |
           python -m pip install --disable-pip-version-check google-cloud-firestore
           npm install --global firebase-tools
+      - name: Validate emulator configuration
+        run: |
+          python -m json.tool admin-platform/mac-pix-firebase-emulator.json > /dev/null
+          test -f admin-platform/test_mac_pix_firestore_real_emulator.py
       - name: Start isolated emulator
         run: |
           firebase emulators:start --only firestore --project demo-mac-pix-atomic --config admin-platform/mac-pix-firebase-emulator.json > /tmp/mac-pix-firestore.log 2>&1 &
-          for i in $(seq 1 60); do
+          for i in $(seq 1 90); do
             if curl --silent --max-time 2 --output /dev/null http://127.0.0.1:8080; then exit 0; fi
             sleep 1
           done
-          cat /tmp/mac-pix-firestore.log
+          echo "Emulator startup failed or timed out:"
+          tail -80 /tmp/mac-pix-firestore.log
           exit 1
       - name: Test real Firestore transactions
         working-directory: admin-platform
