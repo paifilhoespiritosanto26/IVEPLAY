@@ -49,6 +49,18 @@ class ReconciliationTests(unittest.TestCase):
                     payment_lookup=lambda _: bad)
             commit.assert_not_called()
 
+    def test_unverified_provider_receipt_blocks_writes(self):
+        for receipt in (dict(self.receipt, verified=False),
+                        dict(self.receipt, environment="sandbox")):
+            with self.subTest(receipt=receipt), patch(
+                 "mac_pix_emulator_reconciliation._guard"), patch(
+                 "mac_pix_emulator_reconciliation.fulfill_mac_pix_emulator_only") as commit:
+                with self.assertRaises(MacPaymentValidationError):
+                    reconcile_and_fulfill_emulator_only(
+                        self.client, OID, account_eligible=True, now=200,
+                        payment_lookup=lambda _: receipt)
+                commit.assert_not_called()
+
     def test_unbound_order_never_calls_provider(self):
         self.client.data[("activation_checkout_orders", OID)]["status"] = "pending"
         with patch("mac_pix_emulator_reconciliation._guard"):
