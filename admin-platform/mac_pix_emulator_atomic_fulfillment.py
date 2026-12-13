@@ -12,7 +12,9 @@ from google.cloud import firestore
 
 def fulfill_mac_pix_emulator_only(client, *, receipt, account_eligible, now):
     _guard(client)  # Raises unless a disposable demo-* Firestore emulator.
-    if not isinstance(receipt, dict) or receipt.get("environment") != "production":
+    if account_eligible is not True or type(now) is not int or now <= 0:
+        raise MacPaymentValidationError("Authorized seller and valid time required")
+    if not isinstance(receipt, dict) or receipt.get("environment") != "production" or receipt.get("verified") is not True:
         raise MacPaymentValidationError("Production-shaped receipt required")
     oid, pid, iid, seller = (receipt.get(k) for k in
                              ("order_id", "payment_id", "installation_id", "seller_id"))
