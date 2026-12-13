@@ -299,7 +299,8 @@ def _build_device_app(client, *, persistent, enrollment_hash, private=False, rec
                 # Diagnostic category only: never log keys, tickets, MACs or IDs.
                 reason = str(exc)
                 category = (
-                    "commercial_eligibility" if reason == "Activation quote unavailable"
+                    "seller_missing" if reason == "Seller attribution missing"
+                    else "commercial_eligibility" if reason == "Activation quote unavailable"
                     else "invalid_plan" if reason == "Invalid MAC plan"
                     else "device_auth" if reason in ("Invalid device", "Invalid device credentials", "Invalid device key")
                     else "other_device_rejection"
