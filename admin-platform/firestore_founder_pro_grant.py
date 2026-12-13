@@ -36,10 +36,15 @@ def grant_founder_pro_license(client, session_token, installation_id, expected_m
                 or row.get("recovery_pending") or row.get("owner_id") is not None
                 or row.get("trial_started_at") is not None):
             raise FounderGrantError("Installation is not eligible")
+        guard = ref(client, "system", "founder_pro_permanent_grant_v1")
+        prior = guard.get(transaction=tx).to_dict()
         if row.get("license_kind") == "founder_permanent":
             if (row.get("founder_authorization_source") == "admin_verified_v1"
                     and type(row.get("founder_authorized_at")) is int
-                    and row.get("expires_at") is None):
+                    and 0 < row["founder_authorized_at"] <= now
+                    and row.get("expires_at") is None
+                    and prior and prior.get("installation_id") == installation_id
+                    and prior.get("actor_id") == actor_id):
                 return {"status": "already_authorized", "installation_id": installation_id}
             raise FounderGrantError("Conflicting founder license")
         if row.get("license_kind") not in (None, "unknown", "trial"):
@@ -48,8 +53,6 @@ def grant_founder_pro_license(client, session_token, installation_id, expected_m
             raise FounderGrantError("Active license requires manual review")
         # One founder PRO device grant per project. A different installation
         # requires a separately reviewed transfer, not another free grant.
-        guard = ref(client, "system", "founder_pro_permanent_grant_v1")
-        prior = guard.get(transaction=tx).to_dict()
         if prior:
             raise FounderGrantError("Founder grant already used; transfer review required")
         audit = ref(client, "founder_license_audit", installation_id)
