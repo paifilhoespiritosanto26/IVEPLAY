@@ -539,7 +539,22 @@ def create_app(client):
                 event=auth.ref(client,"credit_events",doc.id).get(transaction=tx).to_dict()
                 if not event or event.get("actor_id")!=ident or event.get("action")!="activation" or event.get("installation_id")!=sale.get("installation_id"):
                     raise ValueError("Invalid activation record")
-                rows.append({"receipt_id":doc.id,"installation_id":event["installation_id"],"issued_at":event["created_at"],"expires_at":event["expires_at"],"added_days":365,"recorded_amount_cents":sale["sale_cents"],"bank_payment_verified":False})
+                from firestore_devices import MAC_LICENSE_PLANS
+                months = event.get("plan_months")
+                if months is None:
+                    days = event.get("duration_days", 365)
+                    if type(days) is not int or days != 365:
+                        raise ValueError("Invalid legacy activation duration")
+                else:
+                    if type(months) is not int or months not in MAC_LICENSE_PLANS:
+                        raise ValueError("Invalid activation plan")
+                    days = MAC_LICENSE_PLANS[months][0]
+                    if (type(event.get("duration_days")) is not int
+                            or event["duration_days"] != days
+                            or sale.get("plan_months") != months
+                            or sale.get("duration_days") != days):
+                        raise ValueError("Inconsistent activation receipt duration")
+                rows.append({"receipt_id":doc.id,"installation_id":event["installation_id"],"issued_at":event["created_at"],"expires_at":event["expires_at"],"added_days":days,"recorded_amount_cents":sale["sale_cents"],"bank_payment_verified":False})
             return sorted(rows,key=lambda row:(row["issued_at"],row["receipt_id"]),reverse=True)
         response=scoped_read(read)
         response.headers["Cache-Control"]="no-store"
