@@ -1,5 +1,5 @@
 import unittest
-from mac_license_transition_preflight import preflight_mac_transition, MacTransitionError
+from mac_license_transition_preflight import preflight_mac_transition, MacTransitionError, plan_mac_device_transition
 
 
 def records(environment="production"):
@@ -90,6 +90,53 @@ class TransitionTests(unittest.TestCase):
         previous["payment_id"]="pay_different"
         with self.assertRaises(MacTransitionError):
             preflight_mac_transition(*rows,prior_event=previous)
+
+
+class DeviceTransitionTests(unittest.TestCase):
+    def setUp(self):
+        self.now = 1800000000
+        self.rows = records()
+        self.device = dict(owner_id="seller", blocked=False, license_kind="trial",
+                           app="pro", mac="02:11:22:33:44:55", key_hash="f"*64,
+                           expires_at=self.now-10, trial_started_at=self.now-259210)
+        self.rows[1].update(key_hash=self.device["key_hash"], app="pro",
+                            mac=self.device["mac"], license_expires_at=self.device["expires_at"],
+                            operation="activation")
+
+    def plan(self):
+        return plan_mac_device_transition(*self.rows, self.device, self.now)
+
+    def test_expired_device_activates_from_current_time(self):
+        result = self.plan()
+        self.assertEqual(result["expires_at"], self.now+365*86400)
+        self.assertEqual(result["license_kind"], "paid")
+        self.assertEqual(result["trial_started_at"], self.device["trial_started_at"])
+        self.assertEqual(self.device["license_kind"], "trial")
+
+    def test_renewal_preserves_remaining_time(self):
+        self.device.update(license_kind="paid", expires_at=self.now+100)
+        self.rows[1].update(operation="renewal", license_expires_at=self.now+100)
+        self.assertEqual(self.plan()["expires_at"], self.now+100+365*86400)
+
+    def test_reject_changed_or_protected_device(self):
+        for key, value in (("owner_id","other"), ("blocked",True), ("retired",True),
+                           ("archived_at",1), ("recovery_pending",True),
+                           ("license_kind","founder_permanent"), ("key_hash","e"*64),
+                           ("expires_at",self.now), ("app","premium"),
+                           ("mac","02:11:22:33:44:56")):
+            with self.subTest(key=key):
+                old = self.device.get(key)
+                self.device[key] = value
+                try:
+                    with self.assertRaises(MacTransitionError):
+                        self.plan()
+                finally:
+                    self.device[key] = old
+
+    def test_sandbox_cannot_plan_live_transition(self):
+        self.rows[2]["environment"] = "sandbox"
+        with self.assertRaises(MacTransitionError):
+            self.plan()
 
 
 if __name__=="__main__":
