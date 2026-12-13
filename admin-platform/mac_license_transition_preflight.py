@@ -71,3 +71,46 @@ def preflight_mac_transition(validated, order, receipt, prior_event=None):
     if receipt.get("access_granted") is not False or receipt.get("wallet_credited") is not False:
         raise MacTransitionError("Payment receipt already fulfilled")
     return {"replayed": False, "payment_id": payment_id, "order_id": order_id}
+
+
+def plan_mac_device_transition(validated, order, receipt, device, now):
+    """Calculate a first fulfillment from fresh server-side snapshots only.
+
+    The caller must independently verify payment and invoke this inside the
+    same transaction that writes the license, credit event and wallet.
+    This function has no side effects.
+    """
+    preflight_mac_transition(validated, order, receipt)
+    if type(now) is not int or now <= 0 or not isinstance(device, dict):
+        raise MacTransitionError("Invalid fulfillment snapshot")
+    if (device.get("owner_id") != validated["seller_id"]
+            or device.get("blocked") is not False
+            or any(device.get(k) for k in ("retired", "archived_at", "recovery_pending"))
+            or device.get("license_kind") not in ("trial", "paid", "unknown")
+            or device.get("app") not in ("original", "pro", "premium", "ultra_hd")):
+        raise MacTransitionError("Device unavailable for payment fulfillment")
+    # The order must bind the installation's state at checkout, preventing
+    # an old payment from applying after transfer or another renewal.
+    for key, current in (("key_hash", device.get("key_hash")),
+                         ("app", device.get("app")), ("mac", device.get("mac")),
+                         ("license_expires_at", device.get("expires_at"))):
+        if key not in order or order[key] != current:
+            raise MacTransitionError("Device state changed after checkout")
+    if (not isinstance(device.get("key_hash"), str)
+            or not re.fullmatch(r"[a-f0-9]{64}", device["key_hash"])
+            or not isinstance(device.get("mac"), str)
+            or not re.fullmatch(r"(?:[0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2}", device["mac"])):
+        raise MacTransitionError("Invalid device identity")
+    expiry = device.get("expires_at")
+    if expiry is not None and (type(expiry) is not int or expiry < 0):
+        raise MacTransitionError("Invalid device expiry")
+    operation = "renewal" if device["license_kind"] == "paid" else "activation"
+    if order.get("operation") != operation:
+        raise MacTransitionError("Checkout operation changed")
+    start = device.get("trial_started_at")
+    if start is not None and (type(start) is not int or not 0 < start <= now):
+        raise MacTransitionError("Invalid device trial state")
+    return {"license_kind": "paid",
+            "expires_at": max(now, expiry or 0) + validated["duration_days"] * 86400,
+            "last_plan_months": validated["plan_months"],
+            "trial_started_at": start or now}
