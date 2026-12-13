@@ -133,7 +133,13 @@ class SurfaceTests(unittest.TestCase):
             doc.update({"owner_id":seller})
             first=new_ticket()
             second=new_ticket()
-            self.assertEqual(use(first).status_code,400)
+            with self.assertLogs(http.application.logger, level="WARNING") as captured:
+                self.assertEqual(use(first).status_code,400)
+            logs=[line for line in captured.output if "activation_quote_denied" in line]
+            self.assertEqual(len(logs),1)
+            self.assertTrue(logs[0].endswith("reason=ticket_invalid_or_superseded"))
+            self.assertNotIn(first,logs[0])
+            self.assertNotIn(key,logs[0])
             result=use(second)
             self.assertEqual(result.status_code,200)
             self.assertEqual(result.json["mac"],device["mac"])
