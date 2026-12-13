@@ -175,7 +175,8 @@ class AtomicExecutionTests(unittest.TestCase):
         self.assertEqual(self.client.data, before)
 
     def test_unlimited_wallet_does_not_debit(self):
-        self.client.data[("credit_wallets", "seller1")] = {"unlimited": True, "balance": 0}
+        self.client.data[("accounts", "seller1")]["role"] = "chef_master"
+        self.client.data[("credit_wallets", "seller1")] = {"balance": 0}
         self.execute()
         self.assertEqual(self.client.data[("credit_wallets", "seller1")]["balance"], 0)
 
