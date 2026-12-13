@@ -24,6 +24,7 @@ from test_mac_pix_atomic_execution import Client, OID, IID, PID
 class ReconciliationTests(unittest.TestCase):
     def setUp(self):
         self.client = Client()
+        self.client.data[("activation_checkout_orders", OID)]["payment_id"] = PID
         self.receipt = dict(environment="production", verified=True,
                             order_id=OID, payment_id=PID, seller_id="seller1",
                             installation_id=IID, amount_cents=2000)
