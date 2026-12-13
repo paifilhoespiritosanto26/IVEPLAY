@@ -60,6 +60,15 @@ def verify_received(payment_id, *, expected_reference, expected_customer, expect
 
 
 def retrieve_production_mac_payment(payment_id):
+    return _retrieve_production_mac_payment(payment_id, commercial=False)
+
+
+def retrieve_commercial_mac_payment(payment_id):
+    """Dedicated opt-in lookup; leave ASAAS_ENVIRONMENT and Sandbox untouched."""
+    return _retrieve_production_mac_payment(payment_id, commercial=True)
+
+
+def _retrieve_production_mac_payment(payment_id, *, commercial):
     """Opt-in read-only production lookup. Never create or settle a charge.
 
     Independent configuration; does not change the existing Sandbox client.
@@ -69,9 +78,12 @@ def retrieve_production_mac_payment(payment_id):
             or not re.fullmatch(r"pay_[A-Za-z0-9_-]{1,100}", payment_id)
             or payment_id.startswith("pay_fixture_")):
         raise ValueError("Invalid production payment identifier")
-    key = os.environ.get("IVEPLAY_ASAAS_PRODUCTION_READ_KEY", "").strip()
-    if (os.environ.get("IVEPLAY_ASAAS_PRODUCTION_MAC_READ") != "yes"
-            or os.environ.get("ASAAS_ENVIRONMENT") != "production"
+    key_name = "IVEPLAY_COMMERCIAL_ASAAS_READ_KEY" if commercial else "IVEPLAY_ASAAS_PRODUCTION_READ_KEY"
+    flag = "IVEPLAY_COMMERCIAL_MAC_ENABLED" if commercial else "IVEPLAY_ASAAS_PRODUCTION_MAC_READ"
+    environment = "IVEPLAY_COMMERCIAL_ASAAS_ENVIRONMENT" if commercial else "ASAAS_ENVIRONMENT"
+    key = os.environ.get(key_name, "").strip()
+    if (os.environ.get(flag) != "yes"
+            or os.environ.get(environment) != "production"
             or os.environ.get("FIRESTORE_EMULATOR_HOST")
             or not key.startswith("$aact_prod_")
             or any(c.isspace() for c in key)):
