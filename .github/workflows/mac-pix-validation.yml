@@ -23,6 +23,8 @@ on:
       - 'admin-platform/mac_pix_emulator_atomic_fulfillment.py'
       - 'admin-platform/test_mac_pix_emulator_atomic_fulfillment.py'
       - 'admin-platform/test_mac_pix_atomic_execution.py'
+      - 'admin-platform/mac_pix_emulator_reconciliation.py'
+      - 'admin-platform/test_mac_pix_emulator_reconciliation.py'
       - '.github/workflows/mac-pix-validation.yml'
   workflow_dispatch:
 jobs:
