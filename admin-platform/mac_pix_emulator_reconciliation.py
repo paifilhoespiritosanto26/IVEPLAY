@@ -30,5 +30,10 @@ def reconcile_and_fulfill_emulator_only(client, order_id, *,
             or receipt.get("environment") != "production"
             or receipt.get("verified") is not True):
         raise MacPaymentValidationError("Payment/order mismatch")
+    # Compare the provider-verified identity with the stored order before any write.
+    # The atomic adapter independently rechecks the complete binding in Firestore.
+    for field in ("seller_id", "installation_id", "payment_id", "amount_cents"):
+        if receipt.get(field) != order.get(field):
+            raise MacPaymentValidationError("Verified payment identity mismatch: " + field)
     return fulfill_mac_pix_emulator_only(
         client, receipt=receipt, account_eligible=account_eligible, now=now)
