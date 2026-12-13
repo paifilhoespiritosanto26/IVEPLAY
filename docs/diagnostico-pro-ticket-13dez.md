@@ -41,3 +41,10 @@ Em `firestore_devices.py`, `issue_activation_portal_ticket` chama `_activation_q
 2. Conferir no ambiente autorizado, sem expor credenciais, se o vendedor e o perfil comercial da instalação de teste estão habilitados e vinculados.
 3. Se necessário, adicionar códigos de erro genéricos e limitados, preservando os detalhes privados apenas em logs seguros; jamais retornar credenciais, identificadores sensíveis ou dados de outros vendedores.
 4. Somente depois habilitar e validar o checkout de produção, conciliação PIX idempotente e ativação pós-confirmação.
+
+## Nova hipótese prioritária: instalação sem vendedor (inspeção 13 dez)
+Em `firestore_devices.register`, a instalação nova recebe `owner_id=seller['seller_id'] if seller else None`. No fluxo de registro `registration_only` da API, não é passado `referral_code`; portanto, uma instalação recém-criada por essa rota pode permanecer sem vendedor. Já `_activation_quote_in_transaction` recusa `owner_id` ausente, devolvendo o mesmo HTTP 400 genérico observado. **Esta é uma hipótese sustentada pelo código, não a confirmação do registro do celular.**
+
+Correção segura proposta: o vendedor deve ser associado mediante fluxo autenticado e autorizado de atribuição/pareamento, antes de emitir o ticket. Nunca preencher `owner_id` com um vendedor padrão ou com dado informado apenas pelo cliente; isso pode desviar recebíveis e violar o isolamento entre revendas. Conferir a instalação de teste por acesso administrativo autorizado, sem divulgar MAC ou credenciais, e então testar ticket, checkout e reconciliação.
+
+O fluxo atual de cobrança real permanece indisponível independentemente desse vínculo; os módulos Asaas consultados exigem Sandbox.
