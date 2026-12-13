@@ -85,7 +85,7 @@ class Client:
                                          mac="AA:BB:CC", key_hash="key",
                                          expires_at=100, license_kind="trial"),
             ("credit_wallets", "seller1"): {"balance": 2},
-            ("accounts", "seller1"): {"role": "master_revenda", "blocked": False},
+            ("accounts", "seller1"): {"role": "master_revenda", "status": "active", "blocked": False},
         }
     def collection(self, name):
         return Collection(self, name)
@@ -134,6 +134,13 @@ class AtomicExecutionTests(unittest.TestCase):
 
     def test_missing_account_cannot_debit_or_activate(self):
         self.client.data.pop(("accounts", "seller1"))
+        before = copy.deepcopy(self.client.data)
+        with self.assertRaises(MacPaymentValidationError):
+            self.execute()
+        self.assertEqual(self.client.data, before)
+
+    def test_suspended_account_cannot_debit_or_activate(self):
+        self.client.data[("accounts", "seller1")]["status"] = "suspended"
         before = copy.deepcopy(self.client.data)
         with self.assertRaises(MacPaymentValidationError):
             self.execute()
