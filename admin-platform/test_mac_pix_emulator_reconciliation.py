@@ -29,6 +29,21 @@ class ReconciliationTests(unittest.TestCase):
                             order_id=OID, payment_id=PID, seller_id="seller1",
                             installation_id=IID, amount_cents=2000)
 
+    def test_provider_identity_mismatch_never_commits(self):
+        for field, bad in (("seller_id", "other"),
+                           ("installation_id", "c"*32),
+                           ("payment_id", "pay_wrong"),
+                           ("amount_cents", 999)):
+            with self.subTest(field=field), patch(
+                 "mac_pix_emulator_reconciliation._guard"), patch(
+                 "mac_pix_emulator_reconciliation.fulfill_mac_pix_emulator_only") as commit:
+                receipt = dict(self.receipt, **{field: bad})
+                with self.assertRaises(MacPaymentValidationError):
+                    reconcile_and_fulfill_emulator_only(
+                        self.client, OID, account_eligible=True, now=200,
+                        payment_lookup=lambda _: receipt)
+                commit.assert_not_called()
+
     def test_invalid_order_id_never_calls_provider(self):
         for bad in ("", "not-an-order", "A"*64, "a"*63):
             with self.subTest(bad=bad), patch(
