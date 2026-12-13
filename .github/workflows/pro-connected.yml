@@ -67,7 +67,7 @@ jobs:
           set -euo pipefail
           file=app/build/outputs/apk/debug/app-debug.apk
           signer="$(find "$ANDROID_HOME/build-tools" -name apksigner -type f | sort -V | tail -1)"
-          actual="$("$signer" verify --print-certs "$file" | awk '/^Signer #[0-9]+ certificate SHA-256 digest:/ {print $NF}')"
+          actual="$("$signer" verify --print-certs "$file" | awk '/certificate SHA-256 digest:/ {print $NF}')"
           expected="94c4321f87cf493380f67344629792aafeb296bce585ab32a021a09db05b4d8f"
           echo "::notice title=IVEPLAY PRO signer fingerprint::Actual SHA-256: ${actual:-not detected}; expected SHA-256: $expected"
           if [[ -z "$actual" ]]; then
@@ -79,7 +79,7 @@ jobs:
             echo "::error::Signed APK certificate does not match the pinned IVEPLAY PRO certificate. Verify the configured keystore and alias; do not bypass this check."
             exit 1
           fi
-          sha1="$("$signer" verify --print-certs "$file" | awk '/^Signer #[0-9]+ certificate SHA-1 digest:/ {print $NF}')"
+          sha1="$("$signer" verify --print-certs "$file" | awk '/certificate SHA-1 digest:/ {print $NF}')"
           test -n "$sha1"
           echo "::notice title=IVEPLAY PRO certificate SHA-1::$sha1"
           aapt="$(dirname "$signer")/aapt"
