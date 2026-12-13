@@ -64,6 +64,19 @@ class FounderProBackendBoundaryTests(unittest.TestCase):
         self.rows[("installations", self.ident)]["expires_at"] = 9999999999
         self.denied()
 
+    def test_06b_string_expiry_denied_without_writes(self):
+        self.rows[("installations", self.ident)]["expires_at"] = "2026-12-13"
+        self.denied()
+
+    def test_06c_timestamp_expiry_denied_without_writes(self):
+        from datetime import datetime, timezone
+        self.rows[("installations", self.ident)]["expires_at"] = datetime.now(timezone.utc)
+        self.denied()
+
+    def test_06d_boolean_expiry_denied_without_writes(self):
+        self.rows[("installations", self.ident)]["expires_at"] = True
+        self.denied()
+
     def test_07_existing_audit_denied(self):
         self.rows[("founder_license_audit", self.ident)] = {"action": "prior"}
         self.denied()
