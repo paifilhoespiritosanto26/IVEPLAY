@@ -110,7 +110,7 @@
      }catch(error){
       const stage=paymentReceived?"complete":"status";
       if(error?.httpStatus===429){
-       status.textContent=(paymentReceived?"PIX de teste confirmado. ":"")+"Limite temporário de consultas. Aguarde pelo menos 60 segundos e consulte o mesmo pedido. Não gere outro PIX."+failureDetail(stage,error);
+       status.textContent=(paymentReceived?"PIX de teste confirmado. ":"")+"Limite de consultas do piloto. Aguarde pelo menos 60 segundos e tente consultar o mesmo pedido uma vez. Se o limite persistir, solicite suporte: a cota total pode estar esgotada. Não gere outro PIX."+failureDetail(stage,error);
       }else{
        status.textContent=(paymentReceived?"PIX de teste confirmado. Consulte a conclusão do mesmo pedido. Nenhuma licença real foi liberada.":"Consulta indisponível. Nenhuma licença real foi liberada.")+failureDetail(stage,error);
       }
