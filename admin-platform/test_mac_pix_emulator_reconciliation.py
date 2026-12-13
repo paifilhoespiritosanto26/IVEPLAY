@@ -28,6 +28,58 @@ class ReconciliationTests(unittest.TestCase):
                             order_id=OID, payment_id=PID, seller_id="seller1",
                             installation_id=IID, amount_cents=2000)
 
+    def test_invalid_order_id_never_calls_provider(self):
+        for bad in ("", "not-an-order", "A"*64, "a"*63):
+            with self.subTest(bad=bad), patch(
+                 "mac_pix_emulator_reconciliation._guard"):
+                provider = unittest.mock.Mock()
+                with self.assertRaises(MacPaymentValidationError):
+                    reconcile_and_fulfill_emulator_only(
+                        self.client, bad, account_eligible=True, now=200,
+                        payment_lookup=provider)
+                provider.assert_not_called()
+
+    def test_ineligible_seller_never_calls_provider(self):
+        with patch("mac_pix_emulator_reconciliation._guard"):
+            provider = unittest.mock.Mock()
+            with self.assertRaises(MacPaymentValidationError):
+                reconcile_and_fulfill_emulator_only(
+                    self.client, OID, account_eligible=False, now=200,
+                    payment_lookup=provider)
+            provider.assert_not_called()
+
+    def test_missing_order_never_calls_provider(self):
+        self.client.data.pop(("activation_checkout_orders", OID))
+        with patch("mac_pix_emulator_reconciliation._guard"):
+            provider = unittest.mock.Mock()
+            with self.assertRaises(MacPaymentValidationError):
+                reconcile_and_fulfill_emulator_only(
+                    self.client, OID, account_eligible=True, now=200,
+                    payment_lookup=provider)
+            provider.assert_not_called()
+
+    def test_provider_exception_never_commits(self):
+        with patch("mac_pix_emulator_reconciliation._guard"), patch(
+             "mac_pix_emulator_reconciliation.fulfill_mac_pix_emulator_only") as commit:
+            def offline(_):
+                raise MacPaymentValidationError("Provider unavailable")
+            with self.assertRaises(MacPaymentValidationError):
+                reconcile_and_fulfill_emulator_only(
+                    self.client, OID, account_eligible=True, now=200,
+                    payment_lookup=offline)
+            commit.assert_not_called()
+
+    def test_invalid_clock_never_calls_provider(self):
+        with patch("mac_pix_emulator_reconciliation._guard"):
+            provider = unittest.mock.Mock()
+            for now in (0, -1, True, "200"):
+                with self.subTest(now=now):
+                    with self.assertRaises(MacPaymentValidationError):
+                        reconcile_and_fulfill_emulator_only(
+                            self.client, OID, account_eligible=True, now=now,
+                            payment_lookup=provider)
+            provider.assert_not_called()
+
     def test_no_emulator_refuses_before_provider_lookup(self):
         provider = unittest.mock.Mock()
         with patch.dict(os.environ, {'FIRESTORE_EMULATOR_HOST': ''}):
