@@ -4,6 +4,8 @@ Intentionally read-only. Production activation is NOT connected. The caller
 must authenticate the server-side request and independently fetch/verify the
 Asaas payment before invoking this adapter. Never accept a client receipt.
 """
+import os
+import re
 from google.cloud import firestore
 from mac_pix_transaction_plan import plan_mac_pix_transaction
 from mac_pix_committed_replay import verify_committed_mac_fulfillment
@@ -12,11 +14,16 @@ from mac_pix_payment_validation import MacPaymentValidationError
 
 def inspect_mac_pix_transaction(client, *, receipt, account_eligible, now):
     """Read the complete payment/device/wallet snapshot atomically; no writes."""
-    if not isinstance(receipt, dict) or receipt.get("environment") != "production":
+    if os.environ.get("ASAAS_ENVIRONMENT") != "production":
+        raise MacPaymentValidationError("Production provider configuration required")
+    if not isinstance(receipt, dict) or receipt.get("environment") != "production" or receipt.get("verified") is not True:
         raise MacPaymentValidationError("Production receipt required")
     oid, pid, iid, seller = (receipt.get(k) for k in (
         "order_id", "payment_id", "installation_id", "seller_id"))
-    if not all(isinstance(v, str) and v for v in (oid, pid, iid, seller)):
+    if (not isinstance(oid, str) or not re.fullmatch(r"[0-9a-f]{64}", oid)
+            or not isinstance(pid, str) or not re.fullmatch(r"pay_[A-Za-z0-9_-]{1,100}", pid)
+            or not isinstance(iid, str) or not re.fullmatch(r"[0-9a-f]{32}", iid)
+            or not isinstance(seller, str) or not re.fullmatch(r"[A-Za-z0-9_-]{1,128}", seller)):
         raise MacPaymentValidationError("Invalid receipt identity")
     refs = {
         "order": client.collection("activation_checkout_orders").document(oid),
