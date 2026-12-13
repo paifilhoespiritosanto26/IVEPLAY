@@ -1,6 +1,8 @@
 "use strict";
 (()=>{
  const byId=id=>document.getElementById(id);
+ const failureDetail=(stage,error)=>" (Etapa: "+stage+(Number.isInteger(error?.httpStatus)?" | HTTP "+error.httpStatus:"")+")";
+ const requireOk=(response)=>{if(!response.ok){const error=new Error("Request refused");error.httpStatus=response.status;throw error;}};
  const status=byId("status"), plans=byId("plans"), button=byId("choosePlan");
  const ticket=location.hash.slice(1);
  history.replaceState(null,"",location.pathname);
@@ -18,7 +20,7 @@
   button.disabled=true;status.textContent="Preparando seu pedido...";
   try{
    const response=await fetch("/api/activation-checkout/quote",{method:"POST",credentials:"omit",cache:"no-store",headers:{"Content-Type":"application/json"},body:JSON.stringify({ticket,plan_months:months})});
-   if(!response.ok)throw Error();
+   requireOk(response);
    const q=await response.json();
    const names={original:"IVEPLAY ORIGINAL",pro:"IVEPLAY PRO",premium:"IVEPLAY PREMIUM",ultra_hd:"IVEPLAY ULTRA HD"};
    if(!Object.hasOwn(names,q.app)||!/^02(?::[0-9A-Fa-f]{2}){5}$/.test(q.mac)||q.plan_months!==months||q.duration_days!==plan.days||q.amount_cents!==plan.cents||q.currency!=="BRL"||!["activation","renewal"].includes(q.operation)||q.payment_available!==false||!/^[a-f0-9]{64}$/.test(q.order_id)||q.order_status!=="staged"||!Number.isSafeInteger(q.order_expires_at)||q.order_expires_at<=0)throw Error();
@@ -49,7 +51,7 @@
      const r=await fetch("/api/activation-checkout/sandbox-"+action,{method:"POST",credentials:"omit",cache:"no-store",
       headers:{"Content-Type":"application/json","Authorization":"Bearer "+q.checkout_token},
       body:JSON.stringify({order_id:q.order_id})});
-     if(!r.ok)throw Error();
+     requireOk(r);
      const out=await r.json();
      if(out.environment!=="sandbox"||out.order_id!==q.order_id||out.amount_cents!==plan.cents||out.access_granted!==false)throw Error();
      return out;
@@ -62,7 +64,7 @@
       qr.src="data:image/png;base64,"+out.encodedImage;qr.hidden=false;
       payload.value=out.payload;payload.hidden=false;copy.hidden=false;
       status.textContent="QR PIX de teste disponível. Não utilize dinheiro real.";
-     }catch(_){status.textContent="QR de teste indisponível. Consulte o mesmo pedido novamente.";}
+     }catch(error){status.textContent="QR de teste indisponível. Consulte o mesmo pedido novamente."+failureDetail("qr",error);}
      finally{readQr.disabled=false;}
     };
     readQr.onclick=showQr;
@@ -72,7 +74,7 @@
      if(!confirm("Gerar somente uma cobrança Sandbox, sem dinheiro real?"))return;
      disabled.disabled=true;readQr.hidden=false;check.hidden=false;
      try{await post("charge");await showQr();}
-     catch(_){status.textContent="Cobrança não confirmada. Consulte o mesmo pedido; não gere outra cobrança.";}
+     catch(error){status.textContent="Cobrança não confirmada. Consulte o mesmo pedido; não gere outra cobrança."+failureDetail("charge",error);}
     };
     let paymentReceived=false, completed=false;
     const finish=async()=>{
@@ -105,8 +107,8 @@
      finally{check.disabled=completed;}
     };
    }
-  }catch(_){
-   plans.hidden=true;status.textContent="Não foi possível preparar o pedido. Abra novamente a ativação no aplicativo. Nenhum pagamento foi realizado.";
+  }catch(error){
+   plans.hidden=true;status.textContent="Não foi possível preparar o pedido. Abra novamente a ativação no aplicativo. Nenhum pagamento foi realizado."+failureDetail("quote",error);
   }
  });
 })();
