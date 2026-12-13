@@ -33,8 +33,8 @@ def reconcile_and_fulfill_emulator_only(client, order_id, *,
     seller_id = order.get("seller_id")
     if not isinstance(seller_id, str) or re.fullmatch(r"[A-Za-z0-9_-]{1,128}", seller_id) is None:
         raise MacPaymentValidationError("Invalid seller identity")
-    seller = client.collection("seller_accounts").document(seller_id).get().to_dict()
-    if not isinstance(seller, dict) or seller.get("active") is not True or seller.get("blocked") is True:
+    seller = client.collection("accounts").document(seller_id).get().to_dict()
+    if not isinstance(seller, dict) or seller.get("role") not in ("super_admin", "chef_master", "ultra_master", "master_revenda") or seller.get("blocked") is True:
         raise MacPaymentValidationError("Seller not authorized in server records")
     receipt = payment_lookup(order)
     if (not isinstance(receipt, dict) or receipt.get("order_id") != order_id
