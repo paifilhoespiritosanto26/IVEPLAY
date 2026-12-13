@@ -64,7 +64,8 @@ class FulfillmentGuardTests(unittest.TestCase):
 
     def test_reject_device_mismatch(self):
         for field, value in (("owner_id", "other"), ("key_hash", "other"),
-                             ("blocked", True), ("license_kind", "founder_permanent"),
+                             ("blocked", True), ("recovery_pending", True),
+                             ("license_kind", "founder_permanent"),
                              ("mac", "02:00:00:00:00:02")):
             with self.subTest(field=field):
                 p, b, d = fixtures()
