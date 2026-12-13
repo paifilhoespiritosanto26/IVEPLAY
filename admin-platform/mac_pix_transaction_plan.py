@@ -20,11 +20,9 @@ def plan_mac_pix_transaction(*, receipt, order, binding, device, payment_index,
         receipt=receipt, order=order, binding=binding, device=device,
         payment_index=payment_index, prior_event=prior_event)
     if intent["replayed"]:
-        if (order.get("status") != "fulfilled" or
-                prior_event.get("expires_at") is None):
-            raise MacPaymentValidationError("Replay state mismatch")
-        return {"replayed": True, "payment_id": intent["payment_id"],
-                "expires_at": prior_event["expires_at"], "writes": {}}
+        # Replay support needs a separate fulfilled-order validator. Fail closed
+        # until the Firestore transaction implementation provides that proof.
+        raise MacPaymentValidationError("Replay requires committed fulfillment verification")
     if (order.get("status") != "bound" or
             device.get("license_kind") not in ("trial", "paid") or
             type(device.get("expires_at")) is not int):
