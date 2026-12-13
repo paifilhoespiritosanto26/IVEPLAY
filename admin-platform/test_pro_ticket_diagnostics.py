@@ -55,6 +55,11 @@ class TicketDiagnosticTests(unittest.TestCase):
             "device_auth", "other_device_rejection",
         }.issubset(literals))
 
+    def test_malformed_body_logs_fixed_category(self):
+        source = ast.get_source_segment(SURFACE.read_text(encoding="utf-8"), self.ticket)
+        self.assertIn('app.logger.warning("activation-ticket denied: category=invalid_request_shape")', source)
+        self.assertIn('raise ValueError("Invalid request")', source)
+
     def test_public_handler_remains_generic(self):
         handlers = [
             n for n in ast.walk(self.tree)
