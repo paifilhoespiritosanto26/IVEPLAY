@@ -18,13 +18,22 @@ def reconcile_and_fulfill_emulator_only(client, order_id, *,
     _guard(client)
     if not isinstance(order_id, str) or re.fullmatch(r"[a-f0-9]{64}", order_id) is None:
         raise MacPaymentValidationError("Invalid order ID")
-    if account_eligible is not True or type(now) is not int or now <= 0:
-        raise MacPaymentValidationError("Seller authorization required")
+    if type(now) is not int or now <= 0:
+        raise MacPaymentValidationError("Invalid reconciliation time")
     order = client.collection("activation_checkout_orders").document(order_id).get().to_dict()
     if not isinstance(order, dict) or order.get("order_id") != order_id:
         raise MacPaymentValidationError("Order not found")
     if order.get("environment") != "production" or order.get("status") != "bound":
         raise MacPaymentValidationError("Order not eligible")
+    # The caller cannot grant seller eligibility with a boolean alone.
+    # This remains a preflight read; the atomic adapter must eventually
+    # recheck seller status inside its transaction before production use.
+    seller_id = order.get("seller_id")
+    if not isinstance(seller_id, str) or re.fullmatch(r"[A-Za-z0-9_-]{1,128}", seller_id) is None:
+        raise MacPaymentValidationError("Invalid seller identity")
+    seller = client.collection("seller_accounts").document(seller_id).get().to_dict()
+    if not isinstance(seller, dict) or seller.get("active") is not True or seller.get("blocked") is True:
+        raise MacPaymentValidationError("Seller not authorized in server records")
     receipt = payment_lookup(order)
     if (not isinstance(receipt, dict) or receipt.get("order_id") != order_id
             or receipt.get("environment") != "production"
@@ -36,4 +45,4 @@ def reconcile_and_fulfill_emulator_only(client, order_id, *,
         if receipt.get(field) != order.get(field):
             raise MacPaymentValidationError("Verified payment identity mismatch: " + field)
     return fulfill_mac_pix_emulator_only(
-        client, receipt=receipt, account_eligible=account_eligible, now=now)
+        client, receipt=receipt, account_eligible=True, now=now)
