@@ -31,7 +31,7 @@ def fulfill_mac_pix_emulator_only(client, *, receipt, account_eligible, now):
         "payment_index": client.collection("private_asaas_mac_payment_ids").document(pid),
         "event": client.collection("mac_pix_fulfillment_events").document(pid),
         "wallet": client.collection("credit_wallets").document(seller),
-        "seller": client.collection("seller_accounts").document(seller),
+        "seller": client.collection("accounts").document(seller),
     }
 
     @firestore.transactional
@@ -39,7 +39,7 @@ def fulfill_mac_pix_emulator_only(client, *, receipt, account_eligible, now):
         rows = {key: ref.get(transaction=tx).to_dict()
                 for key, ref in refs.items()}
         if (not isinstance(rows["seller"], dict)
-                or rows["seller"].get("active") is not True
+                or rows["seller"].get("role") not in ("super_admin", "chef_master", "ultra_master", "master_revenda")
                 or rows["seller"].get("blocked") is True):
             raise MacPaymentValidationError("Seller disabled inside transaction")
         if rows["event"] is not None:
