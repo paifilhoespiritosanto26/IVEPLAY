@@ -1,5 +1,6 @@
 """Asaas-to-emulator fulfillment tests with a mocked provider."""
 import unittest
+import os
 import sys
 import types
 
@@ -26,6 +27,15 @@ class ReconciliationTests(unittest.TestCase):
         self.receipt = dict(environment="production", verified=True,
                             order_id=OID, payment_id=PID, seller_id="seller1",
                             installation_id=IID, amount_cents=2000)
+
+    def test_no_emulator_refuses_before_provider_lookup(self):
+        provider = unittest.mock.Mock()
+        with patch.dict(os.environ, {'FIRESTORE_EMULATOR_HOST': ''}):
+            with self.assertRaises(Exception):
+                reconcile_and_fulfill_emulator_only(
+                    self.client, OID, account_eligible=True, now=200,
+                    payment_lookup=provider)
+        provider.assert_not_called()
 
     def test_verified_provider_reaches_atomic_adapter(self):
         with patch("mac_pix_emulator_reconciliation._guard"), patch(
