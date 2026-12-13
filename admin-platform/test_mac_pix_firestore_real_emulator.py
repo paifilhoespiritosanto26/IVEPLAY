@@ -66,6 +66,16 @@ class RealEmulatorAtomicTests(unittest.TestCase):
         self.assertEqual(self.client.collection("credit_wallets").document(
             "seller1").get().to_dict()["balance"], 2)
 
+    def test_unverified_receipt_does_not_write(self):
+        self.receipt["verified"] = False
+        with self.assertRaises(MacPaymentValidationError):
+            fulfill_mac_pix_emulator_only(
+                self.client, receipt=self.receipt, account_eligible=True, now=200)
+        self.assertIsNone(self.client.collection("mac_pix_fulfillment_events").document(
+            PID).get().to_dict())
+        self.assertEqual(self.client.collection("credit_wallets").document(
+            "seller1").get().to_dict()["balance"], 2)
+
     def test_ineligible_seller_does_not_write(self):
         with self.assertRaises(MacPaymentValidationError):
             fulfill_mac_pix_emulator_only(
