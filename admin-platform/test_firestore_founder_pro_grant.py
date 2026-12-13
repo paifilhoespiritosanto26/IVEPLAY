@@ -55,7 +55,7 @@ class FounderProGrantTests(unittest.TestCase):
         result = grant.grant_founder_pro_license(self.client, "token", self.installation_id, self.mac)
         self.assertEqual(result["status"], "authorized")
         self.tx.update.assert_called_once()
-        self.tx.create.assert_called_once()
+        self.assertEqual(self.tx.create.call_count, 2)
 
     def test_reseller_denied(self):
         with patch.object(grant, "session_actor", return_value=("seller", {"role": "ultra_master", "parent_id": "founder"})):
@@ -66,6 +66,14 @@ class FounderProGrantTests(unittest.TestCase):
     def test_wrong_mac_denied(self):
         with self.assertRaises(grant.FounderGrantError):
             grant.grant_founder_pro_license(self.client, "token", self.installation_id, "02:00:00:00:00:01")
+        self.tx.update.assert_not_called()
+
+    def test_second_founder_grant_denied(self):
+        self.docs[("system", "founder_pro_permanent_grant_v1")] = {
+            "installation_id": "b" * 32, "actor_id": "founder"
+        }
+        with self.assertRaises(grant.FounderGrantError):
+            grant.grant_founder_pro_license(self.client, "token", self.installation_id, self.mac)
         self.tx.update.assert_not_called()
 
     def test_paid_license_denied(self):
