@@ -26,7 +26,9 @@ def reconcile_and_fulfill_emulator_only(client, order_id, *,
     if order.get("environment") != "production" or order.get("status") != "bound":
         raise MacPaymentValidationError("Order not eligible")
     receipt = payment_lookup(order)
-    if not isinstance(receipt, dict) or receipt.get("order_id") != order_id:
+    if (not isinstance(receipt, dict) or receipt.get("order_id") != order_id
+            or receipt.get("environment") != "production"
+            or receipt.get("verified") is not True):
         raise MacPaymentValidationError("Payment/order mismatch")
     return fulfill_mac_pix_emulator_only(
         client, receipt=receipt, account_eligible=account_eligible, now=now)
