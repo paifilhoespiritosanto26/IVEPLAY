@@ -43,6 +43,7 @@ class MacPixTransactionPlanTests(unittest.TestCase):
         self.device["license_kind"] = "paid"
         self.device["expires_at"] = 500
         self.binding["license_expires_at"] = 500
+        self.order["license_expires_at"] = 500
         self.assertEqual(self.plan()["expires_at"], 500 + 365 * 86400)
 
     def test_unlimited_wallet_does_not_debit(self):
