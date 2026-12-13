@@ -299,6 +299,7 @@ def _build_device_app(client, *, persistent, enrollment_hash, private=False, rec
                 if code in {"seller_not_linked", "seller_account_unavailable",
                             "seller_storefront_unavailable", "seller_storefront_mismatch",
                             "founder_license_not_for_sale"}:
+                    app.logger.warning("activation_ticket_denied reason=%s", code)
                     return jsonify(error="Activation unavailable", code=code), 400
                 raise
             ticket = result.pop("ticket")
