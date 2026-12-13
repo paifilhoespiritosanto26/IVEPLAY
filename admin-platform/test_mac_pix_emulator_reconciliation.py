@@ -1,5 +1,18 @@
 """Asaas-to-emulator fulfillment tests with a mocked provider."""
 import unittest
+import sys
+import types
+
+if 'google.cloud.firestore' not in sys.modules:
+    google = types.ModuleType('google')
+    google.__path__ = []
+    cloud = types.ModuleType('google.cloud')
+    cloud.__path__ = []
+    firestore = types.ModuleType('google.cloud.firestore')
+    firestore.transactional = lambda fn: fn
+    sys.modules.setdefault('google', google)
+    sys.modules.setdefault('google.cloud', cloud)
+    sys.modules.setdefault('google.cloud.firestore', firestore)
 from unittest.mock import patch
 
 from mac_pix_payment_validation import MacPaymentValidationError
