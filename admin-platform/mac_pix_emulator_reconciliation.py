@@ -34,7 +34,7 @@ def reconcile_and_fulfill_emulator_only(client, order_id, *,
     if not isinstance(seller_id, str) or re.fullmatch(r"[A-Za-z0-9_-]{1,128}", seller_id) is None:
         raise MacPaymentValidationError("Invalid seller identity")
     seller = client.collection("accounts").document(seller_id).get().to_dict()
-    if not isinstance(seller, dict) or seller.get("role") not in ("super_admin", "chef_master", "ultra_master", "master_revenda") or seller.get("blocked") is True:
+    if not isinstance(seller, dict) or seller.get("role") not in ("super_admin", "chef_master", "ultra_master", "master_revenda") or seller.get("blocked") is True or seller.get("status") != "active":
         raise MacPaymentValidationError("Seller not authorized in server records")
     # A trusted Asaas binding is required; never infer payment credentials
     # from a browser-visible checkout order alone.
