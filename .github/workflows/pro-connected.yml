@@ -2,11 +2,11 @@ name: IVEPLAY PRO connected homologation
 on:
   push:
     branches: ['work/pro-conectado-20261212']
-    paths: ['.github/workflows/pro-connected.yml', 'app/build.gradle.kts', 'admin-platform/android-integration/**']
+    paths: ['.github/workflows/pro-connected.yml', 'app/build.gradle.kts', 'app/src/test/**', 'admin-platform/android-integration/**']
   workflow_dispatch:
   pull_request:
     branches: ['work/pro-conectado-20261212']
-    paths: ['.github/workflows/pro-connected.yml', 'app/build.gradle.kts', 'admin-platform/android-integration/**']
+    paths: ['.github/workflows/pro-connected.yml', 'app/build.gradle.kts', 'app/src/test/**', 'admin-platform/android-integration/**']
 permissions:
   contents: read
 jobs:
@@ -26,6 +26,8 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.9'
+      - name: Verify existing Android license policy before signing
+        run: gradle :app:testDebugUnitTest --no-daemon
       - name: Determine connected build availability
         id: config
         env:
