@@ -581,6 +581,58 @@ class ApiTests(unittest.TestCase):
         self.assertTrue(all(row["bank_payment_verified"] is False for row in result.json))
         self.assertEqual(self.call("GET",path,other).json,[])
 
+    def test_atomic_mac_fulfillment_fixture_and_replay(self):
+        from decimal import Decimal
+        from mac_fulfillment_emulator import rehearse_mac_fulfillment
+        from mac_license_transition_preflight import MacTransitionError
+        seller, token = self.panel(self.chef, "atomic-seller", "master_revenda")
+        self.assertEqual(self.call("POST","/api/credits/transfer",self.chef,
+            {"target_id":seller,"quantity":1,"request_id":uuid.uuid4().hex}).status_code,200)
+        key = secrets.token_hex(32)
+        device = self.call("POST","/api/device/register",data={"app":"pro","device_key":key}).json
+        ident = device["id"]
+        proof = self.call("POST","/api/device/"+ident+"/claim-code",key).json["claim_code"]
+        self.assertEqual(self.call("POST","/api/clients/claim",token,
+            {"app":"pro","mac":device["mac"],"claim_code":proof}).status_code,200)
+        device_ref = self.db.collection("installations").document(ident)
+        row = device_ref.get().to_dict()
+        order_id = "b"*64
+        payment_id = "pay_fixture_123"
+        reference = "iveplay-mac-"+order_id
+        order = dict(fixture_only=True, environment="production", order_id=order_id,
+                     payment_id=payment_id, customer_id="cus_fixture", billing_type="PIX",
+                     external_reference=reference, seller_id=seller, installation_id=ident,
+                     plan_months=3, duration_days=90, amount_cents=500, currency="BRL",
+                     status="payment_verified", operation="activation", app="pro",
+                     mac=row["mac"], key_hash=row["key_hash"], license_expires_at=row.get("expires_at"))
+        order_ref = self.db.collection("mac_fulfillment_fixtures").document(order_id)
+        order_ref.set(order)
+        self.db.collection("activation_order_pending").document(ident).set({"order_id":order_id})
+        payment = dict(id=payment_id,status="RECEIVED",deleted=False,billingType="PIX",
+                       customer="cus_fixture",externalReference=reference,
+                       value=Decimal("5.00"),netValue=Decimal("4.00"))
+        wallet_ref = self.db.collection("sim_wallets").document(seller)
+        wallet_ref.set({"available":100,"reserved":0})
+        with self.assertRaises(MacTransitionError):
+            rehearse_mac_fulfillment(self.db,order_id,dict(payment,status="PENDING"))
+        self.assertEqual(device_ref.get().to_dict(),row)
+        self.assertEqual(wallet_ref.get().to_dict()["available"],100)
+        self.assertEqual(self.call("GET","/api/credits",token).json["balance"],1)
+        result = rehearse_mac_fulfillment(self.db,order_id,payment)
+        self.assertFalse(result["replayed"])
+        self.assertFalse(result["real_funds_moved"])
+        self.assertEqual(device_ref.get().to_dict()["expires_at"],result["expires_at"])
+        self.assertTrue(self.call("GET","/api/device/"+ident,key).json["active"])
+        self.assertEqual(self.call("GET","/api/credits",token).json["balance"],0)
+        self.assertEqual(wallet_ref.get().to_dict()["available"],500)
+        self.assertEqual(len(self.call("GET","/api/finance/receipts",token).json),1)
+        replay = rehearse_mac_fulfillment(self.db,order_id,payment)
+        self.assertTrue(replay["replayed"])
+        self.assertEqual(replay["expires_at"],result["expires_at"])
+        self.assertEqual(wallet_ref.get().to_dict()["available"],500)
+        self.assertEqual(self.call("GET","/api/credits",token).json["balance"],0)
+        self.assertEqual(len(self.call("GET","/api/finance/receipts",token).json),1)
+
     def test_supported_apps_license_lifecycle(self):
         master,mt=self.panel(self.chef,"licseller","master_revenda")
         self.assertEqual(self.call("POST","/api/credits/transfer",self.chef,{"target_id":master,"quantity":4,"request_id":uuid.uuid4().hex}).status_code,200)
