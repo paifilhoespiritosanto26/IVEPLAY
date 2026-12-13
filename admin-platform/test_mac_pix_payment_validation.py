@@ -36,7 +36,6 @@ class MacPixPaymentValidationTests(unittest.TestCase):
             ("payment", "value", Decimal("19.99")),
             ("payment", "value", Decimal("20.001")),
             ("payment", "value", 20.0),
-            ("order", "installation_id", "c" * 32),
             ("order", "seller_id", ""), ("order", "status", "fulfilled"),
             ("order", "amount_cents", True), ("order", "currency", "USD"),
             ("order", "environment", "production"),
@@ -45,12 +44,17 @@ class MacPixPaymentValidationTests(unittest.TestCase):
             with self.subTest(target=target, key=key, value=value):
                 order, payment = copy.deepcopy(self.order), copy.deepcopy(self.payment)
                 (order if target == "order" else payment)[key] = value
-                # A different valid installation is permitted only if trusted order
-                # itself is updated; identity authorization is a separate Firestore check.
-                if target == "order" and key == "installation_id":
-                    continue
                 with self.assertRaises(MacPaymentValidationError):
                     validate_mac_pix_payment(order, payment, environment="sandbox")
+
+    def test_order_mac_identity_must_be_checked_by_fulfillment(self):
+        # Payment API cannot attest a device MAC; a valid trusted order for a
+        # different installation still passes payment validation. The Firestore
+        # transaction MUST check current device ownership and binding.
+        other_order = copy.deepcopy(self.order)
+        other_order["installation_id"] = "c" * 32
+        receipt = validate_mac_pix_payment(other_order, self.payment, environment="sandbox")
+        self.assertEqual(receipt["installation_id"], "c" * 32)
 
     def test_environment_must_match(self):
         with self.assertRaises(MacPaymentValidationError):
