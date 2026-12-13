@@ -21,7 +21,12 @@ import javax.crypto.spec.GCMParameterSpec
 
 /** Transport failures are not evidence of an expired or blocked license. */
 class LicenseUnavailableException : IOException("Licensing service temporarily unavailable")
-class LicenseHttpException(val status: Int) : IOException("Licensing HTTP " + status)
+class LicenseHttpException(val status: Int, val operation: String = "unknown", val serverCode: String? = null) :
+    IOException("Licensing HTTP " + status) {
+    // Only fixed operation names and bounded, safe machine-readable codes are exposed.
+    fun diagnostic(): String = "HTTP $status | etapa: $operation" +
+        (serverCode?.let { " | código: $it" } ?: "")
+}
 
 /** Integration module: call network methods off the UI thread. No playback changes. */
 class IveLicenseClient(context: Context, private val base: String, private val product: String, private val enrollmentTokenProvider: (() -> String)? = null) {
@@ -121,7 +126,24 @@ class IveLicenseClient(context: Context, private val base: String, private val p
             // A quota denial is not a transient transport error: do not retry it immediately.
             if (status == 429) throw LicenseHttpException(429)
             if (status in listOf(408, 502, 503, 504)) throw LicenseUnavailableException()
-            if (status !in 200..299) throw LicenseHttpException(status)
+            if (status !in 200..299) {
+                val operation = when {
+                    path == "/api/device/portal-config" -> "portal-config"
+                    path == "/api/device/register" -> "registro"
+                    path.endsWith("/activation-ticket") -> "activation-ticket"
+                    path.endsWith("/recovery-identity") -> "recuperação-identidade"
+                    path.startsWith("/api/device/") -> "consulta-dispositivo"
+                    else -> "requisição"
+                }
+                val code = try {
+                    val body = connection.errorStream?.bufferedReader(Charsets.UTF_8)?.use { it.readText().take(2048) }
+                    val obj = JSONObject(body ?: "{}")
+                    listOf("code", "error_code", "error").asSequence()
+                        .mapNotNull { key -> obj.optString(key).takeIf { it.matches(Regex("[A-Za-z][A-Za-z0-9_-]{0,63}")) } }
+                        .firstOrNull()
+                } catch (_: Exception) { null }
+                throw LicenseHttpException(status, operation, code)
+            }
             return JSONObject(connection.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() })
         } finally { connection.disconnect() }
     }
