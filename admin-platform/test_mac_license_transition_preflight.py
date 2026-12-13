@@ -1,5 +1,5 @@
 import unittest
-from mac_license_transition_preflight import preflight_mac_transition, MacTransitionError, plan_mac_device_transition
+from mac_license_transition_preflight import preflight_mac_transition, MacTransitionError, plan_mac_device_transition, validate_mac_provider_payment
 
 
 def records(environment="production"):
@@ -137,6 +137,40 @@ class DeviceTransitionTests(unittest.TestCase):
         self.rows[2]["environment"] = "sandbox"
         with self.assertRaises(MacTransitionError):
             self.plan()
+
+
+class ProviderPaymentTests(unittest.TestCase):
+    def setUp(self):
+        from decimal import Decimal
+        self.order = records()[1]
+        self.order.update(customer_id="cus_test", billing_type="PIX")
+        self.payment = dict(id=self.order["payment_id"], status="RECEIVED", deleted=False,
+                            billingType="PIX", customer="cus_test",
+                            externalReference=self.order["external_reference"],
+                            value=Decimal("20.00"), netValue=Decimal("19.00"))
+
+    def test_verified_amount_and_fee(self):
+        validated, receipt = validate_mac_provider_payment(self.payment, self.order)
+        self.assertEqual(validated["amount_cents"], 2000)
+        self.assertEqual(receipt["net_cents"], 1900)
+        self.assertEqual(receipt["provider_fee_cents"], 100)
+        self.assertFalse(receipt["access_granted"])
+        self.assertFalse(receipt["wallet_credited"])
+
+    def test_reject_unconfirmed_or_mismatched_payment(self):
+        from decimal import Decimal
+        for field, value in (("id","pay_other"), ("status","PENDING"),
+                             ("status","REFUNDED"), ("deleted",True),
+                             ("billingType","BOLETO"), ("customer","cus_other"),
+                             ("externalReference","wrong"), ("value",19),
+                             ("value",20.0), ("netValue",21), ("netValue",-1),
+                             ("netValue",Decimal("19.001")), ("netValue",Decimal("NaN"))):
+            with self.subTest(field=field,value=value), self.assertRaises(MacTransitionError):
+                validate_mac_provider_payment(dict(self.payment, **{field:value}), self.order)
+
+    def test_sandbox_order_is_rejected(self):
+        with self.assertRaises(MacTransitionError):
+            validate_mac_provider_payment(self.payment, dict(self.order, environment="sandbox"))
 
 
 if __name__=="__main__":
