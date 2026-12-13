@@ -1,0 +1,51 @@
+"""Asaas-to-emulator fulfillment tests with a mocked provider."""
+import unittest
+from unittest.mock import patch
+
+from mac_pix_payment_validation import MacPaymentValidationError
+from mac_pix_emulator_reconciliation import reconcile_and_fulfill_emulator_only
+from test_mac_pix_atomic_execution import Client, OID, IID, PID
+
+
+class ReconciliationTests(unittest.TestCase):
+    def setUp(self):
+        self.client = Client()
+        self.receipt = dict(environment="production", verified=True,
+                            order_id=OID, payment_id=PID, seller_id="seller1",
+                            installation_id=IID, amount_cents=2000)
+
+    def test_verified_provider_reaches_atomic_adapter(self):
+        with patch("mac_pix_emulator_reconciliation._guard"), patch(
+             "mac_pix_emulator_reconciliation.fulfill_mac_pix_emulator_only",
+             return_value={"ok": True}) as commit:
+            provider = unittest.mock.Mock(return_value=self.receipt)
+            result = reconcile_and_fulfill_emulator_only(
+                self.client, OID, account_eligible=True, now=200,
+                payment_lookup=provider)
+            self.assertTrue(result["ok"])
+            provider.assert_called_once()
+            commit.assert_called_once()
+
+    def test_provider_order_mismatch_blocks_writes(self):
+        bad = dict(self.receipt, order_id="c"*64)
+        with patch("mac_pix_emulator_reconciliation._guard"), patch(
+             "mac_pix_emulator_reconciliation.fulfill_mac_pix_emulator_only") as commit:
+            with self.assertRaises(MacPaymentValidationError):
+                reconcile_and_fulfill_emulator_only(
+                    self.client, OID, account_eligible=True, now=200,
+                    payment_lookup=lambda _: bad)
+            commit.assert_not_called()
+
+    def test_unbound_order_never_calls_provider(self):
+        self.client.data[("activation_checkout_orders", OID)]["status"] = "pending"
+        with patch("mac_pix_emulator_reconciliation._guard"):
+            provider = unittest.mock.Mock()
+            with self.assertRaises(MacPaymentValidationError):
+                reconcile_and_fulfill_emulator_only(
+                    self.client, OID, account_eligible=True, now=200,
+                    payment_lookup=provider)
+            provider.assert_not_called()
+
+
+if __name__ == "__main__":
+    unittest.main()
