@@ -21,12 +21,12 @@ class RealEmulatorAtomicTests(unittest.TestCase):
         self.client.collection("activation_checkout_orders").document(OID).set({
             "order_id": OID, "seller_id": "seller1", "installation_id": IID,
             "environment": "production", "status": "bound", "amount_cents": 2000,
-            "plan_months": 12, "duration_days": 365, "app": "pro",
+            "plan_months": 12, "duration_days": 365, "operation": "activation", "app": "pro",
             "mac": "AA:BB:CC", "key_hash": "key", "license_expires_at": 100})
         self.client.collection("private_asaas_mac_orders").document(OID).set({
             "order_id": OID, "seller_id": "seller1", "installation_id": IID,
             "environment": "production", "status": "bound", "amount_cents": 2000,
-            "plan_months": 12, "duration_days": 365, "app": "pro",
+            "plan_months": 12, "duration_days": 365, "operation": "activation", "app": "pro",
             "mac": "AA:BB:CC", "key_hash": "key", "license_expires_at": 100,
             "payment_id": PID, "billing_type": "PIX", "currency": "BRL",
             "external_reference": "iveplay-mac-" + OID})
