@@ -316,7 +316,28 @@ def _build_device_app(client, *, persistent, enrollment_hash, private=False, rec
             options={"stage_order":True,"plan_months":data.get("plan_months",12)}
             if sandbox_browser_enabled or hosted_mac_evidence:
                 options["checkout_session"]=True
-            return jsonify(devices.redeem_activation_portal_ticket(client, data["ticket"], **options))
+            try:
+                result = devices.redeem_activation_portal_ticket(client, data["ticket"], **options)
+            except ValueError as exc:
+                # Never log the browser ticket, MAC, payment ID or raw exception.
+                reasons = {
+                    "Invalid portal ticket": "ticket_invalid_or_superseded",
+                    "Existing order requires verification": "existing_order_requires_reconciliation",
+                    "MAC Sandbox checkout disabled": "sandbox_configuration_unavailable",
+                    "Hosted MAC Sandbox unavailable": "sandbox_scope_unavailable",
+                    "Hosted MAC Sandbox installation unavailable": "sandbox_installation_outside_scope",
+                    "Synthetic pilot required": "sandbox_guard_unavailable",
+                    "Invalid MAC plan": "invalid_plan",
+                    "seller_not_linked": "seller_not_linked",
+                    "seller_account_unavailable": "seller_account_unavailable",
+                    "seller_storefront_unavailable": "seller_storefront_unavailable",
+                    "seller_storefront_mismatch": "seller_storefront_mismatch",
+                    "founder_license_not_for_sale": "founder_license_not_for_sale",
+                }
+                app.logger.warning("activation_quote_denied reason=%s",
+                                   reasons.get(str(exc), "other_validation"))
+                raise
+            return jsonify(result)
 
         if sandbox_browser_enabled or hosted_mac_evidence:
             from asaas_payment_reconciliation import ReconciliationError
