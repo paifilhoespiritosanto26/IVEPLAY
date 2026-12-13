@@ -12,9 +12,10 @@ from mac_license_transition_preflight import (
     MacTransitionError, validate_mac_provider_payment, preflight_mac_transition,
 )
 from mac_production_ledger_plan import plan_production_mac_ledger
+from mac_production_event_plan import MacEventError, plan_mac_event_admission
 
 
-def rehearse_mac_fulfillment(client, order_id, payment, now):
+def rehearse_mac_fulfillment(client, order_id, payment, now, *, inbox=None):
     _guard(client)
     if (not isinstance(order_id, str) or not re.fullmatch(r"[a-f0-9]{64}", order_id)
             or type(now) is not int or now <= 0):
@@ -28,6 +29,31 @@ def rehearse_mac_fulfillment(client, order_id, payment, now):
             raise MacTransitionError("Order not available")
         validated, receipt = validate_mac_provider_payment(payment, order)
         seller, ident, pid = (validated[k] for k in ("seller_id", "installation_id", "payment_id"))
+        inbox_ref = prior = None
+        if inbox is not None:
+            inbox_key, candidate = inbox
+            if (candidate.get("payment_id") != pid
+                    or inbox_key != hashlib.sha256(("mac-production-event:" + candidate["event_id"]).encode()).hexdigest()):
+                raise MacEventError("Inbox binding mismatch")
+            inbox_ref = ref(client, "preview_mac_inbox", inbox_key)
+            prior = inbox_ref.get(transaction=tx).to_dict()
+            if prior is None or plan_mac_event_admission(candidate, prior) != "replay":
+                raise MacEventError("Event record unavailable")
+            if prior["status"] == "manual_review":
+                raise MacEventError("Event requires review")
+            if prior["status"] == "fulfilled" and order["status"] != "fulfilled":
+                raise MacEventError("Conflicting completed event")
+
+        def finish_inbox(expires_at):
+            if inbox_ref is None:
+                return
+            if prior["status"] == "fulfilled":
+                if prior.get("order_id") != order_id or prior.get("expires_at") != expires_at:
+                    raise MacEventError("Conflicting completed event")
+            else:
+                tx.update(inbox_ref, {"status": "fulfilled", "order_id": order_id,
+                                      "expires_at": expires_at})
+
         key = hashlib.sha256(("mac-production:" + pid).encode()).hexdigest()
         index = ref(client, "preview_mac_payment_index", pid).get(transaction=tx).to_dict() or {}
         if index != {"order_id": order_id}:
@@ -59,6 +85,7 @@ def rehearse_mac_fulfillment(client, order_id, payment, now):
                     or order.get("fulfilled_expires_at") != event["expires_at"]):
                 raise MacTransitionError("Conflicting prior fulfillment")
             preflight_mac_transition(validated, verified_order, saved, event)
+            finish_inbox(event["expires_at"])
             return {"replayed": True, "expires_at": event["expires_at"]}
         if any(x is not None for x in (deposit, saved, event, sale)):
             raise MacTransitionError("Unexpected existing fulfillment")
@@ -86,6 +113,7 @@ def rehearse_mac_fulfillment(client, order_id, payment, now):
         tx.update(order_ref, {"status": "fulfilled", "fulfillment_id": key,
                               "fulfilled_expires_at": plan["device_update"]["expires_at"]})
         tx.delete(pending_ref)
+        finish_inbox(plan["device_update"]["expires_at"])
         return {"replayed": False, "expires_at": plan["device_update"]["expires_at"]}
 
     return apply(client.transaction())
