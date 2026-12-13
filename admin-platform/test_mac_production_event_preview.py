@@ -42,6 +42,28 @@ class EventIntegrationTests(unittest.TestCase):
         self.lookup.return_value = self.fixture.payment
         self.assertFalse(self.run_event()["replayed"])
 
+    def test_manual_review_cannot_fulfill_even_if_provider_received(self):
+        from mac_production_event_plan import plan_mac_received_event
+        f = self.fixture
+        key, candidate = plan_mac_received_event(self.payload,self.token,self.token,f.now)
+        inbox = f.doc("preview_mac_inbox",key)
+        inbox.set(dict(candidate,status="manual_review"))
+        with self.assertRaises(MacEventError):
+            self.run_event()
+        f.assert_unchanged()
+        self.assertEqual(inbox.get().to_dict()["status"],"manual_review")
+
+    def test_success_commits_inbox_and_deposit_together(self):
+        from mac_production_event_plan import plan_mac_received_event
+        f = self.fixture
+        key, _ = plan_mac_received_event(self.payload,self.token,self.token,f.now)
+        result = self.run_event()
+        inbox = f.doc("preview_mac_inbox",key).get().to_dict()
+        self.assertEqual(inbox["status"],"fulfilled")
+        self.assertEqual(inbox["expires_at"],result["expires_at"])
+        self.assertEqual(inbox["order_id"],f.order_id)
+        self.assertTrue(f.doc("preview_mac_deposits",f.pid).get().exists)
+
     def test_invalid_token_never_calls_provider(self):
         with self.assertRaises(MacEventError):
             self.run_event("b"*40)
