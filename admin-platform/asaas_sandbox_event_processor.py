@@ -29,6 +29,11 @@ def reconcile_event(client, event_key):
     if binding.get("environment") != "sandbox" or binding.get("purpose") != "panel_sale_test":
         if binding:
             return {"status": "unmatched"}
+        if os.environ.get("IVEPLAY_HOSTED_MAC_SANDBOX_EVIDENCE_ENABLED") == "yes":
+            index = auth.ref(client, "private_asaas_mac_payment_ids", payment_id)
+            indexed = index.get().to_dict() or {}
+            if indexed:
+                return _reconcile_mac_event(client, event_ref, event, payment_id, index, indexed)
         return _reconcile_hosted_offer(client, event_ref, event, payment_id)
     seller = binding.get("seller_id")
     if not isinstance(seller, str) or not re.fullmatch(r"[A-Za-z0-9_-]{1,128}", seller):
@@ -79,6 +84,9 @@ def reconcile_event(client, event_key):
         tx.update(event_ref, {"status": "verified_sandbox", "verified_at": now})
         return {"status": "verified_sandbox", "notice_created": not bool(existing)}
     result = finalize(client.transaction())
+    return _push_verified_notice(client, seller, event_ref, result)
+
+def _push_verified_notice(client, seller, event_ref, result):
     # Send outside the transaction, only when this invocation created the notice.
     # The durable inbox is authoritative; never retry an ambiguous push automatically.
     if result.get("notice_created") and os.environ.get("IVEPLAY_ASAAS_SANDBOX_PUSH") == "yes":
@@ -163,3 +171,63 @@ def _reconcile_hosted_offer(client, event_ref, event, payment_id):
         return {"status": "verified_sandbox", "hosted_preview_updated": True}
     return finalize(client.transaction())
 
+
+def _reconcile_mac_event(client, event_ref, event, payment_id, index, indexed):
+    """Hosted synthetic MAC evidence and seller notification only."""
+    from asaas_mac_checkout import record_mac_sandbox_receipt
+    from asaas_payment_reconciliation import ReconciliationError
+    from firestore_devices import _mac_browser_checkout_scope, DeviceError
+    order_id = indexed.get("order_id")
+    if not isinstance(order_id, str) or not re.fullmatch(r"[a-f0-9]{64}", order_id):
+        return {"status": "unmatched"}
+    binding_ref = auth.ref(client, "private_asaas_mac_orders", order_id)
+    binding = binding_ref.get().to_dict() or {}
+    seller, ident = binding.get("seller_id"), binding.get("installation_id")
+    if (binding.get("payment_id") != payment_id
+            or not isinstance(seller, str) or not re.fullmatch(r"[A-Za-z0-9_-]{1,128}", seller)
+            or not isinstance(ident, str) or not re.fullmatch(r"[a-f0-9]{32}", ident)):
+        return {"status": "unmatched"}
+    try:
+        if _mac_browser_checkout_scope(client) != ident:
+            return {"status": "unmatched"}
+        @firestore.transactional
+        def scope(tx):
+            _mac_browser_checkout_scope(client, tx, ident)
+            if (index.get(transaction=tx).to_dict() != indexed
+                    or binding_ref.get(transaction=tx).to_dict() != binding):
+                raise ReconciliationError("MAC event binding changed")
+        scope(client.transaction())
+        evidence = record_mac_sandbox_receipt(client, order_id=order_id)
+    except (DeviceError, ReconciliationError):
+        return {"status": "not_verified"}
+    if (evidence.get("payment_id") != payment_id or evidence.get("seller_id") != seller
+            or evidence.get("installation_id") != ident or evidence.get("order_id") != order_id
+            or evidence.get("access_granted") is not False or evidence.get("wallet_credited") is not False):
+        return {"status": "unmatched"}
+    notice_id = hashlib.sha256(("asaas-mac-sandbox:" + payment_id).encode()).hexdigest()
+    notice = client.collection("notification_inboxes").document(seller).collection("items").document(notice_id)
+    receipt = auth.ref(client, "private_asaas_mac_receipts", payment_id)
+
+    @firestore.transactional
+    def finalize(tx):
+        current = event_ref.get(transaction=tx).to_dict() or {}
+        if current.get("status") == "verified_sandbox":
+            return {"status": "already_verified"}
+        _mac_browser_checkout_scope(client, tx, ident)
+        if (current != event or index.get(transaction=tx).to_dict() != indexed
+                or binding_ref.get(transaction=tx).to_dict() != binding):
+            return {"status": "changed_retry"}
+        recorded = receipt.get(transaction=tx).to_dict() or {}
+        if any(recorded.get(k) != v for k, v in evidence.items() if k != "replayed"):
+            return {"status": "not_verified"}
+        now = int(time.time())
+        auth.account_chain(client, tx, seller, now)
+        existing = notice.get(transaction=tx).to_dict()
+        if not existing:
+            tx.create(notice, {"title": "Pagamento MAC de teste confirmado",
+                               "body": "PIX Sandbox confirmado. Nenhuma licença real ou saldo real foi liberado.",
+                               "category": "sales", "created_at": now, "read": False,
+                               "push_pending": False, "environment": "sandbox"})
+        tx.update(event_ref, {"status": "verified_sandbox", "verified_at": now, "purpose": "mac_checkout_test"})
+        return {"status": "verified_sandbox", "notice_created": not bool(existing)}
+    return _push_verified_notice(client, seller, event_ref, finalize(client.transaction()))
