@@ -49,8 +49,11 @@ def grant_founder_pro_license(client, session_token, installation_id, expected_m
             raise FounderGrantError("Conflicting founder license")
         if row.get("license_kind") not in (None, "unknown", "trial"):
             raise FounderGrantError("Existing paid or conflicting license")
-        if row.get("expires_at") is not None and row["expires_at"] > now:
-            raise FounderGrantError("Active license requires manual review")
+        # Unexpected expiry types must fail closed, never raise a 500 or grant access.
+        expiry = row.get("expires_at")
+        if expiry is not None:
+            if type(expiry) is not int or expiry > now:
+                raise FounderGrantError("Existing expiry requires manual review")
         # One founder PRO device grant per project. A different installation
         # requires a separately reviewed transfer, not another free grant.
         if prior:
