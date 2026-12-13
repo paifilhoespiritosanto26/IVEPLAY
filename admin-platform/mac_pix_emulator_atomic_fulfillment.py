@@ -48,7 +48,7 @@ def fulfill_mac_pix_emulator_only(client, *, receipt, account_eligible, now):
         planned = plan_mac_pix_transaction(
             receipt=receipt, order=rows["order"], binding=rows["binding"],
             device=rows["device"], payment_index=rows["payment_index"],
-            prior_event=None, wallet=rows["wallet"],
+            prior_event=None, wallet=rows["wallet"], account=rows["seller"],
             account_eligible=account_eligible, now=now)
         writes = planned["writes"]
         if writes["wallet"]:
