@@ -264,6 +264,32 @@ class SurfaceTests(unittest.TestCase):
             with self.assertRaises(devices.DeviceError):
                 validate(fresh)
             fresh=resumed
+            receipt_ref=db.collection("private_asaas_mac_receipts").document("pay_fixture")
+            verified=int(time.time())
+            receipt={"order_id":fresh["order_id"],"payment_id":"pay_fixture","installation_id":device["id"],
+                     "seller_id":saved["seller_id"],"environment":"sandbox","access_granted":False,
+                     "wallet_credited":False,"gross_cents":500,"net_cents":400,"provider_fee_cents":100,
+                     "duration_days":90,"plan_months":3,"verified_at":verified}
+            receipt_ref.set(receipt)
+            device_ref=db.collection("installations").document(device["id"])
+            before=device_ref.get().to_dict()
+            with patch.dict(os.environ,{"FIRESTORE_EMULATOR_HOST":"","IVEPLAY_HOSTED_MAC_SANDBOX_TEST_ACCESS_ENABLED":"yes",
+                                       "IVEPLAY_HOSTED_MAC_SANDBOX_INSTALLATION_ID":device["id"]}), patch.object(devices,"_mac_browser_checkout_scope",return_value=device["id"]):
+                active=devices.status(db,device["id"],key)
+                self.assertTrue(active["active"])
+                self.assertTrue(active["homologation_only"])
+                self.assertEqual(active["expires_at"],verified+90*86400)
+                self.assertEqual(devices.status(db,device["id"],key)["expires_at"],active["expires_at"])
+                self.assertEqual(device_ref.get().to_dict(),before)
+                receipt_ref.update({"net_cents":401})
+                self.assertFalse(devices.status(db,device["id"],key)["active"])
+                receipt_ref.set(receipt)
+                with patch.dict(os.environ,{"IVEPLAY_HOSTED_MAC_SANDBOX_TEST_ACCESS_ENABLED":"no"}):
+                    self.assertFalse(devices.status(db,device["id"],key)["active"])
+                with patch.dict(os.environ,{"IVEPLAY_HOSTED_MAC_SANDBOX_INSTALLATION_ID":"a"*32}):
+                    self.assertFalse(devices.status(db,device["id"],key)["active"])
+                device_ref.update({"blocked":True})
+                self.assertFalse(devices.status(db,device["id"],key)["active"])
             db.collection("installations").document(device["id"]).update({"blocked":True})
             with self.assertRaises(devices.DeviceError):
                 validate(fresh)
