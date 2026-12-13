@@ -38,4 +38,4 @@ jobs:
           python-version: '3.11'
       - name: Unit tests (no credentials or network)
         working-directory: admin-platform
-        run: python -m unittest -v test_mac_pix_payment_validation.py test_mac_pix_fulfillment_preflight.py test_mac_pix_transaction_plan.py test_mac_pix_committed_replay.py test_mac_pix_emulator_reconciliation.py
+        run: python -m unittest -v test_mac_pix_payment_validation.py test_mac_pix_fulfillment_preflight.py test_mac_pix_transaction_plan.py test_mac_pix_committed_replay.py test_mac_pix_emulator_reconciliation.py test_mac_pix_atomic_execution.py
