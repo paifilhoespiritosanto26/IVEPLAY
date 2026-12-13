@@ -36,7 +36,22 @@ def reconcile_and_fulfill_emulator_only(client, order_id, *,
     seller = client.collection("accounts").document(seller_id).get().to_dict()
     if not isinstance(seller, dict) or seller.get("role") not in ("super_admin", "chef_master", "ultra_master", "master_revenda") or seller.get("blocked") is True:
         raise MacPaymentValidationError("Seller not authorized in server records")
-    receipt = payment_lookup(order)
+    # A trusted Asaas binding is required; never infer payment credentials
+    # from a browser-visible checkout order alone.
+    binding = client.collection("private_asaas_mac_orders").document(order_id).get().to_dict()
+    if not isinstance(binding, dict) or binding.get("status") != "bound":
+        raise MacPaymentValidationError("Verified provider binding required")
+    for field in ("order_id", "seller_id", "installation_id", "amount_cents"):
+        if binding.get(field) != order.get(field):
+            raise MacPaymentValidationError("Order/binding mismatch: " + field)
+    if binding.get("environment") != "production":
+        raise MacPaymentValidationError("Production binding required")
+    payment_order = dict(order, **{key: binding.get(key) for key in
+                                ("payment_id", "customer_id", "billing_type",
+                                 "currency", "external_reference")})
+    if payment_order.get("payment_id") != order.get("payment_id"):
+        raise MacPaymentValidationError("Order payment binding mismatch")
+    receipt = payment_lookup(payment_order)
     if (not isinstance(receipt, dict) or receipt.get("order_id") != order_id
             or receipt.get("environment") != "production"
             or receipt.get("verified") is not True):
