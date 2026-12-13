@@ -14,8 +14,8 @@ def plan_mac_pix_transaction(*, receipt, order, binding, device, payment_index,
         raise MacPaymentValidationError("Invalid transaction time")
     if account_eligible is not True:
         raise MacPaymentValidationError("Inactive seller")
-    if not isinstance(wallet, dict):
-        raise MacPaymentValidationError("Missing wallet")
+    if wallet is not None and not isinstance(wallet, dict):
+        raise MacPaymentValidationError("Invalid wallet")
     intent = plan_mac_fulfillment(
         receipt=receipt, order=order, binding=binding, device=device,
         payment_index=payment_index, prior_event=prior_event)
@@ -32,8 +32,9 @@ def plan_mac_pix_transaction(*, receipt, order, binding, device, payment_index,
             or account.get("blocked") is True):
         raise MacPaymentValidationError("Seller account unavailable")
     role = account["role"]
+    wallet = wallet or {}
     unlimited = (role in ("super_admin", "chef_master")
-                 or (role == "ultra_master" and type(wallet.get("unlimited_until")) is int
+                 or (type(wallet.get("unlimited_until")) is int
                      and wallet["unlimited_until"] > now))
     balance = wallet.get("balance")
     if not unlimited and (type(balance) is not int or balance < 1):
