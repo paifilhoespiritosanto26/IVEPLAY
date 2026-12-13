@@ -252,3 +252,79 @@ class MacChargeRevalidationTests(unittest.TestCase):
                 create_mac_sandbox_charge(self.client,order_id=self.order_id,checkout_token="T"*43)
         self.assertEqual(self.binding_ref.get().to_dict()["status"],"bound")
         self.opener.open.assert_called_once()
+
+class MacWebhookTests(unittest.TestCase):
+    def setUp(self):
+        self.order = "a"*64
+        self.ident = "b"*32
+        self.payment = "pay_test"
+        self.seller = "seller1"
+        self.client = MagicMock()
+        self.tx = self.client.transaction.return_value
+        self.event = {"environment":"sandbox","event":"PAYMENT_RECEIVED",
+                      "status":"pending_verification","payment_id":self.payment}
+        self.event_ref = MagicMock()
+        self.event_ref.get.return_value.to_dict.return_value = self.event
+        self.index = MagicMock()
+        self.indexed = {"order_id":self.order}
+        self.index.get.return_value.to_dict.return_value = self.indexed
+        self.binding = {"payment_id":self.payment,"seller_id":self.seller,"installation_id":self.ident}
+        self.binding_ref = MagicMock()
+        self.binding_ref.get.return_value.to_dict.return_value = self.binding
+        self.evidence = {**self.binding,"order_id":self.order,"access_granted":False,
+                         "wallet_credited":False,"replayed":False}
+        self.receipt = MagicMock()
+        self.receipt.get.return_value.to_dict.return_value = self.evidence
+        self.notice = self.client.collection.return_value.document.return_value.collection.return_value.document.return_value
+        self.notice.get.return_value.to_dict.return_value = None
+        refs = {"private_asaas_mac_orders":self.binding_ref,
+                "private_asaas_mac_receipts":self.receipt}
+        for target, kwargs in [
+            ("asaas_sandbox_event_processor.auth.ref",{"side_effect":lambda c,n,k:refs[n]}),
+            ("asaas_sandbox_event_processor.auth.account_chain",{"return_value":{}}),
+            ("asaas_sandbox_event_processor.firestore.transactional",{"side_effect":lambda fn:fn}),
+            ("firestore_devices._mac_browser_checkout_scope",{"return_value":self.ident}),
+            ("asaas_mac_checkout.record_mac_sandbox_receipt",{"return_value":self.evidence}),
+            ("notification_fcm.send_notice",{"return_value":{"sent":1,"enabled":True}}),
+        ]:
+            patcher=patch(target,**kwargs)
+            mocked=patcher.start()
+            self.addCleanup(patcher.stop)
+            if target.endswith("record_mac_sandbox_receipt"): self.record=mocked
+            if target.endswith("send_notice"): self.send=mocked
+            if target.endswith("_mac_browser_checkout_scope"): self.scope=mocked
+        env=patch.dict("os.environ",{"IVEPLAY_ASAAS_SANDBOX_PUSH":"yes"})
+        env.start()
+        self.addCleanup(env.stop)
+
+    def run_event(self):
+        from asaas_sandbox_event_processor import _reconcile_mac_event
+        return _reconcile_mac_event(self.client,self.event_ref,self.event,self.payment,self.index,self.indexed)
+
+    def test_verified_mac_notifies_once_without_fulfillment(self):
+        result=self.run_event()
+        self.assertEqual(result["status"],"verified_sandbox")
+        self.assertEqual(result["push_accepted"],1)
+        self.record.assert_called_once_with(self.client,order_id=self.order)
+        self.tx.create.assert_called_once()
+        self.assertIs(self.tx.create.call_args.args[0],self.notice)
+        self.tx.update.assert_called_once()
+        self.assertIs(self.tx.update.call_args.args[0],self.event_ref)
+        self.send.assert_called_once()
+        self.event_ref.get.return_value.to_dict.return_value = {**self.event,"status":"verified_sandbox"}
+        self.assertEqual(self.run_event()["status"],"already_verified")
+        self.tx.create.assert_called_once()
+        self.send.assert_called_once()
+
+    def test_other_installation_is_rejected(self):
+        self.scope.return_value="c"*32
+        self.assertEqual(self.run_event()["status"],"unmatched")
+        self.record.assert_not_called()
+        self.tx.create.assert_not_called()
+        self.send.assert_not_called()
+
+    def test_unverified_provider_payment_cannot_notify(self):
+        self.record.side_effect=ReconciliationError("Pending")
+        self.assertEqual(self.run_event()["status"],"not_verified")
+        self.tx.create.assert_not_called()
+        self.send.assert_not_called()
