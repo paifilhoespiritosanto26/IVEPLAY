@@ -18,6 +18,8 @@ def reconcile_and_fulfill_emulator_only(client, order_id, *,
     _guard(client)
     if not isinstance(order_id, str) or re.fullmatch(r"[a-f0-9]{64}", order_id) is None:
         raise MacPaymentValidationError("Invalid order ID")
+    if account_eligible is not True:
+        raise MacPaymentValidationError("Caller authorization denied")
     if type(now) is not int or now <= 0:
         raise MacPaymentValidationError("Invalid reconciliation time")
     order = client.collection("activation_checkout_orders").document(order_id).get().to_dict()
