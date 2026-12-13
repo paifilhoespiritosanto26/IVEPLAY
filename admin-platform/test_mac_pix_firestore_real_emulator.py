@@ -36,7 +36,7 @@ class RealEmulatorAtomicTests(unittest.TestCase):
             "owner_id": "seller1", "app": "pro", "mac": "AA:BB:CC",
             "key_hash": "key", "expires_at": 100, "license_kind": "trial"})
         self.client.collection("credit_wallets").document("seller1").set({"balance": 2})
-        self.client.collection("accounts").document("seller1").set({"role": "master_revenda", "blocked": False})
+        self.client.collection("accounts").document("seller1").set({"role": "master_revenda", "status": "active", "blocked": False})
         self.client.collection("mac_pix_fulfillment_events").document(PID).delete()
         self.receipt = {
             "environment": "production", "verified": True, "order_id": OID,
