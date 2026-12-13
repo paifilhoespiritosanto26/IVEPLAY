@@ -243,9 +243,15 @@ def status(client,ident,key):
 
 MAC_LICENSE_PLANS = {3: (90, 500), 6: (180, 1000), 12: (365, 2000)}
 
+def _activation_quote_denied(reason):
+    """Log only a fixed diagnostic category; never log MAC, identity, keys or seller data."""
+    import logging
+    logging.getLogger(__name__).warning("activation_quote_denied reason=%s", reason)
+    return DeviceError("Activation quote unavailable")
+
 def _activation_quote_in_transaction(client, tx, row, t, plan_months=12):
     if row.get("license_kind") == "founder_permanent":
-        raise DeviceError("Activation quote unavailable")
+        raise _activation_quote_denied("permanent_license")
     if type(plan_months) is not int or plan_months not in MAC_LICENSE_PLANS:
         raise DeviceError("Invalid MAC plan")
     duration_days, plan_cents = MAC_LICENSE_PLANS[plan_months]
@@ -254,21 +260,21 @@ def _activation_quote_in_transaction(client, tx, row, t, plan_months=12):
     if (not isinstance(seller, str) or not re.fullmatch(r"[A-Za-z0-9_-]{1,128}", seller)
             or row.get("blocked") or row.get("retired") or row.get("archived_at")
             or row.get("recovery_pending") or row.get("app") not in APPS):
-        raise DeviceError("Activation quote unavailable")
+        raise _activation_quote_denied("device_or_seller_binding")
     try:
         account_chain(client, tx, seller, t)
     except AuthError as exc:
-        raise DeviceError("Activation quote unavailable") from exc
+        raise _activation_quote_denied("seller_account_chain") from exc
     offer = ref(client, "seller_profiles", seller).get(transaction=tx).to_dict() or {}
     amount = offer.get("annual_price_cents")
     public_id = offer.get("public_id")
     if (offer.get("enabled") is not True or type(amount) is not int
             or not 1 <= amount <= 10000000 or not isinstance(public_id, str)
             or not re.fullmatch(r"[A-Za-z0-9_-]{24}", public_id)):
-        raise DeviceError("Activation quote unavailable")
+        raise _activation_quote_denied("seller_offer")
     index = ref(client, "storefront_ids", public_id).get(transaction=tx).to_dict() or {}
     if index.get("seller_id") != seller:
-        raise DeviceError("Activation quote unavailable")
+        raise _activation_quote_denied("storefront_index")
     return {"app": row["app"], "mac": row["mac"], "duration_days": duration_days, "plan_months": plan_months,
             "amount_cents": plan_cents, "currency": "BRL",
             "operation": "renewal" if row.get("license_kind") == "paid" else "activation",
