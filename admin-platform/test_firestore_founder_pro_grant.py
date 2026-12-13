@@ -76,6 +76,24 @@ class FounderProGrantTests(unittest.TestCase):
             grant.grant_founder_pro_license(self.client, "token", self.installation_id, self.mac)
         self.tx.update.assert_not_called()
 
+    def test_prior_trial_denied(self):
+        self.docs[("installations", self.installation_id)]["trial_started_at"] = 1234
+        with self.assertRaises(grant.FounderGrantError):
+            grant.grant_founder_pro_license(self.client, "token", self.installation_id, self.mac)
+        self.tx.update.assert_not_called()
+
+    def test_blocked_device_denied(self):
+        self.docs[("installations", self.installation_id)]["blocked"] = True
+        with self.assertRaises(grant.FounderGrantError):
+            grant.grant_founder_pro_license(self.client, "token", self.installation_id, self.mac)
+        self.tx.update.assert_not_called()
+
+    def test_wrong_root_denied(self):
+        self.docs[("system", "super_admin")]["account_id"] = "other"
+        with self.assertRaises(grant.AuthError):
+            grant.grant_founder_pro_license(self.client, "token", self.installation_id, self.mac)
+        self.tx.update.assert_not_called()
+
     def test_paid_license_denied(self):
         self.docs[("installations", self.installation_id)]["license_kind"] = "paid"
         with self.assertRaises(grant.FounderGrantError):
