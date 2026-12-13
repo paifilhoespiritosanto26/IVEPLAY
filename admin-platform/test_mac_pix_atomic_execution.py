@@ -85,7 +85,7 @@ class Client:
                                          mac="AA:BB:CC", key_hash="key",
                                          expires_at=100, license_kind="trial"),
             ("credit_wallets", "seller1"): {"balance": 2},
-            ("seller_accounts", "seller1"): {"active": True, "blocked": False},
+            ("accounts", "seller1"): {"role": "master_revenda", "blocked": False},
         }
     def collection(self, name):
         return Collection(self, name)
@@ -159,7 +159,7 @@ class AtomicExecutionTests(unittest.TestCase):
         self.assertEqual(self.client.data[("credit_wallets", "seller1")]["balance"], 0)
 
     def test_seller_blocked_in_transaction_rolls_back(self):
-        self.client.data[("seller_accounts", "seller1")]["blocked"] = True
+        self.client.data[("accounts", "seller1")]["blocked"] = True
         before = copy.deepcopy(self.client.data)
         with self.assertRaises(MacPaymentValidationError):
             self.execute()
