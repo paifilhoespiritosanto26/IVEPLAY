@@ -28,6 +28,11 @@ jobs:
         env:
           READY: ${{ secrets.IVEPLAY_PRO_FIREBASE_API_KEY != '' }}
         run: echo "ready=$READY" >> "$GITHUB_OUTPUT"
+      - name: Fail explicitly when a connected APK was requested without configuration
+        if: ${{ github.event_name == 'workflow_dispatch' && steps.config.outputs.ready != 'true' }}
+        run: |
+          echo "::error::Connected APK was requested, but IVEPLAY_PRO_FIREBASE_API_KEY is not configured. No APK was generated."
+          exit 1
       - name: Verify modified PRO Android sources when client configuration is pending
         if: steps.config.outputs.ready != 'true'
         run: gradle :app:compileDebugKotlin --no-daemon
