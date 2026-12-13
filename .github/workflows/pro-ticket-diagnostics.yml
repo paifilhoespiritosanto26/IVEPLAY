@@ -1,11 +1,10 @@
 name: PRO ticket offline diagnostics
 on:
   push:
-    branches: [diagnostico-pro-ticket-13dez]
+    branches: [pro-diagnostico-minimo-13dez]
     paths:
       - 'admin-platform/test_pro_activation_ticket_guards.py'
       - 'admin-platform/test_pro_ticket_diagnostics.py'
-      - 'admin-platform/test_pro_pairing_safety.py'
       - 'admin-platform/test_pro_mounted.py'
       - 'admin-platform/panel_hosting_entrypoint.py'
       - 'admin-platform/firestore_device_surface.py'
