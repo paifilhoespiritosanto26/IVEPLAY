@@ -6,8 +6,11 @@ def records(environment="production"):
     validated=dict(environment=environment, payment_id="pay_123", seller_id="seller",
                    installation_id="a"*32, plan_months=12, duration_days=365, amount_cents=2000)
     order=dict(validated, order_id="b"*64, status="payment_verified")
+    validated["external_reference"]="iveplay-mac-"+order["order_id"]
+    order["external_reference"]=validated["external_reference"]
     receipt=dict(validated, order_id=order["order_id"], verified=True,
-                 verified_payment_id=validated["payment_id"], access_granted=False,
+                 verified_payment_id=validated["payment_id"],
+                 external_reference=validated["external_reference"], access_granted=False,
                  wallet_credited=False)
     return validated,order,receipt
 
@@ -31,6 +34,13 @@ class TransitionTests(unittest.TestCase):
             rows=list(records())
             rows[2][field]=value
             with self.subTest(field=field),self.assertRaises(MacTransitionError):
+                preflight_mac_transition(*rows)
+
+    def test_reject_wrong_external_reference(self):
+        for index in range(3):
+            rows=list(records())
+            rows[index]["external_reference"]="iveplay-mac-"+"c"*64
+            with self.subTest(index=index), self.assertRaises(MacTransitionError):
                 preflight_mac_transition(*rows)
 
     def test_reject_partial_or_unrecorded_fulfillment(self):
