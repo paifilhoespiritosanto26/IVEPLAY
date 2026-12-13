@@ -13,6 +13,8 @@ on:
       - 'admin-platform/test_mac_pix_transaction_plan.py'
       - 'admin-platform/mac_pix_committed_replay.py'
       - 'admin-platform/test_mac_pix_committed_replay.py'
+      - 'admin-platform/mac_pix_firestore_inspection.py'
+      - 'admin-platform/test_mac_pix_firestore_inspection.py'
       - '.github/workflows/mac-pix-validation.yml'
   workflow_dispatch:
 jobs:
