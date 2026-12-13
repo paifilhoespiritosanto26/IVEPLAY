@@ -24,11 +24,12 @@ class MacPixTransactionPlanTests(unittest.TestCase):
                            key_hash="key", expires_at=100, license_kind="trial")
         self.index = {"order_id": oid}
         self.wallet = {"balance": 2}
+        self.account = {"role": "master_revenda", "status": "active"}
 
     def plan(self, **overrides):
         args = dict(receipt=self.receipt, order=self.order, binding=self.binding,
                     device=self.device, payment_index=self.index, prior_event=None,
-                    wallet=self.wallet, account_eligible=True, now=200)
+                    wallet=self.wallet, account=self.account, account_eligible=True, now=200)
         args.update(overrides)
         return plan_mac_pix_transaction(**args)
 
@@ -47,8 +48,22 @@ class MacPixTransactionPlanTests(unittest.TestCase):
         self.assertEqual(self.plan()["expires_at"], 500 + 365 * 86400)
 
     def test_unlimited_wallet_does_not_debit(self):
-        self.wallet = {"unlimited": True, "balance": 0}
+        self.account["role"] = "chef_master"
+        self.wallet = {"balance": 0}
         self.assertEqual(self.plan()["writes"]["wallet"], {})
+
+    def test_untrusted_wallet_unlimited_flag_does_not_bypass_credit_check(self):
+        self.wallet = {"unlimited": True, "balance": 0}
+        with self.assertRaises(MacPaymentValidationError):
+            self.plan()
+
+    def test_ultra_master_unlimited_requires_unexpired_term(self):
+        self.account["role"] = "ultra_master"
+        self.wallet = {"balance": 0, "unlimited_until": 201}
+        self.assertEqual(self.plan()["writes"]["wallet"], {})
+        self.wallet["unlimited_until"] = 200
+        with self.assertRaises(MacPaymentValidationError):
+            self.plan()
 
     def test_rejects_missing_credits_and_inactive_account(self):
         self.wallet["balance"] = 0
