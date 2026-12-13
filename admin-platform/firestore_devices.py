@@ -338,7 +338,7 @@ def redeem_activation_portal_ticket(client, ticket, *, stage_order=False, plan_m
         raise DeviceError("Invalid checkout session scope")
     if checkout_session:
         from asaas_mac_checkout import configuration
-        configuration()
+        _, checkout_customer = configuration()
         hosted_scope = _mac_browser_checkout_scope(client)
     session = secrets.token_urlsafe(32) if checkout_session else None
     ticket_hash = digest(ticket)
@@ -375,7 +375,7 @@ def redeem_activation_portal_ticket(client, ticket, *, stage_order=False, plan_m
                 old_ref = ref(client, "activation_checkout_orders", old_id)
                 old = old_ref.get(transaction=tx).to_dict() or {}
                 if old and (old.get("installation_id") != ident
-                            or old.get("status") not in ("staged", "superseded")):
+                            or old.get("status") not in ("staged", "superseded", "sandbox_charge_bound")):
                     raise DeviceError("Existing order requires verification")
             binding = {"installation_id": ident, "seller_id": row["owner_id"],
                        "key_hash": row["key_hash"], "app": quote["app"],
@@ -383,7 +383,29 @@ def redeem_activation_portal_ticket(client, ticket, *, stage_order=False, plan_m
                        "currency": quote["currency"], "duration_days": quote["duration_days"],
                        "plan_months": quote["plan_months"],
                        "operation": quote["operation"], "license_expires_at": row.get("expires_at")}
-            if (old.get("status") == "staged" and type(old.get("expires_at")) is int
+            resumed = old.get("status") == "sandbox_charge_bound"
+            if resumed:
+                # Resume only the same scoped Sandbox charge; never create another.
+                if (not scoped_session or any(old.get(k) != v for k,v in binding.items())
+                        or old.get("access_granted") is not False or old.get("payment_available") is not False
+                        or type(old.get("expires_at")) is not int):
+                    raise DeviceError("Existing order requires verification")
+                charge = ref(client,"private_asaas_mac_orders",old_id).get(transaction=tx).to_dict() or {}
+                payment_id = charge.get("payment_id")
+                if (not isinstance(payment_id,str) or not re.fullmatch(r"pay_[A-Za-z0-9_-]{1,100}",payment_id)
+                        or charge.get("order_id") != old_id or charge.get("status") != "bound"
+                        or charge.get("environment") != "sandbox" or charge.get("billing_type") != "PIX"
+                        or charge.get("customer_id") != checkout_customer
+                        or charge.get("external_reference") != "iveplay-mac-"+old_id
+                        or any(charge.get(k) != v for k,v in binding.items())):
+                    raise DeviceError("Existing order requires verification")
+                payment_index = ref(client,"private_asaas_mac_payment_ids",payment_id).get(transaction=tx).to_dict() or {}
+                if payment_index.get("order_id") != old_id:
+                    raise DeviceError("Existing order requires verification")
+                order_id, expiry = old_id, max(old["expires_at"],t+900)
+                tx.update(old_ref, {"expires_at":expiry})
+                tx.set(order_pointer, {"order_id":order_id,"expires_at":expiry})
+            elif (old.get("status") == "staged" and type(old.get("expires_at")) is int
                     and old["expires_at"] > t and all(old.get(k) == v for k,v in binding.items())):
                 order_id, expiry = old_id, old["expires_at"]
             else:
@@ -394,7 +416,7 @@ def redeem_activation_portal_ticket(client, ticket, *, stage_order=False, plan_m
                           {**binding, "status":"staged", "created_at":t, "expires_at":expiry,
                            "payment_available":False, "access_granted":False})
                 tx.set(order_pointer, {"order_id":order_id, "expires_at":expiry})
-            quote = {**quote, "order_id":order_id, "order_expires_at":expiry, "order_status":"staged"}
+            quote = {**quote, "order_id":order_id, "order_expires_at":expiry, "order_status":"sandbox_charge_bound" if resumed else "staged"}
             if session is not None and scoped_session:
                 # Replace prior browser proof for this order. Only a hash persists.
                 tx.set(ref(client,"private_mac_checkout_sessions",order_id),
