@@ -73,6 +73,21 @@ class CommercialReconciliationTests(unittest.TestCase):
         self.tx.create.assert_not_called()
         self.tx.update.assert_not_called()
 
+    def test_late_duplicate_event_reuses_existing_evidence(self):
+        self.order["status"]="fulfilled"
+        self.docs["commercial_mac_verified_evidence",self.pid].get.return_value.to_dict.return_value = {
+            **self.receipt,"verified_at":1}
+        self.assertEqual(reconcile_commercial_mac_event(self.db,self.key),{"status":"verified"})
+        self.tx.create.assert_not_called()
+        self.tx.update.assert_called_once_with(self.docs["commercial_mac_inbox",self.key],
+                                               {"status":"verified","order_id":self.oid})
+
+    def test_fulfilled_order_without_evidence_requires_review(self):
+        self.order["status"]="fulfilled"
+        self.assertEqual(reconcile_commercial_mac_event(self.db,self.key),{"status":"manual_review"})
+        self.tx.create.assert_not_called()
+        self.tx.update.assert_not_called()
+
     def test_guard_change_prevents_commit(self):
         self.docs["system","homologation_guard"].get.return_value.exists = True
         with self.assertRaises(RuntimeError):
