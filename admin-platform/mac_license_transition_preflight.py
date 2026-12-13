@@ -114,3 +114,48 @@ def plan_mac_device_transition(validated, order, receipt, device, now):
             "expires_at": max(now, expiry or 0) + validated["duration_days"] * 86400,
             "last_plan_months": validated["plan_months"],
             "trial_started_at": start or now}
+
+
+def validate_mac_provider_payment(payment, order):
+    """Normalize independently retrieved provider data against a trusted order.
+
+    Not a network client or authorization boundary. Never pass webhook data
+    here as proof of payment. The caller must retrieve from production Asaas.
+    """
+    from decimal import Decimal
+    if not isinstance(payment, dict) or not isinstance(order, dict):
+        raise MacTransitionError("Missing provider payment or order")
+    order_id, payment_id, customer = (order.get(k) for k in
+                                      ("order_id", "payment_id", "customer_id"))
+    if (order.get("environment") != "production"
+            or not isinstance(order_id, str) or not re.fullmatch(r"[a-f0-9]{64}", order_id)
+            or not isinstance(payment_id, str) or not re.fullmatch(r"pay_[A-Za-z0-9_-]{1,100}", payment_id)
+            or not isinstance(customer, str) or not re.fullmatch(r"cus_[A-Za-z0-9_-]{1,100}", customer)
+            or order.get("external_reference") != "iveplay-mac-" + order_id
+            or order.get("billing_type") != "PIX"):
+        raise MacTransitionError("Invalid production payment binding")
+    if (payment.get("id") != payment_id or payment.get("status") != "RECEIVED"
+            or payment.get("deleted") is not False or payment.get("billingType") != "PIX"
+            or payment.get("customer") != customer
+            or payment.get("externalReference") != order["external_reference"]):
+        raise MacTransitionError("Provider payment not verified")
+    def cents(field):
+        value = payment.get(field)
+        if type(value) not in (int, Decimal) or not Decimal(value).is_finite():
+            raise MacTransitionError("Invalid provider amount")
+        value = Decimal(value) * 100
+        if value < 0 or value != value.to_integral_value():
+            raise MacTransitionError("Invalid provider amount")
+        return int(value)
+    gross, net = cents("value"), cents("netValue")
+    if type(order.get("amount_cents")) is not int or gross != order["amount_cents"] or not 0 < gross or not 0 <= net <= gross:
+        raise MacTransitionError("Provider amount mismatch")
+    fields = ("environment", "payment_id", "seller_id", "installation_id",
+              "plan_months", "duration_days", "amount_cents", "external_reference")
+    validated = {k: order.get(k) for k in fields}
+    receipt = dict(validated, order_id=order_id, verified=True,
+                   verified_payment_id=payment_id, access_granted=False,
+                   wallet_credited=False, gross_cents=gross, net_cents=net,
+                   provider_fee_cents=gross-net)
+    preflight_mac_transition(validated, dict(order, status="payment_verified"), receipt)
+    return validated, receipt
