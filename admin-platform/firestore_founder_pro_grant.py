@@ -45,6 +45,12 @@ def grant_founder_pro_license(client, session_token, installation_id, expected_m
             raise FounderGrantError("Existing paid or conflicting license")
         if row.get("expires_at") is not None and row["expires_at"] > now:
             raise FounderGrantError("Active license requires manual review")
+        # One founder PRO device grant per project. A different installation
+        # requires a separately reviewed transfer, not another free grant.
+        guard = ref(client, "system", "founder_pro_permanent_grant_v1")
+        prior = guard.get(transaction=tx).to_dict()
+        if prior:
+            raise FounderGrantError("Founder grant already used; transfer review required")
         audit = ref(client, "founder_license_audit", installation_id)
         if audit.get(transaction=tx).exists:
             raise FounderGrantError("Prior grant requires review")
@@ -54,6 +60,7 @@ def grant_founder_pro_license(client, session_token, installation_id, expected_m
             "founder_authorized_at": now,
             "founder_authorization_source": "admin_verified_v1",
         })
+        tx.create(guard, {"installation_id": installation_id, "actor_id": actor_id, "created_at": now})
         tx.create(audit, {
             "installation_id": installation_id,
             "mac": expected_mac,
