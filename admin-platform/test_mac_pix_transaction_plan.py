@@ -52,6 +52,17 @@ class MacPixTransactionPlanTests(unittest.TestCase):
         self.wallet = {"balance": 0}
         self.assertEqual(self.plan()["writes"]["wallet"], {})
 
+    def test_founder_with_no_wallet_can_activate(self):
+        self.account["role"] = "super_admin"
+        self.assertEqual(self.plan(wallet=None)["writes"]["wallet"], {})
+
+    def test_master_with_unexpired_unlimited_term_can_activate(self):
+        self.wallet = {"balance": 0, "unlimited_until": 201}
+        self.assertEqual(self.plan()["writes"]["wallet"], {})
+        self.wallet["unlimited_until"] = 200
+        with self.assertRaises(MacPaymentValidationError):
+            self.plan()
+
     def test_untrusted_wallet_unlimited_flag_does_not_bypass_credit_check(self):
         self.wallet = {"unlimited": True, "balance": 0}
         with self.assertRaises(MacPaymentValidationError):
