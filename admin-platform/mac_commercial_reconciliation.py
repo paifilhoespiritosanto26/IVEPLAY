@@ -41,7 +41,7 @@ def reconcile_commercial_mac_event(client, key):
     order = order_ref.get().to_dict() or {}
     if (order.get("order_id") != order_id or order.get("payment_id") != pid
             or order.get("environment") != "production"
-            or order.get("status") != "payment_bound"):
+            or order.get("status") not in ("payment_bound", "fulfilled")):
         return {"status": "unmatched"}
     payment = retrieve_commercial_mac_payment(pid)
     try:
@@ -63,10 +63,13 @@ def reconcile_commercial_mac_event(client, key):
             return {"status": "changed_retry"}
         prior = evidence_ref.get(transaction=tx).to_dict()
         if prior is not None:
-            if (any(prior.get(k) != v for k,v in receipt.items())
+            if (any(type(prior.get(k)) is not type(v) or prior.get(k) != v
+                    for k,v in receipt.items())
                     or type(prior.get("verified_at")) is not int or prior["verified_at"] <= 0):
                 return {"status": "manual_review"}
         else:
+            if order["status"] == "fulfilled":
+                return {"status": "manual_review"}
             tx.create(evidence_ref, dict(receipt, verified_at=int(time.time())))
         tx.update(event_ref, {"status":"verified","order_id":order_id})
         return {"status":"verified"}
