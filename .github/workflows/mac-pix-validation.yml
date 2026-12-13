@@ -18,6 +18,8 @@ on:
       - 'admin-platform/test_mac_pix_inspection_inputs.py'
       - 'admin-platform/mac_pix_asaas_production_lookup.py'
       - 'admin-platform/test_mac_pix_asaas_production_lookup.py'
+      - 'admin-platform/mac_pix_readonly_reconciliation.py'
+      - 'admin-platform/test_mac_pix_readonly_reconciliation.py'
       - '.github/workflows/mac-pix-validation.yml'
   workflow_dispatch:
 jobs:
