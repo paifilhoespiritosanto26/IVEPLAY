@@ -74,7 +74,7 @@ class TicketGuards(unittest.TestCase):
 
     def test_missing_seller_is_denied(self):
         self.row.pop("owner_id")
-        with self.assertRaises(DeviceDenied):
+        with self.assertRaisesRegex(DeviceDenied, "^Seller attribution missing$"):
             self.quote(None, None, self.row, NOW)
 
     def test_disabled_storefront_is_denied(self):
