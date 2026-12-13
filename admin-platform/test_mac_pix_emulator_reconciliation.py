@@ -30,6 +30,26 @@ class ReconciliationTests(unittest.TestCase):
                             order_id=OID, payment_id=PID, seller_id="seller1",
                             installation_id=IID, amount_cents=2000)
 
+    def test_inactive_seller_record_blocks_provider(self):
+        self.client.data[("seller_accounts", "seller1")]["active"] = False
+        with patch("mac_pix_emulator_reconciliation._guard"):
+            provider = unittest.mock.Mock()
+            with self.assertRaises(MacPaymentValidationError):
+                reconcile_and_fulfill_emulator_only(
+                    self.client, OID, account_eligible=True, now=200,
+                    payment_lookup=provider)
+            provider.assert_not_called()
+
+    def test_missing_seller_record_blocks_provider(self):
+        self.client.data.pop(("seller_accounts", "seller1"))
+        with patch("mac_pix_emulator_reconciliation._guard"):
+            provider = unittest.mock.Mock()
+            with self.assertRaises(MacPaymentValidationError):
+                reconcile_and_fulfill_emulator_only(
+                    self.client, OID, account_eligible=True, now=200,
+                    payment_lookup=provider)
+            provider.assert_not_called()
+
     def test_provider_identity_mismatch_never_commits(self):
         for field, bad in (("seller_id", "other"),
                            ("installation_id", "c"*32),
