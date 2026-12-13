@@ -4,6 +4,8 @@ on:
     branches: [diagnostico-pro-ticket-13dez]
     paths:
       - 'admin-platform/test_pro_activation_ticket_guards.py'
+      - 'admin-platform/test_pro_ticket_diagnostics.py'
+      - 'admin-platform/firestore_device_surface.py'
       - 'admin-platform/firestore_devices.py'
       - '.github/workflows/pro-ticket-diagnostics.yml'
   workflow_dispatch:
@@ -19,4 +21,4 @@ jobs:
           python-version: '3.12'
       - name: Execute isolated commercial eligibility tests
         working-directory: admin-platform
-        run: python -m unittest -v test_pro_activation_ticket_guards
+        run: python -m unittest -v test_pro_activation_ticket_guards test_pro_ticket_diagnostics
