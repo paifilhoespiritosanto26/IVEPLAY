@@ -2,7 +2,7 @@
 
 ## Evidência já confirmada
 - No Render, consultas GET de dispositivo e configuração retornaram 200; POST de activation-ticket retornou 400. O motivo específico do dispositivo real **não foi identificado**.
-- A suíte isolada da branch `diagnostico-pro-ticket-13dez` passou 14/14 testes no GitHub Actions run 49122679928.
+- A suíte isolada da branch `diagnostico-pro-ticket-13dez` passou **25/25 testes** no GitHub Actions run **49124155239**, incluindo verificações de montagem do painel e de vendedor ausente.
 - Os testes não fazem chamadas reais ao Asaas, Firestore ou ao aparelho.
 
 ## Bloqueios explícitos do código atual
@@ -23,3 +23,11 @@
 
 ## Regra operacional
 Não mudar o serviço pago, não gerar cobrança real e não substituir o APK funcional até concluir os bloqueios acima.
+
+## Implantação do diagnóstico no Render — checagens de segurança
+- O serviço pago `srv-dcai0f5g1s2s73b6jcug` está na branch `iveplay-firestore-migracao`, com publicação automática desativada. A PR #13 permanece em rascunho: executar deploy agora **não** publicaria a branch de diagnóstico.
+- A alteração diagnóstica categoriza internamente `seller_missing` sem alterar o erro HTTP 400 público nem incluir identificadores nos logs.
+- A rota de ticket só é anexada ao painel se as flags de portal MAC e API de dispositivos estiverem habilitadas, além dos controles privados exigidos em `panel_hosting_entrypoint.py`. A presença do nome de uma variável no Render **não confirma seu valor**.
+- O pareamento hospedado exige `IVEPLAY_HOSTED_MAC_PAIRING_ENABLED=yes` e `IVEPLAY_HOSTED_MAC_SANDBOX_INSTALLATION_ID` autorizado; os nomes não apareceram na lista direta do serviço. Não habilitar indiscriminadamente nem atribuir vendedor padrão.
+- Antes de mesclar/publicar: revisar o diff da PR, confirmar os valores das flags sem divulgar segredos, confirmar plano de rollback e executar smoke tests de saúde, painéis, financeiro e notificações.
+- Após eventual implantação validada: solicitar **uma** nova tentativa autorizada de ticket e observar apenas a categoria do log. A categoria `seller_missing` é hipótese até evidência do servidor.
