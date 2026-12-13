@@ -33,9 +33,20 @@ class TransitionTests(unittest.TestCase):
             with self.subTest(field=field),self.assertRaises(MacTransitionError):
                 preflight_mac_transition(*rows)
 
+    def test_reject_partial_or_unrecorded_fulfillment(self):
+        rows=records()
+        rows[2]["access_granted"]=True
+        with self.assertRaises(MacTransitionError):
+            preflight_mac_transition(*rows)
+        previous=dict(rows[0],order_id=rows[1]["order_id"])
+        with self.assertRaises(MacTransitionError):
+            preflight_mac_transition(*rows,prior_event=previous)
+
     def test_replay_and_conflict(self):
         rows=records()
         previous=dict(rows[0],order_id=rows[1]["order_id"])
+        rows[2]["access_granted"]=True
+        rows[2]["wallet_credited"]=True
         self.assertTrue(preflight_mac_transition(*rows,prior_event=previous)["replayed"])
         previous["payment_id"]="pay_different"
         with self.assertRaises(MacTransitionError):
