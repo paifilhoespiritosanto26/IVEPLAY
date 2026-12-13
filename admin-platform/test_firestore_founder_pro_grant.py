@@ -1,6 +1,16 @@
 """Unit tests for founder PRO grant; no Firebase connection required."""
 import unittest
 from unittest.mock import MagicMock, patch
+import sys
+import types
+
+# This branch carries the isolated grant module but not the full backend.
+# Stub only the import boundary; never claim this tests live authentication.
+auth_stub = types.ModuleType('firestore_auth')
+auth_stub.ref = lambda *args: None
+auth_stub.session_actor = lambda *args: None
+auth_stub.AuthError = type('AuthError', (Exception,), {})
+sys.modules.setdefault('firestore_auth', auth_stub)
 
 import firestore_founder_pro_grant as grant
 
