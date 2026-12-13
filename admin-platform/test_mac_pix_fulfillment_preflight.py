@@ -22,7 +22,7 @@ class FulfillmentPreflightTests(unittest.TestCase):
         self.binding = {**self.order, "payment_id": "pay_1", "app": "pro",
                         "mac": "AA:BB:CC", "key_hash": "key",
                         "license_expires_at": 100}
-        self.device = {"owner_id": "seller1", "app": "pro", "mac": "AB:CD:EF",
+        self.device = {"owner_id": "seller1", "app": "pro", "mac": "AA:BB:CC",
                        "key_hash": "key", "expires_at": 100,
                        "license_kind": "trial"}
         self.index = {"order_id": "a"*64}
