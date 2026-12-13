@@ -18,7 +18,7 @@ class FounderProHTTPBackendTests(unittest.TestCase):
         self.assertTrue(route.register_founder_pro_grant_route(app, object()))
         self.client = app.test_client()
         self.url = "/api/founder/pro/permanent-license"
-        self.headers = {"Authorization": "Bearer " + "t" * 48}
+        self.headers = {"Authorization": "Bearer " + "t" * 43}
         self.payload = {"installation_id": "a" * 32, "expected_mac": "02:CC:13:F9:99:BE"}
 
     def test_01_missing_bearer(self):
