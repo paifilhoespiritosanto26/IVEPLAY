@@ -52,6 +52,7 @@ def validate_mac_payment(payment, binding, device):
             or device.get("app") != binding.get("app")
             or device.get("expires_at") != binding.get("license_expires_at")
             or device.get("blocked") or device.get("retired") or device.get("archived_at")
+            or device.get("recovery_pending")
             or device.get("license_kind") == "founder_permanent"):
         raise MacFulfillmentError("Device binding mismatch")
     from firestore_devices import MAC_LICENSE_PLANS
