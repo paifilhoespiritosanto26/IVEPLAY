@@ -14,7 +14,11 @@ class FulfillmentPreflightTests(unittest.TestCase):
         self.order = {"order_id": "a"*64, "seller_id": "seller1",
                       "installation_id": "b"*32, "environment": "production",
                       "status": "bound", "amount_cents": 2000,
-                      "plan_months": 12, "duration_days": 365}
+                      "plan_months": 12, "duration_days": 365,
+                      "app": "pro", "mac": "AA:BB:CC", "key_hash": "key",
+                        "billing_type": "PIX", "currency": "BRL",
+                        "external_reference": "iveplay-mac-" + "a"*64,
+                      "license_expires_at": 100}
         self.binding = {**self.order, "payment_id": "pay_1", "app": "pro",
                         "mac": "AB:CD:EF", "key_hash": "key",
                         "license_expires_at": 100}
@@ -47,6 +51,9 @@ class FulfillmentPreflightTests(unittest.TestCase):
             (self.order, "amount_cents", 500),
             (self.order, "plan_months", 3),
             (self.binding, "payment_id", "pay_wrong"),
+            (self.binding, "billing_type", "BOLETO"),
+            (self.binding, "external_reference", "wrong"),
+            (self.order, "mac", "wrong"),
             (self.binding, "seller_id", "other"),
             (self.device, "owner_id", "other"),
             (self.device, "expires_at", 200),
