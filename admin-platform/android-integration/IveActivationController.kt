@@ -306,7 +306,13 @@ class IveActivationController(
                 // A temporary configuration outage must not suppress an authenticated
                 // activation ticket. Never substitute the visual preview for checkout.
                 if (foundMac != null && !blocked && !recoveryPending && !allowed) {
-                    foundAddress = try { client.activationCheckoutUrl() } catch (_: Exception) { null }
+                    foundAddress = try { client.activationCheckoutUrl() } catch (e: LicenseHttpException) {
+                        if (BuildConfig.DEBUG) message += " (Portal HTTP " + e.status + ")"
+                        null
+                    } catch (_: Exception) {
+                        if (BuildConfig.DEBUG) message += " (Portal indisponível)"
+                        null
+                    }
                 }
             } catch (_: LicenseUnavailableException) {
                 allowed = false
@@ -317,7 +323,9 @@ class IveActivationController(
                 trialAvailable = false
                 if (e.status == 403 && !client.hasLocalIdentity()) {
                     enrollmentDenied = true
-                    message = if (BuildConfig.DEBUG) "Novo aparelho aguardando autorização de homologação. Consulte novamente após a autorização." else "Cadastro temporariamente indisponível. Consulte seu revendedor."
+                    message = if (BuildConfig.DEBUG) "Novo aparelho aguardando autorização de homologação (HTTP 403)." else "Cadastro temporariamente indisponível. Consulte seu revendedor."
+                } else if (BuildConfig.DEBUG) {
+                    message = "Consulta de ativação recusada (HTTP " + e.status + ")."
                 }
             } catch (_: Exception) {
                 allowed = false
