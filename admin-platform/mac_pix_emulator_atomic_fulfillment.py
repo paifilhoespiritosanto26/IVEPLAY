@@ -40,7 +40,8 @@ def fulfill_mac_pix_emulator_only(client, *, receipt, account_eligible, now):
                 for key, ref in refs.items()}
         if (not isinstance(rows["seller"], dict)
                 or rows["seller"].get("role") not in ("super_admin", "chef_master", "ultra_master", "master_revenda")
-                or rows["seller"].get("blocked") is True):
+                or rows["seller"].get("blocked") is True
+                or rows["seller"].get("status") != "active"):
             raise MacPaymentValidationError("Seller disabled inside transaction")
         if rows["event"] is not None:
             raise MacPaymentValidationError("Payment already fulfilled; no second debit")
