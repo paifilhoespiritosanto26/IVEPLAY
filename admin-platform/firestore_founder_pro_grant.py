@@ -33,7 +33,8 @@ def grant_founder_pro_license(client, session_token, installation_id, expected_m
         row = doc.get(transaction=tx).to_dict() or {}
         if (row.get("app") != "pro" or row.get("mac") != expected_mac
                 or row.get("blocked") or row.get("retired") or row.get("archived_at")
-                or row.get("recovery_pending") or row.get("owner_id") is not None):
+                or row.get("recovery_pending") or row.get("owner_id") is not None
+                or row.get("trial_started_at") is not None):
             raise FounderGrantError("Installation is not eligible")
         if row.get("license_kind") == "founder_permanent":
             if (row.get("founder_authorization_source") == "admin_verified_v1"
