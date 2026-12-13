@@ -26,6 +26,11 @@ def preflight_mac_transition(validated, order, receipt, prior_event=None):
             or not isinstance(order_id, str)
             or not re.fullmatch(r"[a-f0-9]{64}", order_id)):
         raise MacTransitionError("Invalid transaction identity")
+    expected_reference = "iveplay-mac-" + order_id
+    if (validated.get("external_reference") != expected_reference
+            or order.get("external_reference") != expected_reference
+            or receipt.get("external_reference") != expected_reference):
+        raise MacTransitionError("Checkout reference mismatch")
     fields = ("seller_id", "installation_id", "plan_months",
               "duration_days", "amount_cents")
     if (any(order.get(k) != validated.get(k) or receipt.get(k) != validated.get(k)
