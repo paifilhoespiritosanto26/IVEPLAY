@@ -233,11 +233,68 @@ def authenticated_device(client,tx,ident,key):
         raise DeviceError("Invalid device credentials")
     return doc,row
 
+def _hosted_sandbox_test_state(client, tx, ident, row, now, base):
+    """Read-only test entitlement, never a commercial license or wallet write."""
+    import os
+    if (os.environ.get("IVEPLAY_HOSTED_MAC_SANDBOX_TEST_ACCESS_ENABLED") != "yes"
+            or os.environ.get("FIRESTORE_EMULATOR_HOST")
+            or base["active"] or row.get("blocked") or row.get("retired")
+            or row.get("archived_at") or row.get("recovery_pending")
+            or row.get("license_kind") in ("paid", "founder_permanent")
+            or ident != os.environ.get("IVEPLAY_HOSTED_MAC_SANDBOX_INSTALLATION_ID")):
+        return base
+    try:
+        if _mac_browser_checkout_scope(client, tx, ident) != ident:
+            return base
+        pointer = ref(client,"activation_order_pending",ident).get(transaction=tx).to_dict() or {}
+        order_id = pointer.get("order_id")
+        if not isinstance(order_id,str) or not re.fullmatch(r"[a-f0-9]{64}",order_id):
+            return base
+        order = ref(client,"activation_checkout_orders",order_id).get(transaction=tx).to_dict() or {}
+        binding = ref(client,"private_asaas_mac_orders",order_id).get(transaction=tx).to_dict() or {}
+        payment_id = binding.get("payment_id")
+        if (order.get("status") != "sandbox_charge_bound" or order.get("access_granted") is not False
+                or order.get("payment_available") is not False or binding.get("status") != "bound"
+                or binding.get("order_id") != order_id or binding.get("environment") != "sandbox"
+                or binding.get("billing_type") != "PIX" or binding.get("external_reference") != "iveplay-mac-"+order_id
+                or not isinstance(payment_id,str) or not re.fullmatch(r"pay_[A-Za-z0-9_-]{1,100}",payment_id)):
+            return base
+        quote = _activation_quote_in_transaction(client,tx,row,now,order.get("plan_months"))
+        expected = {**{k:quote[k] for k in ("app","mac","currency","operation","amount_cents","duration_days","plan_months")},
+                    "installation_id":ident,"seller_id":row["owner_id"],"key_hash":row["key_hash"],
+                    "license_expires_at":row.get("expires_at")}
+        if quote["operation"] != "activation" or any(order.get(k)!=v or binding.get(k)!=v for k,v in expected.items()):
+            return base
+        index = ref(client,"private_asaas_mac_payment_ids",payment_id).get(transaction=tx).to_dict() or {}
+        receipt = ref(client,"private_asaas_mac_receipts",payment_id).get(transaction=tx).to_dict() or {}
+        evidence = {"order_id":order_id,"payment_id":payment_id,"installation_id":ident,
+                    "seller_id":row["owner_id"],"environment":"sandbox","access_granted":False,
+                    "wallet_credited":False,"gross_cents":quote["amount_cents"],
+                    "duration_days":quote["duration_days"],"plan_months":quote["plan_months"]}
+        verified = receipt.get("verified_at")
+        net, fee = receipt.get("net_cents"),receipt.get("provider_fee_cents")
+        if (index.get("order_id")!=order_id or any(receipt.get(k)!=v for k,v in evidence.items())
+                or type(verified) is not int or not 0<verified<=now
+                or type(net) is not int or type(fee) is not int or min(net,fee)<0
+                or net+fee!=quote["amount_cents"]):
+            return base
+        expires = verified + quote["duration_days"]*86400
+        if expires <= now:
+            return base
+        # The legacy APK understands active/paid; this response is scoped to
+        # the synthetic installation. The stored commercial license is untouched.
+        return {**base,"active":True,"license_kind":"paid","expires_at":expires,
+                "trial_available":False,"homologation_only":True}
+    except (DeviceError,AuthError):
+        return base
+
+
 def status(client,ident,key):
     @firestore.transactional
     def apply(tx):
         _,row=authenticated_device(client,tx,ident,key)
-        return state(row,int(time.time()))
+        now=int(time.time())
+        return _hosted_sandbox_test_state(client,tx,ident,row,now,state(row,now))
     return apply(client.transaction())
 
 
