@@ -33,7 +33,11 @@ PANEL_RULES = {
     "/api/credits/history": {"GET"},
     "/api/finance": {"GET"},
     "/api/finance/receipts": {"GET"},
+    # Authenticated own-store settings only; no public checkout or payment routes.
+    "/api/storefront": {"GET", "PUT"},
     "/api/storefront/pix-settings": {"GET", "PUT"},
+    # The underlying handler requires an authenticated super_admin.
+    "/api/admin/config": {"PUT"},
     "/api/session/history": {"GET"},
     "/api/session/change-password": {"POST"},
     "/api/session/revoke-all": {"POST"},
