@@ -119,9 +119,15 @@ class SurfaceTests(unittest.TestCase):
             # A registered MAC without a seller must give a precise reason,
             # never create a ticket or assign itself to an arbitrary seller.
             doc.update({"owner_id":None})
-            denied=http.post(issue,headers=headers,json={})
+            with self.assertLogs(http.application.logger, level="WARNING") as captured:
+                denied=http.post(issue,headers=headers,json={})
             self.assertEqual(denied.status_code,400)
             self.assertEqual(denied.json["code"],"seller_not_linked")
+            messages=[line for line in captured.output if "activation_ticket_denied" in line]
+            self.assertEqual(len(messages),1)
+            self.assertTrue(messages[0].endswith("activation_ticket_denied reason=seller_not_linked"))
+            for private in (key,device["id"],device["mac"]):
+                self.assertNotIn(private,messages[0])
             self.assertFalse(db.collection("activation_portal_pending").document(device["id"]).get().exists)
             self.assertIsNone(doc.get().to_dict()["owner_id"])
             doc.update({"owner_id":seller})
