@@ -13,7 +13,7 @@ class MacPixTransactionPlanTests(unittest.TestCase):
                             installation_id=iid, amount_cents=2000)
         self.order = dict(order_id=oid, seller_id="seller1", installation_id=iid,
                           environment="production", status="bound", amount_cents=2000,
-                          plan_months=12, duration_days=365,
+                          plan_months=12, duration_days=365, operation="activation",
                           app="pro", mac="AA:BB:CC", key_hash="key",
                           license_expires_at=100)
         self.binding = dict(self.order, payment_id="pay_123", app="pro",
@@ -41,6 +41,8 @@ class MacPixTransactionPlanTests(unittest.TestCase):
         self.assertEqual(result["writes"]["device"]["license_kind"], "paid")
 
     def test_paid_renewal_uses_existing_expiry(self):
+        self.order["operation"] = "renewal"
+        self.binding["operation"] = "renewal"
         self.device["license_kind"] = "paid"
         self.device["expires_at"] = 500
         self.binding["license_expires_at"] = 500
@@ -90,6 +92,11 @@ class MacPixTransactionPlanTests(unittest.TestCase):
                      seller_id="seller1", plan_months=12, expires_at=1000)
         with self.assertRaises(MacPaymentValidationError):
             self.plan(prior_event=event)
+
+    def test_rejects_stale_activation_operation(self):
+        self.device["license_kind"] = "paid"
+        with self.assertRaises(MacPaymentValidationError):
+            self.plan()
 
     def test_rejects_device_or_order_changes(self):
         self.device["blocked"] = True
