@@ -19,6 +19,9 @@ def register_founder_pro_grant_route(app, client):
         header = request.headers.get("Authorization", "")
         if not header.startswith("Bearer ") or not re.fullmatch(r"Bearer [A-Za-z0-9_-]{43}", header):
             return jsonify(error="Unauthorized"), 401
+        # Bound input before JSON parsing; the endpoint accepts only two small fields.
+        if request.content_length is None or request.content_length > 1024:
+            return jsonify(error="Invalid request"), 400
         payload = request.get_json(silent=True)
         if not isinstance(payload, dict) or set(payload) != {"installation_id", "expected_mac"}:
             return jsonify(error="Invalid request"), 400
