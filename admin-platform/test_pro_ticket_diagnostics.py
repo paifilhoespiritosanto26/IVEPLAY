@@ -51,7 +51,7 @@ class TicketDiagnosticTests(unittest.TestCase):
             if isinstance(n, ast.Constant) and isinstance(n.value, str)
         }
         self.assertTrue({
-            "commercial_eligibility", "invalid_plan",
+            "seller_missing", "commercial_eligibility", "invalid_plan",
             "device_auth", "other_device_rejection",
         }.issubset(literals))
 
