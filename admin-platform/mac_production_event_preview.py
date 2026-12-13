@@ -41,22 +41,6 @@ def rehearse_received_event(client, payload, supplied_token, configured_token,
 
     # Do not perform network I/O inside a Firestore retryable transaction.
     payment = lookup(pid)
-    result = rehearse_mac_fulfillment(client, order_id, payment, now)
-
-    @firestore.transactional
-    def finish(tx):
-        prior = inbox_ref.get(transaction=tx).to_dict()
-        if prior is None or plan_mac_event_admission(candidate, prior) != "replay":
-            raise MacEventError("Event record unavailable")
-        if prior["status"] == "fulfilled":
-            if (prior.get("order_id") != order_id
-                    or prior.get("expires_at") != result["expires_at"]):
-                raise MacEventError("Conflicting completed event")
-            return
-        if prior["status"] == "manual_review":
-            raise MacEventError("Event requires review")
-        tx.update(inbox_ref, {"status":"fulfilled", "order_id":order_id,
-                              "expires_at":result["expires_at"]})
-
-    finish(client.transaction())
+    result = rehearse_mac_fulfillment(client, order_id, payment, now,
+                                      inbox=(key, candidate))
     return {"status": "fulfilled", **result}
