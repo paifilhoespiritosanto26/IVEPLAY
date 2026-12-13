@@ -48,3 +48,11 @@ Em `firestore_devices.register`, a instalação nova recebe `owner_id=seller['se
 Correção segura proposta: o vendedor deve ser associado mediante fluxo autenticado e autorizado de atribuição/pareamento, antes de emitir o ticket. Nunca preencher `owner_id` com um vendedor padrão ou com dado informado apenas pelo cliente; isso pode desviar recebíveis e violar o isolamento entre revendas. Conferir a instalação de teste por acesso administrativo autorizado, sem divulgar MAC ou credenciais, e então testar ticket, checkout e reconciliação.
 
 O fluxo atual de cobrança real permanece indisponível independentemente desse vínculo; os módulos Asaas consultados exigem Sandbox.
+
+## Fluxo de pareamento existente — verificação do código
+A atribuição autorizada **já existe** em `firestore_devices.py`:
+- `claim_code(client, ident, key, hosted=True)` exige credencial válida do dispositivo, instalação de homologação autorizada e ausência de proprietário, bloqueio, recuperação pendente ou licença permanente; emite código temporário de 600 segundos.
+- `claim(client, token, product, mac, code, hosted=True)` exige sessão do vendedor com papel `super_admin`, verifica MAC e código temporário, checa elegibilidade, cria ou valida `seller_profiles` e índice `storefront_ids`, associa `owner_id` e grava evento de auditoria.
+- `hosted_mac_pairing_scope` restringe o fluxo hospedado a uma única instalação sintética, exigindo configuração explícita. **Não é uma solução de pareamento geral de clientes reais.**
+
+Conclusão: o caminho correto para a instalação sintética de homologação é o pareamento já existente, não alterar `owner_id` diretamente. Para produção, é preciso projetar o vínculo autorizado com vendedor real e provas de posse, sem relaxar os guardas de homologação. A hipótese de `owner_id` ausente no aparelho real continua não confirmada.
