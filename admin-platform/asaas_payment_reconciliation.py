@@ -57,3 +57,50 @@ def verify_received(payment_id, *, expected_reference, expected_customer, expect
             and data.get("customer") == expected_customer
             and (expected_billing_type is None or data.get("billingType") == expected_billing_type)
             and cents == expected_cents)
+
+
+def retrieve_production_mac_payment(payment_id):
+    """Opt-in read-only production lookup. Never create or settle a charge.
+
+    Independent configuration; does not change the existing Sandbox client.
+    Not called by any hosted route until production fulfillment is reviewed.
+    """
+    if (not isinstance(payment_id, str)
+            or not re.fullmatch(r"pay_[A-Za-z0-9_-]{1,100}", payment_id)
+            or payment_id.startswith("pay_fixture_")):
+        raise ValueError("Invalid production payment identifier")
+    key = os.environ.get("IVEPLAY_ASAAS_PRODUCTION_READ_KEY", "").strip()
+    if (os.environ.get("IVEPLAY_ASAAS_PRODUCTION_MAC_READ") != "yes"
+            or os.environ.get("ASAAS_ENVIRONMENT") != "production"
+            or os.environ.get("FIRESTORE_EMULATOR_HOST")
+            or not key.startswith("$aact_prod_")
+            or any(c.isspace() for c in key)):
+        raise ReconciliationError("Production MAC lookup disabled")
+    req = urllib.request.Request(
+        "https://api.asaas.com/v3/payments/" + payment_id,
+        headers={"access_token": key, "User-Agent": "IVEPLAY/1.0",
+                 "Accept": "application/json"}, method="GET")
+    try:
+        with urllib.request.build_opener(NoRedirect()).open(req, timeout=10) as response:
+            raw = response.read(131073)
+            if response.status != 200 or len(raw) > 131072:
+                raise ReconciliationError("Unexpected production provider response")
+            data = json.loads(raw, parse_float=Decimal)
+    except (OSError, ValueError, TypeError, RecursionError):
+        raise ReconciliationError("Production payment lookup failed") from None
+    if not isinstance(data, dict) or data.get("id") != payment_id:
+        raise ReconciliationError("Production payment identity mismatch")
+    return data
+
+
+def verify_production_mac_order(order):
+    """Retrieve the payment independently and validate a trusted stored order.
+
+    No wallet or license writes. The caller must recheck the stored order
+    within the fulfillment transaction.
+    """
+    from mac_license_transition_preflight import validate_mac_provider_payment
+    if not isinstance(order, dict) or order.get("environment") != "production":
+        raise ReconciliationError("Production order required")
+    return validate_mac_provider_payment(
+        retrieve_production_mac_payment(order.get("payment_id")), order)
