@@ -113,6 +113,20 @@ class DeviceTransitionTests(unittest.TestCase):
         self.assertEqual(result["trial_started_at"], self.device["trial_started_at"])
         self.assertEqual(self.device["license_kind"], "trial")
 
+    def test_first_activation_without_trial_or_license_kind(self):
+        del self.device["license_kind"]
+        self.device.update(expires_at=None, trial_started_at=None)
+        self.rows[1]["license_expires_at"] = None
+        result = self.plan()
+        self.assertEqual(result["license_kind"], "paid")
+        self.assertEqual(result["expires_at"], self.now+365*86400)
+        self.assertEqual(result["trial_started_at"], self.now)
+
+    def test_reject_ambiguous_legacy_license(self):
+        del self.device["license_kind"]
+        with self.assertRaises(MacTransitionError):
+            self.plan()
+
     def test_renewal_preserves_remaining_time(self):
         self.device.update(license_kind="paid", expires_at=self.now+100)
         self.rows[1].update(operation="renewal", license_expires_at=self.now+100)
