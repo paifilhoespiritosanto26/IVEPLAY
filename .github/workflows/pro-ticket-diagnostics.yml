@@ -1,0 +1,29 @@
+name: PRO ticket offline diagnostics
+on:
+  push:
+    branches: [diagnostico-pro-ticket-13dez]
+    paths:
+      - 'admin-platform/test_pro_activation_ticket_guards.py'
+      - 'admin-platform/test_pro_ticket_diagnostics.py'
+      - 'admin-platform/test_pro_pairing_safety.py'
+      - 'admin-platform/test_pro_mounted.py'
+      - 'admin-platform/panel_hosting_entrypoint.py'
+      - 'admin-platform/firestore_device_surface.py'
+      - 'admin-platform/firestore_devices.py'
+      - '.github/workflows/pro-ticket-diagnostics.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  offline:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install dependencies for mounted integration tests
+        run: pip install -r admin-platform/requirements.txt
+      - name: Execute isolated commercial eligibility tests
+        working-directory: admin-platform
+        run: python -m unittest -v test_pro_activation_ticket_guards test_pro_ticket_diagnostics test_pro_mounted
