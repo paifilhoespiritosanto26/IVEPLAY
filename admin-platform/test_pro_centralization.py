@@ -68,7 +68,7 @@ class Centralization(unittest.TestCase):
             self.api.trial(self.client,"id","key")
 
     def test_checkout_rejected(self):
-        with self.assertRaisesRegex(Denied,"Activation quote unavailable"):
+        with self.assertRaisesRegex(Denied,"^founder_license_not_for_sale$"):
             self.api._activation_quote_in_transaction(self.client,None,self.row,NOW)
 
     def test_transfer_destination(self):
