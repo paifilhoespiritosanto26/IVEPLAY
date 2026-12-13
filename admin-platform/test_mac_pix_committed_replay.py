@@ -14,11 +14,13 @@ class CommittedReplayTests(unittest.TestCase):
         self.order = dict(order_id="a"*64, status="fulfilled",
                           fulfillment_id="pay_1", environment="production",
                           seller_id="seller", installation_id="b"*32,
-                          plan_months=12)
+                          plan_months=12, amount_cents=2000)
         self.binding = dict(order_id="a"*64, payment_id="pay_1",
                             environment="production", seller_id="seller",
-                            installation_id="b"*32, plan_months=12)
-        self.device = dict(owner_id="seller", license_kind="paid", expires_at=500)
+                            installation_id="b"*32, plan_months=12, amount_cents=2000,
+                            app="pro", mac="AA:BB:CC", key_hash="key")
+        self.device = dict(owner_id="seller", license_kind="paid", expires_at=500,
+                           app="pro", mac="AA:BB:CC", key_hash="key")
         self.payment_index = dict(order_id="a"*64)
         self.event = dict(order_id="a"*64, payment_id="pay_1",
                           seller_id="seller", installation_id="b"*32,
@@ -44,6 +46,8 @@ class CommittedReplayTests(unittest.TestCase):
             ("order", "fulfillment_id", "pay_other"),
             ("binding", "payment_id", "pay_other"),
             ("binding", "seller_id", "other"),
+            ("binding", "amount_cents", 500),
+            ("device", "mac", "OTHER"),
             ("device", "owner_id", "other"),
             ("device", "expires_at", 399),
             ("payment_index", "order_id", "other"),
