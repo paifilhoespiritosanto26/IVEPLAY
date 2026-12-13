@@ -86,7 +86,7 @@ def plan_mac_device_transition(validated, order, receipt, device, now):
     if (device.get("owner_id") != validated["seller_id"]
             or device.get("blocked") is not False
             or any(device.get(k) for k in ("retired", "archived_at", "recovery_pending"))
-            or device.get("license_kind") not in ("trial", "paid", "unknown")
+            or device.get("license_kind") not in (None, "trial", "paid", "unknown")
             or device.get("app") not in ("original", "pro", "premium", "ultra_hd")):
         raise MacTransitionError("Device unavailable for payment fulfillment")
     # The order must bind the installation's state at checkout, preventing
@@ -104,7 +104,10 @@ def plan_mac_device_transition(validated, order, receipt, device, now):
     expiry = device.get("expires_at")
     if expiry is not None and (type(expiry) is not int or expiry < 0):
         raise MacTransitionError("Invalid device expiry")
-    operation = "renewal" if device["license_kind"] == "paid" else "activation"
+    # Newly registered legacy devices have no license_kind until first use.
+    if device.get("license_kind") is None and (expiry is not None or device.get("trial_started_at") is not None):
+        raise MacTransitionError("Ambiguous legacy device license")
+    operation = "renewal" if device.get("license_kind") == "paid" else "activation"
     if order.get("operation") != operation:
         raise MacTransitionError("Checkout operation changed")
     start = device.get("trial_started_at")
