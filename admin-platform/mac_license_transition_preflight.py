@@ -36,6 +36,10 @@ def preflight_mac_transition(validated, order, receipt, prior_event=None):
             or receipt.get("verified") is not True
             or order.get("status") != "payment_verified"):
         raise MacTransitionError("Unverified checkout state")
+    if (receipt.get("access_granted") is not False
+            or receipt.get("wallet_credited") is not False
+            or receipt.get("verified_payment_id") != payment_id):
+        raise MacTransitionError("Payment receipt cannot authorize fulfillment")
     if prior_event is not None:
         if not isinstance(prior_event, dict):
             raise MacTransitionError("Invalid previous event")
