@@ -103,11 +103,18 @@
        if(out.status==="pending_sandbox"){status.textContent="Aguardando pagamento de teste.";return;}
        paymentReceived=true;
        qr.hidden=true;qr.removeAttribute("src");payload.value="";payload.hidden=true;copy.hidden=true;readQr.hidden=true;
-       check.textContent="Concluir ativação de teste";
+       check.textContent=q.sandbox_evidence_only===true?"Registrar comprovante de teste":"Concluir ativação de teste";
       }
-      status.textContent="PIX de teste confirmado. Concluindo ativação simulada...";
+      status.textContent=q.sandbox_evidence_only===true?"PIX de teste confirmado. Registrando comprovante...":"PIX de teste confirmado. Concluindo ativação simulada...";
       await finish();
-     }catch(_){status.textContent=paymentReceived?"PIX de teste confirmado. Consulte a conclusão do mesmo pedido. Nenhuma licença real foi liberada.":"Consulta indisponível. Nenhuma licença real foi liberada.";}
+     }catch(error){
+      const stage=paymentReceived?"complete":"status";
+      if(error?.httpStatus===429){
+       status.textContent=(paymentReceived?"PIX de teste confirmado. ":"")+"Limite temporário de consultas. Aguarde pelo menos 60 segundos e consulte o mesmo pedido. Não gere outro PIX."+failureDetail(stage,error);
+      }else{
+       status.textContent=(paymentReceived?"PIX de teste confirmado. Consulte a conclusão do mesmo pedido. Nenhuma licença real foi liberada.":"Consulta indisponível. Nenhuma licença real foi liberada.")+failureDetail(stage,error);
+      }
+     }
      finally{check.disabled=completed;}
     };
    }else if(q.order_status==="sandbox_charge_bound"){throw Error();}
