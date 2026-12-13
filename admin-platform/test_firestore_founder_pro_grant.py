@@ -1,5 +1,4 @@
 """Unit tests for founder PRO grant; no Firebase connection required."""
-import importlib
 import unittest
 from unittest.mock import MagicMock, patch
 
@@ -41,17 +40,6 @@ class FounderProGrantTests(unittest.TestCase):
         self.transactional_patch = patch.object(grant.firestore, "transactional", lambda fn: fn)
         self.transactional_patch.start()
         self.addCleanup(self.transactional_patch.stop)
-        importlib.reload(grant)
-        # Reload replaces patched module symbols, so patch them again.
-        self.ref_patch.stop()
-        self.actor_patch.stop()
-        self.ref_patch = patch.object(grant, "ref", side_effect=fake_ref)
-        self.actor_patch = patch.object(
-            grant, "session_actor",
-            return_value=("founder", {"role": "super_admin", "parent_id": None}),
-        )
-        self.ref_patch.start()
-        self.actor_patch.start()
 
     def test_authorized_founder(self):
         result = grant.grant_founder_pro_license(self.client, "token", self.installation_id, self.mac)
