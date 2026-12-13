@@ -98,5 +98,30 @@ class TicketGuards(unittest.TestCase):
             self.quote(None, None, self.row, NOW)
 
 
+    def test_archived_installation_is_denied(self):
+        self.row["archived_at"] = NOW
+        with self.assertRaises(DeviceDenied):
+            self.quote(None, None, self.row, NOW)
+
+    def test_recovery_pending_is_denied(self):
+        self.row["recovery_pending"] = True
+        with self.assertRaises(DeviceDenied):
+            self.quote(None, None, self.row, NOW)
+
+    def test_invalid_storefront_public_id_is_denied(self):
+        self.profile["public_id"] = "bad"
+        with self.assertRaises(DeviceDenied):
+            self.quote(None, None, self.row, NOW)
+
+    def test_invalid_seller_price_is_denied(self):
+        self.profile["annual_price_cents"] = 0
+        with self.assertRaises(DeviceDenied):
+            self.quote(None, None, self.row, NOW)
+
+    def test_all_three_plans_have_expected_amounts(self):
+        for months, amount in ((3, 500), (6, 1000), (12, 2000)):
+            with self.subTest(months=months):
+                self.assertEqual(self.quote(None, None, self.row, NOW, months)["amount_cents"], amount)
+
 if __name__ == "__main__":
     unittest.main()
