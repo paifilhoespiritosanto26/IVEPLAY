@@ -116,6 +116,15 @@ class SurfaceTests(unittest.TestCase):
             self.assertIn(b"IVEPLAY",page.data)
             self.assertEqual(page.headers["Cache-Control"],"no-store")
             self.assertEqual(http.get("/activation-checkout.js").status_code,200)
+            # A registered MAC without a seller must give a precise reason,
+            # never create a ticket or assign itself to an arbitrary seller.
+            doc.update({"owner_id":None})
+            denied=http.post(issue,headers=headers,json={})
+            self.assertEqual(denied.status_code,400)
+            self.assertEqual(denied.json["code"],"seller_not_linked")
+            self.assertFalse(db.collection("activation_portal_pending").document(device["id"]).get().exists)
+            self.assertIsNone(doc.get().to_dict()["owner_id"])
+            doc.update({"owner_id":seller})
             first=new_ticket()
             second=new_ticket()
             self.assertEqual(use(first).status_code,400)
