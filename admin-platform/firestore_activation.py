@@ -45,7 +45,9 @@ def activate_annual(client, actor_id, installation_id, request_id, sale_cents=0,
             raise ActivationError("Inactive account") from exc
         role=a["role"]
         d=device.get(transaction=tx).to_dict()
-        if not d or d.get("owner_id")!=actor_id or d.get("blocked") or d.get("retired") or d.get("archived_at"):
+        if (not d or d.get("owner_id")!=actor_id or d.get("blocked")
+                or d.get("retired") or d.get("archived_at") or d.get("recovery_pending")
+                or d.get("license_kind")=="founder_permanent"):
             raise ActivationError("Device unavailable")
         w=wallet.get(transaction=tx).to_dict() or {}
         unlimited=has_intrinsic_unlimited_credits(role) or (w.get("unlimited_until") or 0)>t
