@@ -199,6 +199,32 @@ class ReconciliationTests(unittest.TestCase):
                     payment_lookup=provider)
         provider.assert_not_called()
 
+    def test_full_mocked_provider_to_atomic_commit_once(self):
+        from unittest.mock import patch as mock_patch
+        from mac_pix_emulator_atomic_fulfillment import fulfill_mac_pix_emulator_only
+        client = self.client
+        transaction = client.transaction()
+        def transactional(fn):
+            def execute(*args):
+                result = fn(transaction)
+                transaction.commit()
+                return result
+            return execute
+        with mock_patch.dict(os.environ, {"FIRESTORE_EMULATOR_HOST": "127.0.0.1:8080"}), mock_patch(
+             "mac_pix_emulator_atomic_fulfillment.firestore.transactional", transactional):
+            result = reconcile_and_fulfill_emulator_only(
+                client, OID, account_eligible=True, now=200,
+                payment_lookup=lambda order: dict(self.receipt))
+            self.assertTrue(result["ok"])
+            self.assertEqual(client.data[("credit_wallets", "seller1")]["balance"], 1)
+            self.assertEqual(client.data[("installations", IID)]["expires_at"], 200 + 365*86400)
+            before = dict(client.data)
+            with self.assertRaises(MacPaymentValidationError):
+                reconcile_and_fulfill_emulator_only(
+                    client, OID, account_eligible=True, now=200,
+                    payment_lookup=lambda order: dict(self.receipt))
+            self.assertEqual(client.data, before)
+
     def test_verified_provider_reaches_atomic_adapter(self):
         with patch("mac_pix_emulator_reconciliation._guard"), patch(
              "mac_pix_emulator_reconciliation.fulfill_mac_pix_emulator_only",
