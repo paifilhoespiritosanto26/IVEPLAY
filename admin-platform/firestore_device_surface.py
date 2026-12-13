@@ -287,11 +287,26 @@ def _build_device_app(client, *, persistent, enrollment_hash, private=False, rec
         def activation_ticket(ident):
             secret = key()
             if request.get_json(silent=True) != {}:
+                # Log only a fixed category, never request bodies or credentials.
+                app.logger.warning("activation-ticket denied: category=invalid_request_shape")
                 raise ValueError("Invalid request")
             denied = limited("quote")
             if denied is not None:
                 return denied
-            result = devices.issue_activation_portal_ticket(client, ident, secret)
+            try:
+                result = devices.issue_activation_portal_ticket(client, ident, secret)
+            except devices.DeviceError as exc:
+                # Diagnostic category only: never log keys, tickets, MACs or IDs.
+                reason = str(exc)
+                category = (
+                    "seller_missing" if reason == "Seller attribution missing"
+                    else "commercial_eligibility" if reason == "Activation quote unavailable"
+                    else "invalid_plan" if reason == "Invalid MAC plan"
+                    else "device_auth" if reason in ("Invalid device", "Invalid device credentials", "Invalid device key")
+                    else "other_device_rejection"
+                )
+                app.logger.warning("activation-ticket denied: category=%s", category)
+                raise
             ticket = result.pop("ticket")
             return jsonify(**result, portal_path="/activation-checkout#" + ticket), 201
 

@@ -5,7 +5,7 @@ from unittest.mock import patch, Mock
 from flask import Flask
 import firestore_device_surface as surface
 import panel_hosting_entrypoint as entry
-from check_connected_host import HOST
+HOST = "https://iveplay-painel-homologacao.onrender.com"
 
 
 class Mounted(unittest.TestCase):
