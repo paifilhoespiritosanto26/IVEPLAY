@@ -138,8 +138,10 @@ def _build_device_app(client, *, persistent, enrollment_hash, private=False, rec
         if recovery_installation_id is not None and cost is not None:
             ident = (request.view_args or {}).get("ident")
             if ident is not None and ident != recovery_installation_id:
+                app.logger.warning("device_status_denied reason=recovery_scope_mismatch endpoint=%s", request.endpoint)
                 return jsonify(error="Invalid operation"), 400
             if not scoped_request_shape("status" if request.endpoint == "private_identity" else request.endpoint, request.get_json(silent=True) if request.endpoint in ("register", "redeem_recovery") else None, request.headers.get("Authorization", "")):
+                app.logger.warning("device_status_denied reason=recovery_request_shape endpoint=%s", request.endpoint)
                 return jsonify(error="Invalid operation"), 400
         if registration_only and request.endpoint in ("trial", "claim_code", "recovery_identity", "issue_recovery", "redeem_recovery"):
             if request.endpoint!="claim_code":
