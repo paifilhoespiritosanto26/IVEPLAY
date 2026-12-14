@@ -16,7 +16,8 @@ class CommercialHostingTests(unittest.TestCase):
         self.env={k:"yes" for k in (
             "IVEPLAY_COMMERCIAL_WEBHOOK_MOUNT_ENABLED","IVEPLAY_COMMERCIAL_MAC_ENABLED",
             "IVEPLAY_COMMERCIAL_WEBHOOK_ENABLED","IVEPLAY_COMMERCIAL_RECONCILIATION_ENABLED",
-            "IVEPLAY_COMMERCIAL_FULFILLMENT_ENABLED","IVEPLAY_COMMERCIAL_WORKER_READY")}
+            "IVEPLAY_COMMERCIAL_FULFILLMENT_ENABLED","IVEPLAY_COMMERCIAL_WORKER_READY",
+            "IVEPLAY_COMMERCIAL_WORKER_ENABLED")}
         for p in (
             patch.dict(os.environ,self.env,clear=True),
             patch("mac_commercial_client.create_commercial_client",return_value=self.client),
@@ -30,7 +31,8 @@ class CommercialHostingTests(unittest.TestCase):
                 self.factory=m
 
     def test_disabled_or_worker_not_ready_preserves_panel(self):
-        for flag in ("IVEPLAY_COMMERCIAL_WEBHOOK_MOUNT_ENABLED","IVEPLAY_COMMERCIAL_WORKER_READY"):
+        for flag in ("IVEPLAY_COMMERCIAL_WEBHOOK_MOUNT_ENABLED","IVEPLAY_COMMERCIAL_WORKER_READY",
+                     "IVEPLAY_COMMERCIAL_WORKER_ENABLED"):
             with patch.dict(os.environ,{flag:"no"}):
                 self.assertFalse(attach_commercial_webhook(self.app))
         self.make.assert_not_called()
