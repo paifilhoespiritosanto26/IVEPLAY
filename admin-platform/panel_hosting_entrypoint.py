@@ -167,6 +167,9 @@ def build_app():
             try:
                 from commercial_inbox_scheduler import attach_commercial_runtime
                 attach_commercial_runtime(app)
+                if os.environ.get("IVEPLAY_COMMERCIAL_BROWSER_MOUNT_ENABLED") == "yes":
+                    from commercial_checkout_mount import attach_commercial_checkout
+                    attach_commercial_checkout(app)
             except Exception as exc:
                 logger.warning("Commercial runtime unavailable (%s)", type(exc).__name__)
         try:
