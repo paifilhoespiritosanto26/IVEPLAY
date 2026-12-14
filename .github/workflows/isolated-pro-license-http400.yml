@@ -1,0 +1,76 @@
+name: Isolated PRO license HTTP 400 diagnostic
+on:
+  push:
+    branches:
+      - diagnostics/pro-license-http400-20261214
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  isolated-diagnostic:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Validate actual handler without network or Firestore credentials
+        run: |
+          python - <<'PY'
+          import ast
+          from pathlib import Path
+          from types import SimpleNamespace
+          import logging
+          import unittest
+
+          source = Path("admin-platform/firestore_device_surface.py").read_text()
+          tree = ast.parse(source)
+          handler, = [n for n in ast.walk(tree) if isinstance(n, ast.FunctionDef) and n.name == "invalid"]
+          handler.decorator_list = []
+          module = ast.fix_missing_locations(ast.Module(body=[handler], type_ignores=[]))
+          class DeviceError(Exception):
+              pass
+          request = SimpleNamespace(endpoint="status")
+          logger = logging.getLogger("isolated-license-test")
+          namespace = dict(request=request, devices=SimpleNamespace(DeviceError=DeviceError),
+                           app=SimpleNamespace(logger=logger), jsonify=lambda **data: data)
+          exec(compile(module, "<actual-handler>", "exec"), namespace)
+          invalid = namespace["invalid"]
+          class DiagnosticTest(unittest.TestCase):
+              def test_reason_and_response(self):
+                  cases = {
+                      "Missing credentials": "missing_bearer",
+                      "Invalid device key": "invalid_key_format",
+                      "Invalid device": "invalid_installation_format",
+                      "Invalid device credentials": "installation_or_key_mismatch",
+                      "Invalid pilot trial scope": "invalid_trial_scope",
+                      "Invalid registration index": "invalid_registration_index",
+                      "Synthetic pilot required": "synthetic_guard_required",
+                      "private-token-DO-NOT-LOG": "other_validation",
+                  }
+                  for raw, expected in cases.items():
+                      with self.subTest(reason=expected), self.assertLogs(logger, "WARNING") as logs:
+                          self.assertEqual(invalid(DeviceError(raw)), ({"error": "Invalid operation"}, 400))
+                          self.assertEqual(logs.output, ["WARNING:isolated-license-test:license_status_denied http=400 reason=" + expected])
+              def test_value_error(self):
+                  with self.assertLogs(logger, "WARNING") as logs:
+                      self.assertEqual(invalid(ValueError("private-token-DO-NOT-LOG")), ({"error": "Invalid operation"}, 400))
+                      self.assertEqual(logs.output, ["WARNING:isolated-license-test:license_status_denied http=400 reason=value_error"])
+              def test_other_routes_unchanged(self):
+                  try:
+                      request.endpoint = "register"
+                      with self.assertNoLogs(logger, "WARNING"):
+                          self.assertEqual(invalid(DeviceError("Missing credentials")), ({"error": "Invalid operation"}, 400))
+                  finally:
+                      request.endpoint = "status"
+              def test_recovery_paths_keep_generic_response(self):
+                  for reason in ("recovery_scope_mismatch", "recovery_request_shape"):
+                      matches = [i for i, s in enumerate(source.splitlines()) if "reason=" + reason in s]
+                      self.assertEqual(len(matches), 1)
+                      i = matches[0]
+                      lines = source.splitlines()
+                      self.assertIn('request.endpoint == "status"', lines[i-1])
+                      self.assertIn('return jsonify(error="Invalid operation"), 400', lines[i+1])
+          unittest.main(verbosity=2)
+          PY
