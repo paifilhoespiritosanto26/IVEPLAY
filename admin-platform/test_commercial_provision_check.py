@@ -27,6 +27,7 @@ class ProvisionCheckTests(unittest.TestCase):
         client.collection.return_value.limit.return_value.stream.return_value=[]
         env=dict.fromkeys(FLAGS,"yes")
         env.update(IVEPLAY_COMMERCIAL_PROVISION_CHECK_ENABLED="yes",
+            IVEPLAY_COMMERCIAL_MAC_ENABLED="yes",IVEPLAY_COMMERCIAL_ASAAS_ENVIRONMENT="production",
             IVEPLAY_COMMERCIAL_ASAAS_READ_KEY="$aact_prod_example_read",
             IVEPLAY_COMMERCIAL_ASAAS_WRITE_KEY="$aact_prod_example_write",
             IVEPLAY_COMMERCIAL_ASAAS_WEBHOOK_TOKEN="x"*40)
@@ -48,3 +49,32 @@ class ProvisionCheckTests(unittest.TestCase):
         with patch.dict(os.environ,{"IVEPLAY_COMMERCIAL_CONNECTION_CHECK_ENABLED":"yes"},clear=True),patch("commercial_provision_check.create_commercial_client",return_value=client),patch("commercial_provision_check.verify_commercial_configuration"):
             self.assertEqual(check_provisioning()["status"],"checked")
         client.close.assert_called_once()
+
+    def test_verified_connection_diagnostic_does_not_enable_mutations(self):
+        client=Mock()
+        client.project="iveplay-fbbac"
+        client._database_string="projects/iveplay-fbbac/databases/(default)"
+        system=Mock()
+        marker=Mock()
+        marker.to_dict.return_value={"purpose":"iveplay-commercial","project":"iveplay-fbbac","database":"(default)","synthetic_data_only":False}
+        synthetic=Mock()
+        synthetic.exists=False
+        system.document.side_effect=lambda key: {"commercial_guard":Mock(**{"get.return_value":marker}),
+                                                "homologation_guard":Mock(**{"get.return_value":synthetic})}[key]
+        query=Mock()
+        query.limit.return_value.stream.return_value=[]
+        client.collection.side_effect=lambda name:system if name=="system" else query
+        with patch.dict(os.environ,{"IVEPLAY_COMMERCIAL_CONNECTION_CHECK_ENABLED":"yes"},clear=True),patch("commercial_provision_check.create_commercial_client") as factory:
+            result=check_provisioning(verified_client=client)
+            self.assertEqual(result["status"],"checked")
+            self.assertIn("IVEPLAY_COMMERCIAL_MAC_ENABLED",result["missing_configuration"])
+            self.assertIn("IVEPLAY_COMMERCIAL_ASAAS_ENVIRONMENT",result["missing_configuration"])
+            factory.assert_not_called()
+        client.close.assert_not_called()
+
+    def test_verified_client_wrong_project_refused(self):
+        client=Mock()
+        client.project="iveplay"
+        with patch.dict(os.environ,{"IVEPLAY_COMMERCIAL_CONNECTION_CHECK_ENABLED":"yes"},clear=True):
+            self.assertEqual(check_provisioning(verified_client=client),{"status":"failed"})
+        client.collection.assert_not_called()
