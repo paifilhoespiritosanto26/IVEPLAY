@@ -179,7 +179,15 @@ def _build_device_app(client, *, persistent, enrollment_hash, private=False, rec
 
     @app.errorhandler(devices.DeviceError)
     @app.errorhandler(ValueError)
-    def invalid(_):
+    def invalid(exc):
+        # Fixed reason labels only: never log device IDs, MACs, secrets or exception text.
+        reason = {
+            "Missing credentials": "missing_bearer",
+            "Invalid device key": "invalid_key_shape",
+            "Invalid device": "invalid_installation_shape",
+            "Invalid device credentials": "credential_mismatch",
+        }.get(str(exc), "other_invalid_operation")
+        app.logger.warning("device_request_denied reason=%s endpoint=%s", reason, request.endpoint)
         return jsonify(error="Invalid operation"), 400
 
     def key():
