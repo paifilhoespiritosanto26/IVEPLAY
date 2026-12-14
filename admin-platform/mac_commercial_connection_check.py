@@ -10,7 +10,7 @@ DATABASE = "(default)"
 ACCOUNT = "iveplay-comercial@iveplay-fbbac.iam.gserviceaccount.com"
 
 
-def check_commercial_connection():
+def check_commercial_connection(*, provision=False):
     if os.environ.get("IVEPLAY_COMMERCIAL_CONNECTION_CHECK_ENABLED") != "yes":
         return "disabled"
     if (os.environ.get("FIRESTORE_EMULATOR_HOST")
@@ -42,6 +42,12 @@ def check_commercial_connection():
             logger.warning("commercial_connection status=guard_mismatch")
             return "guard_mismatch"
         logger.warning("commercial_connection status=verified")
+        if provision:
+            try:
+                from commercial_provision_check import check_provisioning
+                check_provisioning(verified_client=client)
+            except Exception as exc:
+                logger.warning("commercial_provision status=failed stage=callback type=%s",type(exc).__name__)
         return "verified"
     except Exception as exc:
         logger.warning("commercial_connection status=failed stage=%s type=%s",stage,type(exc).__name__)
