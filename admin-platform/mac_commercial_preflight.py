@@ -1,8 +1,8 @@
 """Read-only commercial database boundary. Not wired to hosted routes.
 
-The existing default Firestore database is reserved for synthetic homologation.
-A separate explicitly provisioned named database and dedicated credentials
-are required. Never rewrite the homologation marker to enable commercial use.
+The original iveplay default database remains synthetic homologation.
+Allow the default database only in the dedicated commercial project;
+other deployments still require an explicitly named database. Never rewrite the homologation marker to enable commercial use.
 """
 import re
 
@@ -17,8 +17,9 @@ def verify_commercial_configuration(env, client):
     if (not isinstance(project, str) or not re.fullmatch(r"[a-z][a-z0-9-]{4,28}[a-z0-9]", project)
             or project.startswith("demo-")
             or not isinstance(database, str)
-            or not re.fullmatch(r"[a-z][a-z0-9-]{2,61}[a-z0-9]", database)):
-        raise RuntimeError("Explicit named commercial database required")
+            or not (re.fullmatch(r"[a-z][a-z0-9-]{2,61}[a-z0-9]", database)
+                    or (project == "iveplay-fbbac" and database == "(default)"))):
+        raise RuntimeError("Explicit isolated commercial database required")
     if (client.project != project
             or getattr(client, "_database_string", None) != f"projects/{project}/databases/{database}"):
         raise RuntimeError("Commercial database mismatch")
