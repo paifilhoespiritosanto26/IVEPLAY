@@ -33,3 +33,4 @@ jobs:
         with:
           node-version: '22'
       - run: python -m unittest -v test_mac_commercial_worker test_mac_commercial_hosting test_mac_commercial_preflight test_mac_checkout_browser
+      - run: python -m unittest -v test_device_denial_diagnostics
