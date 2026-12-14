@@ -40,6 +40,18 @@ class CommercialBoundaryTests(unittest.TestCase):
                 verify_commercial_configuration(dict(self.env,**{field:value}),self.client)
         self.client.collection.assert_not_called()
 
+    def test_separate_free_project_default_database(self):
+        env = dict(self.env, IVEPLAY_COMMERCIAL_FIRESTORE_PROJECT="iveplay-fbbac",
+                   IVEPLAY_COMMERCIAL_FIRESTORE_DATABASE="(default)")
+        self.client.project = "iveplay-fbbac"
+        self.client._database_string = "projects/iveplay-fbbac/databases/(default)"
+        self.marker.to_dict.return_value.update(project="iveplay-fbbac",database="(default)")
+        self.assertEqual(verify_commercial_configuration(env,self.client),
+                         ("iveplay-fbbac","(default)"))
+        self.synthetic.exists = True
+        with self.assertRaises(RuntimeError):
+            verify_commercial_configuration(env,self.client)
+
     def test_client_mismatch_rejected_before_reads(self):
         self.client._database_string = "projects/iveplay/databases/(default)"
         with self.assertRaises(RuntimeError):
