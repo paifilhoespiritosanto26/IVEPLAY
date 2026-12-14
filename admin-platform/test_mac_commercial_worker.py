@@ -53,6 +53,15 @@ class CommercialWorkerTests(unittest.TestCase):
             self.assertEqual(process_commercial_inbox(self.db), {"status": "disabled"})
         self.db.collection.assert_not_called()
 
+    def test_disabled_stage_flags_never_read_inbox(self):
+        for flag in ("IVEPLAY_COMMERCIAL_RECONCILIATION_ENABLED",
+                     "IVEPLAY_COMMERCIAL_FULFILLMENT_ENABLED"):
+            with self.subTest(flag=flag), patch.dict(os.environ,{flag:"no"}):
+                self.assertEqual(process_commercial_inbox(self.db),{"status":"disabled"})
+        self.db.collection.assert_not_called()
+        self.reconcile.assert_not_called()
+        self.fulfill.assert_not_called()
+
     def test_failed_reconciliation_does_not_stop_other_event(self):
         self.reconcile.side_effect=RuntimeError("temporary")
         result=process_commercial_inbox(self.db,limit=1)
