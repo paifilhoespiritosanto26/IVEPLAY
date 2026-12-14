@@ -76,6 +76,11 @@ def create_commercial_checkout_app(repository,*,ready,checkout=None,clock=time.t
             raise MacTransitionError("Invalid order")
         return value
 
+    @app.post(PREFIX+"/device-status")
+    def device_status():
+        data=body(("installation_id",))
+        return jsonify(repository.read_native_status(ident(data["installation_id"]),bearer(r"[a-f0-9]{64}")))
+
     @app.post(PREFIX+"/ticket")
     def ticket():
         data=body(("installation_id",))

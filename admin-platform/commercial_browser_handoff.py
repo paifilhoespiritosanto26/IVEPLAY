@@ -4,7 +4,7 @@ import re
 import secrets
 import time
 from firestore_auth import ref
-from firestore_devices import authenticated_device, digest
+from firestore_devices import authenticated_device, digest, state
 from mac_commercial_checkout_repository import CommercialCheckoutRepository
 from mac_license_transition_preflight import MacTransitionError
 
@@ -129,4 +129,21 @@ class CommercialBrowserRepository(CommercialCheckoutRepository):
                 raise MacTransitionError("Order unavailable")
             return {"order_id":oid,"status":"fulfilled","expires_at":current,
                     "access_granted":current>int(self.clock())}
+        return self._run(action)
+
+    def read_native_status(self,ident,device_key):
+        """Read commercial entitlement only. Never invoke Sandbox test access."""
+        def action(tx):
+            now=int(self.clock())
+            _,row=authenticated_device(self.client,tx,ident,device_key)
+            if (row.get("blocked") is not False or any(row.get(k) for k in
+                    ("retired","archived_at","recovery_pending"))):
+                raise MacTransitionError("Device unavailable")
+            if (row.get("app") not in ("original","pro","premium","ultra_hd")
+                    or not matches(row.get("mac"),r"(?:[0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2}")):
+                raise MacTransitionError("Device unavailable")
+            expiry=row.get("expires_at")
+            if expiry is not None and (type(expiry) is not int or expiry<0):
+                raise MacTransitionError("Device unavailable")
+            return state(row,now)
         return self._run(action)
