@@ -3,6 +3,16 @@ on:
   push:
     branches:
       - work/mac-portal-definitivo-20261214
+    paths:
+      - 'admin-platform/mac_commercial_order_draft.py'
+      - 'admin-platform/mac_commercial_pix_*.py'
+      - 'admin-platform/mac_commercial_checkout*.py'
+      - 'admin-platform/test_mac_commercial_order_draft.py'
+      - 'admin-platform/test_mac_commercial_pix_*.py'
+      - 'admin-platform/test_mac_commercial_checkout*.py'
+      - 'admin-platform/asaas_payment_reconciliation.py'
+      - 'admin-platform/mac_license_transition_preflight.py'
+  workflow_dispatch:
 permissions:
   contents: read
 jobs:

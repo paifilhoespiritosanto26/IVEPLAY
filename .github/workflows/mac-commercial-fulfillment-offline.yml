@@ -1,0 +1,29 @@
+name: Commercial MAC fulfillment offline
+on:
+  push:
+    branches:
+      - work/mac-portal-definitivo-20261214
+    paths:
+      - 'admin-platform/mac_commercial_*.py'
+      - 'admin-platform/test_mac_commercial_*.py'
+      - 'admin-platform/mac_production_*.py'
+      - 'admin-platform/mac_license_transition_preflight.py'
+      - '.github/workflows/mac-commercial-fulfillment-offline.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  offline-fulfillment:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: admin-platform
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: python -m pip install -r requirements.txt
+      - name: Validate guarded payment fulfillment using mocked services
+        run: python -m unittest -v test_mac_commercial_hosting test_mac_commercial_webhook test_mac_commercial_reconciliation test_mac_commercial_fulfillment test_mac_commercial_worker test_mac_commercial_push
