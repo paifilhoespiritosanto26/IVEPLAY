@@ -163,6 +163,12 @@ def build_app():
                 check_commercial_connection()
             except Exception as exc:
                 logger.warning("commercial_connection startup_failed type=%s",type(exc).__name__)
+        if os.environ.get("IVEPLAY_COMMERCIAL_SCHEDULER_ENABLED") == "yes":
+            try:
+                from commercial_inbox_scheduler import attach_commercial_runtime
+                attach_commercial_runtime(app)
+            except Exception as exc:
+                logger.warning("Commercial runtime unavailable (%s)", type(exc).__name__)
         try:
             from subscription_reminder_scheduler import start_scheduler
             if start_scheduler():
