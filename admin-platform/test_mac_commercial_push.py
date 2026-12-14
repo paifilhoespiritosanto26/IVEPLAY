@@ -65,7 +65,7 @@ class CommercialPushTests(unittest.TestCase):
         with patch.dict(os.environ,{"IVEPLAY_COMMERCIAL_FCM_ENABLED":"no"}):
             self.assertEqual(self.dispatch(),{"status":"disabled"})
         self.docs["activation_sales",self.fid].get.return_value.to_dict.return_value["seller_id"]="other"
-        self.assertEqual(self.dispatch(),{"status":"unchanged"})
+        self.assertEqual(self.dispatch(),{"status":"manual_review"})
         self.send.assert_not_called()
         self.tx.update.assert_not_called()
 

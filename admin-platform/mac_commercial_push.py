@@ -53,18 +53,19 @@ def dispatch_commercial_sale_notice(client, seller, fid):
         if (row.get("environment")!="production" or row.get("category")!="sales"
                 or row.get("notice_kind")!="sales" or row.get("fulfillment_id")!=fid
                 or sale.get("event_id")!=fid or sale.get("seller_id")!=seller):
-            return False
+            return "manual_review"
         if "commercial_push_attempted_at" in row:
-            return False
+            return "unchanged"
         chain=account_chain(client,tx,seller,int(time.time()))
         if any(v.get("source")=="hosted_panel_sandbox_login" for v in chain.values()):
-            return False
+            return "manual_review"
         tx.update(notice,{"commercial_push_attempted_at":int(time.time()),
                           "commercial_push_status":"attempting"})
-        return True
+        return "claimed"
 
-    if not claim(client.transaction()):
-        return {"status":"unchanged"}
+    decision=claim(client.transaction())
+    if decision!="claimed":
+        return {"status":decision}
     try:
         result=_deliver_registered_notice(client,seller,"sales","sales",app)
         sent=result.get("sent",0)
