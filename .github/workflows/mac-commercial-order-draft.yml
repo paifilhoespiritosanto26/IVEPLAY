@@ -17,4 +17,5 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.11'
-      - run: python -m unittest -v test_mac_commercial_order_draft test_mac_commercial_pix_binding test_mac_commercial_pix_qr test_mac_commercial_pix_transport
+      - run: python -m unittest -v test_mac_commercial_order_draft test_mac_commercial_pix_binding test_mac_commercial_pix_qr test_mac_commercial_pix_transport test_mac_commercial_checkout
+      - run: python -m py_compile mac_commercial_checkout_repository.py
