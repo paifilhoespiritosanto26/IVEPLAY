@@ -2,6 +2,8 @@ name: Commercial worker readiness tests
 on:
   pull_request:
     paths:
+      - 'admin-platform/mac_commercial_hosting.py'
+      - 'admin-platform/test_mac_commercial_hosting.py'
       - 'admin-platform/mac_commercial_worker.py'
       - 'admin-platform/test_mac_commercial_worker.py'
       - '.github/workflows/commercial-worker-guard-tests.yml'
@@ -23,4 +25,4 @@ jobs:
         with:
           python-version: '3.12'
       - run: pip install -r requirements.txt
-      - run: python -m unittest -v test_mac_commercial_worker
+      - run: python -m unittest -v test_mac_commercial_worker test_mac_commercial_hosting
