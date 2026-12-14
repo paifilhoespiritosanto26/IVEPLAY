@@ -59,15 +59,17 @@ def create_records(client,tx,records,project,database,now):
     for doc,row in docs:
         tx.create(doc,row)
 
-def enroll_device(client,app,key,seller,verified_customer):
-    """Internal seam: caller must independently verify customer and seller consent.
-    Do not expose directly to HTTP or accept an unverified Asaas ID.
+def enroll_device(client,app,key,seller,customer_id,*,expected_tax_id):
+    """Operator-only seam: caller must establish seller authorization and consent.
+    Independently retrieve and match the customer before database writes.
     """
     if os.environ.get("IVEPLAY_COMMERCIAL_ENROLLMENT_ENABLED")!="yes":
         raise EnrollmentError("Enrollment disabled")
     project,database=verify_commercial_configuration(os.environ,client)
     if project!="iveplay-fbbac" or database!="(default)":
         raise EnrollmentError("Unexpected commercial database")
+    from commercial_customer_verification import verify_customer
+    verified_customer=verify_customer(customer_id,expected_tax_id)
     now=int(time.time())
     ident=uuid.uuid4().hex
     mac="02:"+":".join(f"{b:02X}" for b in secrets.token_bytes(5))

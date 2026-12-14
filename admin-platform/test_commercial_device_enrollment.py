@@ -49,5 +49,5 @@ class EnrollmentTests(unittest.TestCase):
         self.tx.create.assert_not_called()
     def test_disabled_before_database_access(self):
         with patch.dict("os.environ",{},clear=True),self.assertRaises(EnrollmentError):
-            enroll_device(self.client,"pro",self.key,self.seller,"cus_verified")
+            enroll_device(self.client,"pro",self.key,self.seller,"cus_verified",expected_tax_id="12345678901")
         self.client.transaction.assert_not_called()
