@@ -16,7 +16,8 @@ class CommercialHostingTests(unittest.TestCase):
         self.env={k:"yes" for k in (
             "IVEPLAY_COMMERCIAL_WEBHOOK_MOUNT_ENABLED","IVEPLAY_COMMERCIAL_MAC_ENABLED",
             "IVEPLAY_COMMERCIAL_WEBHOOK_ENABLED","IVEPLAY_COMMERCIAL_RECONCILIATION_ENABLED",
-            "IVEPLAY_COMMERCIAL_FULFILLMENT_ENABLED","IVEPLAY_COMMERCIAL_WORKER_READY")}
+            "IVEPLAY_COMMERCIAL_FULFILLMENT_ENABLED","IVEPLAY_COMMERCIAL_WORKER_READY",
+            "IVEPLAY_COMMERCIAL_WORKER_ENABLED")}
         for p in (
             patch.dict(os.environ,self.env,clear=True),
             patch("mac_commercial_client.create_commercial_client",return_value=self.client),
@@ -30,12 +31,20 @@ class CommercialHostingTests(unittest.TestCase):
                 self.factory=m
 
     def test_disabled_or_worker_not_ready_preserves_panel(self):
-        for flag in ("IVEPLAY_COMMERCIAL_WEBHOOK_MOUNT_ENABLED","IVEPLAY_COMMERCIAL_WORKER_READY"):
+        for flag in ("IVEPLAY_COMMERCIAL_WEBHOOK_MOUNT_ENABLED","IVEPLAY_COMMERCIAL_WORKER_READY",
+                     "IVEPLAY_COMMERCIAL_WORKER_ENABLED"):
             with patch.dict(os.environ,{flag:"no"}):
                 self.assertFalse(attach_commercial_webhook(self.app))
         self.make.assert_not_called()
         self.assertEqual(self.app.test_client().get("/health").data,b"panel")
         self.assertEqual(self.app.test_client().post(WEBHOOK_PATH).status_code,404)
+
+    def test_any_missing_commercial_prerequisite_refuses_mount(self):
+        for flag in self.env:
+            with self.subTest(flag=flag), patch.dict(os.environ,{flag:"no"}):
+                self.assertFalse(attach_commercial_webhook(self.app))
+        self.make.assert_not_called()
+        self.assertEqual(self.app.test_client().get("/health").data,b"panel")
 
     def test_only_exact_post_is_forwarded(self):
         self.assertTrue(attach_commercial_webhook(self.app))

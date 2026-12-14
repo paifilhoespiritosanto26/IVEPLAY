@@ -65,3 +65,36 @@ const vm=require('node:vm'),fs=require('node:fs'),assert=require('node:assert/st
         js=Path(__file__).resolve().parent/"static"/"activation-checkout.js"
         result=subprocess.run(["node","-e",script,str(js)],capture_output=True,text=True,timeout=15)
         self.assertEqual(result.returncode,0,result.stdout+result.stderr)
+
+    def test_hosted_evidence_only_never_claims_license_activation(self):
+        script=r"""
+const vm=require('node:vm'),fs=require('node:fs'),assert=require('node:assert/strict');
+(async()=>{
+ const order='a'.repeat(64),ticket='b'.repeat(43),token='c'.repeat(43);
+ const nodes=new Map(), controls=[];
+ const section={querySelector:()=>({disabled:true,previousElementSibling:null}),append(...xs){controls.push(...xs);}};
+ function node(){return {hidden:true,disabled:false,textContent:'',value:'',setAttribute(){},removeAttribute(){},closest(){return section;},addEventListener(n,fn){this[n]=fn;}};}
+ const document={getElementById(id){if(!nodes.has(id))nodes.set(id,node());return nodes.get(id);},querySelector(){return {value:'3'};},createElement:node};
+ const calls=[];
+ const fetch=async(url,opts)=>{
+  calls.push(url);
+  let out={environment:'sandbox',order_id:order,amount_cents:500,access_granted:false,wallet_credited:false};
+  if(url.endsWith('/quote'))out={app:'pro',mac:'02:00:00:00:00:01',plan_months:3,duration_days:90,amount_cents:500,currency:'BRL',operation:'activation',payment_available:false,order_id:order,order_status:'sandbox_charge_bound',order_expires_at:Math.floor(Date.now()/1000)+1200,checkout_token:token,checkout_token_expires_at:Math.floor(Date.now()/1000)+600,sandbox_evidence_only:true};
+  else if(url.endsWith('/sandbox-status'))out={...out,status:'received_sandbox'};
+  else if(url.endsWith('/sandbox-complete'))out={...out,status:'verified_sandbox_evidence',real_funds_moved:false,simulated_wallet_completed:false,gross_cents:500,net_cents:400,provider_fee_cents:100};
+  else if(url.endsWith('/sandbox-qr'))out={...out,encodedImage:'iVBORw0KGgoAAA==',payload:'FIXTURE'};
+  return {ok:true,json:async()=>out};
+ };
+ vm.runInNewContext(fs.readFileSync(process.argv[1],'utf8'),{document,fetch,location:{hash:'#'+ticket,pathname:'/activation-checkout'},history:{replaceState(){}},confirm:()=>true,navigator:{clipboard:{async writeText(){}}}});
+ await document.getElementById('choosePlan').click();
+ const check=controls[5];
+ await check.onclick();
+ assert.match(document.getElementById('status').textContent,/Nenhuma licença ou saldo foi liberado/);
+ assert.equal(check.hidden,true);
+ assert.equal(calls.filter(x=>x.endsWith('/sandbox-complete')).length,1);
+ assert.equal(calls.filter(x=>x.endsWith('/sandbox-charge')).length,0);
+})().catch(e=>{console.error(e);process.exitCode=1;});
+"""
+        js=Path(__file__).resolve().parent/"static"/"activation-checkout.js"
+        result=subprocess.run(["node","-e",script,str(js)],capture_output=True,text=True,timeout=15)
+        self.assertEqual(result.returncode,0,result.stdout+result.stderr)

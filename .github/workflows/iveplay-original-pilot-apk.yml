@@ -1,7 +1,7 @@
 name: IVEPLAY ORIGINAL Android MAC pilot APK
 on:
   push:
-    branches: [iveplay-firestore-migracao]
+    branches: [iveplay-firestore-migracao, fix/commercial-worker-readiness-guard]
     paths:
       - 'app/**'
       - 'admin-platform/android-integration/**'

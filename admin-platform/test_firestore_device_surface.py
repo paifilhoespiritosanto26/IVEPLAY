@@ -282,9 +282,33 @@ class SurfaceTests(unittest.TestCase):
                 self.assertEqual(active["expires_at"],verified+90*86400)
                 self.assertEqual(devices.status(db,device["id"],key)["expires_at"],active["expires_at"])
                 self.assertEqual(device_ref.get().to_dict(),before)
-                receipt_ref.update({"net_cents":401})
-                self.assertFalse(devices.status(db,device["id"],key)["active"])
-                receipt_ref.set(receipt)
+                # A valid Sandbox receipt unlocks only this scoped test device.
+                # Every tampered proof must fail closed without changing the license.
+                for changes in (
+                    {"net_cents":401},
+                    {"access_granted":True},
+                    {"wallet_credited":True},
+                    {"seller_id":"different_seller"},
+                    {"installation_id":"f"*32},
+                    {"environment":"production"},
+                    {"verified_at":int(time.time())+3600},
+                    {"provider_fee_cents":101},
+                    {"order_id":"f"*64},
+                    {"payment_id":"pay_other"},
+                    {"gross_cents":501},
+                    {"duration_days":180},
+                    {"plan_months":6},
+                    {"net_cents":True},
+                    {"provider_fee_cents":-1},
+                    {"verified_at":0},
+                    {"verified_at":"invalid"},
+                    {"environment":"sandbox_modified"},
+                ):
+                    with self.subTest(tampered=changes):
+                        receipt_ref.update(changes)
+                        self.assertFalse(devices.status(db,device["id"],key)["active"])
+                        receipt_ref.set(receipt)
+                        self.assertTrue(devices.status(db,device["id"],key)["active"])
                 with patch.dict(os.environ,{"IVEPLAY_HOSTED_MAC_SANDBOX_TEST_ACCESS_ENABLED":"no"}):
                     self.assertFalse(devices.status(db,device["id"],key)["active"])
                 with patch.dict(os.environ,{"IVEPLAY_HOSTED_MAC_SANDBOX_INSTALLATION_ID":"a"*32}):

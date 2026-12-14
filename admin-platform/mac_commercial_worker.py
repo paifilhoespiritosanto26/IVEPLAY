@@ -17,7 +17,9 @@ STAGES = ("pending_verification", "verified")
 
 
 def process_commercial_inbox(client, cursors=None, limit=10):
-    if os.environ.get("IVEPLAY_COMMERCIAL_WORKER_ENABLED") != "yes":
+    if (os.environ.get("IVEPLAY_COMMERCIAL_WORKER_ENABLED") != "yes"
+            or os.environ.get("IVEPLAY_COMMERCIAL_WORKER_READY") != "yes"
+            or os.environ.get("IVEPLAY_COMMERCIAL_MAC_ENABLED") != "yes"):
         return {"status":"disabled"}
     verify_commercial_configuration(os.environ,client)
     if any(os.environ.get(k)!="yes" for k in (

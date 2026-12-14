@@ -52,6 +52,15 @@ class MainActivity : Activity() {
         }
     }
 
+    override fun onResume() {
+        super.onResume()
+        // Returning from the external checkout never grants access locally:
+        // re-read the authenticated server entitlement before enabling entry.
+        if (BuildConfig.DEBUG && BuildConfig.LICENSE_PILOT_URL.isNotEmpty()) {
+            activationController?.refresh()
+        }
+    }
+
     private fun dp(value: Int) = (value * resources.displayMetrics.density).toInt()
     private fun shape(color: Int, radius: Int = 14, border: Int? = null): GradientDrawable =
         GradientDrawable().apply {

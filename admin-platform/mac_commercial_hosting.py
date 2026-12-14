@@ -19,7 +19,8 @@ def attach_commercial_webhook(app):
                 "IVEPLAY_COMMERCIAL_WEBHOOK_ENABLED",
                 "IVEPLAY_COMMERCIAL_RECONCILIATION_ENABLED",
                 "IVEPLAY_COMMERCIAL_FULFILLMENT_ENABLED",
-                "IVEPLAY_COMMERCIAL_WORKER_READY")
+                "IVEPLAY_COMMERCIAL_WORKER_READY",
+                "IVEPLAY_COMMERCIAL_WORKER_ENABLED")
     if any(os.environ.get(name) != "yes" for name in required):
         logger.warning("Commercial webhook mount refused: incomplete configuration")
         return False

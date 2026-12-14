@@ -138,8 +138,10 @@ def _build_device_app(client, *, persistent, enrollment_hash, private=False, rec
         if recovery_installation_id is not None and cost is not None:
             ident = (request.view_args or {}).get("ident")
             if ident is not None and ident != recovery_installation_id:
+                app.logger.warning("device_status_denied reason=recovery_scope_mismatch endpoint=%s", request.endpoint)
                 return jsonify(error="Invalid operation"), 400
             if not scoped_request_shape("status" if request.endpoint == "private_identity" else request.endpoint, request.get_json(silent=True) if request.endpoint in ("register", "redeem_recovery") else None, request.headers.get("Authorization", "")):
+                app.logger.warning("device_status_denied reason=recovery_request_shape endpoint=%s", request.endpoint)
                 return jsonify(error="Invalid operation"), 400
         if registration_only and request.endpoint in ("trial", "claim_code", "recovery_identity", "issue_recovery", "redeem_recovery"):
             if request.endpoint!="claim_code":
@@ -177,7 +179,15 @@ def _build_device_app(client, *, persistent, enrollment_hash, private=False, rec
 
     @app.errorhandler(devices.DeviceError)
     @app.errorhandler(ValueError)
-    def invalid(_):
+    def invalid(exc):
+        # Fixed reason labels only: never log device IDs, MACs, secrets or exception text.
+        reason = {
+            "Missing credentials": "missing_bearer",
+            "Invalid device key": "invalid_key_shape",
+            "Invalid device": "invalid_installation_shape",
+            "Invalid device credentials": "credential_mismatch",
+        }.get(str(exc), "other_invalid_operation")
+        app.logger.warning("device_request_denied reason=%s endpoint=%s", reason, request.endpoint)
         return jsonify(error="Invalid operation"), 400
 
     def key():

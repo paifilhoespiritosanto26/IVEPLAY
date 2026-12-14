@@ -1,0 +1,36 @@
+name: Commercial worker readiness tests
+on:
+  pull_request:
+    paths:
+      - 'admin-platform/test_mac_checkout_browser.py'
+      - 'admin-platform/static/activation-checkout.js'
+      - 'admin-platform/mac_commercial_preflight.py'
+      - 'admin-platform/test_mac_commercial_preflight.py'
+      - 'admin-platform/mac_commercial_hosting.py'
+      - 'admin-platform/test_mac_commercial_hosting.py'
+      - 'admin-platform/mac_commercial_worker.py'
+      - 'admin-platform/test_mac_commercial_worker.py'
+      - '.github/workflows/commercial-worker-guard-tests.yml'
+  push:
+    branches:
+      - fix/commercial-worker-readiness-guard
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  worker-guard:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: admin-platform
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install -r requirements.txt
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: python -m unittest -v test_mac_commercial_worker test_mac_commercial_hosting test_mac_commercial_preflight test_mac_checkout_browser
+      - run: python -m unittest -v test_device_denial_diagnostics

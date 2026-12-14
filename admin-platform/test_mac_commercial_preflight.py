@@ -40,6 +40,14 @@ class CommercialBoundaryTests(unittest.TestCase):
                 verify_commercial_configuration(dict(self.env,**{field:value}),self.client)
         self.client.collection.assert_not_called()
 
+    def test_nonproduction_provider_values_rejected_without_database_access(self):
+        for value in ("sandbox", "homologation", "", "PRODUCTION", "production "):
+            with self.subTest(environment=value), self.assertRaises(RuntimeError):
+                verify_commercial_configuration(
+                    dict(self.env, IVEPLAY_COMMERCIAL_ASAAS_ENVIRONMENT=value),
+                    self.client)
+        self.client.collection.assert_not_called()
+
     def test_separate_free_project_default_database(self):
         env = dict(self.env, IVEPLAY_COMMERCIAL_FIRESTORE_PROJECT="iveplay-fbbac",
                    IVEPLAY_COMMERCIAL_FIRESTORE_DATABASE="(default)")
