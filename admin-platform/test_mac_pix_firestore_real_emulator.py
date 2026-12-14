@@ -57,6 +57,36 @@ class RealEmulatorAtomicTests(unittest.TestCase):
         self.assertEqual(self.client.collection("credit_wallets").document(
             "seller1").get().to_dict()["balance"], 1)
 
+    def test_paid_renewal_extends_existing_expiry_once(self):
+        expiry = 200 + 30 * 86400
+        self.client.collection("activation_checkout_orders").document(OID).update({
+            "operation": "renewal", "license_expires_at": expiry})
+        self.client.collection("private_asaas_mac_orders").document(OID).update({
+            "operation": "renewal", "license_expires_at": expiry})
+        self.client.collection("installations").document(IID).update({
+            "license_kind": "paid", "expires_at": expiry})
+        result = fulfill_mac_pix_emulator_only(
+            self.client, receipt=self.receipt, account_eligible=True, now=200)
+        self.assertEqual(result["expires_at"], expiry + 365 * 86400)
+        self.assertEqual(self.client.collection("credit_wallets").document(
+            "seller1").get().to_dict()["balance"], 1)
+        with self.assertRaises(MacPaymentValidationError):
+            fulfill_mac_pix_emulator_only(
+                self.client, receipt=self.receipt, account_eligible=True, now=200)
+        self.assertEqual(self.client.collection("credit_wallets").document(
+            "seller1").get().to_dict()["balance"], 1)
+
+    def test_renewal_rejects_stale_activation_order_without_debit(self):
+        self.client.collection("installations").document(IID).update({
+            "license_kind": "paid"})
+        with self.assertRaises(MacPaymentValidationError):
+            fulfill_mac_pix_emulator_only(
+                self.client, receipt=self.receipt, account_eligible=True, now=200)
+        self.assertEqual(self.client.collection("credit_wallets").document(
+            "seller1").get().to_dict()["balance"], 2)
+        self.assertIsNone(self.client.collection("mac_pix_fulfillment_events").document(
+            PID).get().to_dict())
+
     def test_device_change_does_not_write(self):
         self.client.collection("installations").document(IID).update({"mac": "CHANGED"})
         with self.assertRaises(MacPaymentValidationError):
