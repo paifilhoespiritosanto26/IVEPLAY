@@ -1,0 +1,25 @@
+name: Commercial MAC visual portal offline
+on:
+  push:
+    branches: [work/mac-portal-definitivo-20261214]
+    paths:
+      - 'admin-platform/static/commercial-activation*'
+      - 'admin-platform/test_commercial_visual_portal.py'
+      - '.github/workflows/mac-commercial-visual-offline.yml'
+permissions:
+  contents: read
+jobs:
+  offline:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: admin-platform
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: python -m pip install -r requirements.txt
+      - run: python -m unittest -v test_commercial_visual_portal
+      - run: node --check static/commercial-activation.js

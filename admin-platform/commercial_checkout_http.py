@@ -2,7 +2,8 @@
 import os
 import re
 import time
-from flask import Flask,jsonify,request
+from flask import Flask,jsonify,request,send_from_directory
+from pathlib import Path
 from firestore_devices import DeviceError
 from mac_license_transition_preflight import MacTransitionError
 from asaas_payment_reconciliation import ReconciliationError
@@ -78,7 +79,8 @@ def create_commercial_checkout_app(repository,*,ready,checkout=None,clock=time.t
     @app.post(PREFIX+"/ticket")
     def ticket():
         data=body(("installation_id",))
-        return jsonify(repository.issue_ticket(ident(data["installation_id"]),bearer(r"[a-f0-9]{64}"))),201
+        result=repository.issue_ticket(ident(data["installation_id"]),bearer(r"[a-f0-9]{64}"))
+        return jsonify(**result,portal_path="/commercial-activation#"+result["ticket"]),201
 
     @app.post(PREFIX+"/redeem")
     def redeem():
@@ -119,5 +121,25 @@ def create_commercial_checkout_app(repository,*,ready,checkout=None,clock=time.t
     @app.post(PREFIX+"/status")
     def status():
         return jsonify(repository.read_status(*checkout_args()))
+
+    static=Path(__file__).resolve().parent/"static"
+
+    @app.get("/commercial-activation")
+    def portal():
+        response=send_from_directory(static,"commercial-activation.html")
+        response.headers["Content-Security-Policy"]=("default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; "
+            "img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'")
+        return response
+
+    @app.get("/commercial-activation.js")
+    def script():
+        return send_from_directory(static,"commercial-activation.js",mimetype="application/javascript")
+
+    @app.get("/commercial-activation/assets/<name>")
+    def asset(name):
+        files={"logo.png":"logos/ativacao.png","background.png":"backgrounds/ativacao_fundo.png"}
+        if name not in files:
+            return "",404
+        return send_from_directory(static,files[name],mimetype="image/png")
 
     return app
