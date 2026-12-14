@@ -44,6 +44,23 @@ class FulfillmentPreflightTests(unittest.TestCase):
         with self.assertRaises(MacPaymentValidationError):
             self.check(prior)
 
+    def test_paid_license_requires_renewal_operation(self):
+        self.device["license_kind"] = "paid"
+        self.order["operation"] = "renewal"
+        self.binding["operation"] = "renewal"
+        self.assertEqual(self.check()["duration_days"], 365)
+
+    def test_paid_license_rejects_activation_operation(self):
+        self.device["license_kind"] = "paid"
+        with self.assertRaises(MacPaymentValidationError):
+            self.check()
+
+    def test_trial_license_rejects_renewal_operation(self):
+        self.order["operation"] = "renewal"
+        self.binding["operation"] = "renewal"
+        with self.assertRaises(MacPaymentValidationError):
+            self.check()
+
     def test_fail_closed(self):
         changes = [
             (self.receipt, "verified", False),
