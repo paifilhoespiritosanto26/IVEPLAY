@@ -17,6 +17,8 @@ class CommercialWorkerTests(unittest.TestCase):
         for p in (
             patch.dict(os.environ,{k:"yes" for k in (
                 "IVEPLAY_COMMERCIAL_WORKER_ENABLED",
+                "IVEPLAY_COMMERCIAL_WORKER_READY",
+                "IVEPLAY_COMMERCIAL_MAC_ENABLED",
                 "IVEPLAY_COMMERCIAL_RECONCILIATION_ENABLED",
                 "IVEPLAY_COMMERCIAL_FULFILLMENT_ENABLED")}),
             patch("mac_commercial_worker.verify_commercial_configuration"),
@@ -37,6 +39,18 @@ class CommercialWorkerTests(unittest.TestCase):
     def test_disabled_never_reads(self):
         with patch.dict(os.environ,{"IVEPLAY_COMMERCIAL_WORKER_ENABLED":"no"}):
             self.assertEqual(process_commercial_inbox(self.db),{"status":"disabled"})
+        self.db.collection.assert_not_called()
+
+    def test_worker_not_ready_never_reads_or_processes(self):
+        with patch.dict(os.environ, {"IVEPLAY_COMMERCIAL_WORKER_READY": "no"}):
+            self.assertEqual(process_commercial_inbox(self.db), {"status": "disabled"})
+        self.db.collection.assert_not_called()
+        self.reconcile.assert_not_called()
+        self.fulfill.assert_not_called()
+
+    def test_commercial_mac_disabled_never_reads(self):
+        with patch.dict(os.environ, {"IVEPLAY_COMMERCIAL_MAC_ENABLED": "no"}):
+            self.assertEqual(process_commercial_inbox(self.db), {"status": "disabled"})
         self.db.collection.assert_not_called()
 
     def test_failed_reconciliation_does_not_stop_other_event(self):
