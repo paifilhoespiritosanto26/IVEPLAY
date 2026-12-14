@@ -39,6 +39,13 @@ class CommercialHostingTests(unittest.TestCase):
         self.assertEqual(self.app.test_client().get("/health").data,b"panel")
         self.assertEqual(self.app.test_client().post(WEBHOOK_PATH).status_code,404)
 
+    def test_any_missing_commercial_prerequisite_refuses_mount(self):
+        for flag in self.env:
+            with self.subTest(flag=flag), patch.dict(os.environ,{flag:"no"}):
+                self.assertFalse(attach_commercial_webhook(self.app))
+        self.make.assert_not_called()
+        self.assertEqual(self.app.test_client().get("/health").data,b"panel")
+
     def test_only_exact_post_is_forwarded(self):
         self.assertTrue(attach_commercial_webhook(self.app))
         http=self.app.test_client()
