@@ -1,0 +1,26 @@
+name: Commercial worker readiness tests
+on:
+  pull_request:
+    paths:
+      - 'admin-platform/mac_commercial_worker.py'
+      - 'admin-platform/test_mac_commercial_worker.py'
+      - '.github/workflows/commercial-worker-guard-tests.yml'
+  push:
+    branches:
+      - fix/commercial-worker-readiness-guard
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  worker-guard:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: admin-platform
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install -r requirements.txt
+      - run: python -m unittest -v test_mac_commercial_worker
