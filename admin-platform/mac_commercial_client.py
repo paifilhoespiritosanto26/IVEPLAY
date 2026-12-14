@@ -1,7 +1,7 @@
 """Explicit commercial Firestore client factory, not called by hosting entrypoint.
 
 Uses a separate credential file. Never falls back to the homologation client,
-application default credentials or the default database.
+application default credentials or the original project's default database.
 """
 import os
 import re
@@ -19,7 +19,8 @@ def create_commercial_client():
     email = env.get("IVEPLAY_COMMERCIAL_SERVICE_ACCOUNT", "")
     if (not re.fullmatch(r"[a-z][a-z0-9-]{4,28}[a-z0-9]",project)
             or project.startswith("demo-")
-            or not re.fullmatch(r"[a-z][a-z0-9-]{2,61}[a-z0-9]",database)
+            or not (re.fullmatch(r"[a-z][a-z0-9-]{2,61}[a-z0-9]",database)
+                    or (project == "iveplay-fbbac" and database == "(default)"))
             or not re.fullmatch(r"[a-z][a-z0-9-]{4,28}[a-z0-9]@"+re.escape(project)+r"\.iam\.gserviceaccount\.com",email)
             or email == "iveplay-render@iveplay.iam.gserviceaccount.com"
             or env.get("IVEPLAY_COMMERCIAL_ASAAS_ENVIRONMENT") != "production"):
