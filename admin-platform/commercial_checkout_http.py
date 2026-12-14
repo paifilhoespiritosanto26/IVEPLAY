@@ -119,6 +119,13 @@ def create_commercial_checkout_app(repository,*,ready,checkout=None,clock=time.t
         result=checkout.charge(*args)
         return jsonify(order_id=result["order_id"],status=result["status"],access_granted=False)
 
+    @app.post(PREFIX+"/resume")
+    def resume():
+        if not ready():
+            return jsonify(error="payment_unavailable"),503
+        result=checkout.recover_known_charge(*checkout_args())
+        return jsonify(order_id=result["order_id"],status=result["status"],access_granted=False)
+
     @app.post(PREFIX+"/qr")
     def qr():
         return jsonify(checkout.read_qr(*checkout_args()))

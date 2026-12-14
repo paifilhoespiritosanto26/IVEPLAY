@@ -5,7 +5,7 @@
  history.replaceState(null,"",location.pathname);
  const catalog={3:500,6:1000,12:2000};
  const currency=c=>(c/100).toLocaleString("pt-BR",{style:"currency",currency:"BRL"});
- let session=null,oid=null,cents=0,months=0,timer=null,checking=false,finished=false;
+ let session=null,oid=null,cents=0,months=0,timer=null,checking=false,finished=false,reserved=false;
  const post=async(action,data,authenticated=true)=>{
   if(authenticated&&(!session||Date.now()>=session.expires_at*1000))throw Error("session");
   const headers={"Content-Type":"application/json"};
@@ -20,6 +20,11 @@
  const showQr=async()=>{
   $("readQr").disabled=true;
   try{
+   if(reserved){
+    const recovered=await post("resume",args());
+    if(recovered.order_id!==oid||recovered.status!=="payment_bound"||recovered.access_granted!==false)throw Error();
+    reserved=false;
+   }
    const out=await post("qr",args());
    if(out.environment!=="production"||out.order_id!==oid||out.amount_cents!==cents||out.status!=="pending"||out.access_granted!==false||typeof out.encodedImage!=="string"||out.encodedImage.length>500000||!/^iVBORw0KGgo[A-Za-z0-9+/=]+$/.test(out.encodedImage)||typeof out.payload!=="string"||!out.payload.startsWith("000201")||out.payload.length>2048)throw Error();
    if(finished)return;
@@ -38,6 +43,8 @@
     finished=true;stop();hideQr();$("readQr").hidden=true;$("check").hidden=true;
     status.textContent="Pagamento confirmado! Licença liberada. Volte ao aplicativo.";
    }else if(["draft","charge_reserved","payment_bound"].includes(out.status)&&out.access_granted===false){
+    reserved=out.status==="charge_reserved";
+    if(out.status==="payment_bound"||reserved)$("readQr").hidden=false;
     status.textContent="Aguardando confirmação e liberação da licença.";
    }else{throw Error();}
   }catch(_){if(session&&Date.now()>=session.expires_at*1000){stop();hideQr();}status.textContent="Consulta indisponível. Não gere outro PIX; solicite suporte ou volte ao aplicativo.";}
@@ -56,7 +63,7 @@
    $("plans").hidden=true;$("payment").hidden=false;
    if(out.status==="draft"){status.textContent="Pedido preparado. Confira o valor antes de gerar o PIX.";}
    else{
-    $("charge").disabled=true;$("check").hidden=false;$("readQr").hidden=out.status!=="payment_bound";
+    $("charge").disabled=true;$("check").hidden=false;reserved=out.status==="charge_reserved";$("readQr").hidden=false;
     status.textContent="Pedido anterior recuperado. Nenhum novo PIX será criado.";
     if(out.status==="payment_bound")await showQr();
     if(timer===null)timer=setInterval(check,30000);
@@ -67,7 +74,7 @@
   if($("charge").disabled||!confirm("Gerar uma cobrança PIX de "+currency(cents)+"?"))return;
   $("charge").disabled=true;$("check").hidden=false;$("readQr").hidden=false;
   try{const out=await post("charge",args());if(out.order_id!==oid||out.status!=="payment_bound"||out.access_granted!==false)throw Error();await showQr();}
-  catch(_){status.textContent="Cobrança não confirmada. Não gere outro PIX. Consulte o mesmo pedido.";}
+  catch(_){reserved=true;status.textContent="Cobrança não confirmada. Não gere outro PIX. Consulte o mesmo pedido.";await check();}
   if(timer===null)timer=setInterval(check,30000);
  };
  if(!/^[A-Za-z0-9_-]{43}$/.test(ticket)){status.textContent="Abra a ativação dentro do aplicativo.";return;}

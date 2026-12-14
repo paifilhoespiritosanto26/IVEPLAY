@@ -72,3 +72,15 @@ class CheckoutHTTPTests(unittest.TestCase):
             self.checkout.charge.assert_not_called()
             with self.assertRaises(RuntimeError):
                 create_commercial_checkout_app(self.repo,ready=self.ready)
+
+    def test_resume_requires_session_and_ready_worker(self):
+        self.checkout.recover_known_charge.return_value={"order_id":self.oid,"status":"payment_bound","access_granted":True}
+        self.assertEqual(self.post("/resume",token="e"*64).status_code,409)
+        self.ready.return_value=False
+        self.assertEqual(self.post("/resume").status_code,503)
+        self.ready.return_value=True
+        result=self.post("/resume")
+        self.assertEqual(result.status_code,200)
+        self.assertFalse(result.json["access_granted"])
+        self.checkout.recover_known_charge.assert_called_once_with(self.oid,self.ident,self.token)
+        self.checkout.charge.assert_not_called()

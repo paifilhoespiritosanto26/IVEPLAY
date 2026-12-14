@@ -1,0 +1,25 @@
+name: Commercial known PIX recovery offline
+on:
+  push:
+    branches: [work/mac-portal-definitivo-20261214]
+    paths:
+      - 'admin-platform/mac_commercial_checkout.py'
+      - 'admin-platform/commercial_checkout_http.py'
+      - '.github/workflows/mac-commercial-known-pix-recovery.yml'
+permissions:
+  contents: read
+jobs:
+  offline:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: admin-platform
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: python -m pip install -r requirements.txt
+      - run: python -m unittest -v test_mac_commercial_checkout test_commercial_checkout_http
+      - run: node --check static/commercial-activation.js

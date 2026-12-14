@@ -75,5 +75,29 @@ class CheckoutOrchestrationTests(unittest.TestCase):
         with self.assertRaises(MacTransitionError):
             self.checkout.read_qr(*self.args)
 
+    def test_recover_known_payment_without_new_charge(self):
+        self.repo.read_reserved_candidate.return_value="pay_test"
+        result=self.checkout.recover_known_charge(*self.args)
+        self.assertEqual(result["status"],"payment_bound")
+        self.assertFalse(result["access_granted"])
+        self.create.assert_not_called()
+        self.repo.reserve.assert_not_called()
+        self.repo.bind.assert_called_once()
+
+    def test_unknown_candidate_never_creates_or_retrieves(self):
+        self.repo.read_reserved_candidate.side_effect=MacTransitionError("Unknown")
+        with self.assertRaises(MacTransitionError):
+            self.checkout.recover_known_charge(*self.args)
+        self.create.assert_not_called()
+        self.retrieve.assert_not_called()
+
+    def test_wrong_recovered_payment_never_bound(self):
+        self.repo.read_reserved_candidate.return_value="pay_test"
+        self.retrieve.return_value={"id":"pay_other"}
+        with self.assertRaises(ReconciliationError):
+            self.checkout.recover_known_charge(*self.args)
+        self.repo.bind.assert_not_called()
+        self.create.assert_not_called()
+
 if __name__ == "__main__":
     unittest.main()

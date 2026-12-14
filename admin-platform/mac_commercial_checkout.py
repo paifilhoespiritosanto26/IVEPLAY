@@ -39,6 +39,17 @@ class CommercialPixCheckout:
         return {"order_id": order_id, "payment_id": payment_id,
                 "status": "payment_bound", "access_granted": False}
 
+    def recover_known_charge(self, order_id, installation_id, device_key):
+        # Only a previously persisted provider ID may be recovered.
+        # Never issue another POST, including when the original ID is missing.
+        args=(order_id,installation_id,device_key)
+        pid=self.repository.read_reserved_candidate(*args,now=int(self.clock()))
+        payment=self.retrieve(pid)
+        if not isinstance(payment,dict) or payment.get("id")!=pid:
+            raise ReconciliationError("Commercial payment identity mismatch")
+        self.repository.bind(*args,payment=payment,now=int(self.clock()))
+        return {"order_id":order_id,"status":"payment_bound","access_granted":False}
+
     def read_qr(self, order_id, installation_id, device_key):
         args = (order_id, installation_id, device_key)
         before = self.repository.read_bound(*args)

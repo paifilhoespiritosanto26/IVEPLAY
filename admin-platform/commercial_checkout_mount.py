@@ -5,7 +5,7 @@ from commercial_checkout_http import create_commercial_checkout_app, enabled, PR
 from commercial_browser_handoff import CommercialBrowserRepository
 
 logger=logging.getLogger(__name__)
-POSTS={PREFIX+"/"+name for name in ("ticket","redeem","order","charge","qr","status","device-status")}
+POSTS={PREFIX+"/"+name for name in ("ticket","redeem","order","charge","qr","status","device-status","resume")}
 GETS={"/commercial-activation","/commercial-activation.js",
       "/commercial-activation/assets/logo.png","/commercial-activation/assets/background.png"}
 
