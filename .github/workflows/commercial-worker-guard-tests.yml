@@ -2,6 +2,8 @@ name: Commercial worker readiness tests
 on:
   pull_request:
     paths:
+      - 'admin-platform/test_mac_checkout_browser.py'
+      - 'admin-platform/static/activation-checkout.js'
       - 'admin-platform/mac_commercial_preflight.py'
       - 'admin-platform/test_mac_commercial_preflight.py'
       - 'admin-platform/mac_commercial_hosting.py'
@@ -27,4 +29,7 @@ jobs:
         with:
           python-version: '3.12'
       - run: pip install -r requirements.txt
-      - run: python -m unittest -v test_mac_commercial_worker test_mac_commercial_hosting test_mac_commercial_preflight
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: python -m unittest -v test_mac_commercial_worker test_mac_commercial_hosting test_mac_commercial_preflight test_mac_checkout_browser
