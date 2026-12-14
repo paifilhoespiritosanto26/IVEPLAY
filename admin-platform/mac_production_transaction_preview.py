@@ -5,6 +5,8 @@ routes. Do not remove the emulator guard to publish this rehearsal.
 """
 import hashlib
 import re
+import time
+from google.api_core.exceptions import Aborted
 from google.cloud import firestore
 from firestore_auth import account_chain, ref
 from firestore_wallet_simulation import _guard
@@ -116,4 +118,13 @@ def rehearse_mac_fulfillment(client, order_id, payment, now, *, inbox=None):
         finish_inbox(plan["device_update"]["expires_at"])
         return {"replayed": False, "expires_at": plan["device_update"]["expires_at"]}
 
-    return apply(client.transaction())
+    # The SDK may surface ABORTED during a transactional read, before its
+    # internal commit retry loop. Retry the entire idempotent operation with
+    # a fresh transaction; never reuse the aborted transaction's snapshots.
+    for attempt in range(3):
+        try:
+            return apply(client.transaction())
+        except Aborted:
+            if attempt == 2:
+                raise
+            time.sleep(0.1 * (2 ** attempt))
