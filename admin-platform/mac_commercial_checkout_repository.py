@@ -11,7 +11,7 @@ from firestore_auth import account_chain, ref
 from firestore_devices import authenticated_device
 from mac_commercial_preflight import verify_commercial_configuration
 from mac_commercial_order_draft import draft_commercial_order
-from mac_commercial_pix_binding import reserve_pix, bind_pix
+from mac_commercial_pix_binding import reserve_pix, bind_pix, _check_order
 from mac_license_transition_preflight import MacTransitionError
 
 
@@ -86,12 +86,33 @@ class CommercialCheckoutRepository:
                     or customer.get("environment") != "production"):
                 raise MacTransitionError("Commercial customer unavailable")
             pointer = ref(self.client,"commercial_mac_pending",ident)
+            pending=pointer.get(transaction=tx).to_dict()
+            if pending is not None:
+                previous=pending.get("order_id") if isinstance(pending,dict) else None
+                if (not isinstance(previous,str) or not re.fullmatch(r"[a-f0-9]{64}",previous)
+                        or pending!={"order_id":previous}):
+                    raise MacTransitionError("Existing order requires reconciliation")
+                prior=ref(self.client,"commercial_mac_orders",previous).get(transaction=tx).to_dict() or {}
+                if (prior.get("order_id")!=previous or prior.get("installation_id")!=ident
+                        or prior.get("seller_id")!=seller or prior.get("customer_id")!=customer.get("customer_id")
+                        or type(plan_months) is not int or prior.get("plan_months")!=plan_months
+                        or prior.get("status") not in ("draft","charge_reserved","payment_bound")):
+                    raise MacTransitionError("Existing order requires reconciliation")
+                _check_order(prior,device,now)
+                if prior["status"]=="payment_bound":
+                    pid=prior.get("payment_id")
+                    if (not isinstance(pid,str) or not re.fullmatch(r"pay_[A-Za-z0-9_-]{1,100}",pid)
+                            or pid.startswith("pay_fixture_")
+                            or ref(self.client,"commercial_mac_payment_index",pid).get(transaction=tx).to_dict()!=pending):
+                        raise MacTransitionError("Existing payment requires reconciliation")
+                return {"order_id":previous,"plan_months":prior["plan_months"],
+                        "amount_cents":prior["amount_cents"],"status":prior["status"]}
             row = draft_commercial_order(order_id=oid,installation_id=ident,device=device,
                 seller_id=seller,customer_id=customer.get("customer_id"),plan_months=plan_months,
-                now=now,pending_order=pointer.get(transaction=tx).to_dict())
+                now=now,pending_order=pending)
             tx.create(ref(self.client,"commercial_mac_orders",oid),row)
             tx.create(pointer,{"order_id":oid})
-            return {"order_id":oid,"plan_months":row["plan_months"],"amount_cents":row["amount_cents"]}
+            return {"order_id":oid,"plan_months":row["plan_months"],"amount_cents":row["amount_cents"],"status":"draft"}
         return self._run(action)
 
     def reserve(self, oid, ident, key, *, now, due_date):

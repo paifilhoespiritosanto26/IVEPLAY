@@ -22,9 +22,10 @@
   try{
    const out=await post("qr",args());
    if(out.environment!=="production"||out.order_id!==oid||out.amount_cents!==cents||out.status!=="pending"||out.access_granted!==false||typeof out.encodedImage!=="string"||out.encodedImage.length>500000||!/^iVBORw0KGgo[A-Za-z0-9+/=]+$/.test(out.encodedImage)||typeof out.payload!=="string"||!out.payload.startsWith("000201")||out.payload.length>2048)throw Error();
+   if(finished)return;
    $("qr").src="data:image/png;base64,"+out.encodedImage;$("qr").hidden=false;$("payload").value=out.payload;$("payload").hidden=false;$("copy").hidden=false;
    status.textContent="PIX disponível. Aguardando confirmação.";
-  }catch(_){hideQr();status.textContent="QR indisponível. Consulte o pagamento do mesmo pedido.";}
+  }catch(_){if(!finished){hideQr();status.textContent="QR indisponível. Consulte o pagamento do mesmo pedido.";}}
   finally{$("readQr").disabled=false;}
  };
  const check=async()=>{
@@ -50,9 +51,16 @@
   $("choose").disabled=true;
   try{
    const out=await post("order",{installation_id:session.installation_id,plan_months:selected});
-   if(!/^[a-f0-9]{64}$/.test(out.order_id)||out.plan_months!==selected||out.amount_cents!==catalog[selected])throw Error();
+   if(!/^[a-f0-9]{64}$/.test(out.order_id)||out.plan_months!==selected||out.amount_cents!==catalog[selected]||!["draft","charge_reserved","payment_bound"].includes(out.status))throw Error();
    oid=out.order_id;months=selected;cents=out.amount_cents;$("price").textContent=currency(cents);$("term").textContent=months+" meses";
-   $("plans").hidden=true;$("payment").hidden=false;status.textContent="Pedido preparado. Confira o valor antes de gerar o PIX.";
+   $("plans").hidden=true;$("payment").hidden=false;
+   if(out.status==="draft"){status.textContent="Pedido preparado. Confira o valor antes de gerar o PIX.";}
+   else{
+    $("charge").disabled=true;$("check").hidden=false;$("readQr").hidden=out.status!=="payment_bound";
+    status.textContent="Pedido anterior recuperado. Nenhum novo PIX será criado.";
+    if(out.status==="payment_bound")await showQr();
+    if(timer===null)timer=setInterval(check,30000);
+   }
   }catch(_){status.textContent="Pedido indisponível. Não tente criar outro pedido se já houver uma cobrança; solicite suporte.";}
  };
  $("charge").onclick=async()=>{
