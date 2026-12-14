@@ -74,6 +74,33 @@ class CommercialWorkerTests(unittest.TestCase):
         self.assertEqual(result["counts"],{"not_verified":1,"fulfilled":1})
         self.fulfill.assert_called_once_with(self.db,self.verified.id)
 
+    def test_invalid_worker_limits_do_not_query_database(self):
+        for limit in (0, -1, 26, True, 1.5, "10", None):
+            with self.subTest(limit=limit), self.assertRaises(ValueError):
+                process_commercial_inbox(self.db, limit=limit)
+        self.db.collection.assert_not_called()
+
+    def test_invalid_cursor_keys_and_values_do_not_query_database(self):
+        for cursors in ({"unknown": None}, {"verified": "A"*64},
+                        {"verified": "../unsafe"}, {"verified": 123},
+                        [], {"pending_verification": "f"*63}):
+            with self.subTest(cursors=cursors), self.assertRaises(ValueError):
+                process_commercial_inbox(self.db, cursors=cursors)
+        self.db.collection.assert_not_called()
+
+    def test_unexpected_stage_result_is_counted_without_granting_access(self):
+        self.reconcile.return_value={"status":"unexpected_provider_state"}
+        result=process_commercial_inbox(self.db,limit=1)
+        self.assertEqual(result["counts"],{"unexpected":1,"fulfilled":1})
+        self.fulfill.assert_called_once_with(self.db,self.verified.id)
+
+    def test_failed_fulfillment_is_counted_for_retry(self):
+        self.reconcile.return_value={"status":"verified"}
+        self.fulfill.side_effect=RuntimeError("temporary")
+        result=process_commercial_inbox(self.db,limit=1)
+        self.assertEqual(result["counts"],{"retry":2})
+        self.assertEqual(self.fulfill.call_count,2)
+
     def test_cursor_bounds(self):
         with self.assertRaises(ValueError):
             process_commercial_inbox(self.db,limit=26)
