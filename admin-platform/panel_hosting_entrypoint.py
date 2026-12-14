@@ -156,6 +156,13 @@ def build_app():
         logger.warning("panel_startup stage=panel_ready")
         _attach_mac_portal(app, client)
         _attach_mac_visual(app)
+        # Optional read-only commercial connection diagnostic. Never block the panel.
+        if os.environ.get("IVEPLAY_COMMERCIAL_CONNECTION_CHECK_ENABLED") == "yes":
+            try:
+                from mac_commercial_connection_check import check_commercial_connection
+                check_commercial_connection()
+            except Exception as exc:
+                logger.warning("commercial_connection startup_failed type=%s",type(exc).__name__)
         try:
             from subscription_reminder_scheduler import start_scheduler
             if start_scheduler():
