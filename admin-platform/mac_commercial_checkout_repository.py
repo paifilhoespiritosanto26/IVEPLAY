@@ -44,7 +44,8 @@ class CommercialCheckoutRepository:
         order_ref = ref(self.client,"commercial_mac_orders",oid)
         order = order_ref.get(transaction=tx).to_dict() or {}
         pending = ref(self.client,"commercial_mac_pending",ident).get(transaction=tx).to_dict()
-        if order.get("installation_id") != ident or order.get("seller_id") != device.get("owner_id"):
+        if (order.get("order_id") != oid or order.get("installation_id") != ident
+                or order.get("seller_id") != device.get("owner_id")):
             raise MacTransitionError("Order unavailable")
         return order_ref,order,device,pending
 
@@ -96,7 +97,12 @@ class CommercialCheckoutRepository:
     def reserve(self, oid, ident, key, *, now, due_date):
         def action(tx):
             doc,order,device,pending = self._rows(tx,oid,ident,key)
-            self._seller(tx,device,now)
+            seller = self._seller(tx,device,now)
+            customer = ref(self.client,"commercial_mac_customers",ident).get(transaction=tx).to_dict() or {}
+            if (customer.get("installation_id") != ident or customer.get("seller_id") != seller
+                    or customer.get("environment") != "production"
+                    or customer.get("customer_id") != order.get("customer_id")):
+                raise MacTransitionError("Commercial customer changed")
             if "provider_candidate_id" in order:
                 raise MacTransitionError("Existing charge requires reconciliation")
             result = reserve_pix(order,device,pending,now=now,due_date=due_date)
