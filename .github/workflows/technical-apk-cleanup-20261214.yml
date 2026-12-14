@@ -1,0 +1,68 @@
+name: One-time obsolete technical APK cleanup
+on:
+  push:
+    branches: [work/mac-portal-definitivo-20261214]
+    paths: ['.github/workflows/technical-apk-cleanup-20261214.yml']
+permissions:
+  actions: write
+jobs:
+  cleanup:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Remove only inventoried obsolete diagnostic artifacts
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import json, os, urllib.request, urllib.error
+          repo = os.environ["GH_REPO"]
+          if repo != "paifilhoespiritosanto26/IVEPLAY":
+              raise SystemExit("Unexpected repository")
+          ids = [16639795813,16638539304,16639351339,16639725991,16639007542,16639800088,16639745374,16639012300,16638409645,16638802801,16639047966,16638938868,16639197031,16639086935,16639271399,16638683150,16639595393,16639043067,16638863570,16638923106,16638459827,16639230400,16639345290,16639022294,16638592486,16638518769,16638189735,16638497217,16638073973,16638956925,16638407960,16638911598,16638981453,16638307636,16638710861,16638911052,16637908295,16638895348,16638491148,16637484361,16638350334,16638200080,16637727679,16637671552,16637870981,16637706214,16637751790,16637452436,16637423627,16637901024,16636824720,16637456766,16637676146,16637057846,16636589756,16636329229]
+          if len(ids) != 56 or len(set(ids)) != 56:
+              raise SystemExit("Unexpected cleanup allowlist")
+          def request(artifact_id, method):
+              url = f"https://api.github.com/repos/{repo}/actions/artifacts/{artifact_id}"
+              req = urllib.request.Request(url, method=method, headers={
+                  "Authorization": "Bearer " + os.environ["GH_TOKEN"],
+                  "Accept": "application/vnd.github+json",
+                  "X-GitHub-Api-Version": "2022-11-28"})
+              return urllib.request.urlopen(req, timeout=20)
+          # Verify every surviving candidate before deleting any.
+          approved = []
+          for ident in ids:
+              try:
+                  with request(ident, "GET") as response:
+                      row = json.load(response)
+              except urllib.error.HTTPError as exc:
+                  if exc.code == 404:
+                      continue
+                  raise
+              run = row.get("workflow_run") or {}
+              if (row.get("id") != ident
+                      or row.get("name") != "IVEPLAY-TECHNICAL-DEBUG-NOT-RELEASE"
+                      or run.get("head_branch") != "fix/pro-founder-permanent-server-homologacao"
+                      or run.get("head_repository_id") != 1473819119
+                      or not row.get("created_at","") < "2026-12-13T00:00:00Z"
+                      or not isinstance(row.get("size_in_bytes"), int)):
+                  raise SystemExit("Candidate metadata changed; refusing cleanup")
+              approved.append((ident, row["size_in_bytes"]))
+          removed = size = 0
+          for ident, nbytes in approved:
+              try:
+                  with request(ident, "DELETE") as response:
+                      if response.status != 204:
+                          raise RuntimeError("Unexpected delete status")
+              except urllib.error.HTTPError as exc:
+                  if exc.code == 404:
+                      continue
+                  raise
+              removed += 1
+              size += nbytes
+              print(f"Removed diagnostic artifact {ident}: {nbytes} bytes")
+          print(f"Confirmed removed={removed} bytes={size}")
+          PY
