@@ -138,8 +138,12 @@ def _build_device_app(client, *, persistent, enrollment_hash, private=False, rec
         if recovery_installation_id is not None and cost is not None:
             ident = (request.view_args or {}).get("ident")
             if ident is not None and ident != recovery_installation_id:
+                if request.endpoint == "status":
+                    app.logger.warning("license_status_denied http=400 reason=recovery_scope_mismatch")
                 return jsonify(error="Invalid operation"), 400
             if not scoped_request_shape("status" if request.endpoint == "private_identity" else request.endpoint, request.get_json(silent=True) if request.endpoint in ("register", "redeem_recovery") else None, request.headers.get("Authorization", "")):
+                if request.endpoint == "status":
+                    app.logger.warning("license_status_denied http=400 reason=recovery_request_shape")
                 return jsonify(error="Invalid operation"), 400
         if registration_only and request.endpoint in ("trial", "claim_code", "recovery_identity", "issue_recovery", "redeem_recovery"):
             if request.endpoint!="claim_code":
@@ -177,7 +181,20 @@ def _build_device_app(client, *, persistent, enrollment_hash, private=False, rec
 
     @app.errorhandler(devices.DeviceError)
     @app.errorhandler(ValueError)
-    def invalid(_):
+    def invalid(exc):
+        # Status-only diagnostic: never expose identifiers, credentials or raw errors.
+        if request.endpoint == "status":
+            reasons = {
+                "Missing credentials": "missing_bearer",
+                "Invalid device key": "invalid_key_format",
+                "Invalid device": "invalid_installation_format",
+                "Invalid device credentials": "installation_or_key_mismatch",
+                "Invalid pilot trial scope": "invalid_trial_scope",
+                "Invalid registration index": "invalid_registration_index",
+                "Synthetic pilot required": "synthetic_guard_required",
+            }
+            reason = reasons.get(str(exc), "other_validation") if isinstance(exc, devices.DeviceError) else "value_error"
+            app.logger.warning("license_status_denied http=400 reason=%s", reason)
         return jsonify(error="Invalid operation"), 400
 
     def key():
