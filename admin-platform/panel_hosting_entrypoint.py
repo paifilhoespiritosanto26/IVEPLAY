@@ -160,7 +160,9 @@ def build_app():
         if os.environ.get("IVEPLAY_COMMERCIAL_CONNECTION_CHECK_ENABLED") == "yes":
             try:
                 from mac_commercial_connection_check import check_commercial_connection
-                check_commercial_connection()
+                if check_commercial_connection() == "verified":
+                    from commercial_provision_check import check_provisioning
+                    check_provisioning()
             except Exception as exc:
                 logger.warning("commercial_connection startup_failed type=%s",type(exc).__name__)
         try:
