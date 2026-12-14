@@ -10,9 +10,18 @@ android {
     buildFeatures { buildConfig = true }
     val pilotUrl = providers.gradleProperty("iveLicensePilotUrl").orElse("").get()
     require(pilotUrl.isEmpty() || Regex("https://[A-Za-z0-9.-]+(:[0-9]+)?").matches(pilotUrl))
+    val commercialMode = providers.gradleProperty("iveLicenseCommercialMode").orElse("false").get()
+    require(commercialMode in setOf("true", "false"))
+    require(commercialMode != "true" || pilotUrl.isNotEmpty())
     buildTypes {
-        debug { buildConfigField("String", "LICENSE_PILOT_URL", "\"" + pilotUrl + "\"") }
-        release { buildConfigField("String", "LICENSE_PILOT_URL", "\"\"") }
+        debug {
+            buildConfigField("String", "LICENSE_PILOT_URL", "\"" + pilotUrl + "\"")
+            buildConfigField("boolean", "LICENSE_COMMERCIAL_MODE", commercialMode)
+        }
+        release {
+            buildConfigField("String", "LICENSE_PILOT_URL", "\"\"")
+            buildConfigField("boolean", "LICENSE_COMMERCIAL_MODE", "false")
+        }
     }
 
     // Compile the shared licensing client without enabling a production endpoint.

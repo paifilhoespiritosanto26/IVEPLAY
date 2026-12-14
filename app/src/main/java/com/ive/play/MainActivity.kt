@@ -525,7 +525,7 @@ class MainActivity : Activity() {
         if (BuildConfig.DEBUG && BuildConfig.LICENSE_PILOT_URL.isNotEmpty() && !addingList && showEntry) {
             var entryButton: android.widget.Button? = null
             val controller = IveActivationController(this,
-                IveLicenseClient(this, BuildConfig.LICENSE_PILOT_URL, "original"), orange) { allowed ->
+                IveLicenseClient(this, BuildConfig.LICENSE_PILOT_URL, "original", commercialMode = BuildConfig.LICENSE_COMMERCIAL_MODE), orange) { allowed ->
                 // Never open Xtream until the licensing API verifies active access.
                 entryButton?.isEnabled = allowed
                 if (allowed) {
@@ -1432,6 +1432,11 @@ class MainActivity : Activity() {
             while (history.size > 100) history.removeAt(history.lastIndex)
             getPreferences(MODE_PRIVATE).edit().putString("history", history.joinToString("\n")).apply()
         } catch (e: Exception) { toast("Não foi possível iniciar a reprodução") }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        if (BuildConfig.LICENSE_COMMERCIAL_MODE) activationController?.refresh()
     }
 
     override fun onDestroy() { activationController?.close(); activationController=null; epgExecutor.shutdownNow(); artExecutor.shutdownNow(); artCache.evictAll(); player?.release(); player = null; super.onDestroy() }

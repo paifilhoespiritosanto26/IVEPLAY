@@ -1,0 +1,27 @@
+name: Commercial Android compile only
+on:
+  push:
+    branches: [work/mac-portal-definitivo-20261214]
+    paths:
+      - 'app/**'
+      - 'admin-platform/android-integration/**'
+      - '.github/workflows/mac-commercial-android-compile.yml'
+permissions:
+  contents: read
+jobs:
+  compile:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+      - name: Compile ordinary debug configuration
+        run: gradle :app:compileDebugKotlin --no-daemon
+      - name: Compile commercial configuration without publishing an APK
+        run: gradle :app:compileDebugKotlin --no-daemon -PiveLicenseCommercialMode=true -PiveLicensePilotUrl=https://example.invalid

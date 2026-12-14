@@ -77,13 +77,13 @@ class IveActivationController(
                     else -> false
                 }
                 allowed = foundMac != null && !blocked && state.getBoolean("active") && validExpiry
-                trialAvailable = foundMac != null && !blocked && !allowed && state.getBoolean("trial_available")
+                trialAvailable = !client.commercialMode && foundMac != null && !blocked && !allowed && state.getBoolean("trial_available")
                 message = when {
                     blocked -> "Licença bloqueada. Procure seu revendedor."
                     allowed -> "Licença ativa"
                     else -> "Ativação necessária"
                 }
-                if (!blocked) try {
+                if (!blocked && !client.commercialMode) try {
                     val offer = client.iptvOffer()
                     if (offer.optBoolean("enabled",false) && offer.optInt("duration_days",0)==30) {
                         priceCents = offer.optInt("monthly_price_cents",0).takeIf { it in 1..10000000 }

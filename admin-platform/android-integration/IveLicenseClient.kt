@@ -25,7 +25,7 @@ class LicenseUnavailableException : IOException("Licensing service temporarily u
 class LicenseHttpException(val status: Int) : IOException("Licensing HTTP " + status)
 
 /** Integration module: call network methods off the UI thread. No playback changes. */
-class IveLicenseClient(context: Context, private val base: String, private val product: String, private val registrationAppCheckToken: (() -> String)? = null) {
+class IveLicenseClient(context: Context, private val base: String, private val product: String, private val registrationAppCheckToken: (() -> String)? = null, val commercialMode: Boolean = false) {
     private val prefs = context.getSharedPreferences("ive_license_v1", Context.MODE_PRIVATE)
     private val alias = "ive_license_device_v1"
     init {
@@ -105,6 +105,7 @@ class IveLicenseClient(context: Context, private val base: String, private val p
         return bytes.joinToString("") { "%02x".format(it.toInt() and 255) }
     }
     @Synchronized fun register(): JSONObject {
+        check(!commercialMode) { "Commercial enrollment is not enabled" }
         // Registration tokens are single-use; never retry this POST with a consumed token.
         val token = registrationAppCheckToken?.invoke()?.takeIf { it.length in 1..4096 }
         val result = call("/api/device/register","POST",JSONObject().put("app",product).put("device_key",deviceKey()).put("device_hint",deviceHint()),false, token)
@@ -122,18 +123,44 @@ class IveLicenseClient(context: Context, private val base: String, private val p
         return result
     }
     private fun id(): String = prefs.getString("id",null)?.takeIf { it.matches(Regex("[a-f0-9]{32}")) } ?: register().getString("id")
-    fun iptvOffer(): JSONObject = call("/api/device/" + id() + "/streaming-offer")
-    fun status(): JSONObject = call("/api/device/" + id())
-    fun startTrial(): JSONObject = call("/api/device/" + id() + "/trial","POST")
-    fun claimCode(): JSONObject = call("/api/device/" + id() + "/claim-code","POST")
+    fun iptvOffer(): JSONObject {
+        check(!commercialMode) { "Commercial list offers are not enabled" }
+        return call("/api/device/" + id() + "/streaming-offer")
+    }
+    // Commercial mode must never register against the old homologation database.
+    private fun commercialId(): String = prefs.getString("id",null)
+        ?.takeIf { it.matches(Regex("[a-f0-9]{32}")) }
+        ?: throw LicenseUnavailableException()
+    fun status(): JSONObject {
+        if (!commercialMode) return call("/api/device/" + id())
+        val result = call("/api/commercial/mac/device-status","POST",
+            JSONObject().put("installation_id",commercialId()))
+        require(result.getString("app") == product)
+        require(result.getString("mac") == prefs.getString("mac",null))
+        return result
+    }
+    fun startTrial(): JSONObject {
+        check(!commercialMode) { "Commercial trial is not enabled" }
+        return call("/api/device/" + id() + "/trial","POST")
+    }
+    fun claimCode(): JSONObject {
+        check(!commercialMode)
+        return call("/api/device/" + id() + "/claim-code","POST")
+    }
     /** A short-lived checkout URL bound to this authenticated installation, never to a typed MAC. */
     fun activationCheckoutUrl(): String {
-        val response = call("/api/device/" + id() + "/activation-ticket", "POST", JSONObject())
+        val response = if (commercialMode)
+            call("/api/commercial/mac/ticket","POST",JSONObject().put("installation_id",commercialId()))
+        else call("/api/device/" + id() + "/activation-ticket","POST",JSONObject())
         val path = response.getString("portal_path")
-        require(Regex("^/activation-checkout#[A-Za-z0-9_-]{43}$").matches(path)) {
+        val prefix = if (commercialMode) "/commercial-activation#" else "/activation-checkout#"
+        require(Regex("^" + prefix + "[A-Za-z0-9_-]{43}$").matches(path)) {
             "Invalid activation checkout URL"
         }
         return base.trimEnd('/') + path
     }
-    fun portalConfig(): JSONObject = call("/api/device/portal-config",authenticated=false)
+    fun portalConfig(): JSONObject {
+        check(!commercialMode)
+        return call("/api/device/portal-config",authenticated=false)
+    }
 }
