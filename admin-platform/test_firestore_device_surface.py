@@ -293,6 +293,16 @@ class SurfaceTests(unittest.TestCase):
                     {"environment":"production"},
                     {"verified_at":int(time.time())+3600},
                     {"provider_fee_cents":101},
+                    {"order_id":"f"*64},
+                    {"payment_id":"pay_other"},
+                    {"gross_cents":501},
+                    {"duration_days":180},
+                    {"plan_months":6},
+                    {"net_cents":True},
+                    {"provider_fee_cents":-1},
+                    {"verified_at":0},
+                    {"verified_at":"invalid"},
+                    {"environment":"sandbox_modified"},
                 ):
                     with self.subTest(tampered=changes):
                         receipt_ref.update(changes)
