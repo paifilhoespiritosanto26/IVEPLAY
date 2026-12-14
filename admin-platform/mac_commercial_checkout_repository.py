@@ -161,10 +161,22 @@ class CommercialCheckoutRepository:
             _check_order(order,device,now)
             pid=order.get("provider_candidate_id")
             if (order.get("status")!="charge_reserved" or pending!={"order_id":oid}
-                    or not isinstance(pid,str) or not re.fullmatch(r"pay_[A-Za-z0-9_-]{1,100}",pid)
-                    or pid.startswith("pay_fixture_")):
+                    or (pid is not None and (not isinstance(pid,str) or not re.fullmatch(r"pay_[A-Za-z0-9_-]{1,100}",pid)
+                    or pid.startswith("pay_fixture_")))):
                 raise MacTransitionError("Reserved payment requires manual reconciliation")
             return pid
+        return self._run(action)
+
+    def read_reserved_reference(self, oid, ident, key, *, now):
+        def action(tx):
+            _,order,device,pending=self._rows(tx,oid,ident,key)
+            _check_order(order,device,now)
+            reserved=order.get("reserved_at")
+            if (order.get("status")!="charge_reserved" or pending!={"order_id":oid}
+                    or order.get("provider_candidate_id") is not None
+                    or type(reserved) is not int or not order["created_at"]<=reserved<=now-60):
+                raise MacTransitionError("Reserved payment requires manual reconciliation")
+            return order,device,pending
         return self._run(action)
 
     def read_bound(self, oid, ident, key):

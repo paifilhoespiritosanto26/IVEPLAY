@@ -18,8 +18,9 @@ class CheckoutOrchestrationTests(unittest.TestCase):
         self.create = Mock(return_value="pay_test")
         self.retrieve = Mock(return_value=fixture.payment)
         self.qr = Mock(return_value=fixture.qr)
+        self.find = Mock(return_value='pay_test')
         self.checkout = CommercialPixCheckout(self.repo,clock=lambda:1003,
-            create=self.create,retrieve=self.retrieve,qr=self.qr)
+            create=self.create,retrieve=self.retrieve,qr=self.qr,find=self.find)
         self.args = ("a"*64,"b"*32,"c"*64)
 
     def test_charge_sequence(self):
@@ -97,6 +98,26 @@ class CheckoutOrchestrationTests(unittest.TestCase):
         with self.assertRaises(ReconciliationError):
             self.checkout.recover_known_charge(*self.args)
         self.repo.bind.assert_not_called()
+        self.create.assert_not_called()
+
+    def test_missing_id_recovery_validates_before_recording(self):
+        from unittest.mock import patch
+        self.repo.read_reserved_candidate.return_value=None
+        self.repo.read_reserved_reference.return_value=(self.fixture.order,self.fixture.device,self.fixture.pointer)
+        with patch("mac_commercial_checkout.bind_pix") as verify:
+            self.checkout.recover_known_charge(*self.args)
+            verify.assert_called_once()
+        self.find.assert_called_once_with(self.fixture.order)
+        self.repo.record_provider_id.assert_called_once_with(*self.args,payment_id="pay_test")
+        self.create.assert_not_called()
+
+    def test_ambiguous_reference_never_records_or_charges(self):
+        self.repo.read_reserved_candidate.return_value=None
+        self.repo.read_reserved_reference.return_value=(self.fixture.order,self.fixture.device,self.fixture.pointer)
+        self.find.side_effect=ReconciliationError("Ambiguous")
+        with self.assertRaises(ReconciliationError):
+            self.checkout.recover_known_charge(*self.args)
+        self.repo.record_provider_id.assert_not_called()
         self.create.assert_not_called()
 
 if __name__ == "__main__":

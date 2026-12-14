@@ -7,19 +7,21 @@ from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
 import time
 from asaas_payment_reconciliation import ReconciliationError, retrieve_commercial_mac_payment
-from mac_commercial_pix_transport import create_reserved_pix, retrieve_pix_qr
+from mac_commercial_pix_transport import create_reserved_pix, retrieve_pix_qr, find_reserved_pix
+from mac_commercial_pix_binding import bind_pix
 from mac_commercial_pix_qr import verify_pending_pix, format_pix_qr
 
 
 class CommercialPixCheckout:
     def __init__(self, repository, *, clock=time.time,
                  create=create_reserved_pix, retrieve=retrieve_commercial_mac_payment,
-                 qr=retrieve_pix_qr):
+                 qr=retrieve_pix_qr, find=find_reserved_pix):
         self.repository = repository
         self.clock = clock
         self.create = create
         self.retrieve = retrieve
         self.qr = qr
+        self.find = find
 
     def charge(self, order_id, installation_id, device_key):
         now = int(self.clock())
@@ -40,13 +42,22 @@ class CommercialPixCheckout:
                 "status": "payment_bound", "access_granted": False}
 
     def recover_known_charge(self, order_id, installation_id, device_key):
-        # Only a previously persisted provider ID may be recovered.
-        # Never issue another POST, including when the original ID is missing.
+        # Recover a known ID or perform one exact-reference read-only lookup.
+        # Never issue another POST, even if no match is found.
         args=(order_id,installation_id,device_key)
         pid=self.repository.read_reserved_candidate(*args,now=int(self.clock()))
+        snapshot=None
+        if pid is None:
+            snapshot=self.repository.read_reserved_reference(*args,now=int(self.clock()))
+            order,device,pending=snapshot
+            pid=self.find(order)
         payment=self.retrieve(pid)
         if not isinstance(payment,dict) or payment.get("id")!=pid:
             raise ReconciliationError("Commercial payment identity mismatch")
+        if snapshot is not None:
+            # Validate the complete binding before persisting a discovered ID.
+            bind_pix(order,device,pending,payment,None,now=int(self.clock()))
+            self.repository.record_provider_id(*args,payment_id=pid)
         self.repository.bind(*args,payment=payment,now=int(self.clock()))
         return {"order_id":order_id,"status":"payment_bound","access_granted":False}
 

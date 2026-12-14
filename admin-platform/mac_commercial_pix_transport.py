@@ -86,3 +86,29 @@ def retrieve_pix_qr(payment_id):
     key = _key()
     payment_id = _payment_id(payment_id)
     return _request(BASE+"/"+payment_id+"/pixQrCode",key,limit=524288)
+
+
+def find_reserved_pix(order):
+    """One bounded GET by exact customer and external reference. No POST."""
+    from urllib.parse import urlencode
+    if os.environ.get("IVEPLAY_COMMERCIAL_PIX_REFERENCE_RECOVERY_ENABLED")!="yes":
+        raise ReconciliationError("Reference recovery disabled")
+    key=_key()
+    if not isinstance(order,dict):
+        raise ReconciliationError("Invalid reserved order")
+    oid,customer,external=(order.get(k) for k in ("order_id","customer_id","external_reference"))
+    if (order.get("status")!="charge_reserved" or order.get("environment")!="production"
+            or not isinstance(oid,str) or not re.fullmatch(r"[a-f0-9]{64}",oid)
+            or external!="iveplay-mac-"+oid
+            or not isinstance(customer,str) or not re.fullmatch(r"cus_[A-Za-z0-9_-]{1,100}",customer)
+            or customer.startswith("cus_fixture_")):
+        raise ReconciliationError("Invalid reserved order")
+    query=urlencode({"customer":customer,"externalReference":external,"limit":2,"offset":0})
+    result=_request(BASE+"?"+query,key)
+    data=result.get("data")
+    if (result.get("hasMore") is not False or type(result.get("totalCount")) is not int
+            or result["totalCount"]!=1 or not isinstance(data,list) or len(data)!=1
+            or not isinstance(data[0],dict) or data[0].get("customer")!=customer
+            or data[0].get("externalReference")!=external):
+        raise ReconciliationError("Reference requires manual reconciliation")
+    return _payment_id(data[0].get("id"))
