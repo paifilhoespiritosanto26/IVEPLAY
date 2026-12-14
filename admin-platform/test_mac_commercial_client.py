@@ -47,6 +47,19 @@ class CommercialClientTests(unittest.TestCase):
                 create_commercial_client()
         self.load.assert_not_called()
 
+    def test_free_commercial_project_uses_its_own_default_database(self):
+        email="iveplay-commercial@iveplay-fbbac.iam.gserviceaccount.com"
+        self.credential.project_id="iveplay-fbbac"
+        self.credential.service_account_email=email
+        with patch.dict(os.environ,{
+            "IVEPLAY_COMMERCIAL_FIRESTORE_PROJECT":"iveplay-fbbac",
+            "IVEPLAY_COMMERCIAL_FIRESTORE_DATABASE":"(default)",
+            "IVEPLAY_COMMERCIAL_SERVICE_ACCOUNT":email,
+        }):
+            self.assertIs(create_commercial_client(),self.client)
+        self.make.assert_called_once_with(project="iveplay-fbbac",database="(default)",
+                                          credentials=self.credential)
+
     def test_wrong_credential_never_opens_database(self):
         self.credential.service_account_email="other@iveplay.iam.gserviceaccount.com"
         with self.assertRaises(RuntimeError):
