@@ -34,3 +34,67 @@ class ReferenceRecoveryTests(unittest.TestCase):
         with patch.dict(os.environ,{},clear=True),patch("mac_commercial_pix_transport._request") as request,self.assertRaises(ReconciliationError):
             find_reserved_pix(self.order)
         request.assert_not_called()
+
+
+class ReferenceBindingIntegrationTests(unittest.TestCase):
+    """Exercise the actual binding contract, without a provider or Firestore."""
+    def setUp(self):
+        from unittest.mock import Mock
+        from test_mac_commercial_pix_qr import PixQrTests
+        from mac_commercial_checkout import CommercialPixCheckout
+        fixture = PixQrTests()
+        fixture.setUp()
+        self.fixture = fixture
+        self.order = dict(fixture.order, status="charge_reserved")
+        for key in ("payment_id", "bound_at"):
+            self.order.pop(key)
+        self.repo = Mock()
+        self.repo.read_reserved_candidate.return_value = None
+        self.repo.read_reserved_reference.return_value = (
+            self.order, fixture.device, fixture.pointer)
+        self.create = Mock(side_effect=AssertionError("Unexpected charge"))
+        self.retrieve = Mock(return_value=fixture.payment)
+        self.find = Mock(return_value="pay_test")
+        self.checkout = CommercialPixCheckout(
+            self.repo, clock=lambda: 1062, create=self.create,
+            retrieve=self.retrieve, find=self.find)
+        self.args = ("a"*64, "b"*32, "c"*64)
+
+    def test_pending_and_received_bind_without_granting_access(self):
+        for status in ("PENDING", "RECEIVED"):
+            with self.subTest(status=status):
+                self.repo.reset_mock()
+                self.retrieve.return_value = dict(self.fixture.payment, status=status)
+                result = self.checkout.recover_known_charge(*self.args)
+                self.assertEqual(result["status"], "payment_bound")
+                self.assertIs(result["access_granted"], False)
+                self.repo.record_provider_id.assert_called_once_with(
+                    *self.args, payment_id="pay_test")
+                self.repo.bind.assert_called_once_with(
+                    *self.args, payment=self.retrieve.return_value, now=1062)
+                self.create.assert_not_called()
+
+    def test_invalid_binding_never_persists_discovered_id(self):
+        from decimal import Decimal
+        from mac_license_transition_preflight import MacTransitionError
+        for changes in (dict(value=Decimal("19.99")),
+                        dict(dueDate="2026-12-16"), dict(deleted=True),
+                        dict(billingType="BOLETO"), dict(status="REFUNDED"),
+                        dict(customer="cus_other"), dict(externalReference="other")):
+            with self.subTest(changes=changes):
+                self.retrieve.return_value = dict(self.fixture.payment, **changes)
+                with self.assertRaises(MacTransitionError):
+                    self.checkout.recover_known_charge(*self.args)
+                self.repo.record_provider_id.assert_not_called()
+                self.repo.bind.assert_not_called()
+                self.create.assert_not_called()
+
+    def test_reservation_lookup_failure_never_calls_provider(self):
+        from mac_license_transition_preflight import MacTransitionError
+        self.repo.read_reserved_reference.side_effect = MacTransitionError("Reservation changed")
+        with self.assertRaises(MacTransitionError):
+            self.checkout.recover_known_charge(*self.args)
+        self.find.assert_not_called()
+        self.retrieve.assert_not_called()
+        self.repo.record_provider_id.assert_not_called()
+        self.create.assert_not_called()
