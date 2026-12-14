@@ -1,0 +1,35 @@
+name: Audit duplicate backgrounds
+on:
+  push:
+    branches: [work/mac-portal-definitivo-20261214]
+    paths:
+      - '.github/workflows/duplicate-background-audit.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify identical files and list tracked references
+        shell: bash
+        run: |
+          set -euo pipefail
+          for name in ativacao_fundo.png chef_fundo.png revenda_fundo.png ultra_fundo.png; do
+            root="admin-platform/$name"
+            canonical="admin-platform/static/backgrounds/$name"
+            echo "::group::$name"
+            if cmp -s "$root" "$canonical"; then
+              echo "Identical: $(wc -c < "$root") bytes in duplicate checkout file"
+            else
+              echo "Not identical; preserve both"
+            fi
+            git grep -n -I -F "$name" -- . ':!.github/workflows/duplicate-background-audit.yml' || test "$?" -eq 1
+            echo "::endgroup::"
+          done
+          echo "::group::Dynamic background path references"
+          git grep -n -I -E '(_fundo|static/backgrounds|backgrounds/|background_path|background_file)' -- . ':!.github/workflows/duplicate-background-audit.yml' || test "$?" -eq 1
+          echo "::endgroup::"
+          echo "Audit only; no files deleted."
