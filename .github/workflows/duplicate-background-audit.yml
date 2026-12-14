@@ -4,6 +4,8 @@ on:
     branches: [work/mac-portal-definitivo-20261214]
     paths:
       - '.github/workflows/duplicate-background-audit.yml'
+      - 'admin-platform/*_fundo.png'
+      - 'admin-platform/static/backgrounds/**'
   workflow_dispatch:
 permissions:
   contents: read
@@ -21,7 +23,10 @@ jobs:
             root="admin-platform/$name"
             canonical="admin-platform/static/backgrounds/$name"
             echo "::group::$name"
-            if cmp -s "$root" "$canonical"; then
+            test -s "$canonical"
+            if [[ ! -e "$root" ]]; then
+              echo "Duplicate removed; canonical file retained"
+            elif cmp -s "$root" "$canonical"; then
               echo "Identical: $(wc -c < "$root") bytes in duplicate checkout file"
             else
               echo "Not identical; preserve both"
