@@ -1,0 +1,123 @@
+"""Isolated commercial HTTP checkout; intentionally not mounted on the panel."""
+import os
+import re
+import time
+from flask import Flask,jsonify,request
+from firestore_devices import DeviceError
+from mac_license_transition_preflight import MacTransitionError
+from asaas_payment_reconciliation import ReconciliationError
+from mac_commercial_checkout import CommercialPixCheckout
+
+PREFIX="/api/commercial/mac"
+FLAGS=("IVEPLAY_COMMERCIAL_MAC_ENABLED","IVEPLAY_COMMERCIAL_CHECKOUT_ENABLED",
+       "IVEPLAY_COMMERCIAL_BROWSER_HTTP_ENABLED")
+
+def enabled():
+    return (not os.environ.get("FIRESTORE_EMULATOR_HOST")
+        and os.environ.get("IVEPLAY_COMMERCIAL_ASAAS_ENVIRONMENT")=="production"
+        and all(os.environ.get(k)=="yes" for k in FLAGS))
+
+def create_commercial_checkout_app(repository,*,ready,checkout=None,clock=time.time):
+    if not enabled():
+        raise RuntimeError("Commercial checkout unavailable")
+    app=Flask(__name__,static_folder=None)
+    app.config["MAX_CONTENT_LENGTH"]=4096
+    checkout=checkout if checkout is not None else CommercialPixCheckout(repository)
+
+    @app.after_request
+    def headers(response):
+        response.headers["Cache-Control"]="no-store"
+        response.headers["X-Content-Type-Options"]="nosniff"
+        response.headers["Referrer-Policy"]="no-referrer"
+        return response
+
+    @app.before_request
+    def gate():
+        if not enabled():
+            return jsonify(error="commercial_unavailable"),503
+
+    @app.errorhandler(DeviceError)
+    @app.errorhandler(MacTransitionError)
+    def unavailable(exc):
+        return jsonify(error="checkout_unavailable"),409
+
+    @app.errorhandler(ReconciliationError)
+    def reconcile(exc):
+        return jsonify(error="payment_requires_reconciliation"),409
+
+    @app.errorhandler(Exception)
+    def unexpected(exc):
+        from werkzeug.exceptions import HTTPException
+        if isinstance(exc,HTTPException):
+            return jsonify(error="request_unavailable"),exc.code
+        app.logger.warning("Commercial checkout failed (%s)",type(exc).__name__)
+        return jsonify(error="commercial_unavailable"),503
+
+    def body(fields):
+        data=request.get_json(silent=True)
+        if not isinstance(data,dict) or set(data)!=set(fields):
+            raise MacTransitionError("Invalid request")
+        return data
+
+    def bearer(pattern):
+        header=request.headers.get("Authorization","")
+        if not re.fullmatch("Bearer "+pattern,header):
+            raise MacTransitionError("Invalid credentials")
+        return header[7:]
+
+    def ident(value):
+        if not isinstance(value,str) or not re.fullmatch(r"[a-f0-9]{32}",value):
+            raise MacTransitionError("Invalid installation")
+        return value
+
+    def order(value):
+        if not isinstance(value,str) or not re.fullmatch(r"[a-f0-9]{64}",value):
+            raise MacTransitionError("Invalid order")
+        return value
+
+    @app.post(PREFIX+"/ticket")
+    def ticket():
+        data=body(("installation_id",))
+        return jsonify(repository.issue_ticket(ident(data["installation_id"]),bearer(r"[a-f0-9]{64}"))),201
+
+    @app.post(PREFIX+"/redeem")
+    def redeem():
+        token=body(("ticket",))["ticket"]
+        if not isinstance(token,str) or not re.fullmatch(r"[A-Za-z0-9_-]{43}",token):
+            raise MacTransitionError("Invalid ticket")
+        return jsonify(repository.redeem_ticket(token))
+
+    @app.post(PREFIX+"/order")
+    def stage():
+        data=body(("installation_id","plan_months"))
+        months=data["plan_months"]
+        if type(months) is not int or months not in (3,6,12):
+            raise MacTransitionError("Invalid plan")
+        return jsonify(repository.stage(ident(data["installation_id"]),bearer(r"[A-Za-z0-9_-]{43}"),
+                                        months,now=int(clock()))),201
+
+    def checkout_args():
+        data=body(("order_id","installation_id"))
+        return order(data["order_id"]),ident(data["installation_id"]),bearer(r"[A-Za-z0-9_-]{43}")
+
+    @app.post(PREFIX+"/charge")
+    def charge():
+        if (not ready() or os.environ.get("IVEPLAY_COMMERCIAL_PIX_CHARGE_ENABLED")!="yes"
+                or os.environ.get("IVEPLAY_COMMERCIAL_PIX_TRANSPORT_ENABLED")!="yes"):
+            return jsonify(error="payment_unavailable"),503
+        args=checkout_args()
+        from mac_commercial_pix_transport import _key
+        _key(write=True)
+        _key()
+        result=checkout.charge(*args)
+        return jsonify(order_id=result["order_id"],status=result["status"],access_granted=False)
+
+    @app.post(PREFIX+"/qr")
+    def qr():
+        return jsonify(checkout.read_qr(*checkout_args()))
+
+    @app.post(PREFIX+"/status")
+    def status():
+        return jsonify(repository.read_status(*checkout_args()))
+
+    return app

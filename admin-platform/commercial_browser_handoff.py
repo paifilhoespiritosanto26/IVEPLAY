@@ -99,3 +99,34 @@ class CommercialBrowserRepository(CommercialCheckoutRepository):
         if pointer!={"session_hash":hashed} or not proof_valid(proof,row,ident,int(self.clock())):
             raise MacTransitionError("Checkout proof unavailable")
         return row
+
+    def read_status(self,oid,ident,key):
+        def action(tx):
+            _,order,device,pending=self._rows(tx,oid,ident,key)
+            status=order.get("status")
+            if order.get("environment")!="production":
+                raise MacTransitionError("Order unavailable")
+            if status in ("draft","charge_reserved","payment_bound"):
+                if pending!={"order_id":oid}:
+                    raise MacTransitionError("Order unavailable")
+                return {"order_id":oid,"status":status,"access_granted":False}
+            if status!="fulfilled":
+                raise MacTransitionError("Order unavailable")
+            pid=order.get("payment_id")
+            if not matches(pid,r"pay_[A-Za-z0-9_-]{1,100}") or pid.startswith("pay_fixture_"):
+                raise MacTransitionError("Order unavailable")
+            receipt=ref(self.client,"commercial_mac_receipts",pid).get(transaction=tx).to_dict() or {}
+            index=ref(self.client,"commercial_mac_payment_index",pid).get(transaction=tx).to_dict()
+            expiry=order.get("fulfilled_expires_at")
+            current=device.get("expires_at")
+            if (index!={"order_id":oid} or receipt.get("order_id")!=oid
+                    or receipt.get("payment_id")!=pid or receipt.get("installation_id")!=ident
+                    or receipt.get("seller_id")!=order.get("seller_id")
+                    or receipt.get("environment")!="production" or receipt.get("verified") is not True
+                    or receipt.get("access_granted") is not True or receipt.get("wallet_credited") is not True
+                    or type(expiry) is not int or type(current) is not int
+                    or device.get("license_kind")!="paid" or current<expiry):
+                raise MacTransitionError("Order unavailable")
+            return {"order_id":oid,"status":"fulfilled","expires_at":current,
+                    "access_granted":current>int(self.clock())}
+        return self._run(action)
