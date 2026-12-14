@@ -122,7 +122,16 @@ class CommercialBrowserRepository(CommercialCheckoutRepository):
             if (index!={"order_id":oid} or receipt.get("order_id")!=oid
                     or receipt.get("payment_id")!=pid or receipt.get("installation_id")!=ident
                     or receipt.get("seller_id")!=order.get("seller_id")
+                    or receipt.get("verified_payment_id")!=pid
                     or receipt.get("environment")!="production" or receipt.get("verified") is not True
+                    or any(type(receipt.get(k)) is not type(order.get(k)) or receipt.get(k)!=order.get(k)
+                           for k in ("plan_months","duration_days","amount_cents","external_reference"))
+                    or type(order.get("amount_cents")) is not int or order["amount_cents"] not in (500,1000,2000)
+                    or order.get("external_reference")!="iveplay-mac-"+oid
+                    or type(receipt.get("gross_cents")) is not int or receipt["gross_cents"]!=order["amount_cents"]
+                    or type(receipt.get("net_cents")) is not int or not 0<=receipt["net_cents"]<=receipt["gross_cents"]
+                    or type(receipt.get("provider_fee_cents")) is not int
+                    or receipt["provider_fee_cents"]!=receipt["gross_cents"]-receipt["net_cents"]
                     or receipt.get("access_granted") is not True or receipt.get("wallet_credited") is not True
                     or type(expiry) is not int or type(current) is not int
                     or device.get("license_kind")!="paid" or current<expiry):
