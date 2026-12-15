@@ -1,6 +1,7 @@
 import unittest
+from firestore_auth import username_key
 from unittest.mock import Mock,patch
-from commercial_device_enrollment import plan_device,create_records,enroll_device,EnrollmentError
+from commercial_device_enrollment import plan_device,create_records,enroll_device,EnrollmentError,resolve_founder,operator_guard
 
 class EnrollmentTests(unittest.TestCase):
     def setUp(self):
@@ -51,3 +52,38 @@ class EnrollmentTests(unittest.TestCase):
         with patch.dict("os.environ",{},clear=True),self.assertRaises(EnrollmentError):
             enroll_device(self.client,"pro",self.key,self.seller,"cus_verified",expected_tax_id="12345678901")
         self.client.transaction.assert_not_called()
+
+
+    def test_resolve_actual_founder(self):
+        self.rows["system","super_admin"]={"account_id":self.seller}
+        self.rows["usernames",username_key("fundador")]={"account_id":self.seller}
+        self.chain.return_value={self.seller:dict(id=self.seller,role="super_admin",
+                                  source="commercial_bootstrap_v1",parent_id=None)}
+        with patch("commercial_device_enrollment.verify_commercial_configuration",
+                   return_value=("iveplay-fbbac","(default)")),patch(
+                       "commercial_device_enrollment.firestore.transactional",lambda fn:fn):
+            self.assertEqual(resolve_founder(self.client,"fundador"),self.seller)
+            self.rows["usernames",username_key("fundador")]={"account_id":"b"*32}
+            with self.assertRaises(EnrollmentError):
+                resolve_founder(self.client,"fundador")
+        self.tx.create.assert_not_called()
+
+    def test_operator_requires_isolation(self):
+        env={"IVEPLAY_COMMERCIAL_ENROLLMENT_ENABLED":"yes"}
+        with patch.dict("os.environ",env,clear=True):
+            operator_guard()
+        for flag in ("IVEPLAY_COMMERCIAL_PIX_CHARGE_ENABLED",
+                     "IVEPLAY_COMMERCIAL_BROWSER_MOUNT_ENABLED",
+                     "IVEPLAY_COMMERCIAL_SCHEDULER_ENABLED"):
+            with patch.dict("os.environ",dict(env,**{flag:"yes"}),clear=True):
+                with self.assertRaises(EnrollmentError):
+                    operator_guard()
+
+    def test_cli_cancel_never_opens_database(self):
+        with patch.dict("os.environ",{"IVEPLAY_COMMERCIAL_ENROLLMENT_ENABLED":"yes"},clear=True),patch(
+                "builtins.input",side_effect=["fundador","pro","cancelar"]),patch(
+                "commercial_device_enrollment.getpass.getpass",side_effect=[self.key,"cus_verified","12345678901"]),patch(
+                "mac_commercial_client.create_commercial_client") as connect:
+            from commercial_device_enrollment import main
+            main()
+            connect.assert_not_called()

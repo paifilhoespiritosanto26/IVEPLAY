@@ -7,8 +7,10 @@ import re
 import secrets
 import uuid
 import time
+import getpass
+import warnings
 from google.cloud import firestore
-from firestore_auth import ref,account_chain
+from firestore_auth import ref,account_chain,username_key
 from firestore_devices import APPS,validate_key,digest
 from mac_commercial_preflight import verify_commercial_configuration
 
@@ -81,3 +83,76 @@ def enroll_device(client,app,key,seller,customer_id,*,expected_tax_id):
         create_records(client,tx,records,project,database,now)
     apply(client.transaction())
     return {"id":ident,"mac":mac,"app":app,"active":False}
+
+
+def resolve_founder(client, username):
+    """Resolve the actual root, not a caller-supplied account ID."""
+    project,database=verify_commercial_configuration(os.environ,client)
+    if (project,database)!=("iveplay-fbbac","(default)"):
+        raise EnrollmentError("Unexpected commercial database")
+    @firestore.transactional
+    def read(tx):
+        marker=ref(client,"system","commercial_guard").get(transaction=tx).to_dict()
+        if (marker!={"purpose":"iveplay-commercial","project":project,
+                    "database":database,"synthetic_data_only":False}
+                or ref(client,"system","homologation_guard").get(transaction=tx).exists):
+            raise EnrollmentError("Invalid commercial guard")
+        root=ref(client,"system","super_admin").get(transaction=tx).to_dict() or {}
+        index=ref(client,"usernames",username_key(username)).get(transaction=tx).to_dict() or {}
+        ident=root.get("account_id")
+        if (not isinstance(ident,str) or not re.fullmatch(r"[a-f0-9]{32}",ident)
+                or index.get("account_id")!=ident):
+            raise EnrollmentError("Commercial founder unavailable")
+        chain=account_chain(client,tx,ident,int(time.time()))
+        row=chain.get(ident,{})
+        if (len(chain)!=1 or row.get("id")!=ident or row.get("role")!="super_admin"
+                or row.get("source")!="commercial_bootstrap_v1"
+                or row.get("parent_id") is not None):
+            raise EnrollmentError("Commercial founder unavailable")
+        return ident
+    return read(client.transaction())
+
+
+def operator_guard():
+    if (os.environ.get("IVEPLAY_COMMERCIAL_ENROLLMENT_ENABLED")!="yes"
+            or any(os.environ.get(k)=="yes" for k in (
+                "IVEPLAY_COMMERCIAL_PIX_CHARGE_ENABLED",
+                "IVEPLAY_COMMERCIAL_BROWSER_MOUNT_ENABLED",
+                "IVEPLAY_COMMERCIAL_SCHEDULER_ENABLED"))):
+        raise EnrollmentError("Isolated enrollment required")
+
+
+def main():
+    """Interactive Render Shell only. Use actual device credentials with consent."""
+    operator_guard()
+    username=input("Usuario comercial do fundador: ").strip()
+    app=input("Aplicativo (original/pro/premium/ultra_hd): ").strip().lower()
+    if app not in APPS:
+        raise EnrollmentError("Invalid app")
+    # Refuse getpass fallback instead of echoing secrets on an unsupported shell.
+    with warnings.catch_warnings():
+        warnings.simplefilter("error",getpass.GetPassWarning)
+        key=getpass.getpass("Chave real da instalacao (64 caracteres hex): ")
+        validate_key(key)
+        customer=getpass.getpass("ID do cliente Asaas de producao: ")
+        tax=getpass.getpass("CPF/CNPJ autorizado do cliente: ")
+    if input("Digite VINCULAR DISPOSITIVO para confirmar: ")!="VINCULAR DISPOSITIVO":
+        print("Cancelado")
+        return
+    from mac_commercial_client import create_commercial_client
+    client=create_commercial_client()
+    try:
+        seller=resolve_founder(client,username)
+        operator_guard()
+        result=enroll_device(client,app,key,seller,customer,expected_tax_id=tax)
+        print("Dispositivo vinculado; licenca inativa; MAC:",result["mac"])
+    finally:
+        client.close()
+
+
+if __name__=="__main__":
+    try:
+        main()
+    except Exception as exc:
+        print("Vinculacao recusada ("+type(exc).__name__+")")
+        raise SystemExit(1) from None
