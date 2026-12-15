@@ -5,6 +5,8 @@ A future commercial admission must separately validate the seller and customer.
 """
 import os
 import re
+import getpass
+import warnings
 from google.cloud import firestore
 from firestore_auth import ref
 from firestore_devices import digest
@@ -14,7 +16,7 @@ class PilotIdentityError(RuntimeError):
     pass
 
 
-def assess_identity(client, mac, *, env=None):
+def _read_verified_identity(client, mac, *, env=None):
     env = os.environ if env is None else env
     ident = env.get("IVEPLAY_HOSTED_MAC_SANDBOX_INSTALLATION_ID", "")
     if (env.get("IVEPLAY_COMMERCIAL_PILOT_IDENTITY_CHECK_ENABLED") != "yes"
@@ -53,29 +55,40 @@ def assess_identity(client, mac, *, env=None):
                                 ("device_macs",digest("pro:"+mac))):
             if ref(client,collection,key).get(transaction=tx).to_dict() != {"id":ident}:
                 raise PilotIdentityError("Pilot identity index mismatch")
-        # Do not return identifiers, hashes, customer data or license fields.
-        return {"status":"identity_verified","app":"pro",
-                "mac_preservation_possible":True,"license_transfer":False}
+        # Internal only: copy no entitlement, owner, trial or payment data.
+        return (ident,mac,hashed)
     return read(client.transaction())
 
 
-def main():
-    """Operator-only read-only check using the existing homologation credential."""
+def assess_identity(client, mac, *, env=None):
+    _read_verified_identity(client,mac,env=env)
+    return {"status":"identity_verified","app":"pro",
+            "mac_preservation_possible":True,"license_transfer":False}
+
+
+def _open_source():
+    """Open only the existing homologation client."""
     if os.environ.get("IVEPLAY_COMMERCIAL_PILOT_IDENTITY_CHECK_ENABLED")!="yes":
         raise PilotIdentityError("Pilot assessment disabled")
     from firestore_homologation_preflight import verify_environment
     from google.oauth2 import service_account
     if verify_environment()!=("iveplay","(default)"):
         raise PilotIdentityError("Unexpected homologation database")
-    mac=input("MAC atual do IVEPLAY PRO: ").strip().upper()
-    if not re.fullmatch(r"02(?::[0-9A-F]{2}){5}",mac):
-        raise PilotIdentityError("Invalid MAC")
     credentials=service_account.Credentials.from_service_account_file(
         "/etc/secrets/firebase-service-account.json")
     if (credentials.project_id!="iveplay"
             or credentials.service_account_email!="iveplay-render@iveplay.iam.gserviceaccount.com"):
         raise PilotIdentityError("Unexpected homologation credential")
-    client=firestore.Client(project="iveplay",database="(default)",credentials=credentials)
+    return firestore.Client(project="iveplay",database="(default)",credentials=credentials)
+
+
+def main():
+    if os.environ.get("IVEPLAY_COMMERCIAL_PILOT_IDENTITY_CHECK_ENABLED")!="yes":
+        raise PilotIdentityError("Pilot assessment disabled")
+    mac=input("MAC atual do IVEPLAY PRO: ").strip().upper()
+    if not re.fullmatch(r"02(?::[0-9A-F]{2}){5}",mac):
+        raise PilotIdentityError("Invalid MAC")
+    client=_open_source()
     try:
         result=assess_identity(client,mac)
         print(result["status"])
@@ -83,9 +96,49 @@ def main():
         client.close()
 
 
+def admission_main():
+    """Explicit operator action only; never create a charge or grant a license."""
+    from commercial_device_enrollment import operator_guard,admit_verified_pilot
+    from mac_commercial_client import create_commercial_client
+    operator_guard()
+    if any(os.environ.get(k)!="yes" for k in (
+            "IVEPLAY_COMMERCIAL_PILOT_ADMISSION_ENABLED",
+            "IVEPLAY_COMMERCIAL_PILOT_IDENTITY_CHECK_ENABLED")):
+        raise PilotIdentityError("Pilot admission disabled")
+    username=input("Usuario comercial do fundador: ").strip()
+    mac=input("MAC atual do IVEPLAY PRO: ").strip().upper()
+    if not re.fullmatch(r"02(?::[0-9A-F]{2}){5}",mac):
+        raise PilotIdentityError("Invalid MAC")
+    with warnings.catch_warnings():
+        warnings.simplefilter("error",getpass.GetPassWarning)
+        customer=getpass.getpass("ID do cliente Asaas de producao: ")
+        tax=getpass.getpass("CPF/CNPJ autorizado do cliente: ")
+    if input("Digite VINCULAR PRO SEM LICENCA para confirmar: ")!="VINCULAR PRO SEM LICENCA":
+        print("Cancelado")
+        return
+    source=_open_source()
+    try:
+        dest=create_commercial_client()
+        try:
+            result=admit_verified_pilot(source,dest,mac,username,customer,expected_tax_id=tax)
+            if result!={"status":"admitted","app":"pro","active":False}:
+                raise PilotIdentityError("Unexpected admission result")
+            print("admitted_inactive")
+        finally:
+            dest.close()
+    finally:
+        source.close()
+
+
 if __name__=="__main__":
     try:
-        main()
+        import sys
+        if sys.argv[1:]==["--admit"]:
+            admission_main()
+        elif not sys.argv[1:]:
+            main()
+        else:
+            raise PilotIdentityError("Unknown command")
     except Exception as exc:
         print("Verificacao recusada ("+type(exc).__name__+")")
         raise SystemExit(1) from None

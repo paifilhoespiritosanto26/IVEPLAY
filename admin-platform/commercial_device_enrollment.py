@@ -19,7 +19,12 @@ class EnrollmentError(RuntimeError):
 
 def plan_device(app,key,seller,customer,ident,mac,now):
     validate_key(key)
-    if (app not in APPS or not isinstance(seller,str)
+    return _plan_identity(app,digest(key),seller,customer,ident,mac,now)
+
+
+def _plan_identity(app,key_hash,seller,customer,ident,mac,now):
+    if (not isinstance(key_hash,str) or not re.fullmatch(r"[a-f0-9]{64}",key_hash)
+            or app not in APPS or not isinstance(seller,str)
             or not re.fullmatch(r"[a-f0-9]{32}",seller)
             or not isinstance(customer,str) or not re.fullmatch(r"cus_[A-Za-z0-9_-]{1,100}",customer)
             or customer.startswith("cus_fixture_")
@@ -27,7 +32,6 @@ def plan_device(app,key,seller,customer,ident,mac,now):
             or not isinstance(mac,str) or not re.fullmatch(r"02(?::[0-9A-F]{2}){5}",mac)
             or type(now) is not int or now<=0):
         raise EnrollmentError("Invalid device enrollment")
-    key_hash=digest(key)
     return [
         ("installations",ident,dict(id=ident,app=app,mac=mac,key_hash=key_hash,owner_id=seller,
             created_at=now,trial_started_at=None,expires_at=None,blocked=False,
@@ -156,3 +160,39 @@ if __name__=="__main__":
     except Exception as exc:
         print("Vinculacao recusada ("+type(exc).__name__+")")
         raise SystemExit(1) from None
+
+
+def admit_verified_pilot(source,client,mac,username,customer_id,*,expected_tax_id):
+    """One authorized pilot only; no public endpoint or source writes.
+
+    The source and destination are separate databases, not a distributed
+    transaction. Recheck the source immediately before destination creation.
+    Existing destination records always require manual review.
+    """
+    operator_guard()
+    if os.environ.get("IVEPLAY_COMMERCIAL_PILOT_ADMISSION_ENABLED")!="yes":
+        raise EnrollmentError("Pilot admission disabled")
+    from commercial_pilot_identity import _read_verified_identity
+    from commercial_customer_verification import verify_customer
+    project,database=verify_commercial_configuration(os.environ,client)
+    if (project,database)!=("iveplay-fbbac","(default)"):
+        raise EnrollmentError("Unexpected commercial database")
+    seller=resolve_founder(client,username)
+    first=_read_verified_identity(source,mac)
+    customer=verify_customer(customer_id,expected_tax_id)
+    if first!=_read_verified_identity(source,mac):
+        raise EnrollmentError("Pilot identity changed")
+    ident,verified_mac,hashed=first
+    now=int(time.time())
+    records=_plan_identity("pro",hashed,seller,customer,ident,verified_mac,now)
+    @firestore.transactional
+    def apply(tx):
+        operator_guard()
+        if os.environ.get("IVEPLAY_COMMERCIAL_PILOT_ADMISSION_ENABLED")!="yes":
+            raise EnrollmentError("Pilot admission disabled")
+        if (ref(client,"system","super_admin").get(transaction=tx).to_dict()!={"account_id":seller}
+                or ref(client,"usernames",username_key(username)).get(transaction=tx).to_dict()!={"account_id":seller}):
+            raise EnrollmentError("Founder identity changed")
+        create_records(client,tx,records,project,database,now)
+    apply(client.transaction())
+    return {"status":"admitted","app":"pro","active":False}
