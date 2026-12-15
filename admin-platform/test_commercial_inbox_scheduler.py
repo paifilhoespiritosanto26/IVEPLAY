@@ -3,7 +3,7 @@ import unittest
 from unittest.mock import Mock, patch
 from flask import Flask
 from commercial_inbox_scheduler import (
-    CommercialInboxScheduler, REQUIRED, WEBHOOK_PATH, attach_commercial_runtime,
+    CommercialInboxScheduler, REQUIRED, WEBHOOK_PATH, attach_commercial_runtime, defer_commercial_runtime,
 )
 
 class SchedulerTests(unittest.TestCase):
@@ -78,3 +78,30 @@ class SchedulerTests(unittest.TestCase):
         with patch.dict(os.environ,{"FIRESTORE_EMULATOR_HOST":"localhost:8080"}), patch("commercial_inbox_scheduler.create_commercial_client") as factory:
             self.assertFalse(attach_commercial_runtime(Flask("emulator")))
             factory.assert_not_called()
+
+
+    def test_deferred_runtime_is_initialized_only_in_serving_pid(self):
+        app = Flask("deferred")
+        app.add_url_rule("/health", "health", lambda: "panel")
+        with patch("commercial_inbox_scheduler.attach_commercial_runtime", return_value=True) as mount, patch("commercial_inbox_scheduler.os.getpid", return_value=100) as pid:
+            self.assertTrue(defer_commercial_runtime(app))
+            self.assertFalse(defer_commercial_runtime(app))
+            mount.assert_not_called()
+            pid.return_value = 101
+            self.assertEqual(app.test_client().get("/health").data, b"panel")
+            self.assertEqual(app.test_client().get("/health").data, b"panel")
+            self.assertEqual(mount.call_count, 1)
+            first = mount.call_args.args[0]
+            pid.return_value = 102
+            self.assertEqual(app.test_client().get("/health").data, b"panel")
+            self.assertEqual(mount.call_count, 2)
+            self.assertIsNot(first, mount.call_args.args[0])
+
+    def test_deferred_runtime_failure_preserves_panel(self):
+        app = Flask("deferred-failure")
+        app.add_url_rule("/health", "health", lambda: "panel")
+        with patch("commercial_inbox_scheduler.attach_commercial_runtime", side_effect=RuntimeError("private detail")), self.assertLogs("commercial_inbox_scheduler", level="WARNING") as logs:
+            self.assertTrue(defer_commercial_runtime(app))
+            self.assertEqual(app.test_client().get("/health").data, b"panel")
+            self.assertEqual(app.test_client().post(WEBHOOK_PATH).status_code, 404)
+        self.assertNotIn("private detail", " ".join(logs.output))

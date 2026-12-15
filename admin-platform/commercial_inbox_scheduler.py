@@ -52,6 +52,8 @@ class CommercialInboxScheduler:
                 self.last_success = None
                 return False
             self.cursors = result["cursors"]
+            if self.last_success is None:
+                logger.warning("Commercial scheduler ready pid=%s", os.getpid())
             self.last_success = self.clock()
             return True
         except Exception as exc:
@@ -93,6 +95,7 @@ def attach_commercial_runtime(app):
         app.wsgi_app = dispatch
         app.extensions["iveplay_commercial_scheduler"] = worker
         worker.start()
+        logger.warning("Commercial scheduler started pid=%s", os.getpid())
         return True
     except Exception:
         app.wsgi_app = original
@@ -104,3 +107,45 @@ def attach_commercial_runtime(app):
         if webhook_client is not None:
             webhook_client.close()
         raise
+
+
+def defer_commercial_runtime(app):
+    """Construct commercial clients and threads in the serving process.
+
+    A WSGI application can be loaded by a pre-fork server master. Threads
+    do not survive fork and inherited gRPC clients must not be reused.
+    Keep the panel dispatch immutable and initialize a separate mount
+    target on the first request in each serving PID.
+    """
+    from types import SimpleNamespace
+    if not enabled() or app.extensions.get("iveplay_commercial_deferred"):
+        return False
+    original = app.wsgi_app
+    app.extensions["iveplay_commercial_deferred"] = True
+    state = {"pid": None, "lock": None, "dispatch": None}
+
+    def dispatch(environ, start_response):
+        pid = os.getpid()
+        if state["pid"] != pid:
+            # The deployed server has a single synchronous worker.
+            # Reset inherited state without acquiring an inherited lock.
+            state.update(pid=pid, lock=threading.Lock(), dispatch=None)
+        with state["lock"]:
+            if state["dispatch"] is None:
+                target = SimpleNamespace(wsgi_app=original, extensions={})
+                try:
+                    if attach_commercial_runtime(target):
+                        if os.environ.get("IVEPLAY_COMMERCIAL_BROWSER_MOUNT_ENABLED") == "yes":
+                            from commercial_checkout_mount import attach_commercial_checkout
+                            attach_commercial_checkout(target)
+                    else:
+                        logger.warning("Commercial runtime mount refused pid=%s", pid)
+                except Exception as exc:
+                    logger.warning("Commercial runtime unavailable pid=%s (%s)", pid, type(exc).__name__)
+                # No bypass of readiness. Preserve the panel even on failure.
+                state["dispatch"] = target.wsgi_app
+            handler = state["dispatch"]
+        return handler(environ, start_response)
+
+    app.wsgi_app = dispatch
+    return True
