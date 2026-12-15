@@ -1,0 +1,28 @@
+name: Commercial device enrollment offline
+on:
+  push:
+    branches: [work/mac-portal-definitivo-20261214, iveplay-firestore-migracao]
+    paths:
+      - 'admin-platform/commercial_device_enrollment.py'
+      - 'admin-platform/test_commercial_device_enrollment.py'
+      - 'admin-platform/mac_commercial_pix_transport.py'
+      - 'admin-platform/test_mac_commercial_pix_transport.py'
+      - 'admin-platform/commercial_customer_verification.py'
+      - 'admin-platform/test_commercial_customer_verification.py'
+      - '.github/workflows/mac-commercial-device-enrollment.yml'
+permissions:
+  contents: read
+jobs:
+  offline:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: admin-platform
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: python -m pip install -r requirements.txt
+      - run: python -m unittest -v test_commercial_device_enrollment test_commercial_customer_verification test_mac_commercial_pix_transport
