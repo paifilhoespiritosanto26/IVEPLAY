@@ -55,3 +55,22 @@ class PilotIdentityTests(unittest.TestCase):
     def test_commercial_guard_rejected(self):
         self.rows["system","commercial_guard"]={}
         with self.assertRaises(PilotIdentityError):self.assess()
+
+    def test_cli_disabled_before_input(self):
+        from commercial_pilot_identity import main
+        with patch.dict("os.environ",{},clear=True),patch("builtins.input") as ask:
+            with self.assertRaises(PilotIdentityError):main()
+            ask.assert_not_called()
+
+    def test_cli_uses_only_homologation_client_and_closes(self):
+        from commercial_pilot_identity import main
+        creds=Mock(project_id="iveplay",service_account_email="iveplay-render@iveplay.iam.gserviceaccount.com")
+        with patch.dict("os.environ",self.env,clear=True),patch(
+                "firestore_homologation_preflight.verify_environment",return_value=("iveplay","(default)")),patch(
+                "google.oauth2.service_account.Credentials.from_service_account_file",return_value=creds),patch(
+                "commercial_pilot_identity.firestore.Client",return_value=self.db) as factory,patch(
+                "builtins.input",return_value=self.mac),patch("builtins.print") as output:
+            main()
+            factory.assert_called_once_with(project="iveplay",database="(default)",credentials=creds)
+            output.assert_called_once_with("identity_verified")
+            self.db.close.assert_called_once()

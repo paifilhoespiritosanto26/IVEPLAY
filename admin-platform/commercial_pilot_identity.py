@@ -57,3 +57,35 @@ def assess_identity(client, mac, *, env=None):
         return {"status":"identity_verified","app":"pro",
                 "mac_preservation_possible":True,"license_transfer":False}
     return read(client.transaction())
+
+
+def main():
+    """Operator-only read-only check using the existing homologation credential."""
+    if os.environ.get("IVEPLAY_COMMERCIAL_PILOT_IDENTITY_CHECK_ENABLED")!="yes":
+        raise PilotIdentityError("Pilot assessment disabled")
+    from firestore_homologation_preflight import verify_environment
+    from google.oauth2 import service_account
+    if verify_environment()!=("iveplay","(default)"):
+        raise PilotIdentityError("Unexpected homologation database")
+    mac=input("MAC atual do IVEPLAY PRO: ").strip().upper()
+    if not re.fullmatch(r"02(?::[0-9A-F]{2}){5}",mac):
+        raise PilotIdentityError("Invalid MAC")
+    credentials=service_account.Credentials.from_service_account_file(
+        "/etc/secrets/firebase-service-account.json")
+    if (credentials.project_id!="iveplay"
+            or credentials.service_account_email!="iveplay-render@iveplay.iam.gserviceaccount.com"):
+        raise PilotIdentityError("Unexpected homologation credential")
+    client=firestore.Client(project="iveplay",database="(default)",credentials=credentials)
+    try:
+        result=assess_identity(client,mac)
+        print(result["status"])
+    finally:
+        client.close()
+
+
+if __name__=="__main__":
+    try:
+        main()
+    except Exception as exc:
+        print("Verificacao recusada ("+type(exc).__name__+")")
+        raise SystemExit(1) from None
