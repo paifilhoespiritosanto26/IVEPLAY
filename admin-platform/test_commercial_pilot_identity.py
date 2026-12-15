@@ -142,3 +142,46 @@ class PilotIdentityTests(unittest.TestCase):
         self.assertIsNone(args[2][0][2]["expires_at"])
         self.assertEqual(args[2][0][2]["key_hash"],self.hashed)
         self.assertEqual(args[2][0][2]["owner_id"],seller)
+
+
+    def test_admission_cli_cancel_does_not_connect(self):
+        from commercial_pilot_identity import admission_main
+        env=dict(self.env,IVEPLAY_COMMERCIAL_ENROLLMENT_ENABLED="yes",
+                 IVEPLAY_COMMERCIAL_PILOT_ADMISSION_ENABLED="yes")
+        with patch.dict("os.environ",env,clear=True),patch(
+                "builtins.input",side_effect=["fundador",self.mac,"cancelar"]),patch(
+                "commercial_pilot_identity.getpass.getpass",side_effect=["cus_verified","12345678901"]),patch(
+                "commercial_pilot_identity._open_source") as src,patch(
+                "mac_commercial_client.create_commercial_client") as dst:
+            admission_main()
+            src.assert_not_called()
+            dst.assert_not_called()
+
+    def test_admission_cli_closes_clients_without_disclosing_identity(self):
+        from commercial_pilot_identity import admission_main
+        env=dict(self.env,IVEPLAY_COMMERCIAL_ENROLLMENT_ENABLED="yes",
+                 IVEPLAY_COMMERCIAL_PILOT_ADMISSION_ENABLED="yes")
+        dest=Mock()
+        with patch.dict("os.environ",env,clear=True),patch(
+                "builtins.input",side_effect=["fundador",self.mac,"VINCULAR PRO SEM LICENCA"]),patch(
+                "commercial_pilot_identity.getpass.getpass",side_effect=["cus_verified","12345678901"]),patch(
+                "commercial_pilot_identity._open_source",return_value=self.db),patch(
+                "mac_commercial_client.create_commercial_client",return_value=dest),patch(
+                "commercial_device_enrollment.admit_verified_pilot",return_value={"status":"admitted","app":"pro","active":False}) as admit,patch(
+                "builtins.print") as output:
+            admission_main()
+            admit.assert_called_once_with(self.db,dest,self.mac,"fundador","cus_verified",expected_tax_id="12345678901")
+            output.assert_called_once_with("admitted_inactive")
+        dest.close.assert_called_once()
+        self.db.close.assert_called_once()
+
+    def test_admission_cli_refuses_live_charge_flag(self):
+        from commercial_pilot_identity import admission_main
+        from commercial_device_enrollment import EnrollmentError
+        env=dict(self.env,IVEPLAY_COMMERCIAL_ENROLLMENT_ENABLED="yes",
+                 IVEPLAY_COMMERCIAL_PILOT_ADMISSION_ENABLED="yes",
+                 IVEPLAY_COMMERCIAL_PIX_CHARGE_ENABLED="yes")
+        with patch.dict("os.environ",env,clear=True),patch("builtins.input") as ask:
+            with self.assertRaises(EnrollmentError):
+                admission_main()
+            ask.assert_not_called()
