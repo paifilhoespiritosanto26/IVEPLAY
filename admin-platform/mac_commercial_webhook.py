@@ -22,7 +22,9 @@ def create_commercial_webhook_app(client):
         plan_mac_received_event({"id":"startup","event":"IGNORED"}, token, token, 1)
     except MacEventError:
         raise RuntimeError("Commercial webhook token not configured") from None
-    if token == os.environ.get("ASAAS_WEBHOOK_TOKEN") or token == os.environ.get("IVEPLAY_COMMERCIAL_ASAAS_READ_KEY"):
+    if token in tuple(os.environ.get(k) for k in (
+            "ASAAS_WEBHOOK_TOKEN","ASAAS_API_KEY",
+            "IVEPLAY_COMMERCIAL_ASAAS_READ_KEY","IVEPLAY_COMMERCIAL_ASAAS_WRITE_KEY")):
         raise RuntimeError("Commercial webhook requires its own token")
     if os.environ.get("IVEPLAY_COMMERCIAL_WEBHOOK_ENABLED") != "yes":
         raise RuntimeError("Commercial webhook disabled")
@@ -37,6 +39,13 @@ def create_commercial_webhook_app(client):
 
     @app.post("/api/asaas/commercial/webhook")
     def webhook():
+        # An already-mounted app must fail closed if its configuration changes.
+        if (os.environ.get("IVEPLAY_COMMERCIAL_WEBHOOK_ENABLED") != "yes"
+                or os.environ.get("IVEPLAY_COMMERCIAL_ASAAS_WEBHOOK_TOKEN") != token
+                or token in tuple(os.environ.get(k) for k in (
+                    "ASAAS_WEBHOOK_TOKEN","ASAAS_API_KEY",
+                    "IVEPLAY_COMMERCIAL_ASAAS_READ_KEY","IVEPLAY_COMMERCIAL_ASAAS_WRITE_KEY"))):
+            return jsonify(status="retry"), 503
         try:
             candidate = plan_mac_received_event(
                 request.get_json(silent=True),

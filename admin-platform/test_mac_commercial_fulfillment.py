@@ -91,6 +91,10 @@ class CommercialFulfillmentTests(unittest.TestCase):
         self.assertEqual(notice["category"],"sales")
         self.assertFalse(notice["read"])
         self.assertFalse(notice["push_pending"])
+        self.tx.update.assert_any_call(self.docs["commercial_mac_inbox",self.key],{
+            "status":"fulfilled","expires_at":self.f.now+365*86400,
+            "commercial_push_pending":True,"commercial_push_seller_id":"seller",
+            "commercial_push_fulfillment_id":self.fid})
         self.tx.delete.assert_called_once_with(self.docs["commercial_mac_pending",self.ident])
 
     def test_existing_notice_without_fulfillment_blocks_transaction(self):

@@ -81,6 +81,9 @@ def fulfill_commercial_mac_event(client, event_key):
             "category":"sales", "environment":"production",
             "notice_kind":"sales", "fulfillment_id":fid,
         }
+        push_fields={"commercial_push_pending":True,
+                     "commercial_push_seller_id":seller,
+                     "commercial_push_fulfillment_id":fid}
         if order["status"]=="fulfilled":
             expected = dict(receipt,access_granted=True,wallet_credited=True)
             if (not all(isinstance(x,dict) for x in (deposit,settled,credit_event,sale))
@@ -105,7 +108,7 @@ def fulfill_commercial_mac_event(client, event_key):
                 if event.get("expires_at")!=expiry:
                     raise MacTransitionError("Inconsistent fulfilled event")
             else:
-                tx.update(inbox,{"status":"fulfilled","expires_at":expiry})
+                tx.update(inbox,dict(push_fields,status="fulfilled",expires_at=expiry))
             return {"status":"fulfilled","replayed":True,"expires_at":expiry}
         if event["status"]!="verified" or any(x is not None for x in (deposit,settled,credit_event,sale,notice)):
             raise MacTransitionError("Conflicting prior fulfillment")
@@ -130,7 +133,7 @@ def fulfill_commercial_mac_event(client, event_key):
         tx.create(sale_ref,plan["sale"])
         tx.create(notice_ref,dict(notice_fields,created_at=now,read=False,push_pending=False))
         tx.update(order_ref,{"status":"fulfilled","fulfillment_id":fid,"fulfilled_expires_at":expiry})
-        tx.update(inbox,{"status":"fulfilled","expires_at":expiry})
+        tx.update(inbox,dict(push_fields,status="fulfilled",expires_at=expiry))
         tx.delete(pending_ref)
         return {"status":"fulfilled","replayed":False,"expires_at":expiry}
 

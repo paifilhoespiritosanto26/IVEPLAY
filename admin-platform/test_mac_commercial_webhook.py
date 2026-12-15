@@ -70,3 +70,20 @@ class CommercialWebhookTests(unittest.TestCase):
         with patch.dict(os.environ,{"IVEPLAY_COMMERCIAL_ASAAS_WEBHOOK_TOKEN":"b"*40}):
             with self.assertRaises(RuntimeError):
                 create_commercial_webhook_app(self.db)
+
+
+    def test_webhook_rejects_all_shared_credentials_at_startup(self):
+        for key in ("ASAAS_API_KEY","IVEPLAY_COMMERCIAL_ASAAS_READ_KEY",
+                    "IVEPLAY_COMMERCIAL_ASAAS_WRITE_KEY"):
+            with patch.dict(os.environ,{key:self.env["IVEPLAY_COMMERCIAL_ASAAS_WEBHOOK_TOKEN"]}):
+                with self.assertRaises(RuntimeError):
+                    create_commercial_webhook_app(self.db)
+
+    def test_runtime_disabled_or_rotated_token_never_writes(self):
+        for changes in ({"IVEPLAY_COMMERCIAL_WEBHOOK_ENABLED":"no"},
+                        {"IVEPLAY_COMMERCIAL_ASAAS_WEBHOOK_TOKEN":"c"*40},
+                        {"IVEPLAY_COMMERCIAL_ASAAS_WRITE_KEY":self.env["IVEPLAY_COMMERCIAL_ASAAS_WEBHOOK_TOKEN"]}):
+            with patch.dict(os.environ,changes):
+                self.assertEqual(self.post().status_code,503)
+        self.tx.create.assert_not_called()
+        self.tx.update.assert_not_called()
