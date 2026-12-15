@@ -14,7 +14,7 @@ class PilotIdentityError(RuntimeError):
     pass
 
 
-def assess_identity(client, mac, *, env=None):
+def _read_verified_identity(client, mac, *, env=None):
     env = os.environ if env is None else env
     ident = env.get("IVEPLAY_HOSTED_MAC_SANDBOX_INSTALLATION_ID", "")
     if (env.get("IVEPLAY_COMMERCIAL_PILOT_IDENTITY_CHECK_ENABLED") != "yes"
@@ -53,10 +53,15 @@ def assess_identity(client, mac, *, env=None):
                                 ("device_macs",digest("pro:"+mac))):
             if ref(client,collection,key).get(transaction=tx).to_dict() != {"id":ident}:
                 raise PilotIdentityError("Pilot identity index mismatch")
-        # Do not return identifiers, hashes, customer data or license fields.
-        return {"status":"identity_verified","app":"pro",
-                "mac_preservation_possible":True,"license_transfer":False}
+        # Internal only: copy no entitlement, owner, trial or payment data.
+        return (ident,mac,hashed)
     return read(client.transaction())
+
+
+def assess_identity(client, mac, *, env=None):
+    _read_verified_identity(client,mac,env=env)
+    return {"status":"identity_verified","app":"pro",
+            "mac_preservation_possible":True,"license_transfer":False}
 
 
 def main():
