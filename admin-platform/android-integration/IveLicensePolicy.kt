@@ -4,6 +4,9 @@ package com.ive.play
 object IveLicensePolicy {
     private val macPattern = Regex("02(?::[0-9A-F]{2}){5}")
     /** Renew within the last 15 seconds, but never authorize an expired lease. */
+    fun isPermanentFounder(app: String, kind: String, hasExpiry: Boolean, nullExpiry: Boolean): Boolean =
+        app == "pro" && kind == "founder_permanent" && hasExpiry && nullExpiry
+
     fun shouldRenew(deadline: Long, now: Long): Boolean =
         now >= 0L && deadline > now && deadline - now <= 15000L
 
