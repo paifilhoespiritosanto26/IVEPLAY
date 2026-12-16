@@ -20,6 +20,13 @@ class IveActivationController(
     private var busy = false
     private var mac: String? = null
     private var address: String? = null
+    private var checkoutOpened = false
+    /** Recheck server state after returning from checkout; never grant access locally. */
+    fun onHostResumed() {
+        if (closed || !checkoutOpened) return
+        checkoutOpened = false
+        refresh()
+    }
     val panel = IveActivationPanel(activity, accent,
         onRefresh = { refresh() },
         onTrial = { submit(true) },
@@ -41,6 +48,7 @@ class IveActivationController(
                     return@runOnUiThread
                 }
                 try {
+                    checkoutOpened = true
                     activity.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(checkout)))
                 } catch (_: Exception) {
                     Toast.makeText(activity, "Não foi possível abrir o checkout.", Toast.LENGTH_LONG).show()

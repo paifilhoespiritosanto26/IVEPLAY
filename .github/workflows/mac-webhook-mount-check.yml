@@ -1,0 +1,30 @@
+name: MAC webhook mount safety checks
+on:
+  push:
+    branches: [iveplay-mac-webhook-safe-mount]
+    paths:
+      - 'admin-platform/panel_hosting_entrypoint.py'
+      - 'admin-platform/mac_commercial_hosting.py'
+      - 'admin-platform/test_mac_commercial_hosting.py'
+      - '.github/workflows/mac-webhook-mount-check.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  safety:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: admin-platform
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install test dependencies
+        run: pip install -r requirements.txt
+      - name: Compile modified entrypoint and webhook mount
+        run: python -m py_compile panel_hosting_entrypoint.py mac_commercial_hosting.py test_mac_commercial_hosting.py
+      - name: Test webhook fail-closed behavior and panel preservation
+        run: python -m unittest -v test_mac_commercial_hosting
