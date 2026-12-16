@@ -27,13 +27,26 @@ class IveActivationController(
         onTrial = { submit(true) },
         onPair = { requestPairing() },
         onPortal = { url ->
-            try { activity.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
-            catch (_: Exception) { Toast.makeText(activity, "Abra o endereço exibido em outro aparelho.", Toast.LENGTH_LONG).show() }
+            try {
+                activity.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+                awaitingPortalReturn = true
+            } catch (_: Exception) {
+                awaitingPortalReturn = false
+                Toast.makeText(activity, "Abra o endereço exibido em outro aparelho.", Toast.LENGTH_LONG).show()
+            }
         }, onRecovery = { promptRecovery() }, onSaveRecovery = { saveRecoveryCode() })
 
     private var appCheckProbeAttempted = false
     private var expiryNoticeShown = false
     private var pendingEntry: (() -> Unit)? = null
+    private var awaitingPortalReturn = false
+    private var refreshPendingAfterReturn = false
+    /** Only the browser opened by this controller may trigger an automatic recheck. */
+    fun refreshAfterPortalReturn() {
+        if (closed || !awaitingPortalReturn) return
+        awaitingPortalReturn = false
+        if (busy) refreshPendingAfterReturn = true else refresh()
+    }
     fun openAfterVerification(onAllowed: () -> Unit) {
         if (closed) return
         pendingEntry = onAllowed
@@ -317,6 +330,11 @@ class IveActivationController(
             activity.runOnUiThread {
                 if (closed || activity.isFinishing || activity.isDestroyed) return@runOnUiThread
                 busy = false
+                if (refreshPendingAfterReturn) {
+                    refreshPendingAfterReturn = false
+                    submit(false)
+                    return@runOnUiThread
+                }
                 if (allowed && deadline <= android.os.SystemClock.elapsedRealtime()) {
                     allowed = false
                     message = "Validação expirada. Consulte a ativação novamente."
