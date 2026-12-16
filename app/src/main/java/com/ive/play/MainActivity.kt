@@ -1838,7 +1838,11 @@ class MainActivity : Activity() {
     override fun onResume() {
         super.onResume()
         licenseForeground = true
-        if (isFinishing || isDestroyed || activationController != null) return
+        if (isFinishing || isDestroyed) return
+        if (activationController != null) {
+            activationController?.refreshAfterPortalReturn()
+            return
+        }
         if (!licenseValid()) {
             revokeLicense()
             return
