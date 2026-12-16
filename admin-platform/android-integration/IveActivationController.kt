@@ -89,6 +89,7 @@ class IveActivationController(
             var foundAddress: String? = null
             var priceCents: Int? = null
             var listTrialState: String? = null
+            var sellerSupportPhone: String? = null
             val started = android.os.SystemClock.elapsedRealtime()
             var deadline = 0L
             var allowed = false
@@ -99,6 +100,8 @@ class IveActivationController(
                 try { foundAddress = client.portalConfig().optString("portal_url").takeIf { it.isNotBlank() } }
                 catch (_: Exception) { /* Portal discovery is independent of license verification. */ }
                 val state = if (trial) client.startTrial() else client.status()
+                // Support identity is server-derived from the authenticated installation only.
+                sellerSupportPhone = state.optString("seller_support_whatsapp", "").takeIf { it.isNotBlank() }
                 foundMac = state.getString("mac").takeIf { it.matches(Regex("02(?::[0-9A-F]{2}){5}")) }
                 val blocked = state.getBoolean("blocked")
                 canPair = foundMac != null && !blocked
@@ -146,6 +149,7 @@ class IveActivationController(
                 mac = foundMac ?: mac
                 address = foundAddress
                 panel.render(mac, message, address, trialAvailable, false)
+                panel.setSellerSupportPhone(sellerSupportPhone)
                 panel.renderListOffer(priceCents, listTrialState)
                 pairingAllowed = canPair
                 panel.enablePairing(pairingAllowed)
