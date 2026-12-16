@@ -25,10 +25,15 @@ class IvePlaybackRegressionTest {
 
     @Test fun hlsWithMovieExtensionRenders() = verify(requireNotNull(IveVodAddress.build(host, "test/test", "movie", "3", "mp4")))
 
-    private fun verify(url: String) {
+    @Test fun dashWithEpisodeExtensionRenders() = verify(requireNotNull(IveVodAddress.build(host, "test/test", "series", "4", "mp4")))
+    @Test fun htmlIsRecognizedAsNonVideo() = verify("$host/movie/test/test/5.mp4", "HTML (página, não vídeo)")
+    @Test fun jsonIsRecognizedAsNonVideo() = verify("$host/series/test/test/6.mp4", "JSON (resposta de dados, não vídeo)")
+
+    private fun verify(url: String, expectedRejection: String? = null) {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         val firstFrame = CountDownLatch(1)
         val failure = AtomicReference<String?>(null)
+        val receivedFormat = AtomicReference<String?>(null)
         var player: ExoPlayer? = null
         var texture: SurfaceTexture? = null
         var surface: Surface? = null
@@ -46,6 +51,7 @@ class IvePlaybackRegressionTest {
                     override fun onRenderedFirstFrame() { firstFrame.countDown() }
                     override fun onPlayerError(error: PlaybackException) {
                         if (recovery.retry(engine, error)) return
+                        receivedFormat.set(recovery.description())
                         failure.set(error.errorCodeName)
                         firstFrame.countDown()
                     }
@@ -55,6 +61,11 @@ class IvePlaybackRegressionTest {
                 engine.playWhenReady = true
             }
             assertTrue("No decoded video frame within 45 seconds", firstFrame.await(45, TimeUnit.SECONDS))
+            if (expectedRejection != null) {
+                assertTrue("Expected non-video response to be rejected", failure.get() != null)
+                org.junit.Assert.assertEquals(expectedRejection, receivedFormat.get())
+                return
+            }
             assertNull("Playback error", failure.get())
             Thread.sleep(750)
             instrumentation.runOnMainSync {
