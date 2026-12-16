@@ -296,7 +296,7 @@ class IveLicenseClient(context: Context, private val base: String, private val p
 
     /** Authenticated, short-lived checkout URL bound to this installation. Never use a visual preview. */
     fun activationCheckoutUrl(): String {
-        val installationId = id()
+        val installationId = requireNotNull(id()) { "Device must be registered before requesting a checkout ticket" }
         val response = try {
             call("/api/commercial/mac/ticket", "POST", JSONObject().put("installation_id", installationId))
         } catch (e: LicenseHttpException) {
