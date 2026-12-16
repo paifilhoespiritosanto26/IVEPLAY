@@ -26,6 +26,11 @@ jobs:
           if [ -z "$PREMIUM_PILOT_URL" ]; then
             echo "::warning::IVEPLAY_PREMIUM_PILOT_URL is unset. APK can install but cannot register or display server MAC."
           fi
+      - name: Report experimental package and signing fingerprint
+        run: |
+          gradle :app:signingReport --no-daemon --console=plain | sed -n '/Variant: debug/,/Variant: release/p' | head -n 12
+          echo "Expected experimental package: com.ive.play.premium.experimental"
+          echo "::warning::GitHub-hosted debug keys are not persistent between runners. Registering a transient SHA-256 in Firebase will not make future builds upgrade-compatible. Configure a protected persistent experimental signing key before registering Firebase App Check."
       - name: Publish experimental APK artifact
         uses: actions/upload-artifact@v4
         with:
