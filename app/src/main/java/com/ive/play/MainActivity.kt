@@ -51,8 +51,15 @@ class MainActivity : Activity() {
                             state.getLong("expires_at") <= state.getLong("server_time")
                         renewedTrial = state.getBoolean("active") &&
                             !state.getBoolean("blocked") && state.optString("license_kind", "unknown") == "trial"
-                        IveLicensePolicy.deadline(state.getString("mac"), state.getBoolean("active"),
-                            state.getBoolean("blocked"), state.getLong("expires_at"), state.getLong("server_time"), started)
+                        val recoveryPending = state.optBoolean("recovery_pending", false)
+                        val permanentFounder = IveLicensePolicy.isPermanentFounder(
+                            state.optString("app"), state.optString("license_kind"),
+                            state.has("expires_at"), state.isNull("expires_at"))
+                        val expiresAt = if (state.isNull("expires_at")) 0L else state.getLong("expires_at")
+                        IveLicensePolicy.deadline(state.getString("mac"),
+                            state.getBoolean("active") && !recoveryPending,
+                            state.getBoolean("blocked"), expiresAt, state.getLong("server_time"),
+                            started, permanentFounder)
                     } catch (_: Exception) { 0L }
                     runOnUiThread {
                         if (generation != licenseGeneration || isDestroyed || isFinishing) return@runOnUiThread
