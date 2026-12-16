@@ -296,7 +296,10 @@ class IveLicenseClient(context: Context, private val base: String, private val p
 
     /** Authenticated, short-lived checkout URL bound to this installation. Never use a visual preview. */
     fun activationCheckoutUrl(): String {
-        val installationId = id() ?: throw LicenseUnavailableException()
+        // Ticket issuance must never implicitly register or replace an installation.
+        if (prefs.getBoolean("seller_recovery_pending_v1", false)) throw LicenseUnavailableException()
+        val installationId = prefs.getString("id", null)?.takeIf { it.matches(Regex("[a-f0-9]{32}")) }
+            ?: throw LicenseUnavailableException()
         val response = try {
             call("/api/commercial/mac/ticket", "POST", JSONObject().put("installation_id", installationId))
         } catch (e: LicenseHttpException) {
