@@ -25,14 +25,9 @@ class IveActivationController(
         onRefresh = { refresh() },
         onTrial = { submit(true) },
         onPair = { requestPairing() },
-        onPortal = { url ->
-            try {
-                activity.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
-                awaitingPortalReturn = true
-            } catch (_: Exception) {
-                awaitingPortalReturn = false
-                Toast.makeText(activity, "Abra o endereço exibido em outro aparelho.", Toast.LENGTH_LONG).show()
-            }
+        onPortal = { _ ->
+            openCommercialPortal()
+        }
         })
 
     private var awaitingPortalReturn = false
@@ -46,6 +41,41 @@ class IveActivationController(
     }
 
     fun refresh() = submit(false)
+
+    /**
+     * A user tap is required to request a short-lived, installation-bound ticket.
+     * Never use a preview URL as a paid checkout or grant access on browser return.
+     */
+    private fun openCommercialPortal() {
+        if (closed || busy) return
+        busy = true
+        panel.render(mac, "Preparando ativação segura...", address, false, true)
+        worker.execute {
+            var portal: String? = null
+            try {
+                portal = client.requestCommercialPortal()
+            } catch (_: Exception) {
+                // Disabled commercial routes and network failures must fail closed.
+            }
+            activity.runOnUiThread {
+                if (closed || activity.isFinishing || activity.isDestroyed) return@runOnUiThread
+                busy = false
+                val url = portal
+                if (url == null) {
+                    panel.render(mac, "Portal comercial indisponível. Consulte seu revendedor.", address, false, false)
+                    return@runOnUiThread
+                }
+                try {
+                    activity.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+                    awaitingPortalReturn = true
+                } catch (_: Exception) {
+                    awaitingPortalReturn = false
+                    Toast.makeText(activity, "Não foi possível abrir o portal. Consulte seu revendedor.", Toast.LENGTH_LONG).show()
+                }
+            }
+        }
+    }
+
 
     private fun requestPairing() {
         if (closed || busy || !pairingAllowed) return
