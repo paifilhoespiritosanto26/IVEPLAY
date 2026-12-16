@@ -41,4 +41,17 @@ class IveLicensePolicyTest {
         assertEquals(0L,IveLicensePolicy.deadline(mac,true,false,500,100,-1))
         assertEquals(0L,IveLicensePolicy.deadline(mac,true,false,500,100,Long.MAX_VALUE))
     }
+    @Test fun permanentFounderContractRequiresExactFields() {
+        assertEquals(true, IveLicensePolicy.isPermanentFounder("pro", "founder_permanent", true, true))
+        assertEquals(false, IveLicensePolicy.isPermanentFounder("pro", "founder_permanent", false, true))
+        assertEquals(false, IveLicensePolicy.isPermanentFounder("pro", "founder_permanent", true, false))
+        assertEquals(false, IveLicensePolicy.isPermanentFounder("original", "founder_permanent", true, true))
+        assertEquals(false, IveLicensePolicy.isPermanentFounder("pro", "paid", true, true))
+    }
+    @Test fun renewalPreservesPaidAndDeniesRecoveryPending() {
+        assertEquals(31000L, IveLicensePolicy.deadline(mac, true, false, 500, 100, 1000))
+        assertEquals(0L, IveLicensePolicy.deadline(mac, false, false, 0, 100, 1000, true))
+        assertEquals(0L, IveLicensePolicy.deadline(mac, false, false, 500, 100, 1000))
+        assertEquals(0L, IveLicensePolicy.deadline(mac, true, true, 0, 100, 1000, true))
+    }
 }
