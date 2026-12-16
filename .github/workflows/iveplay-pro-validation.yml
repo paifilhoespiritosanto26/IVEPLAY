@@ -45,3 +45,60 @@ jobs:
           path: app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
           retention-days: 7
+
+      - name: Check approved signed homologation configuration
+        env:
+          APPROVED_URL: ${{ vars.IVEPLAY_HOMOLOGATION_URL }}
+        run: |
+          set -eu
+          if [ "$APPROVED_URL" != "https://iveplay-painel-homologacao.onrender.com" ]; then
+            echo "Signed build requires explicit approval of the same-host homologation endpoint."
+            exit 1
+          fi
+      - name: Prepare protected original PRO signing key
+        env:
+          KEYSTORE_B64: ${{ secrets.KEYSTORE_BASE64 }}
+          STORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          set -eu
+          if [ -z "$KEYSTORE_B64" ] || [ -z "$STORE_PASSWORD" ] || [ -z "$KEY_ALIAS" ] || [ -z "$KEY_PASSWORD" ]; then
+            echo "Original signing credentials unavailable; no signed candidate will be produced."
+            exit 1
+          fi
+          umask 077
+          printf '%s' "$KEYSTORE_B64" | base64 --decode > "$RUNNER_TEMP/iveplay-pro.jks"
+          keytool -list -keystore "$RUNNER_TEMP/iveplay-pro.jks" -storepass:env STORE_PASSWORD -alias "$KEY_ALIAS" >/dev/null
+      - name: Compile privately with original PRO signing
+        env:
+          IVEPLAY_SIGNING_STORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          IVEPLAY_SIGNING_ALIAS: ${{ secrets.KEY_ALIAS }}
+          IVEPLAY_SIGNING_KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+          APPROVED_URL: ${{ vars.IVEPLAY_HOMOLOGATION_URL }}
+        run: |
+          set -eu
+          export IVEPLAY_SIGNING_FILE="$RUNNER_TEMP/iveplay-pro.jks"
+          gradle --no-daemon :app:assembleDebug "-PiveLicensePilotUrl=$APPROVED_URL" "-PiveCheckoutOrigin=$APPROVED_URL"
+      - name: Verify original signing certificate and version
+        run: |
+          set -eu
+          APK="app/build/outputs/apk/debug/app-debug.apk"
+          TOOLS="$ANDROID_HOME/build-tools/35.0.0"
+          mkdir -p signed-candidate
+          "$TOOLS/apksigner" verify --print-certs "$APK" > signed-candidate/SIGNING.txt
+          grep -iF "Signer #1 certificate SHA-256 digest: 94c4321f87cf493380f67344629792aafeb296bce585ab32a021a09db05b4d8f" signed-candidate/SIGNING.txt
+          "$TOOLS/aapt" dump badging "$APK" > "$RUNNER_TEMP/pro-badging.txt"
+          grep -F "package: name='com.ive.play.pro' versionCode='3' versionName='1.0.2'" "$RUNNER_TEMP/pro-badging.txt"
+          cp "$APK" signed-candidate/IVEPLAY-PRO-1.0.2-HOMOLOGACAO.apk
+          (cd signed-candidate && sha256sum IVEPLAY-PRO-1.0.2-HOMOLOGACAO.apk > SHA256SUMS.txt)
+      - name: Remove temporary signing key
+        if: always()
+        run: rm -f "$RUNNER_TEMP/iveplay-pro.jks"
+      - name: Store verified signed candidate privately
+        uses: actions/upload-artifact@v4
+        with:
+          name: iveplay-pro-1.0.2-signed-candidate
+          path: signed-candidate/
+          if-no-files-found: error
+          retention-days: 7
