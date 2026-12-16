@@ -16,8 +16,20 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.9'
-      - name: Compile experimental PREMIUM without publishing APK
+      - name: Compile experimental PREMIUM APK
+        env:
+          PREMIUM_PILOT_URL: ${{ vars.IVEPLAY_PREMIUM_PILOT_URL }}
         run: |
           gradle :app:dependencies --configuration debugRuntimeClasspath --no-daemon --console=plain --info
-          gradle :app:compileDebugKotlin --no-daemon --console=plain --info --stacktrace
-          gradle :app:assembleDebug --no-daemon --console=plain
+          gradle :app:compileDebugKotlin -PiveLicensePilotUrl="$PREMIUM_PILOT_URL" --no-daemon --console=plain --info --stacktrace
+          gradle :app:assembleDebug -PiveLicensePilotUrl="$PREMIUM_PILOT_URL" --no-daemon --console=plain
+          if [ -z "$PREMIUM_PILOT_URL" ]; then
+            echo "::warning::IVEPLAY_PREMIUM_PILOT_URL is unset. APK can install but cannot register or display server MAC."
+          fi
+      - name: Publish experimental APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: iveplay-premium-experimental-debug-apk
+          path: app/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
+          retention-days: 7
