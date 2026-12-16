@@ -16,6 +16,37 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.9'
+      - name: Prepare protected experimental signing
+        env:
+          EXPERIMENTAL_KEYSTORE_B64: ${{ secrets.IVEPLAY_PREMIUM_EXPERIMENTAL_KEYSTORE_B64 }}
+          EXPERIMENTAL_STORE_PASSWORD: ${{ secrets.IVEPLAY_PREMIUM_EXPERIMENTAL_STORE_PASSWORD }}
+          EXPERIMENTAL_KEY_ALIAS: ${{ secrets.IVEPLAY_PREMIUM_EXPERIMENTAL_KEY_ALIAS }}
+          EXPERIMENTAL_KEY_PASSWORD: ${{ secrets.IVEPLAY_PREMIUM_EXPERIMENTAL_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          count=0
+          for value in "$EXPERIMENTAL_KEYSTORE_B64" "$EXPERIMENTAL_STORE_PASSWORD" "$EXPERIMENTAL_KEY_ALIAS" "$EXPERIMENTAL_KEY_PASSWORD"; do
+            if [ -n "$value" ]; then count=$((count + 1)); fi
+          done
+          if [ "$count" -ne 0 ] && [ "$count" -ne 4 ]; then
+            echo "::error::Experimental signing secrets must be configured together (all four)."
+            exit 1
+          fi
+          if [ "$count" -eq 4 ]; then
+            umask 077
+            keystore="$RUNNER_TEMP/iveplay-premium-experimental.jks"
+            printf '%s' "$EXPERIMENTAL_KEYSTORE_B64" | base64 --decode > "$keystore"
+            if [ ! -s "$keystore" ]; then echo "::error::Empty experimental keystore"; exit 1; fi
+            {
+              echo "IVEPLAY_SIGNING_FILE=$keystore"
+              echo "IVEPLAY_SIGNING_STORE_PASSWORD=$EXPERIMENTAL_STORE_PASSWORD"
+              echo "IVEPLAY_SIGNING_ALIAS=$EXPERIMENTAL_KEY_ALIAS"
+              echo "IVEPLAY_SIGNING_KEY_PASSWORD=$EXPERIMENTAL_KEY_PASSWORD"
+            } >> "$GITHUB_ENV"
+            echo "Experimental signing configured from protected secrets."
+          else
+            echo "::warning::Experimental signing secrets absent: APK will use a temporary runner debug certificate; do not register this SHA-256 as permanent."
+          fi
       - name: Compile experimental PREMIUM APK
         env:
           PREMIUM_PILOT_URL: ${{ vars.IVEPLAY_PREMIUM_PILOT_URL || 'https://iveplay-painel-homologacao.onrender.com' }}
@@ -30,7 +61,15 @@ jobs:
         run: |
           gradle :app:signingReport --no-daemon --console=plain | sed -n '/Variant: debug/,/Variant: release/p' | head -n 12
           echo "Expected experimental package: com.ive.play.premium.experimental"
-          echo "::warning::GitHub-hosted debug keys are not persistent between runners. Registering a transient SHA-256 in Firebase will not make future builds upgrade-compatible. Configure a protected persistent experimental signing key before registering Firebase App Check."
+          if [ -z "${IVEPLAY_SIGNING_FILE:-}" ]; then
+            echo "::warning::Temporary debug signing: configure protected experimental signing before Firebase App Check registration."
+          else
+            echo "Protected experimental signing was used."
+          fi
+      - name: Remove temporary signing material
+        if: always()
+        run: |
+          if [ -n "${IVEPLAY_SIGNING_FILE:-}" ]; then rm -f -- "$IVEPLAY_SIGNING_FILE"; fi
       - name: Publish experimental APK artifact
         uses: actions/upload-artifact@v4
         with:
