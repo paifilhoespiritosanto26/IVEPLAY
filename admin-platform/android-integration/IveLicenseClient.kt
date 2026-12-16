@@ -296,7 +296,14 @@ class IveLicenseClient(context: Context, private val base: String, private val p
 
     /** Authenticated, short-lived checkout URL bound to this installation. Never use a visual preview. */
     fun activationCheckoutUrl(): String {
-        val response = call("/api/device/" + id() + "/activation-ticket", "POST", JSONObject())
+        val installationId = id()
+        val response = try {
+            call("/api/commercial/mac/ticket", "POST", JSONObject().put("installation_id", installationId))
+        } catch (e: LicenseHttpException) {
+            // Legacy licensing servers may not expose the commercial route yet.
+            if (e.status != 404) throw e
+            call("/api/device/" + installationId + "/activation-ticket", "POST", JSONObject())
+        }
         val path = response.getString("portal_path")
         return IveActivationContract.checkoutUrl(checkoutOrigin, path)
     }
