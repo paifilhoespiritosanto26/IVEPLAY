@@ -9,6 +9,15 @@ object IveActivationContract {
     private val macPattern = Regex("02(?::[0-9A-F]{2}){5}")
     private val ticketPath = Regex("^/(?:activation-checkout|commercial-activation)#[A-Za-z0-9_-]{43}$")
 
+    /** Public read-only portal information; never a checkout or payment ticket. */
+    fun informationalPortal(url: String?): String? = url?.takeIf {
+        it in setOf(
+            "https://iveplay-activation-homologacao.onrender.com/activation-preview",
+            "https://iveplay-painel-homologacao.onrender.com/activation-preview",
+            "https://iveplay-painel-homologacao.onrender.com/activation-visual"
+        )
+    }
+
     fun validProduct(product: String): Boolean = product in products
     fun validMac(mac: String?): Boolean = mac != null && macPattern.matches(mac)
 
