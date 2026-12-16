@@ -26,9 +26,24 @@ class IveActivationController(
         onTrial = { submit(true) },
         onPair = { requestPairing() },
         onPortal = { url ->
-            try { activity.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
-            catch (_: Exception) { Toast.makeText(activity, "Abra o endereço exibido em outro aparelho.", Toast.LENGTH_LONG).show() }
+            try {
+                activity.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+                awaitingPortalReturn = true
+            } catch (_: Exception) {
+                awaitingPortalReturn = false
+                Toast.makeText(activity, "Abra o endereço exibido em outro aparelho.", Toast.LENGTH_LONG).show()
+            }
         })
+
+    private var awaitingPortalReturn = false
+    private var refreshPendingAfterReturn = false
+
+    /** Browser return only requests a new server verification; it never grants a license. */
+    fun refreshAfterPortalReturn() {
+        if (closed || !awaitingPortalReturn) return
+        awaitingPortalReturn = false
+        if (busy) refreshPendingAfterReturn = true else refresh()
+    }
 
     fun refresh() = submit(false)
 
@@ -135,6 +150,10 @@ class IveActivationController(
                 pairingAllowed = canPair
                 panel.enablePairing(pairingAllowed)
                 onVerifiedAccess(allowed, deadline)
+                if (refreshPendingAfterReturn && !closed) {
+                    refreshPendingAfterReturn = false
+                    refresh()
+                }
             }
         }
     }
