@@ -972,8 +972,8 @@ class MainActivity : Activity() {
                                 when (action) {
                                     "get_live_streams" -> result.add(MediaEntry(name, "$host/live/$u/$p/$id.ts", group, "TV ao Vivo", streamId = id, artwork = obj.optString("stream_icon")))
                                     "get_vod_streams" -> {
-                                        val ext = obj.optString("container_extension", "mp4").ifBlank { "mp4" }
-                                        result.add(MediaEntry(name, "$host/movie/$u/$p/$id.$ext", group, "Filmes", artwork = obj.optString("stream_icon"), description = obj.optString("plot")))
+                                        val url = IveVodAddress.build(host, "$u/$p", "movie", id, obj.optString("container_extension", "")) ?: continue
+                                        result.add(MediaEntry(name, url, group, "Filmes", artwork = obj.optString("stream_icon"), description = obj.optString("plot")))
                                     }
                                     // Series require selecting a season/episode; don't invent a playback URL.
                                     "get_series" -> result.add(MediaEntry(name, "", group, "Séries", id, artwork = obj.optString("cover"), description = obj.optString("plot")))
@@ -1035,7 +1035,7 @@ class MainActivity : Activity() {
                     val art = reader.nextString()
                     val description = reader.nextString()
                     reader.endArray()
-                    val url = if (kind == "Filmes") "$host/movie/$credentials/$id.$extension" else ""
+                    val url = if (kind == "Filmes") IveVodAddress.build(host, credentials, "movie", id, extension) ?: continue else ""
                     result.add(MediaEntry(name,url,group,kind,seriesId = if (kind == "Séries") id else "",artwork = art,description = description))
                 }
                 reader.endArray()
@@ -1433,8 +1433,8 @@ class MainActivity : Activity() {
                                         val ep = list.optJSONObject(i) ?: return@mapNotNull null
                                         val eid = ep.optString("id")
                                         if (eid.isBlank()) return@mapNotNull null
-                                        val ext = ep.optString("container_extension","mp4").ifBlank { "mp4" }
-                                        MediaEntry(ep.optString("title","Episódio ${i+1}"),"$host/series/$credentials/$eid.$ext",entry.group,"Séries")
+                                        val url = IveVodAddress.build(host, credentials, "series", eid, ep.optString("container_extension", "")) ?: return@mapNotNull null
+                                        MediaEntry(ep.optString("title","Episódio ${i+1}"),url,entry.group,"Séries")
                                     }
                                 }
                                 val queue = seasons.flatMap { seasonEntries(it) }
