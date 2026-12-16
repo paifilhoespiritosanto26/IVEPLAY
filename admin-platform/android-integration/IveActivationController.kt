@@ -27,7 +27,6 @@ class IveActivationController(
         onPair = { requestPairing() },
         onPortal = { _ ->
             openCommercialPortal()
-        }
         })
 
     private var awaitingPortalReturn = false
