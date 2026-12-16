@@ -36,5 +36,12 @@ jobs:
           gradle-version: '8.9'
       - name: Test license and activation contracts
         run: gradle --no-daemon :app:testDebugUnitTest
-      - name: Compile safe unsigned debug APK
+      - name: Compile debug APK for private homologation
         run: gradle --no-daemon :app:assembleDebug
+      - name: Save debug APK as private workflow artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: iveplay-pro-homologacao-debug
+          path: app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+          retention-days: 7
