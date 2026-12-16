@@ -47,7 +47,7 @@ class SellerWhatsAppStatusTests(unittest.TestCase):
         self.assertEqual(seen, [])
 
     def test_invalid_phone_is_not_returned(self):
-        for phone in ("27981023984", "5511000000000", "https://wa.me/5527981023984", None):
+        for phone in ("27981023984", "551100000000", "https://wa.me/5527981023984", None):
             with self.subTest(phone=phone):
                 response, _ = self._status("b" * 32, phone)
                 self.assertNotIn("seller_support_whatsapp", response)
