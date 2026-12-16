@@ -212,7 +212,28 @@ class IveActivationPanel(context: Context, private val accent: Int,
     }
     private val gridTop = LinearLayout(context).apply { orientation=HORIZONTAL }
     private val gridBottom = LinearLayout(context).apply { orientation=HORIZONTAL }
-    private val supportButton = square("Suporte WhatsApp","whatsapp") {}.apply { isEnabled=false; alpha=0.88f }
+    private var supportPhone: String? = null
+    private fun openSellerSupport() {
+        val phone = supportPhone ?: return
+        try {
+            val uri = android.net.Uri.parse("https://wa.me/" + phone)
+            context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, uri))
+        } catch (_: android.content.ActivityNotFoundException) {
+            android.widget.Toast.makeText(context, "Não foi possível abrir o WhatsApp.", android.widget.Toast.LENGTH_LONG).show()
+        }
+    }
+    private val supportButton = square("Suporte WhatsApp","whatsapp") { openSellerSupport() }.apply { isEnabled=false; alpha=0.88f }
+    private var recoverySupportButton: Button? = null
+    /** Never substitute the founder's phone for a different seller's customer. */
+    fun setSellerSupportPhone(phone: String?) {
+        val normalized = phone?.filter { it.isDigit() }
+        supportPhone = normalized?.takeIf { it.matches(Regex("55[1-9][0-9]{10}")) }
+        val available = supportPhone != null
+        supportButton.isEnabled = available
+        supportButton.alpha = if (available) 1f else 0.88f
+        recoverySupportButton?.isEnabled = available
+        recoverySupportButton?.alpha = if (available) 1f else 0.88f
+    }
     private fun gridCell(row: LinearLayout, child: View) {
         row.addView(child, LayoutParams(0,dp(96),1f).apply { setMargins(dp(3),dp(3),dp(3),dp(3)) })
     }
@@ -275,6 +296,7 @@ class IveActivationPanel(context: Context, private val accent: Int,
             alpha=0.88f
             setCompoundDrawables(null,tileIcon("whatsapp"),null,null)
         }
+        recoverySupportButton = recoverySupport
         recoveryNotice.addView(recoverySupport,LayoutParams(dp(88),-2))
         tile(right,recoveryNotice)
         listOffer.addView(listPrice)
