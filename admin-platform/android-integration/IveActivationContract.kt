@@ -7,7 +7,7 @@ package com.ive.play
 object IveActivationContract {
     private val products = setOf("original", "pro", "premium", "ultra_hd")
     private val macPattern = Regex("02(?::[0-9A-F]{2}){5}")
-    private val ticketPath = Regex("^/activation-checkout#[A-Za-z0-9_-]{43}$")
+    private val ticketPath = Regex("^/(?:activation-checkout|commercial-activation)#[A-Za-z0-9_-]{43}$")
 
     fun validProduct(product: String): Boolean = product in products
     fun validMac(mac: String?): Boolean = mac != null && macPattern.matches(mac)
