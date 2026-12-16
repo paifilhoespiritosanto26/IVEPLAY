@@ -102,6 +102,15 @@ class IveActivationController(
                 val state = if (trial) client.startTrial() else client.status()
                 // Support identity is server-derived from the authenticated installation only.
                 sellerSupportPhone = state.optString("seller_support_whatsapp", "").takeIf { it.isNotBlank() }
+                // The trial endpoint may not include seller contact. Refresh only the
+                // authenticated status; never trust a client-supplied seller identity.
+                if (trial && sellerSupportPhone == null) {
+                    try {
+                        sellerSupportPhone = client.status()
+                            .optString("seller_support_whatsapp", "")
+                            .takeIf { it.isNotBlank() }
+                    } catch (_: Exception) { /* Trial verification remains authoritative. */ }
+                }
                 foundMac = state.getString("mac").takeIf { it.matches(Regex("02(?::[0-9A-F]{2}){5}")) }
                 val blocked = state.getBoolean("blocked")
                 canPair = foundMac != null && !blocked
