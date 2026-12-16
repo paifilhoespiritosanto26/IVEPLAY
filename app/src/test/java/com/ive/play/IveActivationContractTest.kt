@@ -54,6 +54,21 @@ class IveActivationContractTest {
         }
     }
 
+    @Test fun informationalPortalIsExplicitAndNeverACheckout() {
+        for (url in listOf(
+            "https://iveplay-activation-homologacao.onrender.com/activation-preview",
+            "https://iveplay-painel-homologacao.onrender.com/activation-preview",
+            "https://iveplay-painel-homologacao.onrender.com/activation-visual"
+        )) assertEquals(url, IveActivationContract.informationalPortal(url))
+        for (url in listOf(null, "", "http://iveplay-painel-homologacao.onrender.com/activation-preview",
+            "https://evil.example/activation-preview",
+            "https://iveplay-painel-homologacao.onrender.com/activation-preview?mac=example",
+            "https://iveplay-painel-homologacao.onrender.com/activation-preview#token",
+            "https://iveplay-painel-homologacao.onrender.com/activation-checkout#" + token,
+            "https://iveplay-painel-homologacao.onrender.com/commercial-activation#" + token
+        )) assertNull(IveActivationContract.informationalPortal(url))
+    }
+
     private fun expectRejected(block: () -> Unit) {
         try {
             block()
