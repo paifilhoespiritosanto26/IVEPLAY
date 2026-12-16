@@ -28,6 +28,9 @@ android {
     }
     buildTypes {
         debug {
+            // Separate install identity: never overwrite or conflict with the stable PREMIUM.
+            applicationIdSuffix = ".experimental"
+            versionNameSuffix = "-experimental"
             buildConfigField("String", "LICENSE_PILOT_URL", "\"" + pilotUrl + "\"")
             buildConfigField("String", "ENROLLMENT_FIREBASE_APP_ID", "\"1:370715519704:android:54a44ed465aceb3c5e05ad\"")
             buildConfigField("String", "ENROLLMENT_FIREBASE_API_KEY", "\"AIzaSyC83eX2uZrG0Nm6k87yyCkmT4m6MZYRFkQ\"")
