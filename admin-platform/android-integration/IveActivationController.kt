@@ -201,8 +201,9 @@ class IveActivationController(
         panel.enablePairing(false)
         onVerifiedAccess(false, 0L, false, false)
         mac = client.cachedDisplayMac() ?: mac
-        address = client.cachedDisplayPortal() ?: address
-        panel.render(mac, "Consultando ativação...", address, false, true)
+        // Do not reuse a cached preview or expired checkout ticket during refresh.
+        address = null
+        panel.render(mac, "Consultando ativação...", null, false, true)
         panel.renderListOffer(null)
         val entryRequested = pendingEntry != null
         worker.execute {
@@ -210,6 +211,7 @@ class IveActivationController(
             if (BuildConfig.DEBUG) try { fingerprint = client.enrollmentFingerprint() } catch (_: Exception) { }
             var foundMac: String? = null
             var foundAddress: String? = null
+            var foundInformationalAddress: String? = null
             var priceCents: Int? = null
             var listTrialState: String? = null
             var deadline = 0L
@@ -309,8 +311,15 @@ class IveActivationController(
                 catch (_: Exception) { /* Status remains authoritative; portal may be unavailable. */ }
                 // A temporary configuration outage must not suppress an authenticated
                 // activation ticket. Never substitute the visual preview for checkout.
-                if (foundMac != null && !blocked && !recoveryPending && !allowed) {
-                    foundAddress = try { client.activationCheckoutUrl() } catch (_: Exception) { null }
+                if (foundMac != null && !blocked && !recoveryPending) {
+                    if (!allowed) {
+                        foundAddress = try { client.activationCheckoutUrl() } catch (_: Exception) { null }
+                    } else if (!entryRequested) {
+                        // Active licenses may consult a public preview, never request a payment ticket.
+                        foundInformationalAddress = try {
+                            IveActivationContract.informationalPortal(configForRefresh().optString("portal_url"))
+                        } catch (_: Exception) { null }
+                    }
                 }
             } catch (_: LicenseUnavailableException) {
                 allowed = false
@@ -341,7 +350,8 @@ class IveActivationController(
                 }
                 mac = foundMac ?: mac
                 address = foundAddress
-                panel.render(mac, message, address, trialAvailable, false, trialExpired)
+                panel.render(mac, message, address, trialAvailable, false, trialExpired,
+                    informationalAddress = if (allowed) foundInformationalAddress else null)
                 panel.renderListOffer(priceCents, listTrialState)
                 pairingAllowed = false
                 panel.enablePairing(false)
