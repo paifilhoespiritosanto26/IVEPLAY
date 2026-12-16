@@ -1,0 +1,58 @@
+name: MAC PIX Firestore emulator integration
+
+on:
+  push:
+    branches:
+      - fix/mac-pix-fulfillment-issue-15
+    paths:
+      - 'admin-platform/mac_pix_emulator_atomic_fulfillment.py'
+      - 'admin-platform/mac_pix_transaction_plan.py'
+      - 'admin-platform/mac_pix_fulfillment_preflight.py'
+      - 'admin-platform/test_mac_pix_fulfillment_preflight.py'
+      - 'admin-platform/test_mac_pix_transaction_plan.py'
+      - 'admin-platform/test_mac_pix_firestore_real_emulator.py'
+      - 'admin-platform/mac-pix-firebase-emulator.json'
+      - '.github/workflows/mac-pix-firestore-emulator.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  firestore-emulator:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    env:
+      FIRESTORE_EMULATOR_HOST: 127.0.0.1:8080
+      MAC_PIX_REAL_EMULATOR_TESTS: 'yes'
+      GOOGLE_CLOUD_PROJECT: demo-mac-pix-atomic
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '25'
+      - name: Install dependencies
+        run: |
+          python -m pip install --disable-pip-version-check google-cloud-firestore
+          npm install --global firebase-tools
+      - name: Validate emulator configuration
+        run: |
+          python -m json.tool admin-platform/mac-pix-firebase-emulator.json > /dev/null
+          test -f admin-platform/test_mac_pix_firestore_real_emulator.py
+      - name: Start isolated emulator
+        run: |
+          firebase emulators:start --only firestore --project demo-mac-pix-atomic --config admin-platform/mac-pix-firebase-emulator.json > /tmp/mac-pix-firestore.log 2>&1 &
+          for i in $(seq 1 90); do
+            if curl --silent --max-time 2 --output /dev/null http://127.0.0.1:8080; then exit 0; fi
+            sleep 1
+          done
+          echo "Emulator startup failed or timed out:"
+          tail -80 /tmp/mac-pix-firestore.log
+          exit 1
+      - name: Test real Firestore transactions
+        working-directory: admin-platform
+        run: python -m unittest -v test_mac_pix_firestore_real_emulator.py
