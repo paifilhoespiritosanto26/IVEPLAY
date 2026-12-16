@@ -18,8 +18,10 @@ import java.util.concurrent.atomic.AtomicReference
 
 @RunWith(AndroidJUnit4::class)
 class IvePlaybackRegressionTest {
-    @Test fun movieMp4Renders() = verify("http://10.0.2.2:8765/movie/test/test/1.mp4")
-    @Test fun episodeMkvRenders() = verify("http://10.0.2.2:8765/series/test/test/2.mkv")
+    private val host = "http://10.0.2.2:8765"
+    @Test fun movieMp4Renders() = verify(requireNotNull(IveVodAddress.build(host, "test/test", "movie", "1", " .mp4 ")))
+    @Test fun episodeMkvRenders() = verify(requireNotNull(IveVodAddress.build(host, "test/test", "series", "2", "mkv")))
+    @Test fun missingMovieExtensionRenders() = verify(requireNotNull(IveVodAddress.build(host, "test/test", "movie", "1", null)))
 
     private fun verify(url: String) {
         val instrumentation = InstrumentationRegistry.getInstrumentation()

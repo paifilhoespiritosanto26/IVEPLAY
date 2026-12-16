@@ -1704,7 +1704,15 @@ class MainActivity : Activity() {
                     null -> "Falha de reprodução: " + error.errorCodeName
                     else -> "Erro HTTP " + response.responseCode
                 }
-                toast(detail)
+                if (entry.kind == "Filmes" || entry.kind == "Séries") {
+                    // Keep the error visible for support; never display the URL or credentials.
+                    val code = if (response != null) "HTTP ${response.responseCode}" else error.errorCodeName
+                    android.app.AlertDialog.Builder(this@MainActivity)
+                        .setTitle("Falha de reprodução — " + entry.kind)
+                        .setMessage(detail + "\n\nCódigo: " + code)
+                        .setPositiveButton("Fechar", null)
+                        .show()
+                } else toast(detail)
             }
         })
         engine.setMediaItem(MediaItem.fromUri(entry.url))
@@ -1789,6 +1797,12 @@ class MainActivity : Activity() {
             return
         }
         if (!fullScreenPlayback) playbackReturnPage = if (currentPage in listOf("TV ao Vivo", "Filmes", "Séries", "Esportes", "Infantil", "Favoritos", "Histórico", "Busca")) currentPage else entry.kind
+        // Close the previous stream before opening VOD (including episode changes).
+        // The generic screen transition otherwise defers release until the next UI turn.
+        if (entry.kind == "Filmes" || entry.kind == "Séries") {
+            player?.release()
+            player = null
+        }
         begin(entry.name, menu = false, fixedPanel = true)
         fullScreenPlayback = true
         immersivePlayback(true)
