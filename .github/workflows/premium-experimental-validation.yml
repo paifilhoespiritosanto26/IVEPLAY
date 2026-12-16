@@ -17,4 +17,6 @@ jobs:
         with:
           gradle-version: '8.9'
       - name: Compile experimental PREMIUM without publishing APK
-        run: gradle :app:compileDebugKotlin --no-daemon --stacktrace
+        run: |
+          gradle :app:dependencies --configuration debugRuntimeClasspath --no-daemon --console=plain --info
+          gradle :app:compileDebugKotlin --no-daemon --console=plain --info --stacktrace
