@@ -226,8 +226,8 @@ class IveActivationPanel(context: Context, private val accent: Int,
     private var recoverySupportButton: Button? = null
     /** Never substitute the founder's phone for a different seller's customer. */
     fun setSellerSupportPhone(phone: String?) {
-        val normalized = phone?.filter { it.isDigit() }
-        supportPhone = normalized?.takeIf { it.matches(Regex("55[1-9][0-9]{10}")) }
+        // Accept only the exact server-provided E.164 digits; never repair malformed input.
+        supportPhone = phone?.takeIf { it.matches(Regex("55[1-9][0-9]{10}")) }
         val available = supportPhone != null
         supportButton.isEnabled = available
         supportButton.alpha = if (available) 1f else 0.88f
