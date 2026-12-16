@@ -1,0 +1,33 @@
+name: Founder PRO backend boundary tests
+on:
+  push:
+    branches: ['work/founder-pro-backend-integration-20261213']
+    paths:
+      - 'admin-platform/firestore_founder_pro_grant.py'
+      - 'admin-platform/founder_pro_grant_route.py'
+      - 'admin-platform/firestore_panel_homologation.py'
+      - 'admin-platform/test_founder_pro_backend_boundary.py'
+      - 'admin-platform/test_founder_pro_panel_wiring.py'
+      - 'admin-platform/test_founder_pro_http_backend.py'
+      - 'admin-platform/test_founder_pro_device_state_integration.py'
+      - '.github/workflows/founder-pro-backend-tests.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  backend-boundary:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install dependencies
+        run: python -m pip install --disable-pip-version-check google-cloud-firestore werkzeug flask
+      - name: Syntax check
+        run: python -m py_compile admin-platform/firestore_founder_pro_grant.py admin-platform/founder_pro_grant_route.py admin-platform/firestore_panel_homologation.py admin-platform/test_founder_pro_backend_boundary.py admin-platform/test_founder_pro_panel_wiring.py admin-platform/test_founder_pro_http_backend.py admin-platform/test_founder_pro_device_state_integration.py
+      - name: Ten backend boundary tests
+        run: cd admin-platform && python -m unittest -v test_founder_pro_backend_boundary test_founder_pro_panel_wiring test_founder_pro_http_backend test_founder_pro_device_state_integration

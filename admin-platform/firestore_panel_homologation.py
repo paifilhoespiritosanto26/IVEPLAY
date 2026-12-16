@@ -82,6 +82,9 @@ def create_panel_homologation_app(client):
         raise RuntimeError("Real homologation requires real isolated database")
     verify_private_database(client)
     app = create_app(client)
+    # Disabled by default; never route founder grants through public device API.
+    from founder_pro_grant_route import register_founder_pro_grant_route
+    register_founder_pro_grant_route(app, client)
     from drive_public_info import register_drive_public_info
     register_drive_public_info(app)
     if os.environ.get("IVEPLAY_DRIVE_OAUTH_ENABLED") == "yes":
@@ -929,6 +932,9 @@ def create_panel_homologation_app(client):
             return jsonify(error="Not found"), 404
         method = "GET" if request.method == "HEAD" else request.method
         if rule.rule == "/static/<path:filename>" and method == "GET":
+            return None
+        if (rule.rule == "/api/founder/pro/permanent-license" and method == "POST"
+                and os.environ.get("IVEPLAY_PRIVATE_FOUNDER_PRO_GRANT_ENABLED") == "yes"):
             return None
         # Single-device founder-only pairing; device proof remains mandatory.
         if (rule.rule=="/api/clients/claim" and method=="POST"
