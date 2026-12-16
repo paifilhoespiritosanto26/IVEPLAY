@@ -1665,7 +1665,8 @@ class MainActivity : Activity() {
     @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
     private fun compatiblePlayer(view: PlayerView, entry: MediaEntry): ExoPlayer {
         check(licenseValid()) { "Activation required" }
-        val engine = IvePlaybackEngine.create(this)
+        val vodRecovery = if (entry.kind == "Filmes" || entry.kind == "Séries") IveVodRecovery(entry.url) else null
+        val engine = IvePlaybackEngine.create(this, vodRecovery)
         val prefs = getPreferences(MODE_PRIVATE)
         view.resizeMode = if (fullScreenPlayback) androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_FIT else prefs.getInt("player_resize",0)
         view.keepScreenOn = prefs.getBoolean("player_keep_screen",true)
@@ -1695,6 +1696,11 @@ class MainActivity : Activity() {
                 failed = true
                 handler.removeCallbacks(checkVideo)
                 if (player !== engine || !view.isAttachedToWindow) return
+                if (licenseValid() && vodRecovery?.retry(engine, error) == true) {
+                    failed = false
+                    handler.postDelayed(checkVideo, 20000L)
+                    return
+                }
                 val response = generateSequence<Throwable>(error) { it.cause }.filterIsInstance<androidx.media3.datasource.HttpDataSource.InvalidResponseCodeException>().firstOrNull()
                 val detail = when (response?.responseCode) {
                     401, 403 -> "Acesso recusado pelo servidor. Confira as permissões da conta."
@@ -1709,7 +1715,7 @@ class MainActivity : Activity() {
                     val code = if (response != null) "HTTP ${response.responseCode}" else error.errorCodeName
                     android.app.AlertDialog.Builder(this@MainActivity)
                         .setTitle("Falha de reprodução — " + entry.kind)
-                        .setMessage(detail + "\n\nCódigo: " + code)
+                        .setMessage(detail + "\n\nCódigo: " + code + "\nFormato recebido: " + (vodRecovery?.description() ?: "não identificado"))
                         .setPositiveButton("Fechar", null)
                         .show()
                 } else toast(detail)

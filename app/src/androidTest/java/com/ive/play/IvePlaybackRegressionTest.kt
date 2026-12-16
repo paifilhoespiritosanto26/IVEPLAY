@@ -23,6 +23,8 @@ class IvePlaybackRegressionTest {
     @Test fun episodeMkvRenders() = verify(requireNotNull(IveVodAddress.build(host, "test/test", "series", "2", "mkv")))
     @Test fun missingMovieExtensionRenders() = verify(requireNotNull(IveVodAddress.build(host, "test/test", "movie", "1", null)))
 
+    @Test fun hlsWithMovieExtensionRenders() = verify(requireNotNull(IveVodAddress.build(host, "test/test", "movie", "3", "mp4")))
+
     private fun verify(url: String) {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         val firstFrame = CountDownLatch(1)
@@ -36,12 +38,14 @@ class IvePlaybackRegressionTest {
                 texture = t
                 val s = Surface(t)
                 surface = s
-                val engine = IvePlaybackEngine.create(instrumentation.targetContext)
+                val recovery = IveVodRecovery(url)
+                val engine = IvePlaybackEngine.create(instrumentation.targetContext, recovery)
                 player = engine
                 engine.setVideoSurface(s)
                 engine.addListener(object : Player.Listener {
                     override fun onRenderedFirstFrame() { firstFrame.countDown() }
                     override fun onPlayerError(error: PlaybackException) {
+                        if (recovery.retry(engine, error)) return
                         failure.set(error.errorCodeName)
                         firstFrame.countDown()
                     }
