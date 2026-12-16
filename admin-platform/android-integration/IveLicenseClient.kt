@@ -158,6 +158,25 @@ class IveLicenseClient(context: Context, private val base: String, private val p
         }
         return result
     }
+    /**
+     * Experimental only: explicitly request an installation-bound commercial ticket.
+     * Never called by automatic refresh, trial or license verification.
+     * A ticket is not proof of payment or an active license.
+     */
+    fun requestCommercialPortal(): String {
+        val installationId = id()
+        val response = call(
+            "/api/commercial/mac/ticket", "POST",
+            JSONObject().put("installation_id", installationId)
+        )
+        val ticket = response.getString("ticket")
+        val path = response.getString("portal_path")
+        check(ticket.matches(Regex("[A-Za-z0-9_-]{43}"))) { "Invalid commercial ticket" }
+        check(path == "/commercial-activation#" + ticket) { "Invalid commercial portal path" }
+        // Same HTTPS origin as the authenticated API; never follow an arbitrary server URL.
+        return base.trimEnd('/') + path
+    }
+
     fun status(): JSONObject = verifiedState(call("/api/device/" + id()))
     fun startTrial(): JSONObject = verifiedState(call("/api/device/" + id() + "/trial","POST"))
     fun claimCode(): JSONObject = call("/api/device/" + id() + "/claim-code","POST")
