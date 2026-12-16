@@ -294,7 +294,16 @@ def status(client,ident,key):
     def apply(tx):
         _,row=authenticated_device(client,tx,ident,key)
         now=int(time.time())
-        return _hosted_sandbox_test_state(client,tx,ident,row,now,state(row,now))
+        result = _hosted_sandbox_test_state(client,tx,ident,row,now,state(row,now))
+        # Contact belongs exclusively to the server-linked owner of this installation.
+        # Never accept a seller identifier or WhatsApp number from the Android client.
+        owner = row.get("owner_id")
+        if isinstance(owner, str) and re.fullmatch(r"[A-Za-z0-9_-]{1,128}", owner):
+            profile = ref(client, "seller_profiles", owner).get(transaction=tx).to_dict() or {}
+            phone = profile.get("support_whatsapp")
+            if isinstance(phone, str) and re.fullmatch(r"55[1-9][0-9]{10}", phone):
+                result["seller_support_whatsapp"] = phone
+        return result
     return apply(client.transaction())
 
 
