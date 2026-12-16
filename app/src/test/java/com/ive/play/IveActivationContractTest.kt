@@ -43,6 +43,17 @@ class IveActivationContractTest {
         }
     }
 
+    @Test fun commercialTicketAcceptsOnlyAuthenticatedFragment() {
+        val commercial = "/commercial-activation#" + token
+        assertEquals("https://example.org" + commercial,
+            IveActivationContract.checkoutUrl("https://example.org", commercial))
+        for (bad in listOf("/commercial-activation", "/commercial-activation#short",
+            "/commercial-activation?ticket=" + token, "/commercial-activation#" + "A".repeat(44),
+            "//evil.org/commercial-activation#" + token, "/activation-preview#" + token)) {
+            expectRejected { IveActivationContract.checkoutUrl("https://example.org", bad) }
+        }
+    }
+
     private fun expectRejected(block: () -> Unit) {
         try {
             block()
