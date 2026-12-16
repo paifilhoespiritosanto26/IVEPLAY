@@ -123,6 +123,8 @@ class IveActivationPanel(context: Context, private val accent: Int,
     private val stateLabel = label("Aguardando servidor de ativação", 13f)
     private val urlLabel = label("Endereço ainda indisponível", 12f)
     private var portalUrl: String? = null
+    private var informationalUrl: String? = null
+    private val qrHint = label("Escaneie o QR Code para ativar",12f)
     private var qrAddress: String? = null
     private val qrView = ImageView(context).apply {
         contentDescription = "QR Code do portal de ativação"
@@ -147,7 +149,7 @@ class IveActivationPanel(context: Context, private val accent: Int,
             // The validated text address and portal button remain available.
         }
     }
-    private val portalButton = action("Acessar") { portalUrl?.let(onPortal) }
+    private val portalButton = action("Acessar") { (portalUrl ?: informationalUrl)?.let(onPortal) }
     private var trialAlreadyUsed = false
     private val trialButton = action("Teste gratuito por 3 dias") {
         if (trialAlreadyUsed) showTrialEnded()
@@ -237,11 +239,11 @@ class IveActivationPanel(context: Context, private val accent: Int,
         tile(left,macLabel)
         val qrRow=LinearLayout(context).apply { orientation=HORIZONTAL; gravity=android.view.Gravity.CENTER_VERTICAL }
         qrRow.addView(qrView, LayoutParams(dp(64),dp(64)))
-        qrRow.addView(label("Escaneie o QR Code para ativar",12f), LayoutParams(0,-2,1f).apply { leftMargin=dp(8) })
+        qrRow.addView(qrHint, LayoutParams(0,-2,1f).apply { leftMargin=dp(8) })
         tile(left,qrRow)
         tile(left,label("Portal de ativação",13f))
         tile(left,urlLabel)
-        urlLabel.setOnClickListener { if(portalButton.isEnabled) portalUrl?.let(onPortal) }
+        urlLabel.setOnClickListener { if(portalButton.isEnabled) (portalUrl ?: informationalUrl)?.let(onPortal) }
         urlLabel.isFocusable=true
         tile(left,portalButton)
         tile(left,trialButton)
@@ -285,7 +287,7 @@ class IveActivationPanel(context: Context, private val accent: Int,
         trialButton.visibility = View.GONE
     }
     /** Called on the main thread with verified status; never enable trial on network error. */
-    fun render(mac: String?, state: String, address: String?, trialAvailable: Boolean, busy: Boolean, trialExpired: Boolean = false) {
+    fun render(mac: String?, state: String, address: String?, trialAvailable: Boolean, busy: Boolean, trialExpired: Boolean = false, informationalAddress: String? = null) {
         val validMac = mac?.takeIf { it.matches(Regex("02(?::[0-9A-F]{2}){5}")) }
         macLabel.text = "MAC: " + (validMac ?: "aguardando identificação")
         stateLabel.text = state
@@ -297,9 +299,14 @@ class IveActivationPanel(context: Context, private val accent: Int,
                     uri.rawFragment?.matches(Regex("[A-Za-z0-9_-]{43}")) == true
             } catch (_: Exception) { false }
         }
-        urlLabel.text = portalUrl ?: "Endereço ainda indisponível"
-        updateQr(portalUrl)
-        portalButton.isEnabled = !busy && portalUrl != null
+        informationalUrl = if (!busy && validMac != null && portalUrl == null)
+            IveActivationContract.informationalPortal(informationalAddress) else null
+        val displayAddress = portalUrl ?: informationalUrl
+        urlLabel.text = displayAddress ?: "Endereço ainda indisponível"
+        qrHint.text = if (informationalUrl != null) "QR Code de consulta (sem pagamento)" else "Escaneie o QR Code para ativar"
+        portalButton.text = if (informationalUrl != null) "Consultar portal" else "Acessar"
+        updateQr(if (busy) null else displayAddress)
+        portalButton.isEnabled = !busy && displayAddress != null
         trialAlreadyUsed = trialExpired
         // Legacy manual trial is visible only for a verified eligible installation.
         // Automatic-trial servers already activate eligible installations before rendering.
