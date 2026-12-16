@@ -1690,6 +1690,8 @@ class MainActivity : Activity() {
         view.player = engine
         val handler = android.os.Handler(android.os.Looper.getMainLooper())
         var firstFrame = false
+        var vodReadyLogged = false
+        var vodBufferingLogged = false
         var failed = false
         var warned = false
         val checkVideo = Runnable {
@@ -1704,6 +1706,18 @@ class MainActivity : Activity() {
             }
         }
         engine.addListener(object : androidx.media3.common.Player.Listener {
+            override fun onPlaybackStateChanged(playbackState: Int) {
+                if (!isVod) return
+                val elapsed = android.os.SystemClock.elapsedRealtime() - vodStartupAtMs
+                if (playbackState == androidx.media3.common.Player.STATE_BUFFERING && !vodBufferingLogged) {
+                    vodBufferingLogged = true
+                    android.util.Log.i("IVEPLAY_VOD_STARTUP", "buffering_entered_ms=" + elapsed)
+                }
+                if (playbackState == androidx.media3.common.Player.STATE_READY && !vodReadyLogged) {
+                    vodReadyLogged = true
+                    android.util.Log.i("IVEPLAY_VOD_STARTUP", "ready_ms=" + elapsed)
+                }
+            }
             override fun onRenderedFirstFrame() {
                 if (isVod) android.util.Log.i("IVEPLAY_VOD_STARTUP", "first_frame_ms=" + (android.os.SystemClock.elapsedRealtime() - vodStartupAtMs))
                 firstFrame = true
