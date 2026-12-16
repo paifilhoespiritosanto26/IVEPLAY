@@ -18,7 +18,7 @@ jobs:
           gradle-version: '8.9'
       - name: Compile experimental PREMIUM APK
         env:
-          PREMIUM_PILOT_URL: ${{ vars.IVEPLAY_PREMIUM_PILOT_URL }}
+          PREMIUM_PILOT_URL: ${{ vars.IVEPLAY_PREMIUM_PILOT_URL || 'https://iveplay-painel-homologacao.onrender.com' }}
         run: |
           gradle :app:dependencies --configuration debugRuntimeClasspath --no-daemon --console=plain --info
           gradle :app:compileDebugKotlin -PiveLicensePilotUrl="$PREMIUM_PILOT_URL" --no-daemon --console=plain --info --stacktrace
