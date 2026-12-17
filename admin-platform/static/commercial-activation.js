@@ -80,6 +80,7 @@
  if(!/^[A-Za-z0-9_-]{43}$/.test(ticket)){status.textContent="Abra a ativação dentro do aplicativo.";return;}
  post("redeem",{ticket},false).then(out=>{
   if(!/^[a-f0-9]{32}$/.test(out.installation_id)||!/^[A-Za-z0-9_-]{43}$/.test(out.checkout_token)||!Number.isSafeInteger(out.expires_at)||out.expires_at*1000<=Date.now())throw Error();
-  session=out;$("plans").hidden=false;status.textContent="Escolha o período da licença.";
+  if(typeof out.mac!=="string"||!/^(?:[0-9A-F]{2}:){5}[0-9A-F]{2}$/.test(out.mac))throw Error("mac");
+   session=out;$("macValue").textContent=out.mac;$("deviceMac").hidden=false;$("plans").hidden=false;status.textContent="Escolha o período da licença.";
  }).catch(()=>{status.textContent="Link inválido ou expirado. Abra a ativação novamente no aplicativo.";});
 })();
