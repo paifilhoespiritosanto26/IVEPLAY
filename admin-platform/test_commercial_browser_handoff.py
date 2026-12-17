@@ -57,6 +57,15 @@ class BrowserHandoffTests(unittest.TestCase):
         self.tx.delete.assert_any_call(self.docs["commercial_mac_ticket_pending",self.ident])
         self.assertNotIn("e"*43,str(self.tx.create.call_args.args[1]))
 
+    def test_premium_ticket_displays_same_authenticated_mac(self):
+        self.row["app"]="premium"
+        self.row["mac"]="02:B5:7D:03:F8:0D"
+        with patch("commercial_browser_handoff.secrets.token_urlsafe",return_value="e"*43):
+            result=self.repo.redeem_ticket(self.ticket)
+        self.assertEqual(result["mac"],self.row["mac"])
+        self.assertEqual(result["installation_id"],self.ident)
+        self.assertNotIn("device_key",result)
+
     def test_expired_ticket_refused(self):
         self.proof["expires_at"]=1000
         with self.assertRaises(MacTransitionError):
