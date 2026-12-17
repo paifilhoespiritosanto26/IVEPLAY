@@ -16,9 +16,11 @@ class PilotIdentityError(RuntimeError):
     pass
 
 
-def _read_verified_identity(client, mac, *, env=None):
+def _read_verified_identity(client, mac, *, env=None, app="pro"):
     env = os.environ if env is None else env
-    ident = env.get("IVEPLAY_HOSTED_MAC_SANDBOX_INSTALLATION_ID", "")
+    if app not in ("pro", "premium"):
+        raise PilotIdentityError("Unsupported pilot application")
+    ident = env.get("IVEPLAY_HOSTED_MAC_SANDBOX_INSTALLATION_ID", "") if app == "pro" else env.get("IVEPLAY_PREMIUM_PILOT_INSTALLATION_ID", "")
     if (env.get("IVEPLAY_COMMERCIAL_PILOT_IDENTITY_CHECK_ENABLED") != "yes"
             or env.get("FIRESTORE_EMULATOR_HOST")
             or client.project != "iveplay"
@@ -36,7 +38,7 @@ def _read_verified_identity(client, mac, *, env=None):
             raise PilotIdentityError("Invalid source boundary")
         row = ref(client,"installations",ident).get(transaction=tx).to_dict() or {}
         hashed = row.get("key_hash")
-        if (row.get("id") != ident or row.get("app") != "pro" or row.get("mac") != mac
+        if (row.get("id") != ident or row.get("app") != app or row.get("mac") != mac
                 or row.get("blocked") is not False
                 or any(row.get(k) for k in ("retired","archived_at","recovery_pending"))
                 or not isinstance(hashed,str) or not re.fullmatch(r"[a-f0-9]{64}",hashed)):
@@ -51,8 +53,8 @@ def _read_verified_identity(client, mac, *, env=None):
                 or account.get("parent_id") is not None
                 or account.get("source")=="hosted_panel_sandbox_login"):
             raise PilotIdentityError("Pilot ownership requires review")
-        for collection, key in (("device_keys",digest("pro:"+hashed)),
-                                ("device_macs",digest("pro:"+mac))):
+        for collection, key in (("device_keys",digest(app+":"+hashed)),
+                                ("device_macs",digest(app+":"+mac))):
             if ref(client,collection,key).get(transaction=tx).to_dict() != {"id":ident}:
                 raise PilotIdentityError("Pilot identity index mismatch")
         # Internal only: copy no entitlement, owner, trial or payment data.
@@ -60,9 +62,9 @@ def _read_verified_identity(client, mac, *, env=None):
     return read(client.transaction())
 
 
-def assess_identity(client, mac, *, env=None):
-    _read_verified_identity(client,mac,env=env)
-    return {"status":"identity_verified","app":"pro",
+def assess_identity(client, mac, *, env=None, app="pro"):
+    _read_verified_identity(client,mac,env=env,app=app)
+    return {"status":"identity_verified","app":app,
             "mac_preservation_possible":True,"license_transfer":False}
 
 
