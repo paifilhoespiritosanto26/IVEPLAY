@@ -21,6 +21,9 @@ class IveActivationController(
     private var mac: String? = null
     private var address: String? = null
     private var pairingAllowed = false
+    private var commercialEligible = false
+    private var checkoutDialog: android.app.AlertDialog? = null
+    private var dismissCheckout: Runnable? = null
     val panel = IveActivationPanel(activity, accent,
         onRefresh = { refresh() },
         onTrial = { submit(true) },
@@ -64,11 +67,12 @@ class IveActivationController(
      * Never use a preview URL as a paid checkout or grant access on browser return.
      */
     private fun openCommercialPortal() {
-        if (closed || busy) return
+        if (closed || busy || !commercialEligible || checkoutDialog != null) return
         stopReturnChecks()
         busy = true
         panel.render(mac, "Preparando ativação segura...", address, false, true)
         worker.execute {
+            val requestedAt = android.os.SystemClock.elapsedRealtime()
             var portal: String? = null
             try {
                 portal = client.requestCommercialPortal()
@@ -79,21 +83,79 @@ class IveActivationController(
                 if (closed || activity.isFinishing || activity.isDestroyed) return@runOnUiThread
                 busy = false
                 val url = portal
-                if (url == null) {
-                    panel.render(mac, "Portal comercial indisponível. Consulte seu revendedor.", address, false, false)
+                if (url == null || android.os.SystemClock.elapsedRealtime() - requestedAt >= 60000L) {
+                    panel.render(mac, "Portal comercial indisponível. Consulte novamente.", address, false, false, commercialEligible = commercialEligible)
                     return@runOnUiThread
                 }
-                try {
-                    activity.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
-                    awaitingPortalReturn = true
-                } catch (_: Exception) {
-                    awaitingPortalReturn = false
-                    Toast.makeText(activity, "Não foi possível abrir o portal. Consulte seu revendedor.", Toast.LENGTH_LONG).show()
-                }
+                panel.render(mac, "QR comercial solicitado para este MAC.", address, false, false, commercialEligible = commercialEligible)
+                showCheckout(url, requestedAt)
             }
         }
     }
 
+
+    /** Only display the authenticated checkout returned by the licensing client.
+     * The local display cap is not a claim about the server ticket lifetime.
+     */
+    private fun showCheckout(url: String, requestedAt: Long) {
+        var openedBrowser = false
+        val content = android.widget.LinearLayout(activity).apply {
+            orientation = android.widget.LinearLayout.VERTICAL
+            gravity = android.view.Gravity.CENTER_HORIZONTAL
+            val pad = (16 * resources.displayMetrics.density).toInt()
+            setPadding(pad, pad, pad, pad)
+        }
+        val hint = android.widget.TextView(activity).apply {
+            text = "Escaneie com o celular ou abra o portal neste aparelho. Se expirar, gere outro QR."
+        }
+        content.addView(hint)
+        try {
+            val matrix = com.google.zxing.qrcode.QRCodeWriter().encode(url, com.google.zxing.BarcodeFormat.QR_CODE, 512, 512)
+            val pixels = IntArray(matrix.width * matrix.height) { i ->
+                if (matrix[i % matrix.width, i / matrix.width]) android.graphics.Color.BLACK else android.graphics.Color.WHITE
+            }
+            val image = android.widget.ImageView(activity).apply {
+                contentDescription = "QR comercial de ativação"
+                scaleType = android.widget.ImageView.ScaleType.FIT_CENTER
+                setImageBitmap(android.graphics.Bitmap.createBitmap(pixels, matrix.width, matrix.height, android.graphics.Bitmap.Config.ARGB_8888))
+            }
+            val size = minOf((260 * activity.resources.displayMetrics.density).toInt(), (activity.resources.displayMetrics.widthPixels * 0.65f).toInt())
+            content.addView(image, android.widget.LinearLayout.LayoutParams(size, size))
+        } catch (_: Exception) {
+            hint.text = "QR indisponível. Abra o portal neste aparelho ou tente novamente."
+        }
+        val dialog = android.app.AlertDialog.Builder(activity)
+            .setTitle("Ativação do MAC")
+            .setView(content)
+            .setPositiveButton("Abrir portal") { _, _ ->
+                if (android.os.SystemClock.elapsedRealtime() - requestedAt < 60000L) {
+                    try {
+                        activity.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+                        openedBrowser = true
+                        awaitingPortalReturn = true
+                    } catch (_: Exception) {
+                        Toast.makeText(activity, "Navegador indisponível. Gere o QR e escaneie com o celular.", Toast.LENGTH_LONG).show()
+                    }
+                }
+            }
+            .setNegativeButton("Consultar ativação", null)
+            .create()
+        checkoutDialog = dialog
+        dialog.setOnDismissListener {
+            dismissCheckout?.let { returnHandler.removeCallbacks(it) }
+            dismissCheckout = null
+            checkoutDialog = null
+            if (!closed && !openedBrowser) {
+                awaitingPortalReturn = true
+                refreshAfterPortalReturn()
+            }
+        }
+        dialog.show()
+        val remaining = (60000L - (android.os.SystemClock.elapsedRealtime() - requestedAt)).coerceAtLeast(0L)
+        val timeout = Runnable { if (checkoutDialog === dialog) dialog.dismiss() }
+        dismissCheckout = timeout
+        returnHandler.postDelayed(timeout, remaining)
+    }
 
     private fun requestPairing() {
         if (closed || busy || !pairingAllowed) return
@@ -130,6 +192,7 @@ class IveActivationController(
         returnHandler.removeCallbacks(retryAfterReturn)
         busy = true
         pairingAllowed = false
+        commercialEligible = false
         panel.enablePairing(false)
         onVerifiedAccess(false, 0L)
         panel.render(mac, "Consultando ativação...", address, false, true)
@@ -145,6 +208,7 @@ class IveActivationController(
             var allowed = false
             var trialAvailable = false
             var canPair = false
+            var canCheckout = false
             var message = "Não foi possível verificar a ativação. Consulte novamente."
             try {
                 try { foundAddress = client.portalConfig().optString("portal_url").takeIf { it.isNotBlank() } }
@@ -163,14 +227,17 @@ class IveActivationController(
                 }
                 foundMac = state.getString("mac").takeIf { it.matches(Regex("02(?::[0-9A-F]{2}){5}")) }
                 val blocked = state.getBoolean("blocked")
-                canPair = foundMac != null && !blocked
+                val recoveryPending = state.optBoolean("recovery_pending", false)
+                canPair = foundMac != null && !blocked && !recoveryPending
+                canCheckout = canPair && !state.getBoolean("active")
                 deadline = IveLicensePolicy.deadline(foundMac, state.getBoolean("active"), blocked,
                     if (state.isNull("expires_at")) 0L else state.getLong("expires_at"),
                     state.getLong("server_time"), started)
-                allowed = deadline > android.os.SystemClock.elapsedRealtime()
-                trialAvailable = foundMac != null && !blocked && !allowed && state.getBoolean("trial_available")
+                allowed = !recoveryPending && deadline > android.os.SystemClock.elapsedRealtime()
+                trialAvailable = foundMac != null && !blocked && !recoveryPending && !allowed && state.getBoolean("trial_available")
                 message = when {
                     blocked -> "Licença bloqueada. Procure seu revendedor."
+                    recoveryPending -> "Recuperação pendente. Consulte seu revendedor."
                     allowed -> if (state.optString("license_kind") == "trial") "Período de teste ativo" else "Licença ativa"
                     else -> "Ativação necessária"
                 }
@@ -207,7 +274,8 @@ class IveActivationController(
                 }
                 mac = foundMac ?: mac
                 address = foundAddress
-                panel.render(mac, message, address, trialAvailable, false)
+                commercialEligible = canCheckout && !allowed
+                panel.render(mac, message, address, trialAvailable, false, commercialEligible = commercialEligible)
                 panel.setSellerSupportPhone(sellerSupportPhone)
                 panel.renderListOffer(priceCents, listTrialState)
                 pairingAllowed = canPair
@@ -228,6 +296,10 @@ class IveActivationController(
     override fun close() {
         closed = true
         stopReturnChecks()
+        dismissCheckout?.let { returnHandler.removeCallbacks(it) }
+        dismissCheckout = null
+        checkoutDialog?.dismiss()
+        checkoutDialog = null
         worker.shutdownNow()
     }
 }
