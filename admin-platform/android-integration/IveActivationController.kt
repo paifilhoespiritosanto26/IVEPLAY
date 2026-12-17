@@ -25,12 +25,7 @@ class IveActivationController(
         onRefresh = { refresh() },
         onTrial = { submit(true) },
         onPair = { requestPairing() },
-        onPortal = { url ->
-            if (url.startsWith("https://iveplay-painel-homologacao.onrender.com/commercial-activation#")) {
-                try { activity.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
-                catch (_: Exception) { Toast.makeText(activity, "Abra o endereço exibido em outro aparelho.", Toast.LENGTH_LONG).show() }
-            } else requestCommercialPortal()
-        })
+        onPortal = { _ -> requestCommercialPortal() })
 
     fun refresh() = submit(false)
 
