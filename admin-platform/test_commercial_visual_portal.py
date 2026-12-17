@@ -18,6 +18,7 @@ class PortalVisualTests(unittest.TestCase):
             self.assertEqual(res.status_code,200)
             for price in (b"R$ 5",b"R$ 10",b"R$ 20"):
                 self.assertIn(price,res.data)
+            self.assertIn(b"id=\"deviceMac\"",res.data)
             self.assertIn("frame-ancestors 'none'",res.headers["Content-Security-Policy"])
             self.assertEqual(res.headers["Cache-Control"],"no-store")
 
