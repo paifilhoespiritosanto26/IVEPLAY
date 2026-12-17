@@ -165,15 +165,21 @@ class IveLicenseClient(context: Context, private val base: String, private val p
      */
     fun requestCommercialPortal(): String {
         val installationId = id()
-        val response = call(
-            "/api/commercial/mac/ticket", "POST",
-            JSONObject().put("installation_id", installationId)
-        )
-        val ticket = response.getString("ticket")
+        val response = try {
+            call("/api/commercial/mac/ticket", "POST", JSONObject().put("installation_id", installationId))
+        } catch (e: LicenseHttpException) {
+            // Only a missing route permits the authenticated homologation fallback.
+            // Never retry denied, ambiguous or financial mutations.
+            if (e.status != 404) throw e
+            call("/api/device/" + installationId + "/activation-ticket", "POST", JSONObject())
+        }
         val path = response.getString("portal_path")
-        check(ticket.matches(Regex("[A-Za-z0-9_-]{43}"))) { "Invalid commercial ticket" }
-        check(path == "/commercial-activation#" + ticket) { "Invalid commercial portal path" }
-        // Same HTTPS origin as the authenticated API; never follow an arbitrary server URL.
+        val match = Regex("^/(?:commercial-activation|activation-checkout)#[A-Za-z0-9_-]{43}$")
+        check(match.matches(path)) { "Invalid authenticated commercial portal path" }
+        if (response.has("ticket")) {
+            check(response.getString("ticket") == path.substringAfter('#')) { "Ticket mismatch" }
+        }
+        // Both accepted paths stay on the configured HTTPS origin.
         return base.trimEnd('/') + path
     }
 
