@@ -26,11 +26,48 @@ class IveActivationController(
         onTrial = { submit(true) },
         onPair = { requestPairing() },
         onPortal = { url ->
-            try { activity.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
-            catch (_: Exception) { Toast.makeText(activity, "Abra o endereço exibido em outro aparelho.", Toast.LENGTH_LONG).show() }
+            if (url.startsWith("https://iveplay-painel-homologacao.onrender.com/commercial-activation#")) {
+                try { activity.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
+                catch (_: Exception) { Toast.makeText(activity, "Abra o endereço exibido em outro aparelho.", Toast.LENGTH_LONG).show() }
+            } else requestCommercialPortal()
         })
 
     fun refresh() = submit(false)
+
+    /** Request a short-lived commercial ticket only after an explicit portal tap. */
+    private fun requestCommercialPortal() {
+        if (closed || busy || mac == null) return
+        busy = true
+        panel.render(mac, "Preparando ativação comercial...", address, false, true)
+        worker.execute {
+            var url: String? = null
+            var message = "Portal comercial indisponível. Consulte seu revendedor."
+            try {
+                val ticket = client.commercialTicket()
+                val path = ticket.getString("portal_path")
+                val candidate = "https://iveplay-painel-homologacao.onrender.com" + path
+                val uri = Uri.parse(candidate)
+                if (uri.scheme == "https" && uri.host == "iveplay-painel-homologacao.onrender.com" &&
+                    uri.path == "/commercial-activation" && uri.fragment == ticket.getString("ticket")) {
+                    url = candidate
+                    message = "QR comercial temporário. Conclua a ativação no portal."
+                }
+            } catch (e: LicenseHttpException) {
+                message = "Portal comercial recusado (HTTP " + e.status + "). Consulte seu revendedor."
+            } catch (_: Exception) { /* Never display unverified ticket or unlock playback. */ }
+            activity.runOnUiThread {
+                if (closed || activity.isFinishing || activity.isDestroyed) return@runOnUiThread
+                busy = false
+                if (url != null) {
+                    address = url
+                    panel.render(mac, message, url, false, false)
+                    try { activity.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
+                    catch (_: Exception) { Toast.makeText(activity, "Escaneie o QR exibido no aplicativo.", Toast.LENGTH_LONG).show() }
+                } else panel.render(mac, message, address, false, false)
+            }
+        }
+    }
+
 
     private fun requestPairing() {
         if (closed || busy || !pairingAllowed) return
