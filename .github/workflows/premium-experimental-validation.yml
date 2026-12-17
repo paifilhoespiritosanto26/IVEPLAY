@@ -37,6 +37,10 @@ jobs:
             keystore="$RUNNER_TEMP/iveplay-premium-experimental.jks"
             printf '%s' "$EXPERIMENTAL_KEYSTORE_B64" | base64 --decode > "$keystore"
             if [ ! -s "$keystore" ]; then echo "::error::Empty experimental keystore"; exit 1; fi
+            if ! keytool -list -keystore "$keystore" -storepass:env EXPERIMENTAL_STORE_PASSWORD -alias "$EXPERIMENTAL_KEY_ALIAS" >/dev/null 2>&1; then
+              echo "::error::Experimental keystore, password or alias validation failed; no APK will be signed with a fallback key."
+              exit 1
+            fi
             {
               echo "IVEPLAY_SIGNING_FILE=$keystore"
               echo "IVEPLAY_SIGNING_STORE_PASSWORD=$EXPERIMENTAL_STORE_PASSWORD"
