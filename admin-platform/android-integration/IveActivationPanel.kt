@@ -215,11 +215,26 @@ class IveActivationPanel(context: Context, private val accent: Int,
     private var supportPhone: String? = null
     private fun openSellerSupport() {
         val phone = supportPhone ?: return
+        // Prefer the installed WhatsApp client (including Business), without
+        // querying installed packages or substituting another seller's number.
+        val directUri = android.net.Uri.parse("whatsapp://send?phone=" + phone)
+        for (app in listOf("com.whatsapp", "com.whatsapp.w4b")) {
+            try {
+                context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, directUri).setPackage(app))
+                return
+            } catch (_: android.content.ActivityNotFoundException) {
+                // Try the next supported client.
+            } catch (_: SecurityException) {
+                // An unavailable or restricted client must not crash the panel.
+            }
+        }
         try {
-            val uri = android.net.Uri.parse("https://wa.me/" + phone)
-            context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, uri))
+            context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW,
+                android.net.Uri.parse("https://wa.me/" + phone)))
         } catch (_: android.content.ActivityNotFoundException) {
-            android.widget.Toast.makeText(context, "Não foi possível abrir o WhatsApp.", android.widget.Toast.LENGTH_LONG).show()
+            android.widget.Toast.makeText(context, "WhatsApp ou navegador indisponível neste aparelho.", android.widget.Toast.LENGTH_LONG).show()
+        } catch (_: SecurityException) {
+            android.widget.Toast.makeText(context, "Não foi possível abrir o WhatsApp neste aparelho.", android.widget.Toast.LENGTH_LONG).show()
         }
     }
     private val supportButton = square("Suporte WhatsApp","whatsapp") { openSellerSupport() }.apply { isEnabled=false; alpha=0.88f }
