@@ -75,6 +75,9 @@ class CommercialBrowserRepository(CommercialCheckoutRepository):
             if (pointer.get(transaction=tx).to_dict()!={"ticket_hash":hashed}
                     or not proof_valid(proof,device,ident,now)):
                 raise MacTransitionError("Checkout proof unavailable")
+            if (device.get("app") not in ("original","pro","premium","ultra_hd")
+                    or not matches(device.get("mac"),r"(?:[0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2}")):
+                raise MacTransitionError("Checkout proof unavailable")
             self._seller(tx,device,now)
             session_pointer=ref(self.client,"commercial_mac_session_pending",ident)
             previous=(session_pointer.get(transaction=tx).to_dict() or {}).get("session_hash")
