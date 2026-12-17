@@ -38,11 +38,93 @@ class MainActivity : Activity() {
 
     data class MediaEntry(val name: String, val url: String, val group: String, val kind: String = "TV ao Vivo", val seriesId: String = "", val streamId: String = "", val artwork: String = "", val description: String = "")
 
+    private val enrollmentProvider by lazy {
+        val appId = BuildConfig.ENROLLMENT_FIREBASE_APP_ID
+        val apiKey = BuildConfig.ENROLLMENT_FIREBASE_API_KEY
+        val senderId = BuildConfig.ENROLLMENT_FIREBASE_SENDER_ID
+        if (!BuildConfig.DEBUG || appId.isBlank() || apiKey.isBlank() || senderId.isBlank()) {
+            throw LicenseUnavailableException()
+        }
+        val app = synchronized(com.google.firebase.FirebaseApp::class.java) {
+            com.google.firebase.FirebaseApp.getApps(applicationContext)
+                .firstOrNull { it.name == "iveplay-enrollment" }
+                ?: com.google.firebase.FirebaseApp.initializeApp(
+                    applicationContext,
+                    com.google.firebase.FirebaseOptions.Builder()
+                        .setProjectId("iveplay")
+                        .setApplicationId(appId)
+                        .setApiKey(apiKey)
+                        .setGcmSenderId(senderId)
+                        .build(),
+                    "iveplay-enrollment"
+                )
+        }
+        require(app.options.projectId == "iveplay" &&
+            app.options.applicationId == appId &&
+            app.options.apiKey == apiKey &&
+            app.options.gcmSenderId == senderId) { "Unexpected Firebase configuration" }
+        com.google.firebase.appcheck.FirebaseAppCheck.getInstance(app)
+            .installAppCheckProviderFactory(
+                com.google.firebase.appcheck.playintegrity.PlayIntegrityAppCheckProviderFactory.getInstance()
+            )
+        firebaseLimitedUseEnrollmentProvider(app)
+    }
+
+    private fun licensingClient(): IveLicenseClient =
+        IveLicenseClient(this, BuildConfig.LICENSE_PILOT_URL, "premium") { enrollmentProvider.invoke() }
+
+    private var macIdentification = "MAC: aguardando identificação"
+    private var macDisplay: TextView? = null
+    private var macBusy = false
+
+    private fun addMacIdentification(parent: LinearLayout) {
+        macDisplay = text(macIdentification, 13f, false, muted).apply {
+            isFocusable = true
+            contentDescription = "Identificação MAC. Toque para consultar novamente."
+            setOnClickListener { refreshMacIdentification() }
+        }
+        parent.addView(macDisplay)
+    }
+
+    private fun refreshMacIdentification() {
+        if (macBusy || isFinishing || isDestroyed || !BuildConfig.DEBUG) return
+        macBusy = true
+        macIdentification = "MAC: consultando identificação..."
+        macDisplay?.text = macIdentification
+        thread {
+            var client: IveLicenseClient? = null
+            val message = try {
+                val current = licensingClient()
+                client = current
+                val state = current.status()
+                "MAC: " + state.getString("mac")
+            } catch (e: EnrollmentDiagnosticException) {
+                "MAC: falha de identificação (" + e.category + ")"
+            } catch (e: LicenseHttpException) {
+                "MAC: cadastro/consulta recusado (HTTP " + e.status + ")"
+            } catch (_: LicenseUnavailableException) {
+                "MAC: servidor indisponível; toque para consultar"
+            } catch (e: Exception) {
+                "MAC: falha (" + e.javaClass.simpleName + "); toque para consultar"
+            }
+            val cached = client?.cachedMac()
+            runOnUiThread {
+                if (!isDestroyed && !isFinishing) {
+                    macBusy = false
+                    macIdentification = if (cached != null && message != "MAC: " + cached)
+                        "MAC: " + cached + " (consulta pendente)" else message
+                    macDisplay?.text = macIdentification
+                }
+            }
+        }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         favorites.addAll(getPreferences(MODE_PRIVATE).getStringSet("favorites", emptySet()) ?: emptySet())
         history.addAll(getPreferences(MODE_PRIVATE).getString("history", "")!!.split("\n").filter { it.isNotBlank() })
         restoreSession()
+        refreshMacIdentification()
     }
 
     private fun dp(value: Int) = (value * resources.displayMetrics.density).toInt()
@@ -574,6 +656,7 @@ class MainActivity : Activity() {
         begin("Configurações")
         val prefs = getPreferences(MODE_PRIVATE)
         root.addView(text("AJUSTES",20f,true,Color.WHITE))
+        addMacIdentification(root)
         root.addView(text("Perfil: " + prefs.getString("profile_name","").orEmpty().ifBlank { "Padrão" } + "  •  Itens carregados: " + items.size,13f,false,muted))
         gap(8)
         val options = listOf(
@@ -918,6 +1001,7 @@ class MainActivity : Activity() {
         val logoId=resources.getIdentifier("premium_logo","drawable",packageName)
         if(logoId!=0) logoPanel.addView(ImageView(this).apply { setImageResource(logoId); scaleType=ImageView.ScaleType.FIT_CENTER; contentDescription="IVE PLAY PREMIUM" },LinearLayout.LayoutParams(-1,dp(150)))
         else logoPanel.addView(text("IVE PLAY PREMIUM",30f,true,Color.WHITE).apply { gravity=Gravity.CENTER })
+        addMacIdentification(logoPanel)
         root=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL; gravity=Gravity.CENTER_HORIZONTAL; setPadding(dp(8),0,dp(8),0) }
         row.addView(root,LinearLayout.LayoutParams(0,-2,1.2f))
         root.addView(text("DADOS DE ACESSO",22f,true).apply { gravity=Gravity.CENTER },LinearLayout.LayoutParams(-1,dp(36)))
