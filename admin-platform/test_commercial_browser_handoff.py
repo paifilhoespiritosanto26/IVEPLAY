@@ -13,7 +13,7 @@ class BrowserHandoffTests(unittest.TestCase):
         self.ident="a"*32
         self.ticket="b"*43
         self.session="c"*43
-        self.row=dict(key_hash="d"*64,owner_id="seller",blocked=False,app="pro",license_kind="trial")
+        self.row=dict(key_hash="d"*64,owner_id="seller",blocked=False,app="pro",mac="02:B5:7D:03:F8:0D",license_kind="trial")
         self.proof=dict(installation_id=self.ident,seller_id="seller",key_hash="d"*64,expires_at=1100)
         self.docs={}
         for col,key,row in (
@@ -52,7 +52,7 @@ class BrowserHandoffTests(unittest.TestCase):
     def test_redeem_consumes_ticket_and_returns_session(self):
         with patch("commercial_browser_handoff.secrets.token_urlsafe",return_value="e"*43):
             result=self.repo.redeem_ticket(self.ticket)
-        self.assertEqual(result,dict(installation_id=self.ident,checkout_token="e"*43,expires_at=2800))
+        self.assertEqual(result,dict(installation_id=self.ident,mac="02:B5:7D:03:F8:0D",checkout_token="e"*43,expires_at=2800))
         self.tx.delete.assert_any_call(self.docs["commercial_mac_tickets",token_hash(self.ticket)])
         self.tx.delete.assert_any_call(self.docs["commercial_mac_ticket_pending",self.ident])
         self.assertNotIn("e"*43,str(self.tx.create.call_args.args[1]))
