@@ -108,7 +108,7 @@ class IveActivationController(
             } catch (e: LicenseHttpException) {
                 allowed = false
                 trialAvailable = false
-                message = "Consulta MAC/ativação recusada (HTTP " + e.status + "). Consulte novamente."
+                message = "Consulta recusada (HTTP " + e.status + "; etapa: " + e.operation + "). Consulte novamente."
             } catch (_: LicenseUnavailableException) {
                 allowed = false
                 trialAvailable = false
