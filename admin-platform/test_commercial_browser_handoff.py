@@ -66,6 +66,15 @@ class BrowserHandoffTests(unittest.TestCase):
         self.assertEqual(result["installation_id"],self.ident)
         self.assertNotIn("device_key",result)
 
+    def test_ticket_rejects_missing_or_malformed_mac_without_session(self):
+        for mac in (None,"", "02:B5:7D:03:F8:0D:11", "invalid"):
+            self.row["mac"]=mac
+            self.tx.create.reset_mock()
+            with self.assertRaises(MacTransitionError):
+                self.repo.redeem_ticket(self.ticket)
+            self.tx.create.assert_not_called()
+        self.row["mac"]="02:B5:7D:03:F8:0D"
+
     def test_expired_ticket_refused(self):
         self.proof["expires_at"]=1000
         with self.assertRaises(MacTransitionError):
