@@ -17,6 +17,8 @@ jobs:
       - name: Compile commercial pilot modules without database access
         run: |
           python -m py_compile admin-platform/commercial_pilot_identity.py admin-platform/commercial_device_enrollment.py
+      - name: Run offline identity-preservation regression tests
+        run: python -m unittest discover -s admin-platform/tests -p 'test_premium_pilot_admission_contract.py' -v
       - name: Confirm separate PREMIUM guard and unchanged PRO defaults
         run: |
           python - <<'PY'
