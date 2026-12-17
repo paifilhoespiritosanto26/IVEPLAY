@@ -106,7 +106,9 @@ class IveLicenseClient(context: Context, private val base: String, private val p
                 connection.outputStream.use { it.write(data.toString().toByteArray(Charsets.UTF_8)) }
             }
             val status = connection.responseCode
-            if (status in listOf(408, 429, 502, 503, 504)) throw LicenseUnavailableException()
+            // Same quota handling as the approved PRO: no immediate retry after HTTP 429.
+            if (status == 429) throw LicenseHttpException(429)
+            if (status in listOf(408, 502, 503, 504)) throw LicenseUnavailableException()
             if (status !in 200..299) throw LicenseHttpException(status)
             return JSONObject(connection.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() })
         } finally { connection.disconnect() }
