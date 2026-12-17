@@ -162,7 +162,7 @@ if __name__=="__main__":
         raise SystemExit(1) from None
 
 
-def admit_verified_pilot(source,client,mac,username,customer_id,*,expected_tax_id):
+def admit_verified_pilot(source,client,mac,username,customer_id,*,expected_tax_id,app="pro"):
     """One authorized pilot only; no public endpoint or source writes.
 
     The source and destination are separate databases, not a distributed
@@ -170,6 +170,10 @@ def admit_verified_pilot(source,client,mac,username,customer_id,*,expected_tax_i
     Existing destination records always require manual review.
     """
     operator_guard()
+    if app not in ("pro", "premium"):
+        raise EnrollmentError("Unsupported pilot application")
+    if app == "premium" and os.environ.get("IVEPLAY_PREMIUM_PILOT_ADMISSION_ENABLED")!="yes":
+        raise EnrollmentError("Premium pilot admission disabled")
     if os.environ.get("IVEPLAY_COMMERCIAL_PILOT_ADMISSION_ENABLED")!="yes":
         raise EnrollmentError("Pilot admission disabled")
     from commercial_pilot_identity import _read_verified_identity
@@ -178,16 +182,18 @@ def admit_verified_pilot(source,client,mac,username,customer_id,*,expected_tax_i
     if (project,database)!=("iveplay-fbbac","(default)"):
         raise EnrollmentError("Unexpected commercial database")
     seller=resolve_founder(client,username)
-    first=_read_verified_identity(source,mac)
+    first=_read_verified_identity(source,mac,app=app)
     customer=verify_customer(customer_id,expected_tax_id)
-    if first!=_read_verified_identity(source,mac):
+    if first!=_read_verified_identity(source,mac,app=app):
         raise EnrollmentError("Pilot identity changed")
     ident,verified_mac,hashed=first
     now=int(time.time())
-    records=_plan_identity("pro",hashed,seller,customer,ident,verified_mac,now)
+    records=_plan_identity(app,hashed,seller,customer,ident,verified_mac,now)
     @firestore.transactional
     def apply(tx):
         operator_guard()
+        if app == "premium" and os.environ.get("IVEPLAY_PREMIUM_PILOT_ADMISSION_ENABLED")!="yes":
+            raise EnrollmentError("Premium pilot admission disabled")
         if os.environ.get("IVEPLAY_COMMERCIAL_PILOT_ADMISSION_ENABLED")!="yes":
             raise EnrollmentError("Pilot admission disabled")
         if (ref(client,"system","super_admin").get(transaction=tx).to_dict()!={"account_id":seller}
@@ -195,4 +201,4 @@ def admit_verified_pilot(source,client,mac,username,customer_id,*,expected_tax_i
             raise EnrollmentError("Founder identity changed")
         create_records(client,tx,records,project,database,now)
     apply(client.transaction())
-    return {"status":"admitted","app":"pro","active":False}
+    return {"status":"admitted","app":app,"active":False}
