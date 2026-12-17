@@ -97,6 +97,8 @@ class IveLicenseClient(context: Context, private val base: String, private val p
         path.matches(Regex("/api/device/[a-f0-9]{32}")) -> "consulta_licenca"
         path.endsWith("/trial") -> "teste"
         path.endsWith("/claim-code") -> "vinculacao"
+        path == "/api/commercial/mac/device-status" -> "consulta_comercial"
+        path == "/api/commercial/mac/ticket" -> "ticket_comercial"
         path.endsWith("/streaming-offer") || path.endsWith("/iptv-offer") -> "oferta"
         else -> "operacao"
     }
@@ -179,12 +181,12 @@ class IveLicenseClient(context: Context, private val base: String, private val p
     }
     fun status(): JSONObject = verifiedState(call("/api/device/" + id()))
     /** Keep the legacy status contract, but recover from its HTTP 400 using the
-     * separately authenticated commercial read-only status. Never grant access
+     * separately authenticated commercial read-only status on HTTP 400/409. Never grant access
      * on an error or based on a locally cached MAC. */
     fun activationStatus(): JSONObject = try {
         status()
     } catch (e: LicenseHttpException) {
-        if (e.status != 400) throw e
+        if (e.status != 400 && e.status != 409) throw e
         commercialDeviceStatus()
     }
     fun startTrial(): JSONObject = verifiedState(call("/api/device/" + id() + "/trial","POST"))
