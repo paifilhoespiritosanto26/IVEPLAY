@@ -243,6 +243,13 @@ class IveActivationController(
                 }
                 if (!blocked) try {
                     val offer = client.streamingOffer()
+                    // Older deployed device APIs expose the authenticated seller's
+                    // support contact in the offer rather than the license status.
+                    if (sellerSupportPhone == null && offer.optBoolean("enabled", false)) {
+                        sellerSupportPhone = offer.optString("support_whatsapp", "")
+                            .takeIf { it.matches(Regex("\\+[1-9][0-9]{9,14}")) }
+                            ?.substring(1)
+                    }
                     if (offer.optBoolean("enabled",false) && offer.optInt("duration_days",0)==30) {
                         priceCents = offer.optInt("monthly_price_cents",0).takeIf { it in 1..10000000 }
                         listTrialState = offer.optJSONObject("trial")?.optString("state")
