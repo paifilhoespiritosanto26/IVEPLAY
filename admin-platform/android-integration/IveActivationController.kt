@@ -31,11 +31,29 @@ class IveActivationController(
 
     private var awaitingPortalReturn = false
     private var refreshPendingAfterReturn = false
+    private val returnHandler = android.os.Handler(android.os.Looper.getMainLooper())
+    private var returnChecksRemaining = 0
+    private val retryAfterReturn = Runnable {
+        if (!closed && !activity.isFinishing && !activity.isDestroyed && activity.hasWindowFocus()) {
+            if (busy) refreshPendingAfterReturn = true else refresh()
+        } else {
+            returnChecksRemaining = 0
+        }
+    }
+
+    private fun stopReturnChecks() {
+        returnChecksRemaining = 0
+        returnHandler.removeCallbacks(retryAfterReturn)
+    }
 
     /** Browser return only requests a new server verification; it never grants a license. */
     fun refreshAfterPortalReturn() {
         if (closed || !awaitingPortalReturn) return
         awaitingPortalReturn = false
+        stopReturnChecks()
+        // Payment confirmation can arrive after the first browser-return GET.
+        // Never create a charge or grant access merely because the browser returned.
+        returnChecksRemaining = 3
         if (busy) refreshPendingAfterReturn = true else refresh()
     }
 
@@ -47,6 +65,7 @@ class IveActivationController(
      */
     private fun openCommercialPortal() {
         if (closed || busy) return
+        stopReturnChecks()
         busy = true
         panel.render(mac, "Preparando ativação segura...", address, false, true)
         worker.execute {
@@ -107,6 +126,8 @@ class IveActivationController(
 
     private fun submit(trial: Boolean) {
         if (closed || busy) return
+        if (trial) stopReturnChecks()
+        returnHandler.removeCallbacks(retryAfterReturn)
         busy = true
         pairingAllowed = false
         panel.enablePairing(false)
@@ -192,9 +213,13 @@ class IveActivationController(
                 pairingAllowed = canPair
                 panel.enablePairing(pairingAllowed)
                 onVerifiedAccess(allowed, deadline)
+                if (allowed || !canPair || trial) stopReturnChecks()
                 if (refreshPendingAfterReturn && !closed) {
                     refreshPendingAfterReturn = false
                     refresh()
+                } else if (returnChecksRemaining > 0 && !closed) {
+                    returnChecksRemaining--
+                    returnHandler.postDelayed(retryAfterReturn, 5000L)
                 }
             }
         }
@@ -202,6 +227,7 @@ class IveActivationController(
 
     override fun close() {
         closed = true
+        stopReturnChecks()
         worker.shutdownNow()
     }
 }
