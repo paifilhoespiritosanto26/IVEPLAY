@@ -132,10 +132,48 @@ def admission_main():
         source.close()
 
 
+def premium_admission_main():
+    """Explicit operator-only PREMIUM pilot; no charge, license grant or MAC rotation."""
+    from commercial_device_enrollment import operator_guard, admit_verified_pilot
+    from mac_commercial_client import create_commercial_client
+    operator_guard()
+    if any(os.environ.get(k) != "yes" for k in (
+            "IVEPLAY_COMMERCIAL_PILOT_ADMISSION_ENABLED",
+            "IVEPLAY_COMMERCIAL_PILOT_IDENTITY_CHECK_ENABLED",
+            "IVEPLAY_PREMIUM_PILOT_ADMISSION_ENABLED")):
+        raise PilotIdentityError("Premium admission disabled")
+    username = input("Usuario comercial do fundador: ").strip()
+    mac = input("MAC atual do IVEPLAY PREMIUM: ").strip().upper()
+    if not re.fullmatch(r"02(?::[0-9A-F]{2}){5}", mac):
+        raise PilotIdentityError("Invalid MAC")
+    with warnings.catch_warnings():
+        warnings.simplefilter("error", getpass.GetPassWarning)
+        customer = getpass.getpass("ID do cliente Asaas de producao: ")
+        tax = getpass.getpass("CPF/CNPJ autorizado do cliente: ")
+    if input("Digite VINCULAR PREMIUM SEM LICENCA para confirmar: ") != "VINCULAR PREMIUM SEM LICENCA":
+        print("Cancelado")
+        return
+    source = _open_source()
+    try:
+        dest = create_commercial_client()
+        try:
+            result = admit_verified_pilot(source, dest, mac, username, customer,
+                                          expected_tax_id=tax, app="premium")
+            if result != {"status":"admitted", "app":"premium", "active":False}:
+                raise PilotIdentityError("Unexpected admission result")
+            print("admitted_inactive")
+        finally:
+            dest.close()
+    finally:
+        source.close()
+
+
 if __name__=="__main__":
     try:
         import sys
-        if sys.argv[1:]==["--admit"]:
+        if sys.argv[1:]==["--admit-premium"]:
+            premium_admission_main()
+        elif sys.argv[1:]==["--admit"]:
             admission_main()
         elif not sys.argv[1:]:
             main()
