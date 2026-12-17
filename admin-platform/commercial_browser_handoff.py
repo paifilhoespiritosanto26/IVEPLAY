@@ -86,7 +86,7 @@ class CommercialBrowserRepository(CommercialCheckoutRepository):
             tx.set(session_pointer,{"session_hash":session_hash})
             tx.delete(ticket_ref)
             tx.delete(pointer)
-            return {"installation_id":ident,"checkout_token":session,"expires_at":expires}
+            return {"installation_id":ident,"mac":device["mac"].upper(),"checkout_token":session,"expires_at":expires}
         return self._run(action)
 
     def _device(self,tx,ident,key):
