@@ -21,7 +21,7 @@ import javax.crypto.spec.GCMParameterSpec
 
 /** Transport failures are not evidence of an expired or blocked license. */
 class LicenseUnavailableException : IOException("Licensing service temporarily unavailable")
-class LicenseHttpException(val status: Int) : IOException("Licensing HTTP " + status)
+class LicenseHttpException(val status: Int, val operation: String = "unknown") : IOException("Licensing HTTP " + status + " at " + operation)
 
 /** Integration module: call network methods off the UI thread. No playback changes. */
 class IveLicenseClient(context: Context, private val base: String, private val product: String, private val enrollmentTokenProvider: (() -> String)? = null) {
@@ -90,6 +90,17 @@ class IveLicenseClient(context: Context, private val base: String, private val p
         }
         throw LicenseUnavailableException()
     }
+    /** Safe endpoint category for troubleshooting: never include device IDs or credentials. */
+    private fun diagnosticOperation(path: String): String = when {
+        path == "/api/device/register" -> "registro"
+        path == "/api/device/portal-config" -> "configuracao_portal"
+        path.matches(Regex("/api/device/[a-f0-9]{32}")) -> "consulta_licenca"
+        path.endsWith("/trial") -> "teste"
+        path.endsWith("/claim-code") -> "vinculacao"
+        path.endsWith("/streaming-offer") || path.endsWith("/iptv-offer") -> "oferta"
+        else -> "operacao"
+    }
+
     private fun callOnce(path: String, method: String, data: JSONObject?, authenticated: Boolean, enrollmentToken: String?): JSONObject {
         val connection = URL(base.trimEnd('/') + path).openConnection() as HttpsURLConnection
         try {
@@ -107,9 +118,9 @@ class IveLicenseClient(context: Context, private val base: String, private val p
             }
             val status = connection.responseCode
             // Same quota handling as the approved PRO: no immediate retry after HTTP 429.
-            if (status == 429) throw LicenseHttpException(429)
+            if (status == 429) throw LicenseHttpException(429, diagnosticOperation(path))
             if (status in listOf(408, 502, 503, 504)) throw LicenseUnavailableException()
-            if (status !in 200..299) throw LicenseHttpException(status)
+            if (status !in 200..299) throw LicenseHttpException(status, diagnosticOperation(path))
             return JSONObject(connection.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() })
         } finally { connection.disconnect() }
     }
