@@ -158,6 +158,12 @@ class IveLicenseClient(context: Context, private val base: String, private val p
         }
         return result
     }
+    /** A previously issued server identity is never replaced locally. */
+    fun cachedMac(): String? {
+        val ident = prefs.getString("id", null) ?: return null
+        if (!ident.matches(Regex("[a-f0-9]{32}"))) return null
+        return prefs.getString("mac", null)?.takeIf { it.matches(Regex("02(?::[0-9A-F]{2}){5}")) }
+    }
     fun status(): JSONObject = verifiedState(call("/api/device/" + id()))
     fun startTrial(): JSONObject = verifiedState(call("/api/device/" + id() + "/trial","POST"))
     fun claimCode(): JSONObject = call("/api/device/" + id() + "/claim-code","POST")
