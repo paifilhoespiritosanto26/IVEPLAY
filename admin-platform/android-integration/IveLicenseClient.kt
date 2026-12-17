@@ -180,5 +180,18 @@ class IveLicenseClient(context: Context, private val base: String, private val p
     fun status(): JSONObject = verifiedState(call("/api/device/" + id()))
     fun startTrial(): JSONObject = verifiedState(call("/api/device/" + id() + "/trial","POST"))
     fun claimCode(): JSONObject = call("/api/device/" + id() + "/claim-code","POST")
+    /** Commercial checkout uses the same installation ID and device secret; never creates another MAC. */
+    fun commercialTicket(): JSONObject {
+        val result = call("/api/commercial/mac/ticket", "POST",
+            JSONObject().put("installation_id", id()))
+        val ticket = result.getString("ticket")
+        val portalPath = result.getString("portal_path")
+        require(ticket.matches(Regex("[A-Za-z0-9_-]{43}")))
+        require(portalPath == "/commercial-activation#" + ticket)
+        require(result.getLong("expires_at") > 0L)
+        return result
+    }
+    fun commercialDeviceStatus(): JSONObject = verifiedState(call("/api/commercial/mac/device-status",
+        "POST", JSONObject().put("installation_id", id())))
     fun portalConfig(): JSONObject = call("/api/device/portal-config",authenticated=false)
 }
