@@ -1,0 +1,35 @@
+name: PREMIUM commercial pilot admission validation
+on:
+  push:
+    branches:
+      - experiment/premium-commercial-pilot-admission-20261217
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Compile commercial pilot modules without database access
+        run: |
+          python -m py_compile admin-platform/commercial_pilot_identity.py admin-platform/commercial_device_enrollment.py
+      - name: Confirm separate PREMIUM guard and unchanged PRO defaults
+        run: |
+          python - <<'PY'
+          import ast
+          from pathlib import Path
+          a=ast.parse(Path('admin-platform/commercial_pilot_identity.py').read_text())
+          b=ast.parse(Path('admin-platform/commercial_device_enrollment.py').read_text())
+          for tree,fn in [(a,'_read_verified_identity'),(b,'admit_verified_pilot')]:
+              node=next(n for n in tree.body if isinstance(n,ast.FunctionDef) and n.name==fn)
+              assert node.args.kwonlyargs[-1].arg=='app'
+              assert isinstance(node.args.kw_defaults[-1],ast.Constant)
+              assert node.args.kw_defaults[-1].value=='pro'
+          assert 'IVEPLAY_PREMIUM_PILOT_ADMISSION_ENABLED' in Path('admin-platform/commercial_device_enrollment.py').read_text()
+          assert 'IVEPLAY_PREMIUM_PILOT_INSTALLATION_ID' in Path('admin-platform/commercial_pilot_identity.py').read_text()
+          print('PREMIUM isolation and PRO compatibility checks passed')
+          PY
