@@ -115,7 +115,7 @@ class IveActivationController(
             try {
                 try { foundAddress = client.portalConfig().optString("portal_url").takeIf { it.isNotBlank() } }
                 catch (_: Exception) { /* Portal discovery is independent of license verification. */ }
-                val state = if (trial) client.startTrial() else client.status()
+                val state = if (trial) client.startTrial() else client.activationStatus()
                 foundMac = state.getString("mac").takeIf { it.matches(Regex("02(?::[0-9A-F]{2}){5}")) }
                 val blocked = state.getBoolean("blocked")
                 canPair = foundMac != null && !blocked
