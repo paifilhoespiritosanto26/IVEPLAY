@@ -294,7 +294,7 @@ class IveActivationPanel(context: Context, private val accent: Int,
             try {
                 val uri = URI(it)
                 it.length <= 2048 && uri.scheme == "https" && !uri.host.isNullOrBlank() &&
-                    uri.userInfo == null && uri.fragment == null
+                    uri.userInfo == null && (uri.fragment == null || (uri.host == "iveplay-painel-homologacao.onrender.com" && uri.path == "/commercial-activation" && uri.fragment.matches(Regex("[A-Za-z0-9_-]{43}"))))
             } catch (_: Exception) { false }
         }
         urlLabel.text = portalUrl ?: "Endereço ainda indisponível"
