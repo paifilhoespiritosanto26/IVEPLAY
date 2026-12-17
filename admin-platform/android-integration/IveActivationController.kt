@@ -70,7 +70,7 @@ class IveActivationController(
         panel.render(mac, "Consultando ativação...", address, false, true)
         panel.renderListOffer(null)
         worker.execute {
-            var foundMac: String? = null
+            var foundMac: String? = client.cachedMac()
             var foundAddress: String? = null
             var priceCents: Int? = null
             var listTrialState: String? = null
@@ -105,6 +105,10 @@ class IveActivationController(
                     }
                 } catch (_: Exception) { /* Hide unverified commercial information. */ }
 
+            } catch (e: LicenseHttpException) {
+                allowed = false
+                trialAvailable = false
+                message = "Consulta MAC/ativação recusada (HTTP " + e.status + "). Consulte novamente."
             } catch (_: LicenseUnavailableException) {
                 allowed = false
                 trialAvailable = false
@@ -113,6 +117,9 @@ class IveActivationController(
                 allowed = false
                 trialAvailable = false
             }
+            // Registration may have succeeded before the status endpoint failed.
+            // Display only the server-issued saved MAC, never grant access from cache.
+            if (!allowed && foundMac == null) foundMac = client.cachedMac()
             activity.runOnUiThread {
                 if (closed || activity.isFinishing || activity.isDestroyed) return@runOnUiThread
                 busy = false
