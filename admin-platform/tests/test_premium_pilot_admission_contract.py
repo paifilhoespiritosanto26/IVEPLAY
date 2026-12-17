@@ -36,6 +36,13 @@ class PremiumPilotContractTests(unittest.TestCase):
         self.assertIn('digest(app+":"+mac)', source)
         self.assertIn('return (ident,mac,hashed)', source)
 
+    def test_operator_only_premium_command(self):
+        source = (ROOT / "commercial_pilot_identity.py").read_text()
+        self.assertIn('sys.argv[1:]==["--admit-premium"]', source)
+        self.assertIn('VINCULAR PREMIUM SEM LICENCA', source)
+        self.assertIn('expected_tax_id=tax, app="premium"', source)
+        self.assertIn('"IVEPLAY_PREMIUM_PILOT_ADMISSION_ENABLED"', source)
+
     def test_admission_does_not_call_new_identity_generator(self):
         source = (ROOT / "commercial_device_enrollment.py").read_text()
         node = function(ast.parse(source), "admit_verified_pilot")
