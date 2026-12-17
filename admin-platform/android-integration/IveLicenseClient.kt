@@ -178,6 +178,15 @@ class IveLicenseClient(context: Context, private val base: String, private val p
         return prefs.getString("mac", null)?.takeIf { it.matches(Regex("02(?::[0-9A-F]{2}){5}")) }
     }
     fun status(): JSONObject = verifiedState(call("/api/device/" + id()))
+    /** Keep the legacy status contract, but recover from its HTTP 400 using the
+     * separately authenticated commercial read-only status. Never grant access
+     * on an error or based on a locally cached MAC. */
+    fun activationStatus(): JSONObject = try {
+        status()
+    } catch (e: LicenseHttpException) {
+        if (e.status != 400) throw e
+        commercialDeviceStatus()
+    }
     fun startTrial(): JSONObject = verifiedState(call("/api/device/" + id() + "/trial","POST"))
     fun claimCode(): JSONObject = call("/api/device/" + id() + "/claim-code","POST")
     /** Commercial checkout uses the same installation ID and device secret; never creates another MAC. */
