@@ -71,7 +71,7 @@ class IndexCheckTests(unittest.TestCase):
         self.setup_probe()
         self.probe()
         self.db.transaction.assert_called_once_with(read_only=True)
-        self.logger.info.assert_called_once_with("premium_index_check=matched_no_grant")
+        self.logger.warning.assert_called_once_with("premium_index_check=matched_no_grant")
         self.no_writes()
 
     def test_probe_wrong_key_and_mac_are_silent(self):
@@ -79,7 +79,7 @@ class IndexCheckTests(unittest.TestCase):
         self.probe(secret="f"*64)
         self.env["IVEPLAY_PREMIUM_RECOVERY_MAC"] = "02:11:22:33:44:55"
         self.probe()
-        self.logger.info.assert_not_called()
+        self.logger.warning.assert_not_called()
         self.no_writes()
 
     def test_probe_disabled_expired_wrong_target_no_reads(self):
@@ -92,7 +92,7 @@ class IndexCheckTests(unittest.TestCase):
             with patch.dict(self.env, {"IVEPLAY_PREMIUM_"+name: value}):
                 self.probe()
         self.db.transaction.assert_not_called()
-        self.logger.info.assert_not_called()
+        self.logger.warning.assert_not_called()
         self.no_writes()
 
     def test_probe_refuses_existing_or_ambiguous_devices(self):
@@ -101,7 +101,7 @@ class IndexCheckTests(unittest.TestCase):
                      ("device_macs","0"*64), (r.AUDIT, self.ident)):
             with patch.dict(self.rows, {path: {"id": self.ident}}), self.assertRaises(r.RecoveryError):
                 self.probe()
-        self.logger.info.assert_not_called()
+        self.logger.warning.assert_not_called()
         self.no_writes()
 
     def test_status_handler_preserves_denial_and_success(self):
