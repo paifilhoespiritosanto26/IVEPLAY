@@ -250,6 +250,68 @@ class RecoveryTests(unittest.TestCase):
             r._commercial_check(self.db, self.tx, self.ident, self.mac, self.fingerprint)
         self.no_writes()
 
+    def history(self):
+        return r._inspect_history(self.db, self.tx, ident=self.ident, mac=self.mac, env=self.env)
+
+    def history_fixture(self):
+        self.env["IVEPLAY_PREMIUM_HISTORY_CHECK_ENABLED"] = "yes"
+        _, key, mac = r._identity_refs(self.ident, self.mac, self.fingerprint)
+        self.rows[key] = self.rows[mac] = {"id": self.ident}
+        self.rows["activation_portal_pending", self.ident] = {"ticket_hash": "f"*64}
+        self.rows["activation_portal_tickets", "f"*64] = dict(
+            installation_id=self.ident, key_hash=self.fingerprint, expires_at=1)
+        self.rows["activation_order_pending", self.ident] = {"order_id": "e"*64}
+        self.rows["activation_checkout_orders", "e"*64] = dict(
+            installation_id=self.ident, key_hash=self.fingerprint, mac=self.mac, app="premium")
+
+    def test_history_redacted_read_only(self):
+        self.history_fixture()
+        self.assertEqual(self.history(), dict(matching_references=2, writes=0,
+                         recovery_authorized=False, license_granted=False))
+        self.no_writes()
+
+    def test_history_no_pointers(self):
+        self.history_fixture()
+        for col in ("activation_portal_pending", "activation_order_pending"):
+            del self.rows[col, self.ident]
+        self.assertEqual(self.history()["matching_references"], 0)
+        self.no_writes()
+
+    def test_history_rejects_stale_or_mismatched_records(self):
+        self.history_fixture()
+        for path in list(self.rows):
+            if path[0].startswith(("activation_", "device_")):
+                previous = self.rows[path]
+                self.rows[path] = {}
+                with self.assertRaises(r.RecoveryError):
+                    self.history()
+                self.rows[path] = previous
+        self.rows["activation_checkout_orders", "e"*64]["mac"] = "02:00:00:00:00:00"
+        with self.assertRaises(r.RecoveryError):
+            self.history()
+        self.no_writes()
+
+    def test_history_rejects_two_distinct_keys(self):
+        self.history_fixture()
+        self.rows["activation_portal_tickets", "f"*64]["key_hash"] = "d"*64
+        self.rows["device_keys", r._digest("premium:"+"d"*64)] = {"id": self.ident}
+        with self.assertRaises(r.RecoveryError):
+            self.history()
+        self.no_writes()
+
+    def test_history_disabled_by_default(self):
+        with self.assertRaises(r.RecoveryError):
+            self.history()
+        self.db.collection.assert_not_called()
+        self.no_writes()
+
+    def test_pending_order_blocks_simulated_apply(self):
+        self.history_fixture()
+        self.authorize_apply()
+        with self.assertRaises(r.RecoveryError):
+            self.run_recovery(apply=True)
+        self.no_writes()
+
     def test_wrong_private_boundary(self):
         self.rows["system", "commercial_guard"] = {}
         with self.assertRaises(r.RecoveryError):

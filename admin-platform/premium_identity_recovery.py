@@ -120,6 +120,7 @@ def _private_transaction(client, tx, *, ident, mac, fingerprint, now, apply, env
             or anchor["approval_expires_at"] - anchor["approved_at"] > 86400):
         raise RecoveryError("Independent historical identity evidence required")
 
+    _require_absent(client, tx, (("activation_order_pending", ident),))
     paths = _identity_refs(ident, mac, fingerprint)
     _require_absent(client, tx, (paths[0], (AUDIT, ident)))
     # Check both canonical paths in the same private transaction. Neither
@@ -176,3 +177,49 @@ def recover_private_premium(private, commercial, *, ident, mac, fingerprint, app
 
     inspect(commercial.transaction())
     return restore(private.transaction())
+
+
+def _inspect_history(client, tx, *, ident, mac, env):
+    """Look for historical leads only. Never return hashes, tokens or approval."""
+    if (env.get("IVEPLAY_PREMIUM_HISTORY_CHECK_ENABLED") != "yes"
+            or env.get("FIRESTORE_EMULATOR_HOST")
+            or not _matches(ident, r"[a-f0-9]{32}")
+            or ident != env.get("IVEPLAY_PREMIUM_PILOT_INSTALLATION_ID")
+            or not _matches(mac, r"02(?::[0-9A-F]{2}){5}")
+            or mac != env.get("IVEPLAY_PREMIUM_RECOVERY_MAC")):
+        raise RecoveryError("History scope unavailable")
+    _boundary(client, tx, commercial=False)
+    _require_absent(client, tx, (("installations", ident),))
+    if _row(client, tx, "device_macs", _digest(APP + ":" + mac)) != {"id": ident}:
+        raise RecoveryError("MAC history requires review")
+    matched = []
+    for pointer, field, collection in (
+            ("activation_portal_pending", "ticket_hash", "activation_portal_tickets"),
+            ("activation_order_pending", "order_id", "activation_checkout_orders")):
+        link = _row(client, tx, pointer, ident)
+        if link is None:
+            continue
+        if not _matches(link.get(field), r"[a-f0-9]{64}"):
+            raise RecoveryError("Invalid historical pointer")
+        row = _row(client, tx, collection, link[field]) or {}
+        fingerprint = row.get("key_hash")
+        if (row.get("installation_id") != ident
+                or not _matches(fingerprint, r"[a-f0-9]{64}")
+                or (field == "order_id" and (row.get("app") != APP or row.get("mac") != mac))
+                or _row(client, tx, "device_keys", _digest(APP + ":" + fingerprint)) != {"id": ident}
+                or (matched and not hmac.compare_digest(matched[0], fingerprint))):
+            raise RecoveryError("Historical identity requires review")
+        matched.append(fingerprint)
+    return {"matching_references": len(matched), "writes": 0,
+            "recovery_authorized": False, "license_granted": False}
+
+
+def inspect_premium_history(private, *, ident, mac):
+    """Operator-only read-only check. Expired tickets are never redeemed."""
+    from google.cloud import firestore
+
+    @firestore.transactional
+    def inspect(tx):
+        return _inspect_history(private, tx, ident=ident, mac=mac, env=os.environ)
+
+    return inspect(private.transaction(read_only=True))
