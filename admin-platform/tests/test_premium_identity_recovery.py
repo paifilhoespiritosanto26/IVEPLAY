@@ -39,7 +39,23 @@ class RecoveryTests(unittest.TestCase):
         def doc(col, key):
             return Mock(path=(col, key), **{"get.return_value.to_dict.return_value": rows.get((col,key)),
                            "get.return_value.exists": (col,key) in rows})
-        db.collection.side_effect = lambda col: Mock(document=lambda key: doc(col,key))
+        def collection(col):
+            result = Mock(document=lambda key: doc(col, key))
+            def where(field, op, value):
+                self.assertEqual(op, "==")
+                matches = [Mock(id=k, **{"to_dict.return_value": row})
+                           for (c, k), row in rows.items()
+                           if c == col and row.get(field) == value]
+                query = Mock()
+                def stream(*, transaction):
+                    self.assertIs(transaction, self.tx)
+                    query.limit.assert_called_once_with(2)
+                    return iter(matches[:2])
+                query.limit.return_value.stream.side_effect = stream
+                return query
+            result.where.side_effect = where
+            return result
+        db.collection.side_effect = collection
         return db
 
     def run_recovery(self, **overrides):
@@ -272,6 +288,7 @@ class RecoveryTests(unittest.TestCase):
 
     def test_history_no_pointers(self):
         self.history_fixture()
+        del self.rows["activation_checkout_orders", "e"*64]
         for col in ("activation_portal_pending", "activation_order_pending"):
             del self.rows[col, self.ident]
         self.assertEqual(self.history()["matching_references"], 0)
@@ -310,6 +327,53 @@ class RecoveryTests(unittest.TestCase):
         self.authorize_apply()
         with self.assertRaises(r.RecoveryError):
             self.run_recovery(apply=True)
+        self.no_writes()
+
+    def test_order_without_pointer_remains_visible_and_blocks_recovery(self):
+        self.history_fixture()
+        del self.rows["activation_order_pending", self.ident]
+        del self.rows["activation_portal_pending", self.ident]
+        self.assertEqual(self.history()["matching_references"], 1)
+        self.authorize_apply()
+        with self.assertRaises(r.RecoveryError):
+            self.run_recovery(apply=True)
+        self.no_writes()
+
+    def test_multiple_orders_require_review(self):
+        self.history_fixture()
+        self.rows["activation_checkout_orders", "a"*64] = {"installation_id": self.ident}
+        with self.assertRaises(r.RecoveryError):
+            self.history()
+        self.no_writes()
+
+    def test_conflicting_reverse_indexes_block_recovery(self):
+        self.authorize_apply()
+        for col in ("device_keys", "device_macs"):
+            self.rows[col, "0"*64] = {"id": self.ident}
+            with self.assertRaises(r.RecoveryError):
+                self.run_recovery(apply=True)
+            del self.rows[col, "0"*64]
+        self.no_writes()
+
+    def test_revoked_second_key_blocks_history(self):
+        self.history_fixture()
+        self.rows["device_keys", "0"*64] = {"id": self.ident, "revoked": True}
+        with self.assertRaises(r.RecoveryError):
+            self.history()
+        self.no_writes()
+
+    def test_unrelated_orders_do_not_block_review(self):
+        self.rows["activation_checkout_orders", "b"*64] = {"installation_id": "c"*32}
+        self.assertEqual(self.run_recovery()["writes"], 0)
+        self.no_writes()
+
+    def test_commercial_reverse_collision_blocks_recovery(self):
+        rows = {("system", "commercial_guard"): dict(purpose="iveplay-commercial",
+            project="iveplay-fbbac", database="(default)", synthetic_data_only=False),
+            ("device_keys", "0"*64): {"id": self.ident}}
+        with self.assertRaises(r.RecoveryError):
+            r._commercial_check(self.client("iveplay-fbbac", rows), self.tx,
+                                self.ident, self.mac, self.fingerprint)
         self.no_writes()
 
     def test_wrong_private_boundary(self):

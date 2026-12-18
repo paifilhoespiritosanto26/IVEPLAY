@@ -80,8 +80,22 @@ def _require_absent(client, tx, paths):
         raise RecoveryError("Existing record requires manual reconciliation")
 
 
+def _references(client, tx, collection, field, ident):
+    # Two documents suffice to detect ambiguity. Never scan unrelated rows.
+    query = client.collection(collection).where(field, "==", ident).limit(2)
+    return list(query.stream(transaction=tx))
+
+
+def _check_reverse_indexes(client, tx, ident, paths):
+    for collection, expected_key in paths[1:]:
+        matches = _references(client, tx, collection, "id", ident)
+        if any(doc.id != expected_key or doc.to_dict() != {"id": ident} for doc in matches):
+            raise RecoveryError("Conflicting identity references require review")
+
+
 def _commercial_check(client, tx, ident, mac, fingerprint):
     _boundary(client, tx, commercial=True)
+    _check_reverse_indexes(client, tx, ident, _identity_refs(ident, mac, fingerprint))
     _require_absent(client, tx, _identity_refs(ident, mac, fingerprint) + (
         ("commercial_mac_customers", ident), ("commercial_mac_pending", ident)))
 
@@ -123,6 +137,9 @@ def _private_transaction(client, tx, *, ident, mac, fingerprint, now, apply, env
     _require_absent(client, tx, (("activation_order_pending", ident),))
     paths = _identity_refs(ident, mac, fingerprint)
     _require_absent(client, tx, (paths[0], (AUDIT, ident)))
+    _check_reverse_indexes(client, tx, ident, paths)
+    if _references(client, tx, "activation_checkout_orders", "installation_id", ident):
+        raise RecoveryError("Prior checkout requires manual reconciliation")
     # Check both canonical paths in the same private transaction. Neither
     # index substitutes for independent enrollment evidence.
     key_index = _ref(client, *paths[1]).get(transaction=tx)
@@ -192,11 +209,19 @@ def _inspect_history(client, tx, *, ident, mac, env):
     _require_absent(client, tx, (("installations", ident),))
     if _row(client, tx, "device_macs", _digest(APP + ":" + mac)) != {"id": ident}:
         raise RecoveryError("MAC history requires review")
+    orders = _references(client, tx, "activation_checkout_orders", "installation_id", ident)
+    if len(orders) > 1:
+        raise RecoveryError("Multiple prior orders require review")
     matched = []
     for pointer, field, collection in (
             ("activation_portal_pending", "ticket_hash", "activation_portal_tickets"),
             ("activation_order_pending", "order_id", "activation_checkout_orders")):
         link = _row(client, tx, pointer, ident)
+        if field == "order_id" and orders:
+            if link is None:
+                link = {field: orders[0].id}
+            elif link.get(field) != orders[0].id:
+                raise RecoveryError("Order history requires review")
         if link is None:
             continue
         if not _matches(link.get(field), r"[a-f0-9]{64}"):
@@ -209,6 +234,7 @@ def _inspect_history(client, tx, *, ident, mac, env):
                 or _row(client, tx, "device_keys", _digest(APP + ":" + fingerprint)) != {"id": ident}
                 or (matched and not hmac.compare_digest(matched[0], fingerprint))):
             raise RecoveryError("Historical identity requires review")
+        _check_reverse_indexes(client, tx, ident, _identity_refs(ident, mac, fingerprint))
         matched.append(fingerprint)
     return {"matching_references": len(matched), "writes": 0,
             "recovery_authorized": False, "license_granted": False}
