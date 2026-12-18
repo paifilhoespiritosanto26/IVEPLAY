@@ -151,12 +151,59 @@ class RecoveryTests(unittest.TestCase):
 
     def test_matching_mac_does_not_permit_other_existing_records(self):
         installation, key, mac = r._identity_refs(self.ident, self.mac, self.fingerprint)
-        self.rows[mac] = {"id": self.ident}
-        for path in (installation, key, (r.AUDIT, self.ident)):
+        self.rows[key] = self.rows[mac] = {"id": self.ident}
+        for path in (installation, (r.AUDIT, self.ident)):
             self.rows[path] = {"id": self.ident}
             with self.assertRaises(r.RecoveryError):
                 self.run_recovery()
             del self.rows[path]
+        self.no_writes()
+
+    def test_matching_pair_is_preserved_without_entitlement(self):
+        installation, key, mac = r._identity_refs(self.ident, self.mac, self.fingerprint)
+        self.rows[key] = self.rows[mac] = {"id": self.ident}
+        self.assertEqual(self.run_recovery()["writes"], 0)
+        self.no_writes()
+        self.authorize_apply()
+        result = self.run_recovery(apply=True)
+        self.assertEqual(result["writes"], 3)
+        self.assertFalse(result["license_granted"])
+        self.assertEqual([c.args[0].path for c in self.tx.create.call_args_list],
+                         [installation, (r.AUDIT, self.ident)])
+        self.assertEqual([c.args[0].path for c in self.tx.update.call_args_list],
+                         [(r.ANCHORS, self.ident)])
+        self.tx.set.assert_not_called()
+        self.tx.delete.assert_not_called()
+
+    def test_key_alone_requires_review(self):
+        _, key, _ = r._identity_refs(self.ident, self.mac, self.fingerprint)
+        self.rows[key] = {"id": self.ident}
+        with self.assertRaises(r.RecoveryError):
+            self.run_recovery()
+        self.no_writes()
+
+    def test_pair_requires_exact_records(self):
+        _, key, mac = r._identity_refs(self.ident, self.mac, self.fingerprint)
+        self.authorize_apply()
+        for path in (key, mac):
+            self.rows[key] = self.rows[mac] = {"id": self.ident}
+            for row in ({"id": self.ident[:-1] + "e"}, {"id": self.ident[:4]},
+                        {"id": self.ident, "revoked": True}, {}):
+                self.rows[path] = row
+                with self.assertRaises(r.RecoveryError):
+                    self.run_recovery(apply=True)
+        self.no_writes()
+
+    def test_pair_cannot_replace_verified_backup(self):
+        _, key, mac = r._identity_refs(self.ident, self.mac, self.fingerprint)
+        self.rows[key] = self.rows[mac] = {"id": self.ident}
+        self.authorize_apply()
+        self.rows[r.ANCHORS, self.ident]["key_hash"] = "e" * 64
+        with self.assertRaises(r.RecoveryError):
+            self.run_recovery(apply=True)
+        del self.rows[r.ANCHORS, self.ident]
+        with self.assertRaises(r.RecoveryError):
+            self.run_recovery(apply=True)
         self.no_writes()
 
     def test_apply_requires_separate_approval_and_isolation(self):
