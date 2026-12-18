@@ -121,7 +121,14 @@ def _private_transaction(client, tx, *, ident, mac, fingerprint, now, apply, env
         raise RecoveryError("Independent historical identity evidence required")
 
     paths = _identity_refs(ident, mac, fingerprint)
-    _require_absent(client, tx, paths + ((AUDIT, ident),))
+    _require_absent(client, tx, paths[:2] + ((AUDIT, ident),))
+    # Only the canonical private MAC pointer may survive. It never
+    # substitutes for the independent enrollment evidence above.
+    index = _ref(client, *paths[2]).get(transaction=tx)
+    if index.exists:
+        if index.to_dict() != {"id": ident}:
+            raise RecoveryError("Existing MAC index requires manual reconciliation")
+        paths = paths[:2]
     device = dict(id=ident, app=APP, mac=mac, key_hash=fingerprint, owner_id=owner,
                   created_at=now, trial_started_at=None, expires_at=None,
                   blocked=False, trial_restricted=True, license_kind="unknown",
@@ -138,7 +145,7 @@ def _private_transaction(client, tx, *, ident, mac, fingerprint, now, apply, env
               license_granted=False))
     tx.update(_ref(client, ANCHORS, ident), {"status": "consumed", "consumed_at": now})
     return {"status": "private_identity_restored", "app": APP,
-            "mac_preserved": True, "license_granted": False, "writes": 5}
+            "mac_preserved": True, "license_granted": False, "writes": len(paths) + 2}
 
 
 def recover_private_premium(private, commercial, *, ident, mac, fingerprint, apply=False):

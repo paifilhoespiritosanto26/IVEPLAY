@@ -37,7 +37,7 @@ class RecoveryTests(unittest.TestCase):
     def client(self, project, rows):
         db = Mock(project=project, _database_string=f"projects/{project}/databases/(default)")
         def doc(col, key):
-            return Mock(**{"get.return_value.to_dict.return_value": rows.get((col,key)),
+            return Mock(path=(col, key), **{"get.return_value.to_dict.return_value": rows.get((col,key)),
                            "get.return_value.exists": (col,key) in rows})
         db.collection.side_effect = lambda col: Mock(document=lambda key: doc(col,key))
         return db
@@ -116,6 +116,49 @@ class RecoveryTests(unittest.TestCase):
             del self.rows[path]
         self.no_writes()
 
+    def test_exact_private_mac_pointer_is_preserved(self):
+        installation, key, mac = r._identity_refs(self.ident, self.mac, self.fingerprint)
+        self.rows[mac] = {"id": self.ident}
+        self.assertEqual(self.run_recovery()["writes"], 0)
+        self.no_writes()
+        self.authorize_apply()
+        result = self.run_recovery(apply=True)
+        self.assertEqual(result["writes"], 4)
+        self.assertFalse(result["license_granted"])
+        self.assertEqual([c.args[0].path for c in self.tx.create.call_args_list],
+                         [installation, key, (r.AUDIT, self.ident)])
+        self.assertEqual([c.args[0].path for c in self.tx.update.call_args_list],
+                         [(r.ANCHORS, self.ident)])
+        self.tx.set.assert_not_called()
+        self.tx.delete.assert_not_called()
+
+    def test_ambiguous_or_conflicting_mac_pointer_is_rejected(self):
+        mac = r._identity_refs(self.ident, self.mac, self.fingerprint)[2]
+        self.authorize_apply()
+        for row in ({"id": self.ident[:4]}, {"id": self.ident[:-1] + "f"},
+                    {"id": self.ident, "blocked": True}, {"id": None}):
+            self.rows[mac] = row
+            with self.assertRaises(r.RecoveryError):
+                self.run_recovery(apply=True)
+        self.no_writes()
+
+    def test_mac_pointer_cannot_replace_evidence(self):
+        self.rows[r._identity_refs(self.ident, self.mac, self.fingerprint)[2]] = {"id": self.ident}
+        del self.rows[r.ANCHORS, self.ident]
+        with self.assertRaises(r.RecoveryError):
+            self.run_recovery()
+        self.no_writes()
+
+    def test_matching_mac_does_not_permit_other_existing_records(self):
+        installation, key, mac = r._identity_refs(self.ident, self.mac, self.fingerprint)
+        self.rows[mac] = {"id": self.ident}
+        for path in (installation, key, (r.AUDIT, self.ident)):
+            self.rows[path] = {"id": self.ident}
+            with self.assertRaises(r.RecoveryError):
+                self.run_recovery()
+            del self.rows[path]
+        self.no_writes()
+
     def test_apply_requires_separate_approval_and_isolation(self):
         with self.assertRaises(r.RecoveryError):
             self.run_recovery(apply=True)
@@ -152,7 +195,7 @@ class RecoveryTests(unittest.TestCase):
         r._commercial_check(db, self.tx, self.ident, self.mac, self.fingerprint)
         for path in r._identity_refs(self.ident, self.mac, self.fingerprint) + (
                 ("commercial_mac_customers", self.ident), ("commercial_mac_pending", self.ident)):
-            rows[path] = {}
+            rows[path] = {"id": self.ident}
             with self.assertRaises(r.RecoveryError):
                 r._commercial_check(db, self.tx, self.ident, self.mac, self.fingerprint)
             del rows[path]
