@@ -93,8 +93,16 @@ def _check_reverse_indexes(client, tx, ident, paths):
             raise RecoveryError("Conflicting identity references require review")
 
 
+def _reject_other_installation(client, tx, mac):
+    # The document for the intended ID must be absent too. A missing index
+    # does not mean an existing installation is safe to replace.
+    if _references(client, tx, "installations", "mac", mac):
+        raise RecoveryError("Existing installation for MAC requires review")
+
+
 def _commercial_check(client, tx, ident, mac, fingerprint):
     _boundary(client, tx, commercial=True)
+    _reject_other_installation(client, tx, mac)
     _check_reverse_indexes(client, tx, ident, _identity_refs(ident, mac, fingerprint))
     _require_absent(client, tx, _identity_refs(ident, mac, fingerprint) + (
         ("commercial_mac_customers", ident), ("commercial_mac_pending", ident)))
@@ -135,10 +143,13 @@ def _private_transaction(client, tx, *, ident, mac, fingerprint, now, apply, env
         raise RecoveryError("Independent historical identity evidence required")
 
     _require_absent(client, tx, (("activation_order_pending", ident),))
+    _reject_other_installation(client, tx, mac)
     paths = _identity_refs(ident, mac, fingerprint)
     _require_absent(client, tx, (paths[0], (AUDIT, ident)))
     _check_reverse_indexes(client, tx, ident, paths)
-    if _references(client, tx, "activation_checkout_orders", "installation_id", ident):
+    if any(_references(client, tx, collection, field, value)
+           for collection in ("activation_checkout_orders", "private_asaas_mac_orders")
+           for field, value in (("installation_id", ident), ("mac", mac))):
         raise RecoveryError("Prior checkout requires manual reconciliation")
     # Check both canonical paths in the same private transaction. Neither
     # index substitutes for independent enrollment evidence.
@@ -209,7 +220,19 @@ def _inspect_history(client, tx, *, ident, mac, env):
     _require_absent(client, tx, (("installations", ident),))
     if _row(client, tx, "device_macs", _digest(APP + ":" + mac)) != {"id": ident}:
         raise RecoveryError("MAC history requires review")
+    _reject_other_installation(client, tx, mac)
+    # A reverse index can survive a deleted installation. It is a lead only,
+    # never a credential, a verified backup or permission to restore.
+    keys = _references(client, tx, "device_keys", "id", ident)
+    macs = _references(client, tx, "device_macs", "id", ident)
+    if (len(keys) > 1 or len(macs) != 1
+            or any(not _matches(doc.id, r"[a-f0-9]{64}")
+                   or doc.to_dict() != {"id": ident} for doc in keys + macs)):
+        raise RecoveryError("Ambiguous or invalid identity indexes")
     orders = _references(client, tx, "activation_checkout_orders", "installation_id", ident)
+    by_mac = _references(client, tx, "activation_checkout_orders", "mac", mac)
+    if any(doc.to_dict().get("installation_id") != ident for doc in by_mac):
+        raise RecoveryError("MAC order belongs to another installation")
     if len(orders) > 1:
         raise RecoveryError("Multiple prior orders require review")
     matched = []
@@ -237,6 +260,7 @@ def _inspect_history(client, tx, *, ident, mac, env):
         _check_reverse_indexes(client, tx, ident, _identity_refs(ident, mac, fingerprint))
         matched.append(fingerprint)
     return {"matching_references": len(matched), "writes": 0,
+            "key_index_present": bool(keys),
             "recovery_authorized": False, "license_granted": False}
 
 

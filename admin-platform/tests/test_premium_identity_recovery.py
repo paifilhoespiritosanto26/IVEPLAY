@@ -282,7 +282,7 @@ class RecoveryTests(unittest.TestCase):
 
     def test_history_redacted_read_only(self):
         self.history_fixture()
-        self.assertEqual(self.history(), dict(matching_references=2, writes=0,
+        self.assertEqual(self.history(), dict(matching_references=2, writes=0, key_index_present=True,
                          recovery_authorized=False, license_granted=False))
         self.no_writes()
 
@@ -371,6 +371,56 @@ class RecoveryTests(unittest.TestCase):
         rows = {("system", "commercial_guard"): dict(purpose="iveplay-commercial",
             project="iveplay-fbbac", database="(default)", synthetic_data_only=False),
             ("device_keys", "0"*64): {"id": self.ident}}
+        with self.assertRaises(r.RecoveryError):
+            r._commercial_check(self.client("iveplay-fbbac", rows), self.tx,
+                                self.ident, self.mac, self.fingerprint)
+        self.no_writes()
+
+    def test_orphan_pair_is_a_lead_only(self):
+        self.history_fixture()
+        for path in list(self.rows):
+            if path[0].startswith("activation_") or path[0] == r.ANCHORS:
+                del self.rows[path]
+        self.assertEqual(self.history(), dict(matching_references=0,
+            key_index_present=True, writes=0, recovery_authorized=False, license_granted=False))
+        self.authorize_apply()
+        with self.assertRaises(r.RecoveryError):
+            self.run_recovery(apply=True)
+        self.no_writes()
+
+    def test_orphan_pair_ambiguous_even_without_ticket(self):
+        self.history_fixture()
+        for path in list(self.rows):
+            if path[0].startswith("activation_"):
+                del self.rows[path]
+        for col in ("device_keys", "device_macs"):
+            self.rows[col, "0"*64] = {"id": self.ident}
+            with self.assertRaises(r.RecoveryError):
+                self.history()
+            del self.rows[col, "0"*64]
+        self.no_writes()
+
+    def test_mac_reused_under_different_id(self):
+        self.authorize_apply()
+        for col in ("installations", "activation_checkout_orders", "private_asaas_mac_orders"):
+            with self.subTest(collection=col):
+                self.rows[col, "9"*32] = dict(installation_id="9"*32, mac=self.mac)
+                with self.assertRaises(r.RecoveryError):
+                    self.run_recovery(apply=True)
+                del self.rows[col, "9"*32]
+        self.no_writes()
+
+    def test_private_payment_without_pointer(self):
+        self.authorize_apply()
+        self.rows["private_asaas_mac_orders", "1"*64] = dict(installation_id=self.ident)
+        with self.assertRaises(r.RecoveryError):
+            self.run_recovery(apply=True)
+        self.no_writes()
+
+    def test_commercial_installation_missing_index(self):
+        rows = {("system", "commercial_guard"): dict(purpose="iveplay-commercial",
+            project="iveplay-fbbac", database="(default)", synthetic_data_only=False),
+            ("installations", "9"*32): dict(mac=self.mac)}
         with self.assertRaises(r.RecoveryError):
             r._commercial_check(self.client("iveplay-fbbac", rows), self.tx,
                                 self.ident, self.mac, self.fingerprint)
