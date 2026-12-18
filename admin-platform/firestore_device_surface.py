@@ -246,11 +246,22 @@ def _build_device_app(client, *, persistent, enrollment_hash, private=False, rec
 
     @app.get("/api/device/<ident>")
     def status(ident):
-        if scoped_trial_mac is not None:
-            return jsonify(devices.scoped_pilot_trial_status(client, ident, key(), scoped_trial_mac))
-        if original_trial_mac is not None:
-            return jsonify(devices.scoped_original_trial_status(client, ident, key(), original_trial_mac))
-        return jsonify(devices.status(client, ident, key()))
+        secret = key()
+        try:
+            if scoped_trial_mac is not None:
+                return jsonify(devices.scoped_pilot_trial_status(client, ident, secret, scoped_trial_mac))
+            if original_trial_mac is not None:
+                return jsonify(devices.scoped_original_trial_status(client, ident, secret, original_trial_mac))
+            return jsonify(devices.status(client, ident, secret))
+        except devices.DeviceError:
+            if private and os.environ.get("IVEPLAY_PREMIUM_INDEX_CHECK_ENABLED") == "yes":
+                try:
+                    from premium_identity_recovery import observe_premium_status_failure
+                    observe_premium_status_failure(client, ident, secret, app.logger)
+                except Exception:
+                    # Never log credential-bearing exceptions or replace the original rejection.
+                    app.logger.warning("premium_index_check=unavailable")
+            raise
 
     # The quote does not mutate licenses and never accepts a seller or price
     # supplied by the caller. Hosted availability requires a separate opt-in.

@@ -2,7 +2,10 @@
 import sys
 from pathlib import Path
 import unittest
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
+import ast
+import types
+import textwrap
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import premium_identity_recovery as r
@@ -424,6 +427,87 @@ class RecoveryTests(unittest.TestCase):
         with self.assertRaises(r.RecoveryError):
             r._commercial_check(self.client("iveplay-fbbac", rows), self.tx,
                                 self.ident, self.mac, self.fingerprint)
+        self.no_writes()
+
+    def setup_probe(self):
+        self.secret = "1"*64
+        self.fingerprint = r._digest(self.secret)
+        self.history_fixture()
+        self.env.update(IVEPLAY_PREMIUM_INDEX_CHECK_ENABLED="yes",
+                        IVEPLAY_PREMIUM_INDEX_CHECK_UNTIL="1800000300")
+        self.logger = Mock()
+        self.db.transaction.return_value = self.tx
+
+    def probe(self, ident=None, secret=None):
+        cloud = types.ModuleType("google.cloud")
+        cloud.firestore = types.SimpleNamespace(transactional=lambda fn: fn)
+        with patch.dict(sys.modules, {"google.cloud": cloud}), \
+                patch.dict(r.os.environ, self.env, clear=True), patch.object(r.time, "time", return_value=1800000000):
+            r.observe_premium_status_failure(self.db, ident or self.ident, secret or self.secret, self.logger)
+
+    def test_probe_exact_pair_only_redacted_match(self):
+        self.setup_probe()
+        del self.rows[r.ANCHORS, self.ident]
+        self.probe()
+        self.db.transaction.assert_called_once_with(read_only=True)
+        self.logger.info.assert_called_once_with("premium_index_check=matched_no_grant")
+        self.no_writes()
+
+    def test_probe_wrong_key_and_mac_are_silent(self):
+        self.setup_probe()
+        self.probe(secret="f"*64)
+        self.env["IVEPLAY_PREMIUM_RECOVERY_MAC"] = "02:11:22:33:44:55"
+        self.probe()
+        self.logger.info.assert_not_called()
+        self.no_writes()
+
+    def test_probe_disabled_expired_wrong_target_no_reads(self):
+        self.setup_probe()
+        self.probe(ident="e"*32)
+        self.probe(secret="invalid")
+        for name, value in (("INDEX_CHECK_ENABLED","no"), ("INDEX_CHECK_UNTIL","1800000000"),
+                            ("INDEX_CHECK_UNTIL","1800000901"), ("INDEX_CHECK_UNTIL","bad"),
+                            ("RECOVERY_APPLY_ENABLED","yes")):
+            with patch.dict(self.env, {"IVEPLAY_PREMIUM_"+name: value}):
+                self.probe()
+        self.db.transaction.assert_not_called()
+        self.logger.info.assert_not_called()
+        self.no_writes()
+
+    def test_probe_refuses_existing_or_ambiguous_devices(self):
+        self.setup_probe()
+        for path in (("installations", self.ident), ("device_keys","0"*64),
+                     ("device_macs","0"*64), (r.AUDIT, self.ident)):
+            with patch.dict(self.rows, {path: {"id": self.ident}}), self.assertRaises(r.RecoveryError):
+                self.probe()
+        self.logger.info.assert_not_called()
+        self.no_writes()
+
+    def test_status_handler_preserves_denial_and_success(self):
+        # Exercise the actual nested view without importing Flask or Firebase.
+        source = Path(r.__file__).with_name("firestore_device_surface.py").read_text()
+        tree = ast.parse(source)
+        view, = [n for n in ast.walk(tree) if isinstance(n, ast.FunctionDef) and n.name=="status"]
+        devices = Mock(DeviceError=ValueError)
+        app = Mock()
+        local = dict(devices=devices, os=r.os, key=lambda: "1"*64, private=True,
+                     scoped_trial_mac=None, original_trial_mac=None, client=self.db,
+                     jsonify=lambda x:x, app=app)
+        exec(textwrap.dedent(ast.get_source_segment(source, view)), local)
+        error = ValueError("original rejection")
+        with patch.dict(r.os.environ, {"IVEPLAY_PREMIUM_INDEX_CHECK_ENABLED":"yes"}), \
+                patch.object(r, "observe_premium_status_failure", side_effect=RuntimeError("private")) as probe:
+            devices.status.return_value = {"active":False}
+            self.assertEqual(local["status"](self.ident), {"active":False})
+            probe.assert_not_called()
+            devices.status.side_effect = error
+            for private in (False, True):
+                local["private"] = private
+                with self.assertRaises(ValueError) as caught:
+                    local["status"](self.ident)
+                self.assertIs(caught.exception, error)
+            probe.assert_called_once_with(self.db, self.ident, "1"*64, app.logger)
+            app.logger.warning.assert_called_once_with("premium_index_check=unavailable")
         self.no_writes()
 
     def test_wrong_private_boundary(self):

@@ -273,3 +273,42 @@ def inspect_premium_history(private, *, ident, mac):
         return _inspect_history(private, tx, ident=ident, mac=mac, env=os.environ)
 
     return inspect(private.transaction(read_only=True))
+
+def _match_presented_key(client, tx, ident, mac, fingerprint):
+    """Compare the two surviving indexes. Never reconstruct a device or owner."""
+    _boundary(client, tx, commercial=False)
+    paths = _identity_refs(ident, mac, fingerprint)
+    _require_absent(client, tx, (paths[0], (AUDIT, ident)))
+    for collection, key in paths[1:]:
+        if _row(client, tx, collection, key) != {"id": ident}:
+            return False
+    _check_reverse_indexes(client, tx, ident, paths)
+    _reject_other_installation(client, tx, mac)
+    return True
+
+
+def observe_premium_status_failure(client, ident, presented_key, logger):
+    """Short-lived private diagnostic. No HTTP result, secret log or grant."""
+    env = os.environ
+    if (env.get("IVEPLAY_PREMIUM_INDEX_CHECK_ENABLED") != "yes"
+            or env.get("IVEPLAY_PREMIUM_RECOVERY_APPLY_ENABLED") == "yes"
+            or env.get("FIRESTORE_EMULATOR_HOST")
+            or not _matches(ident, r"[a-f0-9]{32}")
+            or ident != env.get("IVEPLAY_PREMIUM_PILOT_INSTALLATION_ID")
+            or not _matches(presented_key, r"[a-f0-9]{64}")):
+        return
+    mac = env.get("IVEPLAY_PREMIUM_RECOVERY_MAC")
+    until = env.get("IVEPLAY_PREMIUM_INDEX_CHECK_UNTIL")
+    if (not _matches(mac, r"02(?::[0-9A-F]{2}){5}")
+            or not _matches(until, r"[0-9]{10}")
+            or not 0 < int(until) - int(time.time()) <= 900):
+        return
+    fingerprint = _digest(presented_key)
+    from google.cloud import firestore
+
+    @firestore.transactional
+    def inspect(tx):
+        return _match_presented_key(client, tx, ident, mac, fingerprint)
+
+    if inspect(client.transaction(read_only=True)):
+        logger.info("premium_index_check=matched_no_grant")
