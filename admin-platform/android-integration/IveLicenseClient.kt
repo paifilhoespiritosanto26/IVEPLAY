@@ -61,6 +61,26 @@ class IveLicenseClient(context: Context, private val base: String, private val p
         check(prefs.edit().putString("secret",Base64.encodeToString(c.iv+c.doFinal(secret.toByteArray()),Base64.NO_WRAP)).commit())
         return secret
     }
+    /** Local diagnostic only: never create a key, change preferences, or call the network. */
+    @Synchronized fun existingIdentityFingerprint(): String? {
+        if (!BuildConfig.DEBUG || product != "premium") return null
+        val ident = prefs.getString("id", null) ?: return null
+        val mac = prefs.getString("mac", null) ?: return null
+        if (!IveEnrollmentDiagnostic.validIdentity(ident, mac)) return null
+        return try {
+            val stored = prefs.getString("secret", null) ?: return null
+            val raw = Base64.decode(stored, Base64.NO_WRAP)
+            if (raw.size <= 12) return null
+            val ks = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
+            val existingKey = ks.getKey(alias, null) as? SecretKey ?: return null
+            val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+            cipher.init(Cipher.DECRYPT_MODE, existingKey, GCMParameterSpec(128, raw.copyOfRange(0, 12)))
+            val decrypted = cipher.doFinal(raw.copyOfRange(12, raw.size))
+            try { IveEnrollmentDiagnostic.fingerprint(decrypted) }
+            finally { decrypted.fill(0) }
+        } catch (_: Exception) { null }
+    }
+
     fun persistentDeviceHint(): String? {
         check(BuildConfig.DEBUG)
         if (android.os.Build.VERSION.SDK_INT < 26) return null

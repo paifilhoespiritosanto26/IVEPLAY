@@ -23,7 +23,8 @@ import java.net.URI
 /** Presentation only. Host must dispatch network actions on a worker and enforce license state. */
 class IveActivationPanel(context: Context, private val accent: Int,
     onRefresh: () -> Unit, onTrial: () -> Unit, onPair: () -> Unit, private val onPortal: (String) -> Unit,
-    onRecovery: () -> Unit = {}, onSaveRecovery: () -> Unit = {}
+    onRecovery: () -> Unit = {}, onSaveRecovery: () -> Unit = {},
+    onDiagnostic: () -> Unit = {}
 ) : LinearLayout(context) {
     private fun dp(n: Int) = (n * resources.displayMetrics.density).toInt()
     private fun label(value: String, size: Float) = TextView(context).apply {
@@ -253,6 +254,7 @@ class IveActivationPanel(context: Context, private val accent: Int,
         tile(right,gridTop)
         tile(right,gridBottom)
         tile(right,refreshButton)
+        if (BuildConfig.DEBUG) tile(right, action("Diagnóstico local", onDiagnostic))
         // Approved recovery notice; keep the existing entry grid unchanged.
         val recoveryNotice = LinearLayout(context).apply {
             orientation=HORIZONTAL

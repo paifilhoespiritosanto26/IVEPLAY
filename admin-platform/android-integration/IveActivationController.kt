@@ -25,9 +25,28 @@ class IveActivationController(
         onRefresh = { refresh() },
         onTrial = { submit(true) },
         onPair = { requestPairing() },
-        onPortal = { _ -> requestCommercialPortal() })
+        onPortal = { _ -> requestCommercialPortal() },
+        onDiagnostic = { showExistingIdentityDiagnostic() })
 
     fun refresh() = submit(false)
+
+    private fun showExistingIdentityDiagnostic() {
+        if (!BuildConfig.DEBUG || closed || busy) return
+        worker.execute {
+            val fingerprint = client.existingIdentityFingerprint()
+            activity.runOnUiThread {
+                if (closed || activity.isFinishing || activity.isDestroyed) return@runOnUiThread
+                val message = if (fingerprint == null)
+                    "Identificação local indisponível. Nenhum dado foi alterado."
+                else "Impressão digital SHA-256 da instalação:\n" + fingerprint +
+                    "\n\nSomente para conferência com o administrador autorizado. Não é prova de licença. Não publique este identificador."
+                android.app.AlertDialog.Builder(activity)
+                    .setTitle("Diagnóstico local")
+                    .setMessage(message)
+                    .setPositiveButton("Fechar", null).show()
+            }
+        }
+    }
 
     /** Request a short-lived commercial ticket only after an explicit portal tap. */
     private fun requestCommercialPortal() {

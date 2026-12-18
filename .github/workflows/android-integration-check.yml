@@ -1,7 +1,7 @@
 name: Android integration compile check
 on:
   push:
-    branches: [iveplay-premium-ativacao-piloto]
+    branches: [iveplay-premium-ativacao-piloto, experiment/premium-existing-identity-diagnostic-20261217]
     paths:
       - 'app/**'
       - 'admin-platform/android-integration/**'
