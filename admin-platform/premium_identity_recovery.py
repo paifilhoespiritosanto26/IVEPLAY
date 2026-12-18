@@ -311,4 +311,4 @@ def observe_premium_status_failure(client, ident, presented_key, logger):
         return _match_presented_key(client, tx, ident, mac, fingerprint)
 
     if inspect(client.transaction(read_only=True)):
-        logger.info("premium_index_check=matched_no_grant")
+        logger.warning("premium_index_check=matched_no_grant")
