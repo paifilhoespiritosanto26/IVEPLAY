@@ -1,0 +1,20 @@
+name: PREMIUM missing identity recovery offline validation
+on:
+  push:
+    branches: [experiment/premium-identity-recovery-20261218]
+permissions:
+  contents: read
+jobs:
+  offline:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Compile recovery module
+        run: python -m py_compile admin-platform/premium_identity_recovery.py
+      - name: Run offline recovery and collision tests
+        run: python -m unittest discover -s admin-platform/tests -p 'test_premium_identity_recovery.py' -v
+      - name: Retain existing PREMIUM admission contract
+        run: python -m unittest discover -s admin-platform/tests -p 'test_premium_pilot_admission_contract.py' -v
