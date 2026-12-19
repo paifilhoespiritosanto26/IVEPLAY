@@ -3,6 +3,18 @@ import os
 import premium_index_check as p
 
 
+def pilot_state(row, ident, created):
+    """A historical trial is a reconciliation signal, never an ownership grant."""
+    if not row or row.get("installation_id") != ident:
+        return "no_match"
+    start, end = row.get("started_at"), row.get("expires_at")
+    if (type(start) is not int or type(end) is not int or start <= 0
+            or end - start != 3 * 86400 or created is None
+            or not start <= created.timestamp() < end):
+        return "review_required"
+    return "prior_three_day_trial"
+
+
 def _inspect(client, tx, ident, mac):
     p._boundary(client, tx, commercial=False)
     index = p._digest("premium:" + mac)
@@ -27,7 +39,10 @@ def _inspect(client, tx, ident, mac):
         "unchanged": all(d.create_time and d.create_time == d.update_time for d in docs),
         "recovery_authorized": False,
         "license_granted": False,
+        "trial_granted": False,
     }
+    pilot = p._row(client, tx, "system", "clean_install_premium_trial_v1")
+    result["pilot_trial"] = pilot_state(pilot, ident, created if same else None)
     for name in ("client_contacts", "device_claim_codes", "activation_portal_pending",
                  "activation_order_pending", "private_premium_recovery_anchors"):
         result[name] = p._ref(client, name, ident).get(
