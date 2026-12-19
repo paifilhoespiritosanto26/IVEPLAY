@@ -258,9 +258,13 @@ def _build_device_app(client, *, persistent, enrollment_hash, private=False, rec
                     and os.environ.get("IVEPLAY_PREMIUM_TRIAL_RECOVERY_MODE") == "preview"
                     and ident == os.environ.get("IVEPLAY_PREMIUM_PILOT_INSTALLATION_ID")):
                 try:
-                    from premium_trial_recovery import preview
-                    outcome = preview(client, ident, secret)
-                    app.logger.warning("premium_trial_preview=%s", outcome)
+                    import time
+                    until = os.environ.get("IVEPLAY_PREMIUM_TRIAL_RECOVERY_UNTIL", "")
+                    if (len(until) == 10 and until.isascii() and until.isdecimal()
+                            and 0 < int(until) - int(time.time()) <= 900):
+                        from premium_trial_recovery import preview
+                        outcome = preview(client, ident, secret)
+                        app.logger.warning("premium_trial_preview=%s", outcome)
                 except Exception:
                     # Keep the standard denial and never log credential-bearing errors.
                     app.logger.warning("premium_trial_preview=unavailable")
