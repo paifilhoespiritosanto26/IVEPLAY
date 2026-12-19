@@ -265,6 +265,11 @@ def _build_device_app(client, *, persistent, enrollment_hash, private=False, rec
                         from premium_trial_recovery import preview
                         outcome = preview(client, ident, secret)
                         app.logger.warning("premium_trial_preview=%s", outcome)
+                        # Temporary read-only status for the authenticated pilot only.
+                        if (outcome == "prospective_founder_checked"
+                                and os.environ.get("IVEPLAY_PREMIUM_PENDING_STATUS_ENABLED") == "yes"):
+                            import premium_trial_recovery
+                            return jsonify(premium_trial_recovery.pending_status(client, ident, secret))
                 except Exception:
                     # Keep the standard denial and never log credential-bearing errors.
                     app.logger.warning("premium_trial_preview=unavailable")
