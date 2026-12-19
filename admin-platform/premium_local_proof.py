@@ -52,6 +52,8 @@ def _listen():
     path = directory + "/proof"
     os.mkdir(directory, 0o700)
     try:
+        # Render may inherit setgid (02700). Normalize only our newly created directory.
+        os.chmod(directory, 0o700)
         if not _safe(directory, stat.S_ISDIR, 0o700):
             raise p.RecoveryError("Unsafe local directory")
         os.mkfifo(path, 0o600)
