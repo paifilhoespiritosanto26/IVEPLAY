@@ -1,4 +1,5 @@
 """Guarded one-time handoff for commercial checkout; not exposed via HTTP."""
+import portal_release
 import hmac
 import re
 import secrets
@@ -76,6 +77,29 @@ class CommercialBrowserRepository(CommercialCheckoutRepository):
                     or not proof_valid(proof,device,ident,now)):
                 raise MacTransitionError("Checkout proof unavailable")
             self._seller(tx,device,now)
+            options = portal_release.plans(device, ident)
+            pending = ref(self.client,"commercial_mac_pending",ident).get(transaction=tx).to_dict()
+            resume_months = None
+            if pending is not None:
+                oid = pending.get("order_id")
+                if not matches(oid, r"[a-f0-9]{64}") or pending != {"order_id":oid}:
+                    raise MacTransitionError("Pending order requires review")
+                prior = ref(self.client,"commercial_mac_orders",oid).get(transaction=tx).to_dict() or {}
+                term = prior.get("plan_months")
+                if (prior.get("installation_id") != ident or prior.get("order_id") != oid
+                        or prior.get("environment") != "production"
+                        or prior.get("seller_id") != device.get("owner_id")
+                        or type(term) is not int or term not in portal_release.CATALOG
+                        or type(prior.get("amount_cents")) is not int
+                        or prior["amount_cents"] != portal_release.CATALOG[term]):
+                    raise MacTransitionError("Pending order requires review")
+                if prior.get("status") in ("charge_reserved","payment_bound"):
+                    resume_months = term
+                    options = []
+                elif prior.get("status") == "draft":
+                    options = [term] if term in options else []
+                else:
+                    raise MacTransitionError("Pending order requires review")
             session_pointer=ref(self.client,"commercial_mac_session_pending",ident)
             previous=(session_pointer.get(transaction=tx).to_dict() or {}).get("session_hash")
             if matches(previous,r"[a-f0-9]{64}"):
@@ -86,7 +110,8 @@ class CommercialBrowserRepository(CommercialCheckoutRepository):
             tx.set(session_pointer,{"session_hash":session_hash})
             tx.delete(ticket_ref)
             tx.delete(pointer)
-            return {"installation_id":ident,"checkout_token":session,"expires_at":expires}
+            return {"installation_id":ident,"checkout_token":session,"expires_at":expires,
+                    "available_months":options,"resume_months":resume_months}
         return self._run(action)
 
     def _device(self,tx,ident,key):
