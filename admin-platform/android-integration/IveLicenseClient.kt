@@ -21,7 +21,7 @@ import javax.crypto.spec.GCMParameterSpec
 
 /** Transport failures are not evidence of an expired or blocked license. */
 class LicenseUnavailableException : IOException("Licensing service temporarily unavailable")
-class LicenseHttpException(val status: Int) : IOException("Licensing HTTP " + status)
+class LicenseHttpException(val status: Int, val operation: String = "unknown") : IOException("Licensing HTTP " + status + " at " + operation)
 
 /** Integration module: call network methods off the UI thread. No playback changes. */
 class IveLicenseClient(context: Context, private val base: String, private val product: String, private val enrollmentTokenProvider: (() -> String)? = null) {
@@ -90,6 +90,19 @@ class IveLicenseClient(context: Context, private val base: String, private val p
         }
         throw LicenseUnavailableException()
     }
+    /** Safe endpoint category for troubleshooting: never include device IDs or credentials. */
+    private fun diagnosticOperation(path: String): String = when {
+        path == "/api/device/register" -> "registro"
+        path == "/api/device/portal-config" -> "configuracao_portal"
+        path.matches(Regex("/api/device/[a-f0-9]{32}")) -> "consulta_licenca"
+        path.endsWith("/trial") -> "teste"
+        path.endsWith("/claim-code") -> "vinculacao"
+        path == "/api/commercial/mac/device-status" -> "consulta_comercial"
+        path == "/api/commercial/mac/ticket" -> "ticket_comercial"
+        path.endsWith("/streaming-offer") || path.endsWith("/iptv-offer") -> "oferta"
+        else -> "operacao"
+    }
+
     private fun callOnce(path: String, method: String, data: JSONObject?, authenticated: Boolean, enrollmentToken: String?): JSONObject {
         val connection = URL(base.trimEnd('/') + path).openConnection() as HttpsURLConnection
         try {
@@ -106,8 +119,10 @@ class IveLicenseClient(context: Context, private val base: String, private val p
                 connection.outputStream.use { it.write(data.toString().toByteArray(Charsets.UTF_8)) }
             }
             val status = connection.responseCode
-            if (status in listOf(408, 429, 502, 503, 504)) throw LicenseUnavailableException()
-            if (status !in 200..299) throw LicenseHttpException(status)
+            // Same quota handling as the approved PRO: no immediate retry after HTTP 429.
+            if (status == 429) throw LicenseHttpException(429, diagnosticOperation(path))
+            if (status in listOf(408, 502, 503, 504)) throw LicenseUnavailableException()
+            if (status !in 200..299) throw LicenseHttpException(status, diagnosticOperation(path))
             return JSONObject(connection.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() })
         } finally { connection.disconnect() }
     }
@@ -158,8 +173,36 @@ class IveLicenseClient(context: Context, private val base: String, private val p
         }
         return result
     }
+    /** A previously issued server identity is never replaced locally. */
+    fun cachedMac(): String? {
+        val ident = prefs.getString("id", null) ?: return null
+        if (!ident.matches(Regex("[a-f0-9]{32}"))) return null
+        return prefs.getString("mac", null)?.takeIf { it.matches(Regex("02(?::[0-9A-F]{2}){5}")) }
+    }
     fun status(): JSONObject = verifiedState(call("/api/device/" + id()))
+    /** Keep the legacy status contract, but recover from its HTTP 400 using the
+     * separately authenticated commercial read-only status on HTTP 400/409. Never grant access
+     * on an error or based on a locally cached MAC. */
+    fun activationStatus(): JSONObject = try {
+        status()
+    } catch (e: LicenseHttpException) {
+        if (e.status != 400 && e.status != 409) throw e
+        commercialDeviceStatus()
+    }
     fun startTrial(): JSONObject = verifiedState(call("/api/device/" + id() + "/trial","POST"))
     fun claimCode(): JSONObject = call("/api/device/" + id() + "/claim-code","POST")
+    /** Commercial checkout uses the same installation ID and device secret; never creates another MAC. */
+    fun commercialTicket(): JSONObject {
+        val result = call("/api/commercial/mac/ticket", "POST",
+            JSONObject().put("installation_id", id()))
+        val ticket = result.getString("ticket")
+        val portalPath = result.getString("portal_path")
+        require(ticket.matches(Regex("[A-Za-z0-9_-]{43}")))
+        require(portalPath == "/commercial-activation#" + ticket)
+        require(result.getLong("expires_at") > 0L)
+        return result
+    }
+    fun commercialDeviceStatus(): JSONObject = verifiedState(call("/api/commercial/mac/device-status",
+        "POST", JSONObject().put("installation_id", id())))
     fun portalConfig(): JSONObject = call("/api/device/portal-config",authenticated=false)
 }
