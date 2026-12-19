@@ -113,3 +113,24 @@ def quarantine(private, commercial, ident, key):
 
     check(commercial.transaction(read_only=True))
     return restore(private.transaction())
+
+
+def pending_status(db, ident, key):
+    """Revalidate the original installation. Never persist or grant access."""
+    from google.cloud import firestore
+    from firestore_devices import state
+    mac = _scope(ident, key, False)
+
+    @firestore.transactional
+    def read(tx):
+        row = _candidate(db, tx, ident, mac, p._digest(key))
+        result = state(row, int(time.time()))
+        if (_scope(ident, key, False) != mac
+                or os.environ.get("IVEPLAY_PREMIUM_PENDING_STATUS_ENABLED") != "yes"
+                or os.environ.get("IVEPLAY_PREMIUM_FOUNDER_PREFLIGHT_ENABLED") != "yes"
+                or result["active"] or result["trial_available"]
+                or not result["blocked"] or not result["recovery_pending"]):
+            raise p.RecoveryError("Pending status unavailable")
+        return result
+
+    return read(db.transaction(read_only=True))
