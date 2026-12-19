@@ -166,3 +166,19 @@ class Recovery(unittest.TestCase):
         devices.status=Mock(return_value={"active":True})
         self.assertEqual(scope["status"](self.i),{"active":True})
         self.assertEqual(self.db.modes,[True])
+
+    def test_expired_http_diagnostic_is_silent(self):
+        from unittest.mock import Mock
+        tree = ast.parse(Path(__file__).with_name("firestore_device_surface.py").read_text())
+        status = next(n for n in ast.walk(tree) if isinstance(n,ast.FunctionDef) and n.name=="status")
+        status.decorator_list = []
+        app = Mock()
+        devices = SimpleNamespace(DeviceError=ValueError, status=Mock(side_effect=ValueError("denied")))
+        scope = dict(app=app, devices=devices, key=lambda:self.k, client=self.db,
+                     os=os, private=True, scoped_trial_mac=None, original_trial_mac=None,
+                     jsonify=lambda x:x)
+        exec(compile(ast.Module(body=[status],type_ignores=[]),"status","exec"),scope)
+        for expiry in ("", "1800000000", "1800000901", "not-a-time"):
+            os.environ["IVEPLAY_PREMIUM_TRIAL_RECOVERY_UNTIL"]=expiry
+            self.assertRaisesRegex(ValueError,"denied",scope["status"],self.i)
+        self.assertFalse(app.logger.mock_calls or self.db.modes)
