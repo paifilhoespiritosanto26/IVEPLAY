@@ -98,7 +98,9 @@ class Release(unittest.TestCase):
         oid=self.stage(3)["order_id"]
         self.reserve(oid)
         os.environ["IVEPLAY_PORTAL_MODE"]="paused"
-        self.assertEqual(self.session()["resume_months"],3)
+        resumed=self.session()
+        self.assertEqual(resumed["resume_months"],3)
+        self.assertEqual(resumed["resume_order_id"],oid)
         self.assertEqual(self.stage(3)["order_id"],oid)
         self.assertRaises(ValueError,self.reserve,oid)
 
