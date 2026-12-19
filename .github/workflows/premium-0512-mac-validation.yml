@@ -2,7 +2,7 @@ name: PREMIUM 05 December MAC validation
 on:
   push:
     branches:
-      - fix/premium-0512-mac-20261217
+      - fix/premium-info-portal-20261219
   workflow_dispatch:
 permissions:
   contents: read
@@ -65,7 +65,7 @@ jobs:
           sha256sum IVEPLAY-PREMIUM-HOMOLOGACAO.apk > SHA256SUMS.txt
       - uses: actions/upload-artifact@v4
         with:
-          name: IVEPLAY-PREMIUM-0512-MAC-1.0.1
+          name: IVEPLAY-PREMIUM-INFO-1.0.2
           path: pilot-output/
           if-no-files-found: error
           retention-days: 30
