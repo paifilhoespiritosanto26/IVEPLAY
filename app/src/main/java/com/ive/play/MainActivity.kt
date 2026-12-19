@@ -1680,6 +1680,9 @@ class MainActivity : Activity() {
         } else {
             IvePlaybackEngine.create(this, null)
         }
+        // Timing only: never log stream URLs, account credentials or device identifiers.
+        val vodStartupAtMs = if (isVod) android.os.SystemClock.elapsedRealtime() else 0L
+        if (isVod) android.util.Log.i("IVEPLAY_VOD_STARTUP", "prepare_requested")
         val prefs = getPreferences(MODE_PRIVATE)
         view.resizeMode = if (fullScreenPlayback) androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_FIT else prefs.getInt("player_resize",0)
         view.keepScreenOn = prefs.getBoolean("player_keep_screen",true)
@@ -1687,6 +1690,8 @@ class MainActivity : Activity() {
         view.player = engine
         val handler = android.os.Handler(android.os.Looper.getMainLooper())
         var firstFrame = false
+        var vodReadyLogged = false
+        var vodBufferingLogged = false
         var failed = false
         var warned = false
         val checkVideo = Runnable {
@@ -1701,11 +1706,25 @@ class MainActivity : Activity() {
             }
         }
         engine.addListener(object : androidx.media3.common.Player.Listener {
+            override fun onPlaybackStateChanged(playbackState: Int) {
+                if (!isVod) return
+                val elapsed = android.os.SystemClock.elapsedRealtime() - vodStartupAtMs
+                if (playbackState == androidx.media3.common.Player.STATE_BUFFERING && !vodBufferingLogged) {
+                    vodBufferingLogged = true
+                    android.util.Log.i("IVEPLAY_VOD_STARTUP", "buffering_entered_ms=" + elapsed)
+                }
+                if (playbackState == androidx.media3.common.Player.STATE_READY && !vodReadyLogged) {
+                    vodReadyLogged = true
+                    android.util.Log.i("IVEPLAY_VOD_STARTUP", "ready_ms=" + elapsed)
+                }
+            }
             override fun onRenderedFirstFrame() {
+                if (isVod) android.util.Log.i("IVEPLAY_VOD_STARTUP", "first_frame_ms=" + (android.os.SystemClock.elapsedRealtime() - vodStartupAtMs))
                 firstFrame = true
                 handler.removeCallbacks(checkVideo)
             }
             override fun onPlayerError(error: androidx.media3.common.PlaybackException) {
+                if (isVod) android.util.Log.w("IVEPLAY_VOD_STARTUP", "playback_error_code=" + error.errorCodeName + " elapsed_ms=" + (android.os.SystemClock.elapsedRealtime() - vodStartupAtMs))
                 failed = true
                 handler.removeCallbacks(checkVideo)
                 if (player !== engine || !view.isAttachedToWindow) return
