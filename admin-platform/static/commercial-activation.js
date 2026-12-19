@@ -35,6 +35,7 @@
  };
  const check=async()=>{
   if(checking||finished)return;
+  if(!session||Date.now()>=session.expires_at*1000){stop();hideQr();status.textContent="Sessão expirada. Abra a ativação novamente no aplicativo.";return;}
   checking=true;
   try{
    const out=await post("status",args());
@@ -57,6 +58,16 @@
   if(!Object.hasOwn(catalog,selected))return;
   $("choose").disabled=true;
   try{
+   if(session.resume_months!==null){
+    if(session.resume_months!==selected||!/^[a-f0-9]{64}$/.test(session.resume_order_id))throw Error();
+    oid=session.resume_order_id;months=selected;cents=catalog[selected];
+    $("price").textContent=currency(cents);$("term").textContent=months+" meses";
+    $("plans").hidden=true;$("payment").hidden=false;
+    $("charge").hidden=true;$("charge").disabled=true;$("check").hidden=false;
+    await check();
+    if(!finished&&timer===null)timer=setInterval(check,30000);
+    return;
+   }
    const out=await post("order",{installation_id:session.installation_id,plan_months:selected});
    if(!/^[a-f0-9]{64}$/.test(out.order_id)||out.plan_months!==selected||out.amount_cents!==catalog[selected]||!["draft","charge_reserved","payment_bound"].includes(out.status))throw Error();
    oid=out.order_id;months=selected;cents=out.amount_cents;$("price").textContent=currency(cents);$("term").textContent=months+" meses";
@@ -66,7 +77,7 @@
     $("charge").disabled=true;$("check").hidden=false;reserved=out.status==="charge_reserved";$("readQr").hidden=false;
     status.textContent="Pedido anterior recuperado. Nenhum novo PIX será criado.";
     if(out.status==="payment_bound")await showQr();
-    if(timer===null)timer=setInterval(check,30000);
+    if(!finished&&timer===null)timer=setInterval(check,30000);
    }
   }catch(_){status.textContent="Pedido indisponível. Não tente criar outro pedido se já houver uma cobrança; solicite suporte.";}
  };
@@ -75,7 +86,7 @@
   $("charge").disabled=true;$("check").hidden=false;$("readQr").hidden=false;
   try{const out=await post("charge",args());if(out.order_id!==oid||out.status!=="payment_bound"||out.access_granted!==false)throw Error();await showQr();}
   catch(_){reserved=true;status.textContent="Cobrança não confirmada. Não gere outro PIX. Consulte o mesmo pedido.";await check();}
-  if(timer===null)timer=setInterval(check,30000);
+  if(!finished&&timer===null)timer=setInterval(check,30000);
  };
  if(!/^[A-Za-z0-9_-]{43}$/.test(ticket)){status.textContent="Abra a ativação dentro do aplicativo.";return;}
  post("redeem",{ticket},false).then(out=>{
