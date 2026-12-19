@@ -111,7 +111,8 @@ class CommercialBrowserRepository(CommercialCheckoutRepository):
             tx.delete(ticket_ref)
             tx.delete(pointer)
             return {"installation_id":ident,"checkout_token":session,"expires_at":expires,
-                    "available_months":options,"resume_months":resume_months}
+                    "available_months":options,"resume_months":resume_months,
+                    "resume_order_id":oid if resume_months is not None else None}
         return self._run(action)
 
     def _device(self,tx,ident,key):
