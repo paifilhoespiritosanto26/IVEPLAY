@@ -38,7 +38,7 @@ class MainActivity : Activity() {
                 licenseWorker.execute {
                     val started = android.os.SystemClock.elapsedRealtime()
                     val deadline = try {
-                        val state = licensingClient().status()
+                        val state = licensingClient().activationStatus()
                         IveLicensePolicy.deadline(state.getString("mac"), state.getBoolean("active"),
                             state.getBoolean("blocked"), state.getLong("expires_at"), state.getLong("server_time"), started)
                     } catch (_: Exception) { 0L }
@@ -1683,7 +1683,8 @@ class MainActivity : Activity() {
 
     override fun onResume() {
         super.onResume()
-        if (isFinishing || isDestroyed || activationController != null) return
+        if (isFinishing || isDestroyed) return
+        activationController?.let { it.onHostResume(); return }
         if (!licenseValid()) {
             revokeLicense()
             return
