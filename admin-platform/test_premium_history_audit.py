@@ -22,13 +22,13 @@ class History(unittest.TestCase):
             self.docs[col] = [doc]
         self.docs["device_keys"][0].create_time = self.docs["device_keys"][0].update_time = self.docs["device_macs"][0].create_time
 
-    def read(self):
+    def read(self, trial_field=None):
         cloud = Mock()
         cloud.firestore.transactional = lambda f: f
         with patch.dict(os.environ, self.env, clear=True), patch.dict(
                 "sys.modules", {"google.cloud": cloud}), patch.object(
                 h.p, "_boundary"), patch.object(h.p, "_row", return_value={"id":self.ident}), patch.object(
-                h.p, "_references", side_effect=lambda c,t,k,f,v:self.docs.get(k, [])):
+                h.p, "_references", side_effect=lambda c,t,k,f,v: [Mock()] if (k == "persistent_trial_index" and f == trial_field and v == self.ident) else self.docs.get(k, [])):
             self.db.collection.return_value.document.return_value.get.return_value.exists = False
             return h.inspect_history(self.db)
 
@@ -68,3 +68,8 @@ class History(unittest.TestCase):
         self.env["IVEPLAY_PREMIUM_RECOVERY_APPLY_ENABLED"] = "yes"
         self.assertRaises(h.p.RecoveryError, self.read)
         self.db.transaction.assert_not_called()
+
+    def test_trial_index_both_schemas(self):
+        for field in ("id", "installation_id"):
+            with self.subTest(field=field):
+                self.assertTrue(self.read(trial_field=field)["persistent_trial_index"])
