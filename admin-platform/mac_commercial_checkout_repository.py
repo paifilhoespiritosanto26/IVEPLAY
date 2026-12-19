@@ -4,6 +4,7 @@ Uses the dedicated commercial client and rechecks its guard inside each
 transaction. No provider network calls occur in transactions.
 """
 import os
+import portal_release
 import re
 import secrets
 from google.cloud import firestore
@@ -110,6 +111,8 @@ class CommercialCheckoutRepository:
             row = draft_commercial_order(order_id=oid,installation_id=ident,device=device,
                 seller_id=seller,customer_id=customer.get("customer_id"),plan_months=plan_months,
                 now=now,pending_order=pending)
+            if not portal_release.permits(device, ident, row):
+                raise MacTransitionError("New commercial operation unavailable")
             tx.create(ref(self.client,"commercial_mac_orders",oid),row)
             tx.create(pointer,{"order_id":oid})
             return {"order_id":oid,"plan_months":row["plan_months"],"amount_cents":row["amount_cents"],"status":"draft"}
@@ -126,6 +129,8 @@ class CommercialCheckoutRepository:
                 raise MacTransitionError("Commercial customer changed")
             if "provider_candidate_id" in order:
                 raise MacTransitionError("Existing charge requires reconciliation")
+            if not portal_release.permits(device, ident, order):
+                raise MacTransitionError("New commercial operation unavailable")
             result = reserve_pix(order,device,pending,now=now,due_date=due_date)
             tx.update(doc,result["order_update"])
             return result["provider_payload"]
