@@ -35,7 +35,9 @@ def _inspect(client, tx, ident, mac):
     for name in ("activation_portal_tickets", "activation_checkout_orders",
                  "private_asaas_mac_orders", "persistent_trial_index", "audit_events"):
         fields = [("installation_id", ident)]
-        if name != "persistent_trial_index":
+        if name == "persistent_trial_index":
+            fields.append(("id", ident))
+        else:
             fields.append(("mac", mac))
         if name == "audit_events":
             fields.extend([("target_id", ident), ("source_id", ident)])
