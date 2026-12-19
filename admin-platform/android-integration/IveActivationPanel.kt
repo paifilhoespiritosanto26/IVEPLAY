@@ -18,7 +18,6 @@ import android.view.View
 import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.TextView
-import java.net.URI
 
 /** Presentation only. Host must dispatch network actions on a worker and enforce license state. */
 class IveActivationPanel(context: Context, private val accent: Int,
@@ -125,6 +124,7 @@ class IveActivationPanel(context: Context, private val accent: Int,
     private val urlLabel = label("Endereço ainda indisponível", 12f)
     private var portalUrl: String? = null
     private var qrAddress: String? = null
+    private val qrRow = LinearLayout(context).apply { visibility=View.GONE }
     private val qrView = ImageView(context).apply {
         contentDescription = "QR Code do portal de ativação"
         scaleType = ImageView.ScaleType.FIT_CENTER
@@ -175,6 +175,29 @@ class IveActivationPanel(context: Context, private val accent: Int,
     }
     private val recoverButton = action("Recuperar minha licença", onRecovery).apply { visibility = View.GONE }
     private val saveRecoveryButton = action("Gerar código de recuperação", onSaveRecovery).apply { visibility = View.GONE }
+    private val infoButton = action("Informações do app") {
+        val info = buildString {
+            appendLine("IVEPLAY PREMIUM")
+            appendLine("Versão ${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})")
+            appendLine("Compilação: ${BuildConfig.PILOT_BUILD}")
+            appendLine("Pacote: ${context.packageName}")
+            appendLine("Android ${android.os.Build.VERSION.RELEASE} • API ${android.os.Build.VERSION.SDK_INT}")
+            appendLine("Aparelho: ${android.os.Build.MANUFACTURER} ${android.os.Build.MODEL}")
+            appendLine(macLabel.text)
+            appendLine("Ambiente: homologação")
+            appendLine("Portal: comercial")
+            append("Ativação: ").append(stateLabel.text)
+        }
+        android.app.AlertDialog.Builder(context)
+            .setTitle("Informações do app")
+            .setMessage(info)
+            .setPositiveButton("Fechar", null)
+            .setNeutralButton("Copiar dados") { _, _ ->
+                val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+                clipboard.setPrimaryClip(android.content.ClipData.newPlainText("IVEPLAY PREMIUM", info))
+                android.widget.Toast.makeText(context, "Dados copiados", android.widget.Toast.LENGTH_SHORT).show()
+            }.show()
+    }
     private val refreshButton = action("Consultar ativação", onRefresh)
     private val pairButton = action("Gerar código de vinculação", onPair).apply { isEnabled=false; visibility=View.GONE }
     fun enablePairing(enabled: Boolean) { pairButton.isEnabled = false; pairButton.visibility = View.GONE }
@@ -236,7 +259,7 @@ class IveActivationPanel(context: Context, private val accent: Int,
         tile(left,label("Ativação do aplicativo",17f).apply { setTextColor(accent) })
         tile(left,label("Identificação do cliente",13f))
         tile(left,macLabel)
-        val qrRow=LinearLayout(context).apply { orientation=HORIZONTAL; gravity=android.view.Gravity.CENTER_VERTICAL }
+        qrRow.orientation=HORIZONTAL; qrRow.gravity=android.view.Gravity.CENTER_VERTICAL
         qrRow.addView(qrView, LayoutParams(dp(64),dp(64)))
         qrRow.addView(label("Escaneie o QR Code para ativar",12f), LayoutParams(0,-2,1f).apply { leftMargin=dp(8) })
         tile(left,qrRow)
@@ -252,7 +275,13 @@ class IveActivationPanel(context: Context, private val accent: Int,
         gridCell(gridTop,channelTrialButton)
         tile(right,gridTop)
         tile(right,gridBottom)
-        tile(right,refreshButton)
+        val controls = LinearLayout(context).apply { orientation=HORIZONTAL }
+        for (control in listOf(refreshButton,infoButton)) {
+            control.textSize=13f
+            controls.addView(control, LayoutParams(0,-1,1f).apply { setMargins(dp(2),0,dp(2),0) })
+        }
+        controls.minimumHeight=dp(48)
+        tile(right,controls)
         // Approved recovery notice; keep the existing entry grid unchanged.
         val recoveryNotice = LinearLayout(context).apply {
             orientation=HORIZONTAL
@@ -290,15 +319,26 @@ class IveActivationPanel(context: Context, private val accent: Int,
         val validMac = mac?.takeIf { it.matches(Regex("02(?::[0-9A-F]{2}){5}")) }
         macLabel.text = "MAC: " + (validMac ?: "aguardando identificação")
         stateLabel.text = state
-        portalUrl = address?.takeIf {
-            try {
-                val uri = URI(it)
-                it.length <= 2048 && uri.scheme == "https" && !uri.host.isNullOrBlank() &&
-                    uri.userInfo == null && (uri.fragment == null || (uri.host == "iveplay-painel-homologacao.onrender.com" && uri.path == "/commercial-activation" && uri.fragment.matches(Regex("[A-Za-z0-9_-]{43}"))))
-            } catch (_: Exception) { false }
+        val base = "https://iveplay-painel-homologacao.onrender.com/commercial-activation"
+        val ticket = address?.substringAfter('#', "")
+        val validTicket = ticket != null && ticket.matches(Regex("[A-Za-z0-9_-]{43}")) &&
+            address == base + "#" + ticket
+        portalUrl = if (validMac != null && (address == base || validTicket)) address else null
+        urlLabel.text = if (portalUrl == null) "Aguardando identificação" else base
+        updateQr(if (validTicket && !busy) portalUrl else null)
+        qrRow.visibility = qrView.visibility
+        if (validTicket && !busy) {
+            val issued = portalUrl
+            postDelayed({
+                if (issued != null && portalUrl == issued) {
+                    portalUrl = base
+                    updateQr(null)
+                    qrRow.visibility = View.GONE
+                    portalButton.text = "Acessar e gerar QR"
+                }
+            }, 295000L)
         }
-        urlLabel.text = portalUrl ?: "Endereço ainda indisponível"
-        updateQr(portalUrl)
+        portalButton.text = if (validTicket) "Acessar novamente" else "Acessar e gerar QR"
         portalButton.isEnabled = !busy && portalUrl != null
         trialAlreadyUsed = trialExpired
         // Legacy manual trial is visible only for a verified eligible installation.
