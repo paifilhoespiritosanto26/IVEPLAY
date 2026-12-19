@@ -112,3 +112,60 @@ class FounderPreview(unittest.TestCase):
             self.assertRaises(f.p.RecoveryError,self.case.preview)
         self.assertEqual(self.dest.close.call_count,2)
         self.assertFalse(self.db.writes or self.dest.writes)
+
+
+class PendingStatus(unittest.TestCase):
+    def setUp(self):
+        from unittest.mock import Mock
+        base=FounderPreview()
+        self.addCleanup(base.doCleanups)
+        base.setUp()
+        self.base=base
+        self.case=base.case
+        def extract(file,name):
+            tree=ast.parse(Path(__file__).with_name(file).read_text())
+            fn=next(n for n in ast.walk(tree) if isinstance(n,ast.FunctionDef) and n.name==name)
+            fn.decorator_list=[]
+            return compile(ast.Module(body=[fn],type_ignores=[]),file,"exec")
+        scope={}
+        exec(extract("firestore_devices.py","state"),scope)
+        base.dest.close=Mock()
+        self.enterContext(patch.dict(sys.modules, {
+            "mac_commercial_client": SimpleNamespace(create_commercial_client=lambda:base.dest),
+            "firestore_devices": SimpleNamespace(state=scope["state"])}))
+        os.environ.update(IVEPLAY_PREMIUM_PENDING_STATUS_ENABLED="yes",
+                          IVEPLAY_PREMIUM_FOUNDER_PREFLIGHT_ENABLED="yes")
+        self.devices=SimpleNamespace(DeviceError=ValueError,status=Mock(side_effect=ValueError("denied")))
+        self.ctx=dict(app=Mock(),devices=self.devices,key=lambda:self.case.k,client=base.db,
+                      os=os,private=True,scoped_trial_mac=None,original_trial_mac=None,jsonify=lambda x:x)
+        exec(extract("firestore_device_surface.py","status"),self.ctx)
+
+    def tearDown(self):
+        self.assertFalse(self.base.db.writes or self.base.dest.writes)
+
+    def test_expired_identity(self):
+        row=self.ctx["status"](self.case.i)
+        self.assertEqual((row["mac"],row["app"],row["expires_at"]),(self.case.m,"premium",1700259200))
+        self.assertTrue(row["blocked"] and row["trial_used"] and row["recovery_pending"])
+        self.assertFalse(row["active"] or row["trial_available"])
+        self.assertNotIn("key_hash",row)
+
+    def test_closed_by_default(self):
+        for flag in ("IVEPLAY_PREMIUM_PENDING_STATUS_ENABLED","IVEPLAY_PREMIUM_FOUNDER_PREFLIGHT_ENABLED"):
+            with patch.dict(os.environ,{flag:"no"}):
+                self.assertRaisesRegex(ValueError,"denied",self.ctx["status"],self.case.i)
+
+    def test_invalid_identity(self):
+        self.assertRaisesRegex(ValueError,"denied",self.ctx["status"],"c"*32)
+        self.case.k="e"*64
+        self.assertRaisesRegex(ValueError,"denied",self.ctx["status"],self.case.i)
+
+    def test_conflicting_destination(self):
+        self.base.dest.add("installations",self.case.i,{"blocked":True})
+        self.assertRaisesRegex(ValueError,"denied",self.ctx["status"],self.case.i)
+
+    def test_existing_status_precedes_preview(self):
+        self.devices.status.side_effect=None
+        self.devices.status.return_value={"active":True}
+        self.assertEqual(self.ctx["status"](self.case.i),{"active":True})
+        self.assertFalse(self.base.dest.modes)
