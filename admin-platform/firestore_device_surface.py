@@ -254,6 +254,16 @@ def _build_device_app(client, *, persistent, enrollment_hash, private=False, rec
                 return jsonify(devices.scoped_original_trial_status(client, ident, secret, original_trial_mac))
             return jsonify(devices.status(client, ident, secret))
         except devices.DeviceError:
+            if (private and scoped_trial_mac is None and original_trial_mac is None
+                    and os.environ.get("IVEPLAY_PREMIUM_TRIAL_RECOVERY_MODE") == "preview"
+                    and ident == os.environ.get("IVEPLAY_PREMIUM_PILOT_INSTALLATION_ID")):
+                try:
+                    from premium_trial_recovery import preview
+                    outcome = preview(client, ident, secret)
+                    app.logger.warning("premium_trial_preview=%s", outcome)
+                except Exception:
+                    # Keep the standard denial and never log credential-bearing errors.
+                    app.logger.warning("premium_trial_preview=unavailable")
             if private and os.environ.get("IVEPLAY_PREMIUM_INDEX_CHECK_ENABLED") == "yes":
                 try:
                     from premium_index_check import observe_premium_status_failure
