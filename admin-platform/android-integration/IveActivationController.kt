@@ -19,18 +19,59 @@ class IveActivationController(
     private var closed = false
     private var busy = false
     private var mac: String? = null
+    private val portalBase = "https://iveplay-painel-homologacao.onrender.com/commercial-activation"
     private var address: String? = null
+    private var returning = false
+    fun onHostResume() {
+        if (returning) {
+            returning = false
+            refresh()
+        }
+    }
     private var pairingAllowed = false
     val panel = IveActivationPanel(activity, accent,
         onRefresh = { refresh() },
         onTrial = { submit(true) },
         onPair = { requestPairing() },
-        onPortal = { url ->
-            try { activity.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
-            catch (_: Exception) { Toast.makeText(activity, "Abra o endereço exibido em outro aparelho.", Toast.LENGTH_LONG).show() }
-        })
+        onPortal = { _ -> requestCommercialPortal() })
 
     fun refresh() = submit(false)
+
+    /** Request a short-lived commercial ticket only after an explicit portal tap. */
+    private fun requestCommercialPortal() {
+        if (closed || busy || mac == null) return
+        busy = true
+        address = portalBase
+        panel.render(mac, "Preparando ativação comercial...", address, false, true)
+        worker.execute {
+            var url: String? = null
+            var message = "Portal comercial indisponível. Consulte seu revendedor."
+            try {
+                val ticket = client.commercialTicket()
+                val path = ticket.getString("portal_path")
+                val candidate = "https://iveplay-painel-homologacao.onrender.com" + path
+                val uri = Uri.parse(candidate)
+                if (uri.scheme == "https" && uri.host == "iveplay-painel-homologacao.onrender.com" &&
+                    uri.path == "/commercial-activation" && uri.fragment == ticket.getString("ticket")) {
+                    url = candidate
+                    message = "QR comercial temporário. Conclua a ativação no portal."
+                }
+            } catch (e: LicenseHttpException) {
+                message = "Portal comercial recusado (HTTP " + e.status + "). Consulte seu revendedor."
+            } catch (_: Exception) { /* Never display unverified ticket or unlock playback. */ }
+            activity.runOnUiThread {
+                if (closed || activity.isFinishing || activity.isDestroyed) return@runOnUiThread
+                busy = false
+                if (url != null) {
+                    address = url
+                    panel.render(mac, message, url, false, false)
+                    try { activity.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))); returning = true }
+                    catch (_: Exception) { Toast.makeText(activity, "Escaneie o QR exibido no aplicativo.", Toast.LENGTH_LONG).show() }
+                } else panel.render(mac, message, address, false, false)
+            }
+        }
+    }
+
 
     private fun requestPairing() {
         if (closed || busy || !pairingAllowed) return
@@ -70,8 +111,8 @@ class IveActivationController(
         panel.render(mac, "Consultando ativação...", address, false, true)
         panel.renderListOffer(null)
         worker.execute {
-            var foundMac: String? = null
-            var foundAddress: String? = null
+            var foundMac: String? = client.cachedMac()
+
             var priceCents: Int? = null
             var listTrialState: String? = null
             val started = android.os.SystemClock.elapsedRealtime()
@@ -81,9 +122,7 @@ class IveActivationController(
             var canPair = false
             var message = "Não foi possível verificar a ativação. Consulte novamente."
             try {
-                try { foundAddress = client.portalConfig().optString("portal_url").takeIf { it.isNotBlank() } }
-                catch (_: Exception) { /* Portal discovery is independent of license verification. */ }
-                val state = if (trial) client.startTrial() else client.status()
+                val state = if (trial) client.startTrial() else client.activationStatus()
                 foundMac = state.getString("mac").takeIf { it.matches(Regex("02(?::[0-9A-F]{2}){5}")) }
                 val blocked = state.getBoolean("blocked")
                 canPair = foundMac != null && !blocked
@@ -112,7 +151,9 @@ class IveActivationController(
             } catch (e: LicenseHttpException) {
                 allowed = false
                 trialAvailable = false
-                message = "Registro ou consulta recusada (HTTP " + e.status + "). Consulte novamente."
+                message = if (e.status == 409 && e.operation == "consulta_comercial")
+                    "Consulta comercial recusada (HTTP 409). Peça ao suporte para conferir o vínculo deste MAC."
+                else "Consulta recusada (HTTP " + e.status + "; etapa: " + e.operation + "). Consulte novamente."
             } catch (_: LicenseUnavailableException) {
                 allowed = false
                 trialAvailable = false
@@ -121,6 +162,9 @@ class IveActivationController(
                 allowed = false
                 trialAvailable = false
             }
+            // Registration may have succeeded before the status endpoint failed.
+            // Display only the server-issued saved MAC, never grant access from cache.
+            if (!allowed && foundMac == null) foundMac = client.cachedMac()
             activity.runOnUiThread {
                 if (closed || activity.isFinishing || activity.isDestroyed) return@runOnUiThread
                 busy = false
@@ -129,7 +173,7 @@ class IveActivationController(
                     message = "Validação expirada. Consulte a ativação novamente."
                 }
                 mac = foundMac ?: mac
-                address = foundAddress
+                address = if (mac != null) portalBase else null
                 panel.render(mac, message, address, trialAvailable, false)
                 panel.renderListOffer(priceCents, listTrialState)
                 pairingAllowed = canPair
