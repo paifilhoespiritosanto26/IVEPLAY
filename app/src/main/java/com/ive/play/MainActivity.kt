@@ -2299,7 +2299,8 @@ class MainActivity : Activity() {
 
     override fun onResume() {
         super.onResume()
-        if (isFinishing || isDestroyed || activationController != null) return
+        if (isFinishing || isDestroyed) return
+        activationController?.let { it.onHostResume(); return }
         if (!licenseValid()) {
             revokeLicense()
             return
