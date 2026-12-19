@@ -250,14 +250,19 @@ jobs:
           source=Path('admin-platform/firestore_device_surface.py').read_text(encoding='utf-8')
           tree=ast.parse(source)
           lines=source.splitlines()
-          scope='\n'.join(lines[254:277])
+          factory=next(n for n in tree.body if isinstance(n,ast.FunctionDef) and n.name=='_build_device_app')
+          start=next(n.lineno for n in factory.body if isinstance(n,ast.Assign)
+                     and any(isinstance(t,ast.Name) and t.id=='mac_checkout_enabled' for t in n.targets))
+          end=next(n.lineno for n in factory.body if isinstance(n,ast.If) and n.lineno>start
+                   and isinstance(n.test,ast.Name) and n.test.id=='mac_checkout_enabled')
+          scope='\n'.join(lines[start-1:end-1])
           checks={
               'Opt-in explicito exigido': 'IVEPLAY_HOSTED_MAC_SANDBOX_EVIDENCE_ENABLED' in scope and '=="yes"' in scope,
               'Exige modo privado': 'mac_checkout_enabled and private and persistent and registration_only' in scope,
               'Verifica escopo do dispositivo': 'devices._mac_browser_checkout_scope(client)' in scope,
               'Verifica configuracao Asaas': 'configuration()' in scope,
               'Falha fechada': 'hosted_mac_evidence = False' in scope and 'except (devices.DeviceError,ReconciliationError)' in scope,
-              'Checkout apenas com escopo aprovado': 'if sandbox_browser_enabled or hosted_mac_evidence:' in source,
+              'Checkout apenas com escopo aprovado': 'if sandbox_browser_enabled or hosted_mac_evidence:' in scope,
               'Ambiente emulador exige demo': 'client.project.startswith("demo-")' in scope,
           }
           for label, ok in checks.items():
