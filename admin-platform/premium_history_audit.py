@@ -15,6 +15,39 @@ def pilot_state(row, ident, created):
     return "prior_three_day_trial"
 
 
+def _seller_evidence(client, tx, ident):
+    """Compare historical actors only. Never infer a current owner from silence."""
+    root = (p._row(client, tx, "system", "super_admin") or {}).get("account_id")
+    actors = set()
+    actions = set()
+    events = (client.collection("audit_events").where("target_id", "==", ident)
+              .select(["action", "actor_id"]).limit(26))
+    rows = list(events.stream(transaction=tx))
+    review = len(rows) > 25
+    for doc in rows:
+        event = doc.to_dict()
+        action = event.get("action")
+        if action in ("client.claim", "client.referral"):
+            actions.add(action)
+            actor = event.get("actor_id")
+            if p._matches(actor, r"[a-f0-9]{32}"):
+                actors.add(actor)
+            else:
+                review = True
+        else:
+            review = True
+    if review or len(actors) > 1:
+        state = "review_required"
+    elif not actors:
+        state = "no_attribution_event_found"
+    elif not p._matches(root, r"[a-f0-9]{32}"):
+        state = "review_required"
+    else:
+        state = "founder_event" if root in actors else "other_seller_event"
+    return dict(seller_history=state, claim_observed="client.claim" in actions,
+                referral_observed="client.referral" in actions, ownership_verified=False)
+
+
 def _inspect(client, tx, ident, mac):
     p._boundary(client, tx, commercial=False)
     index = p._digest("premium:" + mac)
@@ -57,6 +90,13 @@ def _inspect(client, tx, ident, mac):
         if name == "audit_events":
             fields.extend([("target_id", ident), ("source_id", ident)])
         result[name] = any(p._references(client, tx, name, f, v) for f, v in fields)
+    result.update(_seller_evidence(client, tx, ident))
+    result["temporary_recovery_reference"] = bool(
+        p._references(client, tx, "audit_events", "temporary_id", ident))
+    result["checkout_session"] = bool(
+        p._references(client, tx, "private_mac_checkout_sessions", "installation_id", ident))
+    result["private_receipt"] = bool(
+        p._references(client, tx, "private_asaas_mac_receipts", "installation_id", ident))
     return result
 
 
