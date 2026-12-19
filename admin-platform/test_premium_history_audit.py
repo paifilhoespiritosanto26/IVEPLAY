@@ -27,7 +27,8 @@ class History(unittest.TestCase):
         cloud.firestore.transactional = lambda f: f
         with patch.dict(os.environ, self.env, clear=True), patch.dict(
                 "sys.modules", {"google.cloud": cloud}), patch.object(
-                h.p, "_boundary"), patch.object(h.p, "_row", return_value={"id":self.ident}), patch.object(
+                h.p, "_boundary"), patch.object(h.p, "_row", side_effect=lambda c,t,k,v:
+                    getattr(self, "pilot", None) if k == "system" else {"id":self.ident}), patch.object(
                 h.p, "_references", side_effect=lambda c,t,k,f,v: [Mock()] if (k == "persistent_trial_index" and f == trial_field and v == self.ident) else self.docs.get(k, [])):
             self.db.collection.return_value.document.return_value.get.return_value.exists = False
             return h.inspect_history(self.db)
@@ -73,3 +74,21 @@ class History(unittest.TestCase):
         for field in ("id", "installation_id"):
             with self.subTest(field=field):
                 self.assertTrue(self.read(trial_field=field)["persistent_trial_index"])
+
+    def test_matching_pilot_no_repeat_trial_or_grant(self):
+        start = int(self.docs["device_macs"][0].create_time.timestamp()) - 1
+        self.pilot = dict(installation_id=self.ident, started_at=start,
+                          expires_at=start + 259200)
+        result = self.read()
+        self.assertEqual(result["pilot_trial"], "prior_three_day_trial")
+        for field in ("trial_granted", "license_granted", "recovery_authorized"):
+            self.assertIs(result[field], False)
+        self.assertFalse(self.tx.mock_calls)
+
+    def test_unrelated_pilot(self):
+        self.pilot = dict(installation_id="c"*32)
+        self.assertEqual(self.read()["pilot_trial"], "no_match")
+
+    def test_invalid_pilot_dates(self):
+        self.pilot = dict(installation_id=self.ident, started_at=True, expires_at=259201)
+        self.assertEqual(self.read()["pilot_trial"], "review_required")
