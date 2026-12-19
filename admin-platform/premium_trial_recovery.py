@@ -65,6 +65,14 @@ def _candidate(db, tx, ident, mac, fingerprint):
 
 def preview(db, ident, key):
     mac = _scope(ident, key, False)
+    if os.environ.get("IVEPLAY_PREMIUM_FOUNDER_PREFLIGHT_ENABLED") == "yes":
+        from mac_commercial_client import create_commercial_client
+        from premium_founder_preflight import preview_founder
+        commercial = create_commercial_client()
+        try:
+            return preview_founder(db, commercial, ident, key)["status"]
+        finally:
+            commercial.close()
     from google.cloud import firestore
 
     @firestore.transactional
