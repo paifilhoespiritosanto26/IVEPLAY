@@ -9,7 +9,7 @@ from premium_trial_recovery import _candidate
 from premium_founder_preflight import _check_destination
 
 
-def _scope(ident, key):
+def _scope(ident):
     from commercial_device_enrollment import operator_guard
     operator_guard()
     env = os.environ
@@ -26,7 +26,6 @@ def _scope(ident, key):
             or not 0 < int(until) - int(time.time()) <= 900
             or not p._matches(ident, r"[a-f0-9]{32}")
             or env.get("IVEPLAY_PREMIUM_PILOT_INSTALLATION_ID") != ident
-            or not p._matches(key, r"[a-f0-9]{64}")
             or not p._matches(mac, r"02(?::[A-F0-9]{2}){5}")
             or not p._matches(seller, r"[a-f0-9]{32}")):
         raise p.RecoveryError("Premium admission unavailable")
@@ -35,18 +34,30 @@ def _scope(ident, key):
 
 def admit(private, commercial, ident, key, *, customer_id, expected_tax_id,
           historical_review_approved=False):
+    if not p._matches(key, r"[a-f0-9]{64}"):
+        raise p.RecoveryError("Invalid credential")
+    return _admit_verified_index(private, commercial, ident, p._digest(key),
+        customer_id=customer_id, expected_tax_id=expected_tax_id,
+        historical_review_approved=historical_review_approved)
+
+
+def _admit_verified_index(private, commercial, ident, fingerprint, *, customer_id,
+                          expected_tax_id, historical_review_approved=False):
+    # Local operator only. _candidate validates the presented fingerprint
+    # against the original key index twice before any enrollment.
     from google.cloud import firestore
     from commercial_customer_verification import verify_customer
     from commercial_device_enrollment import _plan_identity, create_records
     from mac_commercial_preflight import verify_commercial_configuration
     if historical_review_approved is not True:
         raise p.RecoveryError("Operator review required")
-    scope = _scope(ident, key)
+    if not p._matches(fingerprint, r"[a-f0-9]{64}"):
+        raise p.RecoveryError("Invalid proof")
+    scope = _scope(ident)
     mac, seller, _ = scope
     project, database = verify_commercial_configuration(os.environ, commercial)
     if (project, database) != ("iveplay-fbbac", "(default)"):
         raise p.RecoveryError("Unexpected destination")
-    fingerprint = p._digest(key)
 
     @firestore.transactional
     def source(tx):
@@ -71,7 +82,7 @@ def admit(private, commercial, ident, key, *, customer_id, expected_tax_id,
     @firestore.transactional
     def apply(tx):
         destination(tx)
-        if _scope(ident, key) != scope:
+        if _scope(ident) != scope:
             raise p.RecoveryError("Scope changed")
         now = int(time.time())
         records = _plan_identity("premium", fingerprint, seller, customer, ident, mac, now)
