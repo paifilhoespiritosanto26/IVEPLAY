@@ -80,6 +80,24 @@
  if(!/^[A-Za-z0-9_-]{43}$/.test(ticket)){status.textContent="Abra a ativação dentro do aplicativo.";return;}
  post("redeem",{ticket},false).then(out=>{
   if(!/^[a-f0-9]{32}$/.test(out.installation_id)||!/^[A-Za-z0-9_-]{43}$/.test(out.checkout_token)||!Number.isSafeInteger(out.expires_at)||out.expires_at*1000<=Date.now())throw Error();
-  session=out;$("plans").hidden=false;status.textContent="Escolha o período da licença.";
+  session=out;
+  const options=out.available_months;
+  if(!Array.isArray(options)||options.some(m=>!Number.isInteger(m)||!Object.hasOwn(catalog,m)))throw Error();
+  const resume=out.resume_months;
+  if(resume!==null&&(!Number.isInteger(resume)||!Object.hasOwn(catalog,resume)))throw Error();
+  if(resume===null&&!options.length){
+   status.textContent="Novas ativações estão pausadas para este aparelho. Consulte o estado da licença no aplicativo.";
+   return;
+  }
+  const terms=resume===null?options:[resume];
+  for(const input of document.querySelectorAll('input[name="plan"]')){
+   const term=Number(input.value);
+   input.closest("label").hidden=input.disabled=!terms.includes(term);
+   input.checked=term===terms[terms.length-1];
+  }
+  document.querySelector(".choices").style.gridTemplateColumns="repeat("+terms.length+",minmax(0,1fr))";
+  $("plans").hidden=false;
+  $("choose").textContent=resume===null?"Continuar":"Consultar pedido existente";
+  status.textContent=resume!==null?"Você já tem um pedido em andamento.":terms.length===1?"Confira o período e o valor antes de continuar.":"Escolha o período da licença.";
  }).catch(()=>{status.textContent="Link inválido ou expirado. Abra a ativação novamente no aplicativo.";});
 })();
