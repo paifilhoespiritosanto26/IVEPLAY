@@ -5,15 +5,16 @@ const panelViews={
  top:[],resellers:["resellers"],panelCustomers:["panelCustomers"],subscriptions:["subscriptions"],
  transfers:["transfers","creditHistory"],clientSection:["clientSection"],
  applications:["applications"],salesSection:["salesSection"],
- financeSection:["financeSection"],walletSection:["walletSection"],portalSection:["portalSection"],
+ financeSection:["financeSection","walletSection"],walletSection:["walletSection"],portalSection:["portalSection"],
  settingsSection:["settingsSection"],foguetinhoSection:["foguetinhoSection"]
 };
 let reloadMacs=null;
-document.addEventListener("visibilitychange",()=>{if(token&&!document.hidden)reloadMacs?.();});
+document.addEventListener("visibilitychange",()=>{if(token&&!document.hidden){reloadMacs?.();if($("walletSection").style.display!=="none")reloadFinance?.();}});
 function openPanelView(view,scroll=true){
  if(!role||!Object.prototype.hasOwnProperty.call(panelViews,view))return;
  const link=[...$("quickNav").querySelectorAll("a")].find(a=>a.getAttribute("href")==="#"+view);
  if(view!=="top"&&(!link||link.hidden))return;
+ if(["financeSection","walletSection"].includes(view))reloadFinance?.();
  if(view==="clientSection"||view==="top")reloadMacs?.();
  const active=panelViews[view];
  for(const section of $("dashboard").querySelectorAll(":scope > section")){
@@ -55,7 +56,7 @@ async function api(path,method="GET",data){
 }
 function previewTheme(){const hint=new URLSearchParams(location.search).get("panel");const previewRole=Object.hasOwn(titles,hint)?hint:"super_admin";$("roleTitle").textContent=titles[previewRole];document.title=titles[previewRole]+" • IVEPLAY";$("founderSetupLink").hidden=previewRole!=="super_admin";document.body.classList.toggle("master",hint==="master_revenda");document.body.classList.toggle("ultra",hint==="ultra_master");const logo=$("panelLogo");const file=({chef_master:"super-admin.png",ultra_master:"ultra-master.png",master_revenda:"master-revenda.png"})[hint]||"chef-fundador.png";logo.onload=()=>{if(!role)logo.hidden=false;};logo.onerror=()=>{logo.hidden=true;};logo.hidden=true;logo.src="/static/logos/"+file;}
 previewTheme();
-function reset(){reloadMacs=null;clearNotificationInbox();$("mobileNotificationSettings")?.remove();closePanelHelp();window.clearPanelMessages?.();$("clients").replaceChildren();panelCustomerRows=[];panelCustomerActorId="";$("panels").replaceChildren();$("panelCustomerSearch").value="";for(const d of document.querySelectorAll("dialog.panel-customer-detail"))d.close();clearIptvOffer();clearPanelSale();clearWallet();operationalRows=[];if($("operationsForm"))$("operationsForm").reset();if($("revokeForm"))$("revokeForm").reset();if($("pixForm"))$("pixForm").reset();if($("pixStatus"))$("pixStatus").textContent="Consulte sua configuração de recebimento.";$("panelLogo").hidden=true;$("panelLogo").removeAttribute("src");generation++;token="";role="";delete document.body.dataset.authenticatedRole;$("operationsSection").hidden=true;$("dashboard").hidden=true;$("login").hidden=false;$("roleTitle").textContent="ADMIN";previewTheme();$("roleSubtitle").textContent="Central administrativa";}
+function reset(){reloadFinance=null;financeVersion++;reloadMacs=null;clearNotificationInbox();$("mobileNotificationSettings")?.remove();closePanelHelp();window.clearPanelMessages?.();$("clients").replaceChildren();panelCustomerRows=[];panelCustomerActorId="";$("panels").replaceChildren();$("panelCustomerSearch").value="";for(const d of document.querySelectorAll("dialog.panel-customer-detail"))d.close();clearIptvOffer();clearPanelSale();clearWallet();operationalRows=[];if($("operationsForm"))$("operationsForm").reset();if($("revokeForm"))$("revokeForm").reset();if($("pixForm"))$("pixForm").reset();if($("pixStatus"))$("pixStatus").textContent="Consulte sua configuração de recebimento.";$("panelLogo").hidden=true;$("panelLogo").removeAttribute("src");generation++;token="";role="";delete document.body.dataset.authenticatedRole;$("operationsSection").hidden=true;$("dashboard").hidden=true;$("login").hidden=false;$("roleTitle").textContent="ADMIN";previewTheme();$("roleSubtitle").textContent="Central administrativa";}
 function element(tag,text,cls){const el=document.createElement(tag);if(text!==undefined)el.textContent=text;if(cls)el.className=cls;return el;}
 function action(label,fn){const b=element("button",label);b.type="button";b.addEventListener("click",()=>run(fn));return b;}
 async function run(fn){if(busy)return;busy=true;$("notice").textContent="";try{await fn();}catch(e){$("notice").textContent=e.message;}finally{busy=false;}}
@@ -729,6 +730,53 @@ function showWalletStatementDesign(){
  const close=element("button","Fechar");close.type="button";close.onclick=()=>dialog.close();
  dialog.append(list,close);document.body.append(dialog);dialog.addEventListener("close",()=>dialog.remove(),{once:true});dialog.showModal();
 }
+let reloadFinance=null,financeVersion=0;
+function displayCommercial(data){
+ const t=data.totals,box=$("walletMetrics");
+ if(data.commercial!==true||!t||!["gross","net","pix","messages","other"].every(k=>Number.isSafeInteger(t[k]))||
+    t.gross-t.pix-t.messages+t.other!==t.net||!Array.isArray(data.entries))throw Error("Extrato incompleto");
+ $("financeMetrics").replaceChildren(metric("Ativações PIX",data.activations,"↗"),metric("Faturamento bruto",money(t.gross),"▥"),metric("Líquido das vendas",money(t.net),"◇"));
+ $("financeMetrics").nextElementSibling.textContent="Vendas de licenças confirmadas pelo Asaas. Registros manuais e testes ficam de fora.";
+ const balance=element("div",undefined,"wallet-balance"),values=element("div");
+ values.append(element("small","Líquido das ativações"),element("strong",money(t.net)));
+ balance.append(values);
+ box.replaceChildren(balance);
+ const line=(name,value)=>{const row=element("div",undefined,"wallet-row");row.append(element("span",name),element("strong",money(value)));box.append(row);};
+ line("Recebido",t.gross);line("Tarifas PIX",-t.pix);line("Mensageria",-t.messages);
+ if(t.other)line("Outros ajustes",t.other);
+ const fee=data.fee==null?"Tarifa indisponível":("Tarifa PIX atual de "+money(data.fee));
+ box.append(element("p",fee+" • Limite de "+money(data.limit)+". "+(data.fee==null||data.fee>data.limit?"Novos PIX bloqueados.":"Novos PIX exigem mensageria desativada.")));
+ if(data.entries.length)box.append(element("h3","Últimas ativações"));
+ for(const item of data.entries){
+  const entry=element("div",undefined,"entry");
+  entry.append(element("strong",item.app+" • "+money(item.net)),element("p",date(item.stamp)+" • Bruto "+money(item.gross)),element("small","PIX "+money(-item.pix)+" • Mensageria "+money(-item.messages)+(item.other?" • Ajustes "+money(item.other):"")));
+  box.append(entry);
+ }
+ $("walletStatus").textContent="Extrato das vendas de aplicativos. O saldo disponível para saque depende das demais movimentações da conta Asaas.";
+}
+function startFinance(finance,clients,panels,g){
+ const version=++financeVersion;
+ let busy=false,last=0;
+ reloadFinance=async()=>{
+  if(busy||Date.now()-last<15000||g!==generation||version!==financeVersion)return;
+  busy=true;
+  const pending=msg=>{
+   $("walletMetrics").replaceChildren();$("walletStatus").textContent=msg;
+   $("financeMetrics").replaceChildren(element("p",msg));$("financeMetrics").nextElementSibling.textContent="";
+   finance.activation_days=null;
+   renderOverviewCharts(finance,clients,panels);
+  };
+  clearWallet();$("walletTitle").textContent="Minha carteira";$("walletSection").hidden=false;
+  try{
+   pending("Consultando pagamentos e tarifas…");
+   const data=await api("/api/finance?commercial=1");
+   if(g!==generation||version!==financeVersion)return;
+   displayCommercial(data);Object.assign(finance,data);renderOverviewCharts(finance,clients,panels);last=Date.now();
+  }catch{if(g===generation&&version===financeVersion)pending("Conciliação pendente. Use Atualizar painel para consultar novamente.");}
+  finally{busy=false;}
+ };
+ return reloadFinance();
+}
 async function loadWallet(){
  const section=$("walletSection");if(!section||!token)return;
  const g=generation;clearWallet();
@@ -765,7 +813,7 @@ function renderOverviewCharts(finance,clients,panels){
  const daily=key=>Array.isArray(days)&&days.length===7?days.map(d=>({label:d.date.slice(8,10)+"/"+d.date.slice(5,7),value:d[key]})):null;
  overviewChart("activationChart","Ativações • últimos 7 dias",daily("count"));
  overviewChart("revenueChart","Faturamento registrado • 7 dias",daily("revenue_cents"),money);
- overviewChart("marginChart","Margem bruta registrada • 7 dias",daily("margin_cents"),money);
+ overviewChart("marginChart",role==="super_admin"?"Líquido das vendas • 7 dias":"Margem bruta registrada • 7 dias",daily("margin_cents"),money);
  const now=Date.now()/1000, live=clients.filter(c=>!c.retired&&!c.blocked);
  overviewChart("clientChart","Situação dos clientes",[
  {label:"Ativos",value:live.filter(c=>c.expires_at>now+7*86400).length},
@@ -776,12 +824,15 @@ function renderOverviewCharts(finance,clients,panels){
  if(!(panelSaleRoles[role]||[]).length)$("resellerChart").hidden=true;else $("resellerChart").hidden=false;
 }
 async function refresh(){
- const g=generation;const historyRequest=api("/api/credits/history").then(value=>({value}),()=>({error:true}));const [credits,finance,panels,clients,config,me]=await Promise.all([api("/api/credits"),api("/api/finance"),api("/api/panels"),api("/api/clients"),api("/api/config"),api("/api/me")]);if(g!==generation)return;
+ const g=generation;const historyRequest=api("/api/credits/history").then(value=>({value}),()=>({error:true}));const [credits,finance,panels,clients,config,me]=await Promise.all([api("/api/credits"),role==="super_admin"?{}:api("/api/finance"),api("/api/panels"),api("/api/clients"),api("/api/config"),api("/api/me")]);if(g!==generation)return;
  const showMetrics=clients=>{
  $("metrics").replaceChildren(metric("Créditos",credits.unlimited?"∞ Ilimitados":credits.balance,"∞",role==="master_revenda"?"walletSection":"transfers"),...(panelSaleRoles[role]||[]).map(r=>metric(titles[r],panels.filter(p=>p.role===r).length,"♛","panelCustomers")),metric("MACs ativos",clients.filter(c=>!c.retired&&!c.blocked&&c.expires_at>Date.now()/1000).length,"▣","clientSection"),metric("Vencem em 7 dias",clients.filter(c=>!c.retired&&!c.blocked&&c.expires_at>Date.now()/1000&&c.expires_at<=Date.now()/1000+7*86400).length,"◷","clientSection"),metric("Licenças vencidas",clients.filter(c=>!c.retired&&!c.blocked&&c.expires_at&&c.expires_at<=Date.now()/1000).length,"!","clientSection"));
  renderOverviewCharts(finance,clients,panels);
  };showMetrics(clients);
+ if(role!=="super_admin"){
+ $("financeMetrics").nextElementSibling.textContent="Registros manuais, sem confirmação PIX.";
  $("financeMetrics").replaceChildren(metric("Ativações",finance.activations,"↗"),metric("Faturamento registrado",money(finance.revenue_cents),"▥"),metric("Margem bruta registrada",money(finance.gross_margin_cents),"◇"));
+ }
  options("targets",panels);options("ultras",panels.filter(p=>p.role==="ultra_master"));
  panelCustomerActorId=me.id;renderPanelCustomers(panels);
  const showClients=clients=>{
@@ -831,7 +882,7 @@ async function refresh(){
  $("portalForm").hidden=role!=="super_admin";$("portalForm").elements.portal_url.value=config.portal_url||"";
  $("portal").replaceChildren();if(config.portal_url&&config.portal_url.startsWith("https://")){const link=element("a",config.portal_url);link.href=config.portal_url;link.rel="noopener noreferrer";link.target="_blank";$("portal").append(link,action("Copiar",()=>copy(config.portal_url)));}else $("portal").textContent="Endereço ainda não configurado.";
  if(role==="super_admin")clearPanelSale();else setupPanelSale();
- const secondary=await Promise.allSettled([catalog(),loadStore(),loadPixSettings(),loadOperations(),loadIptvOffer(),loadIptvSupplier(),loadWallet(),...(role==="super_admin"?[]:[loadPanelOrders(),loadPanelOffers()])]);
+ const secondary=await Promise.allSettled([catalog(),loadStore(),loadPixSettings(),loadOperations(),loadIptvOffer(),loadIptvSupplier(),role==="super_admin"?startFinance(finance,clients,panels,g):loadWallet(),...(role==="super_admin"?[]:[loadPanelOrders(),loadPanelOffers()])]);
  if(g===generation&&secondary.some(result=>result.status==="rejected"))$("notice").textContent="Algumas áreas estão temporariamente indisponíveis. A visão geral permanece disponível.";
 }
 let operationalRows=[];
