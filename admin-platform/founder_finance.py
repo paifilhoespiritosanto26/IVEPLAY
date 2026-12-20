@@ -5,7 +5,7 @@ from decimal import Decimal
 import re
 from time import monotonic
 from zoneinfo import ZoneInfo
-from founder_sale_inbox import batch, pinned, verified_labels
+from founder_sale_inbox import batch, verified_labels
 from mac_commercial_pix_transport import _key, _request
 
 ZONE = ZoneInfo("America/Sao_Paulo")
@@ -82,13 +82,9 @@ def statement(start, end):
 
 
 def verified_sales(db,seller):
-    if not pinned(db,seller):
-        raise ValueError("Wrong founder")
-    account = db.collection("accounts").document(seller).get(timeout=3,retry=None).to_dict() or {}
-    if (account.get("id")!=seller or account.get("role")!="super_admin" or account.get("status")!="active"
-            or account.get("source")!="commercial_bootstrap_v1" or account.get("parent_id") is not None
-            or account.get("expires_at") is not None):
-        raise ValueError("Invalid founder")
+    from commercial_resellers import owner_valid
+    if not owner_valid(db,seller):
+        raise ValueError("Invalid seller")
     sales = {}
     query=db.collection("activation_sales").where("seller_id","==",seller).limit(5001)
     ids=[doc.id for doc in query.stream(timeout=5,retry=None)]
@@ -157,9 +153,19 @@ def report(seller):
     from mac_commercial_client import create_commercial_client
     with closing(create_commercial_client()) as db:
         sales=verified_sales(db,seller)
+        from commercial_resellers import roots
+        credit_info=None
+        if seller!=roots()[1]:
+            credits=db.collection("credit_wallets").document(seller).get(timeout=3,retry=None).to_dict() or {}
+            owner=db.collection("accounts").document(seller).get(timeout=3,retry=None).to_dict() or {}
+            if credits.get("account_id")!=seller or type(credits.get("balance")) is not int or credits["balance"]<0:
+                raise ValueError("Invalid credit wallet")
+            credit_info=dict(balance=credits["balance"],unlimited=owner.get("role")=="chef_master" or
+                             (credits.get("unlimited_until") or 0)>int(datetime.now(ZONE).timestamp()))
     today=datetime.now(ZONE).date()
     start=min((datetime.fromtimestamp(r["stamp"],ZONE).date() for r in sales.values()),default=today)
     out=reconcile(sales,statement(start-timedelta(days=1),today) if sales else [],today)
+    out["commercial_credits"]=credit_info
     out["limit"]=MAX_PIX_CENTS
     try:
         out["fee"]=pix_fee()

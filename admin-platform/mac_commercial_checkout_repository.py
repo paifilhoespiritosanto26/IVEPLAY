@@ -127,19 +127,21 @@ class CommercialCheckoutRepository:
             if "provider_candidate_id" in order:
                 raise MacTransitionError("Existing charge requires reconciliation")
             result = reserve_pix(order,device,pending,now=now,due_date=due_date)
-            return doc,result
+            return doc,result,seller
 
         # Read-only preflight outside any transaction. No reservation on refusal.
-        _,snapshot=self._run(validate)
+        _,snapshot,verified_seller=self._run(validate)
         from founder_finance import check_cost
         try:
+            from commercial_resellers import verify_before_reservation
+            verify_before_reservation(verified_seller)
             check_cost(snapshot["provider_payload"]["customer"], due_date)
         except Exception:
             raise PixCostBlocked("PIX cost verification unavailable or over limit") from None
 
         def action(tx):
-            doc,result=validate(tx)
-            if result["provider_payload"]!=snapshot["provider_payload"]:
+            doc,result,seller=validate(tx)
+            if seller!=verified_seller or result["provider_payload"]!=snapshot["provider_payload"]:
                 raise MacTransitionError("Commercial terms changed")
             tx.update(doc,result["order_update"])
             return result["provider_payload"]

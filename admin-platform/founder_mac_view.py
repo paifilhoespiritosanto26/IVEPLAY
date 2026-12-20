@@ -1,17 +1,13 @@
 """Read-only commercial projection for the pinned founder pair."""
 from contextlib import closing
 import re
-from founder_sale_inbox import APPS, pinned
+from founder_sale_inbox import APPS
 
 
 def merge(db, seller, private):
-    if not pinned(db, seller):
-        raise ValueError("Invalid founder")
-    owner = db.collection("accounts").document(seller).get(timeout=3, retry=None).to_dict() or {}
-    if (owner.get("role") != "super_admin" or owner.get("status") != "active"
-            or owner.get("parent_id") is not None or owner.get("expires_at") is not None
-            or owner.get("id") != seller or owner.get("source") != "commercial_bootstrap_v1"):
-        raise ValueError("Invalid owner")
+    from commercial_resellers import owner_valid
+    if not owner_valid(db,seller):
+        raise ValueError("Unverified seller")
     rows = {(r["app"], r["mac"].upper()): r for r in private if not r.get("retired")}
     seen = set()
     query = db.collection("installations").where("owner_id", "==", seller).limit(5001)

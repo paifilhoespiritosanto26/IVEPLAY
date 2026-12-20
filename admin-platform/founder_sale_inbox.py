@@ -33,6 +33,10 @@ def panel_binding(db, tx, ident, actor):
     seller = binding(ident, actor)
     if seller and pinned(db, ident, tx):
         return seller
+    from commercial_resellers import identity,roots
+    candidate=identity(ident,actor)
+    if candidate and os.getenv("IVEPLAY_FOUNDER_SALE_INBOX")=="yes" and pinned(db,roots()[0],tx):
+        return candidate
     return None
 
 
@@ -84,12 +88,8 @@ def verified_labels(db, seller, candidates):
 
 
 def sale_items(db, seller):
-    if not pinned(db, seller):
-        return []
-    owner = db.collection("accounts").document(seller).get(timeout=3, retry=None).to_dict() or {}
-    if (owner.get("role") != "super_admin" or owner.get("status") != "active"
-            or owner.get("parent_id") is not None or owner.get("expires_at") is not None
-            or owner.get("id") != seller or owner.get("source") != "commercial_bootstrap_v1"):
+    from commercial_resellers import owner_valid
+    if not owner_valid(db,seller):
         return []
     inbox = db.collection("notification_inboxes").document(seller).collection("items")
     candidates = {}

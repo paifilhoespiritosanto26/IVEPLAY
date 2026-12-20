@@ -468,7 +468,9 @@ def create_app(client):
             if not seller:
                 return jsonify(rows)
             try:
-                return jsonify(founder_mac_view.combined(seller,rows))
+                response=jsonify(founder_mac_view.combined(seller,rows))
+                response.headers["X-Commercial-Macs"]="linked"
+                return response
             except Exception:
                 app.logger.warning("Founder commercial MAC list unavailable")
                 response=jsonify(rows)

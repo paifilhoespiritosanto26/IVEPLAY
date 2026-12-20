@@ -8,7 +8,7 @@ const panelViews={
  financeSection:["financeSection","walletSection"],walletSection:["walletSection"],portalSection:["portalSection"],
  settingsSection:["settingsSection"],foguetinhoSection:["foguetinhoSection"]
 };
-let reloadMacs=null;
+let linkedPanel=false,reloadMacs=null;
 document.addEventListener("visibilitychange",()=>{if(token&&!document.hidden){reloadMacs?.();if($("walletSection").style.display!=="none")reloadFinance?.();}});
 function openPanelView(view,scroll=true){
  if(!role||!Object.prototype.hasOwnProperty.call(panelViews,view))return;
@@ -49,6 +49,9 @@ const requestId=()=>crypto.randomUUID();
 async function api(path,method="GET",data){
  const res=await fetch(path,{method,cache:"no-store",headers:{...(token?{Authorization:"Bearer "+token}:{}),...(data?{"Content-Type":"application/json"}:{})},...(data?{body:JSON.stringify(data)}:{})});
  if(!res.ok){if(res.status===401&&token) reset();const error=Error("Operação não concluída (HTTP "+res.status+").");if(res.status===429&&path==="/api/founder/foguetinho/chat"){const info=await res.json().catch(()=>null);if(["interval","personal_daily","platform_daily"].includes(info?.reason))error.quotaReason=info.reason;}if(method==="POST"&&path==="/api/panels"&&res.status===403){const info=await res.json().catch(()=>null);if(typeof info?.reason==="string")error.creationReason=info.reason;}error.httpStatus=res.status;throw error;}
+ if(path==="/api/clients"&&res.headers?.get?.("X-Commercial-Macs")==="linked"){
+  const data=await res.json();data.linked=true;return data;
+ }
  if(path==="/api/clients"&&res.headers?.get?.("X-Commercial-Macs")==="unavailable"){
   const data=await res.json();data.partial=true;return data;
  }
@@ -56,7 +59,7 @@ async function api(path,method="GET",data){
 }
 function previewTheme(){const hint=new URLSearchParams(location.search).get("panel");const previewRole=Object.hasOwn(titles,hint)?hint:"super_admin";$("roleTitle").textContent=titles[previewRole];document.title=titles[previewRole]+" • IVEPLAY";$("founderSetupLink").hidden=previewRole!=="super_admin";document.body.classList.toggle("master",hint==="master_revenda");document.body.classList.toggle("ultra",hint==="ultra_master");const logo=$("panelLogo");const file=({chef_master:"super-admin.png",ultra_master:"ultra-master.png",master_revenda:"master-revenda.png"})[hint]||"chef-fundador.png";logo.onload=()=>{if(!role)logo.hidden=false;};logo.onerror=()=>{logo.hidden=true;};logo.hidden=true;logo.src="/static/logos/"+file;}
 previewTheme();
-function reset(){reloadFinance=null;financeVersion++;reloadMacs=null;clearNotificationInbox();$("mobileNotificationSettings")?.remove();closePanelHelp();window.clearPanelMessages?.();$("clients").replaceChildren();panelCustomerRows=[];panelCustomerActorId="";$("panels").replaceChildren();$("panelCustomerSearch").value="";for(const d of document.querySelectorAll("dialog.panel-customer-detail"))d.close();clearIptvOffer();clearPanelSale();clearWallet();operationalRows=[];if($("operationsForm"))$("operationsForm").reset();if($("revokeForm"))$("revokeForm").reset();if($("pixForm"))$("pixForm").reset();if($("pixStatus"))$("pixStatus").textContent="Consulte sua configuração de recebimento.";$("panelLogo").hidden=true;$("panelLogo").removeAttribute("src");generation++;token="";role="";delete document.body.dataset.authenticatedRole;$("operationsSection").hidden=true;$("dashboard").hidden=true;$("login").hidden=false;$("roleTitle").textContent="ADMIN";previewTheme();$("roleSubtitle").textContent="Central administrativa";}
+function reset(){linkedPanel=false;$("financeMetrics").replaceChildren();$("storeLink").replaceChildren();for(const id of ["activationChart","revenueChart","marginChart","clientChart","resellerChart"])$(id)?.remove();reloadFinance=null;financeVersion++;reloadMacs=null;clearNotificationInbox();$("mobileNotificationSettings")?.remove();closePanelHelp();window.clearPanelMessages?.();$("clients").replaceChildren();panelCustomerRows=[];panelCustomerActorId="";$("panels").replaceChildren();$("panelCustomerSearch").value="";for(const d of document.querySelectorAll("dialog.panel-customer-detail"))d.close();clearIptvOffer();clearPanelSale();clearWallet();operationalRows=[];if($("operationsForm"))$("operationsForm").reset();if($("revokeForm"))$("revokeForm").reset();if($("pixForm"))$("pixForm").reset();if($("pixStatus"))$("pixStatus").textContent="Consulte sua configuração de recebimento.";$("panelLogo").hidden=true;$("panelLogo").removeAttribute("src");generation++;token="";role="";delete document.body.dataset.authenticatedRole;$("operationsSection").hidden=true;$("dashboard").hidden=true;$("login").hidden=false;$("roleTitle").textContent="ADMIN";previewTheme();$("roleSubtitle").textContent="Central administrativa";}
 function element(tag,text,cls){const el=document.createElement(tag);if(text!==undefined)el.textContent=text;if(cls)el.className=cls;return el;}
 function action(label,fn){const b=element("button",label);b.type="button";b.addEventListener("click",()=>run(fn));return b;}
 async function run(fn){if(busy)return;busy=true;$("notice").textContent="";try{await fn();}catch(e){$("notice").textContent=e.message;}finally{busy=false;}}
@@ -274,7 +277,7 @@ const founderPortal="https://iveplay-painel-homologacao.onrender.com/commercial-
 const founderPortalPng="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAcIAAAHCCAAAAABZc5aZAAAFQ0lEQVR42u3dQVLDMBAEQP//0+EDFHgzIwWjniNgRVaLy9RSXC95eC5HgFAQCkKEglAQCkKEglAQCkKEglAQCkKEglAQCkKEglAQCkKEglAQCkKEglAQCkKEglAQCkKEglAQyhLCq5Lv1rv7GT/var7K3a/9vPKOs0KIECFChAgRIkSIECFChAgRIvzt5ZJnk+8m6yXX5FNnhRAhQoQIESJEiBAhQoQIESJE2KqydtR5ndovKdi2nBVChAgRIkSIECFChAgRIkSIEGF91CkZNFpXeSVDVAgRIkSIECFChAgRIkSIECFChH+VcA4y31/nic7KCBEiRIgQIUKECBEiRIgQIUKELcJ1/HPg5InkOnUYECJEiBAhQoQIESJEiBAhQoQI7y+dJCndnvi1zlkhRIgQIUKECBEiRIgQIUKECBH2kww43a282tVY58jrJ4kQIUKECBEiRIgQIUKECBEiPILw7lbXFU7zY5sPOHX42ysjRIgQIUKECBEiRIgQIUKECBG2Cqz5yvNxqvnxdmiSX4GkpkOIECFChAgRIkSIECFChAgRnks4Z7h7WHvX21EjvpYFIUKECBEiRIgQIUKECBEiRIjwnVefr9Iu9ubA7Z/rUCNEiBAhQoQIESJEiBAhQoQIzyBsb3VeR+0dYUouZfuNECJEiBAhQoQIESJEiBAhQoQI38Hs1FudJEXhugv4qgQhQoQIESJEiBAhQoQIESJEeAZhm2ZdRTVHmh90Upy1MREiRIgQIUKECBEiRIgQIUKEZxAmrEnN9Pk67+4TyRXbPP6EECFChAgRIkSIECFChAgRInwg4bw4Sw66M7i0bqfzWq0NhxAhQoQIESJEiBAhQoQIESJE2DrU5Dg6R9ku4ua7QogQIUKECBEiRIgQIUKECBEibBGuGzRK6rIdFV9nBwgRIkSIECFChAgRIkSIECFChO8Qdkq3+SqddGq/9kVFiBAhQoQIESJEiBAhQoQIESIMi5/yUXbKrzbmfOXkQiNEiBAhQoQIESJEiBAhQoQIzyXsVGNz9PmVWMeQIP2b8SeECBEiRIgQIUKECBEiRIgQ4ccJ726mc9Cdwq7DmpR9yZ4RIkSIECFChAgRIkSIECFChAjfqdDa1VNC3b5snb10MBEiRIgQIUKECBEiRIgQIUKEZxAm40XrMNftoD06NWdFiBAhQoQIESJEiBAhQoQIESLMSqjO5dhbZbUruXaZhhAhQoQIESJEiBAhQoQIESI8l3C+rXk6hMnl2DuKhRAhQoQIESJEiBAhQoQIESJE2P/jtGRsKPncHcfb3j1ChAgRIkSIECFChAgRIkSIEOFrywd3RpPatdqOQah1b44QIUKECBEiRIgQIUKECBEiPI2wnc6hdg5h/hkJdVIKIkSIECFChAgRIkSIECFChAjPJbwqSTbdHrZqX6Jkp9EvA0KECBEiRIgQIUKECBEiRIjwMMJObZWUUMmY1Hwgqf1unSoQIUKECBEiRIgQIUKECBEiRIgw+2dWSTXW4S/VW8uCECFChAgRIkSIECFChAgRIkS4krADNz/epPLqFID1sTCECBEiRIgQIUKECBEiRIgQIcKIMHli75BS+8qWKj6ECBEiRIgQIUKECBEiRIgQ4bGEnWeTGiwptfZWgfOqDSFChAgRIkSIECFChAgRIkSIsFU9JUNAncNK3qNT2M33ghAhQoQIESJEiBAhQoQIESJEKE8IQoSCUBAiFISCUBAiFISCUBAiFISCUBAiFISCUBAiFISCUBAiFISCUBAiFISCUBAiFISCUBAiFISCUEb5Ak3nVtS4NTFmAAAAAElFTkSuQmCC";
 async function showStoreQr(){
  const g=generation;
- const founder=role==="super_admin";
+ const founder=role==="super_admin"||linkedPanel;
  const response=founder?await fetch(founderPortalPng):await fetch("/api/storefront/qr",{cache:"no-store",headers:{Authorization:"Bearer "+token}});
  if(!response.ok)throw Error("Não foi possível gerar o QR Code. Verifique se a oferta está publicada e se o portal oficial foi configurado.");
  if(!(response.headers.get("Content-Type")||"").startsWith("image/png"))throw Error("Resposta de QR Code inválida.");
@@ -366,13 +369,22 @@ async function loadPixSettings(){
  }catch(e){if(g===generation)$("pixStatus").textContent="Configuração de recebimento indisponível: "+e.message;}
 }
 async function loadStore(){
- const profile=await api("/api/storefront"), f=$("storeForm"), box=$("storeLink");
+ const g=generation,f=$("storeForm"),box=$("storeLink");
+ f.hidden=linkedPanel;
+ if(linkedPanel){
+  const url=founderPortal,link=element("a",url);
+  link.href=url;link.target="_blank";link.rel="noopener noreferrer";link.style.overflowWrap="anywhere";
+  box.replaceChildren(element("h3","Portal único de ativação MAC"),element("p","3 meses • R$ 5,79 | 6 meses • R$ 10,79 | 12 meses • R$ 20,79"),element("p","O aplicativo identifica o vendedor pelo MAC vinculado. Para iniciar o pedido, abra a ativação no aplicativo."),link,action("Copiar link",()=>copy(url)),action("Visualizar / salvar QR Code",showStoreQr),whatsappSaleLink(url,"Portal de ativação IVEPLAY. Inicie a ativação pelo aplicativo vinculado."));
+  return;
+ }
+ const profile=await api("/api/storefront");
+ if(g!==generation)return;
  f.reset();box.replaceChildren();
  if(!profile){box.textContent="Salve suas configurações para gerar o link.";return;}
  f.elements.display_name.value=profile.display_name;
  f.elements.price.value=(profile.annual_price_cents/100).toFixed(2);
  f.elements.enabled.checked=!!profile.enabled;
- const founder=role==="super_admin";
+ const founder=role==="super_admin"||linkedPanel;
  const url=founder?founderPortal:location.origin+"/venda/"+encodeURIComponent(profile.public_id);
  const link=element("a",url);link.href=url;link.target="_blank";link.rel="noopener noreferrer";
  link.style.cssText="display:block;overflow-wrap:anywhere;margin:8px 0";
@@ -742,6 +754,11 @@ function displayCommercial(data){
  balance.append(values);
  box.replaceChildren(balance);
  const line=(name,value)=>{const row=element("div",undefined,"wallet-row");row.append(element("span",name),element("strong",money(value)));box.append(row);};
+ if(data.commercial_credits){
+  const c=data.commercial_credits;
+  box.append(element("p","Créditos comerciais • "+(c.unlimited?"Ilimitados":c.balance)));
+  if(!c.unlimited&&!c.balance)box.append(element("small","Sem créditos comerciais para novas ativações. Os créditos do painel são separados."));
+ }
  line("Recebido",t.gross);line("Tarifas PIX",-t.pix);line("Mensageria",-t.messages);
  if(t.other)line("Outros ajustes",t.other);
  const fee=data.fee==null?"Tarifa indisponível":("Tarifa PIX atual de "+money(data.fee));
@@ -813,7 +830,7 @@ function renderOverviewCharts(finance,clients,panels){
  const daily=key=>Array.isArray(days)&&days.length===7?days.map(d=>({label:d.date.slice(8,10)+"/"+d.date.slice(5,7),value:d[key]})):null;
  overviewChart("activationChart","Ativações • últimos 7 dias",daily("count"));
  overviewChart("revenueChart","Faturamento registrado • 7 dias",daily("revenue_cents"),money);
- overviewChart("marginChart",role==="super_admin"?"Líquido das vendas • 7 dias":"Margem bruta registrada • 7 dias",daily("margin_cents"),money);
+ overviewChart("marginChart",(role==="super_admin"||linkedPanel)?"Líquido das vendas • 7 dias":"Margem bruta registrada • 7 dias",daily("margin_cents"),money);
  const now=Date.now()/1000, live=clients.filter(c=>!c.retired&&!c.blocked);
  overviewChart("clientChart","Situação dos clientes",[
  {label:"Ativos",value:live.filter(c=>c.expires_at>now+7*86400).length},
@@ -825,11 +842,12 @@ function renderOverviewCharts(finance,clients,panels){
 }
 async function refresh(){
  const g=generation;const historyRequest=api("/api/credits/history").then(value=>({value}),()=>({error:true}));const [credits,finance,panels,clients,config,me]=await Promise.all([api("/api/credits"),role==="super_admin"?{}:api("/api/finance"),api("/api/panels"),api("/api/clients"),api("/api/config"),api("/api/me")]);if(g!==generation)return;
+ linkedPanel=role!=="super_admin"&&clients.linked===true;
  const showMetrics=clients=>{
- $("metrics").replaceChildren(metric("Créditos",credits.unlimited?"∞ Ilimitados":credits.balance,"∞",role==="master_revenda"?"walletSection":"transfers"),...(panelSaleRoles[role]||[]).map(r=>metric(titles[r],panels.filter(p=>p.role===r).length,"♛","panelCustomers")),metric("MACs ativos",clients.filter(c=>!c.retired&&!c.blocked&&c.expires_at>Date.now()/1000).length,"▣","clientSection"),metric("Vencem em 7 dias",clients.filter(c=>!c.retired&&!c.blocked&&c.expires_at>Date.now()/1000&&c.expires_at<=Date.now()/1000+7*86400).length,"◷","clientSection"),metric("Licenças vencidas",clients.filter(c=>!c.retired&&!c.blocked&&c.expires_at&&c.expires_at<=Date.now()/1000).length,"!","clientSection"));
+ $("metrics").replaceChildren(metric(linkedPanel?"Créditos do painel":"Créditos",credits.unlimited?"∞ Ilimitados":credits.balance,"∞",role==="master_revenda"?"walletSection":"transfers"),...(panelSaleRoles[role]||[]).map(r=>metric(titles[r],panels.filter(p=>p.role===r).length,"♛","panelCustomers")),metric("MACs ativos",clients.filter(c=>!c.retired&&!c.blocked&&c.expires_at>Date.now()/1000).length,"▣","clientSection"),metric("Vencem em 7 dias",clients.filter(c=>!c.retired&&!c.blocked&&c.expires_at>Date.now()/1000&&c.expires_at<=Date.now()/1000+7*86400).length,"◷","clientSection"),metric("Licenças vencidas",clients.filter(c=>!c.retired&&!c.blocked&&c.expires_at&&c.expires_at<=Date.now()/1000).length,"!","clientSection"));
  renderOverviewCharts(finance,clients,panels);
  };showMetrics(clients);
- if(role!=="super_admin"){
+ if(role!=="super_admin"&&!linkedPanel){
  $("financeMetrics").nextElementSibling.textContent="Registros manuais, sem confirmação PIX.";
  $("financeMetrics").replaceChildren(metric("Ativações",finance.activations,"↗"),metric("Faturamento registrado",money(finance.revenue_cents),"▥"),metric("Margem bruta registrada",money(finance.gross_margin_cents),"◇"));
  }
@@ -868,7 +886,7 @@ async function refresh(){
  showClients(clients);
  let last=Date.now(),pending=false;
  reloadMacs=async()=>{
-  if(g!==generation||role!=="super_admin"||pending||Date.now()-last<10000||document.hidden)return;
+  if(g!==generation||(role!=="super_admin"&&!linkedPanel)||pending||Date.now()-last<10000||document.hidden)return;
   pending=true;
   try{
    const fresh=await api("/api/clients");
@@ -881,8 +899,8 @@ async function refresh(){
  historyRequest.then(result=>{if(g!==generation)return;if(result.error){$("history").textContent="Histórico temporariamente indisponível. Atualize para tentar novamente.";return;}rows("history",result.value,(row,h)=>row.append(element("strong",h.action+" • "+h.quantity),element("p",date(h.created_at))));});
  $("portalForm").hidden=role!=="super_admin";$("portalForm").elements.portal_url.value=config.portal_url||"";
  $("portal").replaceChildren();if(config.portal_url&&config.portal_url.startsWith("https://")){const link=element("a",config.portal_url);link.href=config.portal_url;link.rel="noopener noreferrer";link.target="_blank";$("portal").append(link,action("Copiar",()=>copy(config.portal_url)));}else $("portal").textContent="Endereço ainda não configurado.";
- if(role==="super_admin")clearPanelSale();else setupPanelSale();
- const secondary=await Promise.allSettled([catalog(),loadStore(),loadPixSettings(),loadOperations(),loadIptvOffer(),loadIptvSupplier(),role==="super_admin"?startFinance(finance,clients,panels,g):loadWallet(),...(role==="super_admin"?[]:[loadPanelOrders(),loadPanelOffers()])]);
+ if(role==="super_admin"||linkedPanel)clearPanelSale();else setupPanelSale();
+ const secondary=await Promise.allSettled([catalog(),loadStore(),loadPixSettings(),loadOperations(),loadIptvOffer(),loadIptvSupplier(),(role==="super_admin"||linkedPanel)?startFinance(finance,clients,panels,g):loadWallet(),...((role==="super_admin"||linkedPanel)?[]:[loadPanelOrders(),loadPanelOffers()])]);
  if(g===generation&&secondary.some(result=>result.status==="rejected"))$("notice").textContent="Algumas áreas estão temporariamente indisponíveis. A visão geral permanece disponível.";
 }
 let operationalRows=[];
