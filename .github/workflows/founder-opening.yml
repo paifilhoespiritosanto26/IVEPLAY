@@ -1,0 +1,19 @@
+name: Founder opening in Chrome
+on:
+  push:
+    branches: [fix/founder-direct-intro-20261220]
+    paths:
+      - 'admin-platform/static/**'
+      - 'admin-platform/tests/browser/founder_opening.py'
+      - '.github/workflows/founder-opening.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  browser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - run: python -m pip install playwright==1.56.0
+      - run: python admin-platform/tests/browser/founder_opening.py

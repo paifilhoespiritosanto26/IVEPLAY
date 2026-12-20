@@ -4,6 +4,19 @@
  const requested=new URLSearchParams(location.search).get("panel");
  const key=Object.prototype.hasOwnProperty.call(variants,requested)?requested:"super_admin";
  const [name,logo]=variants[key];
+ // The first paint must not expose the completed crest behind the movie.
+ if(key==="super_admin" && !navigator.userAgent.includes("IVEPLAYFounderNative/") &&
+    !matchMedia("(prefers-reduced-motion: reduce)").matches){
+   let seen=false;
+   try{seen=sessionStorage.getItem("iveplay_panel_intro_shown")==="1";}catch{}
+   if(!seen){
+     document.documentElement.classList.add("founder-opening");
+     window.founderOpeningGuard=setTimeout(()=>{
+       document.documentElement.classList.remove("founder-opening");
+       window.founderOpeningExpired=true;
+     },8000);
+   }
+ }
  document.getElementById("panelManifest").href="/static/manifest-"+key+".webmanifest";
  document.title=name+" • IVEPLAY";
  for(const rel of ["icon","apple-touch-icon"]){const link=document.createElement("link");link.rel=rel;link.href="/static/icons/"+key+"-192.png";document.head.append(link);}
