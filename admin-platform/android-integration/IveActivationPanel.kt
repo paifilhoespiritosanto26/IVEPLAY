@@ -186,7 +186,11 @@ class IveActivationPanel(context: Context, private val accent: Int,
             appendLine("Aparelho: ${android.os.Build.MANUFACTURER} ${android.os.Build.MODEL}")
             appendLine(macLabel.text)
             appendLine(if (BuildConfig.LICENSE_PILOT_URL.isBlank()) "Ambiente: sem servidor" else "Ambiente: homologação")
-            appendLine(if (BuildConfig.CHECKOUT_ORIGIN.isBlank()) "Portal: não configurado" else "Portal: comercial")
+            appendLine(when {
+                portalUrl?.contains("/commercial-activation#") == true -> "Portal: comercial"
+                informationalUrl != null -> "Portal: consulta sem pagamento"
+                else -> "Portal: indisponível"
+            })
             append("Ativação: ").append(stateLabel.text)
         }
         android.app.AlertDialog.Builder(context)
@@ -330,9 +334,9 @@ class IveActivationPanel(context: Context, private val accent: Int,
         informationalUrl = if (!busy && validMac != null && portalUrl == null)
             IveActivationContract.informationalPortal(informationalAddress) else null
         val displayAddress = portalUrl ?: informationalUrl
-        urlLabel.text = displayAddress ?: "Endereço ainda indisponível"
+        urlLabel.text = displayAddress?.substringBefore("#") ?: "Endereço ainda indisponível"
         qrHint.text = if (informationalUrl != null) "QR Code de consulta (sem pagamento)" else "Escaneie o QR Code para ativar"
-        portalButton.text = if (informationalUrl != null) "Consultar portal" else "Acessar"
+        portalButton.text = if (informationalUrl != null) "Consultar portal" else "Acessar e gerar QR"
         updateQr(if (busy) null else displayAddress)
         portalButton.isEnabled = !busy && displayAddress != null
         trialAlreadyUsed = trialExpired

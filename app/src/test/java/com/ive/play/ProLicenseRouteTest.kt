@@ -28,4 +28,18 @@ class ProLicenseRouteTest {
         assertFalse(ProLicenseRoute.validPaid("paid",false,true,20,10))
         assertFalse(ProLicenseRoute.validPaid("unknown",false,false,20,10))
     }
+    @Test fun sandboxIsNotCommercialPayment() {
+        assertTrue(ProLicenseRoute.needsCommercial(true,false,false,"paid",true))
+        assertFalse(ProLicenseRoute.needsCommercial(true,true,false,"paid",true))
+        assertFalse(ProLicenseRoute.needsCommercial(true,false,true,"paid",true))
+        assertTrue(ProLicenseRoute.offerCheckout(true,true,true,false))
+        assertFalse(ProLicenseRoute.offerCheckout(true,true,true,true))
+        assertFalse(ProLicenseRoute.offerCheckout(true,false,true,false))
+        assertFalse(ProLicenseRoute.offerCheckout(true,true,false,false))
+        assertTrue(ProLicenseRoute.keepTestAccess(true,false,"unknown",false,false,false,true))
+        assertFalse(ProLicenseRoute.keepTestAccess(true,true,"unknown",false,false,false,true))
+        assertFalse(ProLicenseRoute.keepTestAccess(true,false,"paid",true,false,false,false))
+        assertFalse(ProLicenseRoute.keepTestAccess(true,false,"unknown",false,true,false,true))
+        assertFalse(ProLicenseRoute.keepTestAccess(true,false,"unknown",false,false,true,true))
+    }
 }

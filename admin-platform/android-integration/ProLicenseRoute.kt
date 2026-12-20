@@ -1,8 +1,15 @@
 package com.ive.play
 
 internal object ProLicenseRoute {
-    fun needsCommercial(active: Boolean, blocked: Boolean, pending: Boolean, kind: String) =
-        !active && !blocked && !pending && kind != "founder_permanent"
+    fun needsCommercial(active: Boolean, blocked: Boolean, pending: Boolean, kind: String, sandbox: Boolean = false) =
+        (!active || sandbox) && !blocked && !pending && kind != "founder_permanent"
+
+    fun offerCheckout(active: Boolean, sandbox: Boolean, ready: Boolean, entering: Boolean) =
+        if (sandbox) ready && !entering else !active
+
+    fun keepTestAccess(sandbox: Boolean, priorPurchase: Boolean, kind: String, active: Boolean,
+                       blocked: Boolean, pending: Boolean, noExpiry: Boolean) =
+        sandbox && !priorPurchase && kind == "unknown" && !active && !blocked && !pending && noExpiry
 
     fun retryCommercial(status: Int, hasIdentity: Boolean) =
         hasIdentity && (status == 400 || status == 409)

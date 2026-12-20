@@ -61,8 +61,8 @@ android {
         minSdk = 23
         targetSdk = 35
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
-        versionCode = 4
-        versionName = "1.0.3"
+        versionCode = 5
+        versionName = "1.0.4"
         val revision = System.getenv("GITHUB_SHA")?.take(8)?.takeIf { it.matches(Regex("[a-f0-9]{8}")) } ?: "local"
         buildConfigField("String", "PILOT_BUILD", "\"$revision\"")
     }

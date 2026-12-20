@@ -264,6 +264,7 @@ class IveActivationController(
                 trialAvailable = foundMac != null && !blocked && !recoveryPending && !allowed && state.getBoolean("trial_available")
                 val expired = foundMac != null && !blocked && !recoveryPending && !state.getBoolean("active") &&
                     !state.isNull("expires_at") && state.getLong("expires_at") <= state.getLong("server_time")
+                val sandbox = state.optBoolean("homologation_only", false)
                 val kind = state.optString("license_kind", "unknown")
                 activeTrial = allowed && kind == "trial"
                 trialExpired = expired && kind == "trial"
@@ -272,6 +273,7 @@ class IveActivationController(
                 message = when {
                     blocked -> "Licença bloqueada. Procure seu revendedor."
                     recoveryPending -> "Recuperação pendente. Aguarde a autorização do seu revendedor e consulte novamente."
+                    allowed && sandbox -> "Acesso de teste ativo. Licença comercial não ativada."
                     allowed && kind == "trial" -> "Período de teste ativo"
                     allowed -> "Licença ativa"
                     trialExpired -> "Teste do aplicativo encerrado. Ative o aplicativo; sua lista tem validade independente."
@@ -312,9 +314,12 @@ class IveActivationController(
                 // A temporary configuration outage must not suppress an authenticated
                 // activation ticket. Never substitute the visual preview for checkout.
                 if (foundMac != null && !blocked && !recoveryPending) {
-                    if (!allowed) {
-                        foundAddress = try { client.activationCheckoutUrl() } catch (_: Exception) { null }
-                    } else if (!entryRequested) {
+                    if (ProLicenseRoute.offerCheckout(allowed, sandbox,
+                            state.optBoolean("commercial_checkout_ready", false), entryRequested)) {
+                        foundAddress = try { client.activationCheckoutUrl(commercialOnly = sandbox) }
+                            catch (_: Exception) { null }
+                        if (sandbox && foundAddress == null) message = "Acesso de teste ativo. Portal indisponível, consulte novamente."
+                    } else if (!entryRequested && !sandbox) {
                         // Active licenses may consult a public preview, never request a payment ticket.
                         foundInformationalAddress = try {
                             IveActivationContract.informationalPortal(configForRefresh().optString("portal_url"))

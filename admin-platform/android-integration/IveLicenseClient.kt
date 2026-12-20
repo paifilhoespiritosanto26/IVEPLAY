@@ -225,26 +225,39 @@ class IveLicenseClient(context: Context, private val base: String, private val p
             if (!ProLicenseRoute.retryCommercial(e.status, hasLocalIdentity())) throw e
             null
         }
+        val sandbox = privateState?.optBoolean("homologation_only", false) == true
         if (privateState != null && !ProLicenseRoute.needsCommercial(
                 privateState.getBoolean("active"), privateState.getBoolean("blocked"),
                 privateState.optBoolean("recovery_pending", false),
-                privateState.optString("license_kind"))) return privateState
+                privateState.optString("license_kind"), sandbox)) return privateState
 
         if (prefs.getBoolean("seller_recovery_pending_v1", false)) throw LicenseUnavailableException()
         val installation = prefs.getString("id", null)?.takeIf { it.matches(Regex("[a-f0-9]{32}")) }
             ?: throw LicenseUnavailableException()
+        val priorPurchase = prefs.getString("commercial_paid_id", null) == installation
+        privateState?.remove("commercial_checkout_ready")
         val commercial = try {
             verifiedState(call("/api/commercial/mac/device-status", "POST",
                 JSONObject().put("installation_id", installation)))
         } catch (e: LicenseHttpException) {
             // An unlinked pilot can retain its inactive state and registration options.
-            if (privateState != null && e.status == 409) return privateState
+            if (privateState != null && !sandbox && e.status == 409) return privateState
             throw e
+        }
+        check(!commercial.optBoolean("homologation_only", false))
+        if (privateState != null && ProLicenseRoute.keepTestAccess(sandbox, priorPurchase,
+                commercial.getString("license_kind"), commercial.getBoolean("active"),
+                commercial.getBoolean("blocked"), commercial.optBoolean("recovery_pending", false),
+                commercial.has("expires_at") && commercial.isNull("expires_at"))) {
+            return privateState.put("commercial_checkout_ready", true)
         }
         if (commercial.getBoolean("active")) {
             check(ProLicenseRoute.validPaid(commercial.getString("license_kind"),
                 commercial.getBoolean("blocked"), commercial.optBoolean("recovery_pending", false),
                 commercial.getLong("expires_at"), commercial.getLong("server_time")))
+        }
+        if (commercial.optString("license_kind") == "paid" && !priorPurchase) {
+            check(prefs.edit().putString("commercial_paid_id", installation).commit())
         }
         return commercial
     }
@@ -326,7 +339,7 @@ class IveLicenseClient(context: Context, private val base: String, private val p
         else null
 
     /** Authenticated, short-lived checkout URL bound to this installation. Never use a visual preview. */
-    fun activationCheckoutUrl(): String {
+    fun activationCheckoutUrl(commercialOnly: Boolean = false): String {
         // Ticket issuance must never implicitly register or replace an installation.
         if (prefs.getBoolean("seller_recovery_pending_v1", false)) throw LicenseUnavailableException()
         val installationId = prefs.getString("id", null)?.takeIf { it.matches(Regex("[a-f0-9]{32}")) }
@@ -335,10 +348,11 @@ class IveLicenseClient(context: Context, private val base: String, private val p
             call("/api/commercial/mac/ticket", "POST", JSONObject().put("installation_id", installationId))
         } catch (e: LicenseHttpException) {
             // Legacy licensing servers may not expose the commercial route yet.
-            if (e.status != 404) throw e
+            if (commercialOnly || e.status != 404) throw e
             call("/api/device/" + installationId + "/activation-ticket", "POST", JSONObject())
         }
         val path = response.getString("portal_path")
+        if (commercialOnly) check(path.startsWith("/commercial-activation#"))
         return IveActivationContract.checkoutUrl(checkoutOrigin, path)
     }
 
