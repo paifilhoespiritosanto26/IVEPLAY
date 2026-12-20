@@ -6,6 +6,7 @@ import time
 from firestore_auth import ref
 from firestore_devices import authenticated_device, digest, state
 from mac_commercial_checkout_repository import CommercialCheckoutRepository
+from mac_license_transition_preflight import price_table
 from mac_license_transition_preflight import MacTransitionError
 
 def matches(value, pattern):
@@ -126,7 +127,9 @@ class CommercialBrowserRepository(CommercialCheckoutRepository):
                     or receipt.get("environment")!="production" or receipt.get("verified") is not True
                     or any(type(receipt.get(k)) is not type(order.get(k)) or receipt.get(k)!=order.get(k)
                            for k in ("plan_months","duration_days","amount_cents","external_reference"))
-                    or type(order.get("amount_cents")) is not int or order["amount_cents"] not in (500,1000,2000)
+                    or type(order.get("amount_cents")) is not int or type(order.get("plan_months")) is not int
+                    or price_table(order.get("pricing_version")).get(order["plan_months"]) !=
+                        (order.get("duration_days"),order["amount_cents"])
                     or order.get("external_reference")!="iveplay-mac-"+oid
                     or type(receipt.get("gross_cents")) is not int or receipt["gross_cents"]!=order["amount_cents"]
                     or type(receipt.get("net_cents")) is not int or not 0<=receipt["net_cents"]<=receipt["gross_cents"]

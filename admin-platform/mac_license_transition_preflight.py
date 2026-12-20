@@ -11,6 +11,23 @@ class MacTransitionError(ValueError):
     pass
 
 
+class PixCostBlocked(MacTransitionError):
+    pass
+
+
+BASE_PLANS = {3: (90, 500), 6: (180, 1000), 12: (365, 2000)}
+PIX_PRICING = "pix79_v1"
+PIX_PLANS = {m:(days,amount+79) for m,(days,amount) in BASE_PLANS.items()}
+
+
+def price_table(version):
+    if version is None:
+        return BASE_PLANS
+    if version == PIX_PRICING:
+        return PIX_PLANS
+    raise MacTransitionError("Invalid pricing version")
+
+
 def preflight_mac_transition(validated, order, receipt, prior_event=None):
     if not all(isinstance(x, dict) for x in (validated, order, receipt)):
         raise MacTransitionError("Missing checkout records")
@@ -35,7 +52,7 @@ def preflight_mac_transition(validated, order, receipt, prior_event=None):
               "duration_days", "amount_cents")
     # Validate each record independently; equality alone accepts missing fields
     # and Python's bool/int and float/int equivalence.
-    plans = {3: (90, 500), 6: (180, 1000), 12: (365, 2000)}
+    plans = price_table(order.get("pricing_version"))
     for row in (validated, order, receipt):
         seller, installation = row.get("seller_id"), row.get("installation_id")
         months, days, cents = (row.get(k) for k in

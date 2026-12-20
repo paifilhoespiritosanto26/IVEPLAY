@@ -18,7 +18,8 @@ def _check_order(order, device, now):
         expected = draft_commercial_order(
             order_id=order["order_id"], installation_id=order["installation_id"],
             device=device, seller_id=order["seller_id"], customer_id=order["customer_id"],
-            plan_months=order["plan_months"], now=order["created_at"])
+            plan_months=order["plan_months"], now=order["created_at"],
+            pricing_version=order.get("pricing_version"))
     except KeyError:
         raise MacTransitionError("Incomplete order") from None
     if type(now) is not int or now < order["created_at"]:
@@ -44,7 +45,7 @@ def reserve_pix(order, device, pending, *, now, due_date):
         raise MacTransitionError("Invalid due date") from None
     payload = {
         "customer": order["customer_id"], "billingType": "PIX",
-        "value": order["amount_cents"] // 100, "dueDate": due_date,
+        "value": (order["amount_cents"] / 100 if order.get("pricing_version") else order["amount_cents"] // 100), "dueDate": due_date,
         "externalReference": order["external_reference"],
         "description": "IVEPLAY - licença de aplicativo",
     }

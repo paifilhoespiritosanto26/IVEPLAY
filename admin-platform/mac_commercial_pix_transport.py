@@ -66,7 +66,8 @@ def create_reserved_pix(payload):
             or not re.fullmatch(r"cus_[A-Za-z0-9_-]{1,100}",payload["customer"])
             or payload["customer"].startswith("cus_fixture_")
             or payload["billingType"]!="PIX"
-            or type(payload["value"]) is not int or payload["value"] not in (5,10,20)
+            or not ((type(payload["value"]) is int and payload["value"] in (5,10,20))
+                    or (type(payload["value"]) is float and payload["value"] in (5.79,10.79,20.79)))
             or not isinstance(payload["externalReference"],str)
             or not re.fullmatch(r"iveplay-mac-[a-f0-9]{64}",payload["externalReference"])
             or payload["description"]!="IVEPLAY - licença de aplicativo"
