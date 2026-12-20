@@ -1,7 +1,7 @@
 name: Founder Android APK pilot
 on:
   push:
-    branches: [iveplay-firestore-migracao]
+    branches: [iveplay-firestore-migracao, fix/founder-direct-intro-20261220]
     paths:
       - 'panel-android/**'
       - 'admin-platform/static/logos/chef-fundador.png'
