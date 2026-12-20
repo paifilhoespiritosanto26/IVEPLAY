@@ -21,11 +21,75 @@ def binding(ident, actor):
     return seller if re.fullmatch(r"[A-Za-z0-9_-]{1,128}", seller) else None
 
 
+APPS = {"original": "ORIGINAL", "pro": "PRO", "premium": "PREMIUM", "ultra_hd": "ULTRA HD"}
+
+
+def pinned(db, ident, tx=None):
+    lock = db.collection("system").document("super_admin")
+    return lock.get(transaction=tx, timeout=3, retry=None).to_dict() == {"account_id": ident}
+
+
+def panel_binding(db, tx, ident, actor):
+    seller = binding(ident, actor)
+    if seller and pinned(db, ident, tx):
+        return seller
+    return None
+
+
+def batch(db, name, ids):
+    refs = [db.collection(name).document(key) for key in set(ids)]
+    if not refs:
+        return {}
+    return {doc.id: doc.to_dict() or {} for doc in db.get_all(refs, timeout=3, retry=None)}
+
+
+def verified_labels(db, seller, candidates):
+    # Join by immutable fulfillment ID, never by current MAC or display name.
+    from mac_license_transition_preflight import MacTransitionError, preflight_mac_transition
+    sales = batch(db, "activation_sales", candidates)
+    events = batch(db, "credit_events", candidates)
+    eligible = {}
+    for fid in candidates:
+        sale, event = sales.get(fid, {}), events.get(fid, {})
+        pid, oid = event.get("payment_id"), event.get("order_id")
+        if (sale.get("seller_id") != seller or sale.get("event_id") != fid
+                or event.get("actor_id") != seller or event.get("seller_id") != seller
+                or event.get("action") != "activation"
+                or sale.get("installation_id") != event.get("installation_id")
+                or sale.get("sale_cents") != event.get("amount_cents")
+                or sale.get("plan_months") != event.get("plan_months")
+                or not isinstance(pid, str) or not re.fullmatch("pay_[A-Za-z0-9_-]{1,100}", pid)
+                or pid.startswith("pay_fixture_")
+                or hashlib.sha256(("mac-production:" + pid).encode()).hexdigest() != fid
+                or not isinstance(oid, str) or not re.fullmatch("[0-9a-f]{64}", oid)):
+            continue
+        eligible[fid] = (oid, pid)
+    orders = batch(db, "commercial_mac_orders", (pair[0] for pair in eligible.values()))
+    receipts = batch(db, "commercial_mac_receipts", (pair[1] for pair in eligible.values()))
+    for fid, (oid, pid) in eligible.items():
+        order, receipt = orders.get(oid, {}), receipts.get(pid, {})
+        app = order.get("app")
+        if (not isinstance(app, str) or app not in APPS or order.get("order_id") != oid
+                or order.get("status") != "fulfilled" or order.get("fulfillment_id") != fid
+                or order.get("billing_type") != "PIX" or order.get("currency") != "BRL"):
+            continue
+        try:
+            # Reuse the replay checks against the terms verified before settlement.
+            # The original document must already be fulfilled and is never written.
+            preflight_mac_transition(events[fid], dict(order, status="payment_verified"),
+                                     receipt, prior_event=events[fid])
+        except MacTransitionError:
+            continue
+        yield fid, APPS[app]
+
+
 def sale_items(db, seller):
+    if not pinned(db, seller):
+        return []
     owner = db.collection("accounts").document(seller).get(timeout=3, retry=None).to_dict() or {}
     if (owner.get("role") != "super_admin" or owner.get("status") != "active"
             or owner.get("parent_id") is not None or owner.get("expires_at") is not None
-            or owner.get("source") == "hosted_panel_sandbox_login"):
+            or owner.get("id") != seller or owner.get("source") != "commercial_bootstrap_v1"):
         return []
     inbox = db.collection("notification_inboxes").document(seller).collection("items")
     candidates = {}
@@ -38,17 +102,12 @@ def sale_items(db, seller):
             candidates[snap.id] = row
     if not candidates:
         return []
-    refs = [db.collection("activation_sales").document(key) for key in candidates]
     items = {}
-    for snap in db.get_all(refs, timeout=3, retry=None):
-        sale = snap.to_dict() or {}
-        if (snap.id not in candidates or sale.get("seller_id") != seller
-                or sale.get("event_id") != snap.id):
-            continue
-        row = candidates[snap.id]
-        key = PREFIX + hashlib.sha256((seller + ":" + snap.id).encode()).hexdigest()
+    for fid, label in verified_labels(db, seller, candidates):
+        row = candidates[fid]
+        key = PREFIX + hashlib.sha256((seller + ":" + fid).encode()).hexdigest()
         items[key] = dict(id=key, category="sales", title="Pagamento PIX confirmado",
-                          body="Uma venda de licença IVEPLAY foi concluída.",
+                          body=f"Venda de licença IVEPLAY {label} concluída.",
                           created_at=row["created_at"], read=row.get("read") is True)
     return list(items.values())
 

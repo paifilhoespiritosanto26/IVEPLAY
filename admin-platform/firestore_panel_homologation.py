@@ -261,7 +261,7 @@ def create_panel_homologation_app(client):
                 if item["category"]=="messages" and isinstance(row.get("peer_id"),str):
                     item["peer_id"]=row["peer_id"]
                 rows.append(item)
-            return ident, sales.binding(ident,actor), rows
+            return ident, sales.panel_binding(client,tx,ident,actor), rows
         ident,seller,rows=read(client.transaction())
         rows=sales.combined(client,ident,seller,rows)
         response=jsonify(items=rows,unread_recent=sum(not row["read"] for row in rows),limit=50)
@@ -285,7 +285,7 @@ def create_panel_homologation_app(client):
             @firestore.transactional
             def authorize(tx):
                 ident,actor=auth.session_actor(client,tx,header[7:],int(time.time()))
-                return ident,sales.binding(ident,actor)
+                return ident,sales.panel_binding(client,tx,ident,actor)
             owner,seller=authorize(client.transaction())
             if not seller:
                 return jsonify(error="Invalid notification IDs"),400
@@ -299,7 +299,7 @@ def create_panel_homologation_app(client):
         @firestore.transactional
         def apply(tx):
             ident,actor=auth.session_actor(client,tx,header[7:],int(time.time()))
-            if commercial and (ident!=owner or sales.binding(ident,actor)!=seller):
+            if commercial and (ident!=owner or sales.panel_binding(client,tx,ident,actor)!=seller):
                 raise auth.AuthError("Invalid session")
             col=client.collection("notification_inboxes").document(ident).collection("items")
             docs=[col.document(v) for v in regular]
