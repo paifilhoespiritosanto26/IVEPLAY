@@ -263,18 +263,22 @@ async function catalog(){
  if(role==="super_admin")actions.append(action("Editar",()=>{const f=$("appForm");for(const k of ["id","name","version","download_url","downloader_code"])f.elements[k].value=a[k];f.elements.published.checked=!!a.published;f.scrollIntoView({behavior:"smooth"});}));
  });
 }
+// Public URL only. Never copy an installation ticket or an authenticated checkout URL.
+const founderPortal="https://iveplay-painel-homologacao.onrender.com/commercial-activation";
+const founderPortalPng="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAcIAAAHCCAAAAABZc5aZAAAFQ0lEQVR42u3dQVLDMBAEQP//0+EDFHgzIwWjniNgRVaLy9RSXC95eC5HgFAQCkKEglAQCkKEglAQCkKEglAQCkKEglAQCkKEglAQCkKEglAQCkKEglAQCkKEglAQCkKEglAQyhLCq5Lv1rv7GT/var7K3a/9vPKOs0KIECFChAgRIkSIECFChAgRIvzt5ZJnk+8m6yXX5FNnhRAhQoQIESJEiBAhQoQIESJE2KqydtR5ndovKdi2nBVChAgRIkSIECFChAgRIkSIEGF91CkZNFpXeSVDVAgRIkSIECFChAgRIkSIECFChH+VcA4y31/nic7KCBEiRIgQIUKECBEiRIgQIUKELcJ1/HPg5InkOnUYECJEiBAhQoQIESJEiBAhQoQI7y+dJCndnvi1zlkhRIgQIUKECBEiRIgQIUKECBH2kww43a282tVY58jrJ4kQIUKECBEiRIgQIUKECBEiPILw7lbXFU7zY5sPOHX42ysjRIgQIUKECBEiRIgQIUKECBG2Cqz5yvNxqvnxdmiSX4GkpkOIECFChAgRIkSIECFChAgRnks4Z7h7WHvX21EjvpYFIUKECBEiRIgQIUKECBEiRIjwnVefr9Iu9ubA7Z/rUCNEiBAhQoQIESJEiBAhQoQIzyBsb3VeR+0dYUouZfuNECJEiBAhQoQIESJEiBAhQoQI38Hs1FudJEXhugv4qgQhQoQIESJEiBAhQoQIESJEeAZhm2ZdRTVHmh90Upy1MREiRIgQIUKECBEiRIgQIUKEZxAmrEnN9Pk67+4TyRXbPP6EECFChAgRIkSIECFChAgRInwg4bw4Sw66M7i0bqfzWq0NhxAhQoQIESJEiBAhQoQIESJE2DrU5Dg6R9ku4ua7QogQIUKECBEiRIgQIUKECBEibBGuGzRK6rIdFV9nBwgRIkSIECFChAgRIkSIECFChO8Qdkq3+SqddGq/9kVFiBAhQoQIESJEiBAhQoQIESIMi5/yUXbKrzbmfOXkQiNEiBAhQoQIESJEiBAhQoQIzyXsVGNz9PmVWMeQIP2b8SeECBEiRIgQIUKECBEiRIgQ4ccJ726mc9Cdwq7DmpR9yZ4RIkSIECFChAgRIkSIECFChAjfqdDa1VNC3b5snb10MBEiRIgQIUKECBEiRIgQIUKEZxAm40XrMNftoD06NWdFiBAhQoQIESJEiBAhQoQIESLMSqjO5dhbZbUruXaZhhAhQoQIESJEiBAhQoQIESI8l3C+rXk6hMnl2DuKhRAhQoQIESJEiBAhQoQIESJE2P/jtGRsKPncHcfb3j1ChAgRIkSIECFChAgRIkSIEOFrywd3RpPatdqOQah1b44QIUKECBEiRIgQIUKECBEiPI2wnc6hdg5h/hkJdVIKIkSIECFChAgRIkSIECFChAjPJbwqSTbdHrZqX6Jkp9EvA0KECBEiRIgQIUKECBEiRIjwMMJObZWUUMmY1Hwgqf1unSoQIUKECBEiRIgQIUKECBEiRIgw+2dWSTXW4S/VW8uCECFChAgRIkSIECFChAgRIkS4krADNz/epPLqFID1sTCECBEiRIgQIUKECBEiRIgQIcKIMHli75BS+8qWKj6ECBEiRIgQIUKECBEiRIgQ4bGEnWeTGiwptfZWgfOqDSFChAgRIkSIECFChAgRIkSIsFU9JUNAncNK3qNT2M33ghAhQoQIESJEiBAhQoQIESJEKE8IQoSCUBAiFISCUBAiFISCUBAiFISCUBAiFISCUBAiFISCUBAiFISCUBAiFISCUBAiFISCUBAiFISCUEb5Ak3nVtS4NTFmAAAAAElFTkSuQmCC";
 async function showStoreQr(){
  const g=generation;
- const response=await fetch("/api/storefront/qr",{cache:"no-store",headers:{Authorization:"Bearer "+token}});
+ const founder=role==="super_admin";
+ const response=founder?await fetch(founderPortalPng):await fetch("/api/storefront/qr",{cache:"no-store",headers:{Authorization:"Bearer "+token}});
  if(!response.ok)throw Error("Não foi possível gerar o QR Code. Verifique se a oferta está publicada e se o portal oficial foi configurado.");
  if(!(response.headers.get("Content-Type")||"").startsWith("image/png"))throw Error("Resposta de QR Code inválida.");
  const blob=await response.blob();
  if(g!==generation)return;
  const objectUrl=URL.createObjectURL(blob);
  const d=element("dialog"),img=element("img"),link=element("a","Salvar QR Code"),close=element("button","Fechar");
- img.src=objectUrl;img.alt="QR Code do portal individual de ativação";img.style.cssText="display:block;width:260px;max-width:100%;margin:12px auto";
+ img.src=objectUrl;img.alt=founder?"QR Code do portal de ativação IVEPLAY":"QR Code do portal individual de ativação";img.style.cssText="display:block;width:260px;max-width:100%;margin:12px auto";
  link.href=objectUrl;link.download="iveplay-portal.png";close.type="button";close.onclick=()=>d.close();
- d.append(element("h2","QR Code de divulgação"),element("p","Este código abre seu portal de ativação. Não é um código de pagamento Pix."),img,link,close);
+ d.append(element("h2","QR Code de divulgação"),element("p",founder?"Este QR abre o portal. Para identificar o MAC, inicie a ativação no aplicativo.":"Este código abre seu portal de ativação. Não é um código de pagamento Pix."),img,link,close);
  d.addEventListener("close",()=>{URL.revokeObjectURL(objectUrl);d.remove();},{once:true});
  document.body.append(d);d.showModal();
 }
@@ -510,11 +514,15 @@ async function loadStore(){
  f.elements.display_name.value=profile.display_name;
  f.elements.price.value=(profile.annual_price_cents/100).toFixed(2);
  f.elements.enabled.checked=!!profile.enabled;
- const url=location.origin+"/venda/"+encodeURIComponent(profile.public_id);
+ const founder=role==="super_admin";
+ const url=founder?founderPortal:location.origin+"/venda/"+encodeURIComponent(profile.public_id);
  const link=element("a",url);link.href=url;link.target="_blank";link.rel="noopener noreferrer";
- box.append(element("p",profile.enabled?"Oferta publicada":"Oferta desativada"),link,action("Copiar link",()=>copy(url)));
+ link.style.cssText="display:block;overflow-wrap:anywhere;margin:8px 0";
+ box.append(element("p",profile.enabled?"Oferta publicada":"Oferta desativada"));
+ if(founder)box.append(element("p","Portal único de ativação MAC"),element("small","Para ver os planos do aparelho, abra a ativação dentro do aplicativo."));
+ box.append(link,action("Copiar link",()=>copy(url)));
  if(navigator.share)box.append(action("Compartilhar",()=>navigator.share({title:"IVEPLAY",url})));
- if(profile.enabled)box.append(whatsappSaleLink(url,"Olá! Segue o link da oferta de ativação IVEPLAY:"));
+ if(profile.enabled)box.append(whatsappSaleLink(url,founder?"Portal de ativação IVEPLAY. Para identificar o aparelho, inicie a ativação pelo aplicativo.":"Olá! Segue o link da oferta de ativação IVEPLAY:"));
  if(profile.enabled)box.append(action("Visualizar / salvar QR Code",showStoreQr));
 }
 async function editClientContact(c){
