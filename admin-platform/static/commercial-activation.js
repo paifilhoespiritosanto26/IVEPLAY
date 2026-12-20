@@ -3,7 +3,7 @@
  const $=id=>document.getElementById(id), status=$("status");
  const ticket=location.hash.slice(1);
  history.replaceState(null,"",location.pathname);
- const catalog={3:500,6:1000,12:2000};
+ const catalog={3:579,6:1079,12:2079};
  const currency=c=>(c/100).toLocaleString("pt-BR",{style:"currency",currency:"BRL"});
  let session=null,oid=null,cents=0,months=0,timer=null,checking=false,finished=false,reserved=false;
  const post=async(action,data,authenticated=true)=>{
@@ -11,7 +11,10 @@
   const headers={"Content-Type":"application/json"};
   if(authenticated)headers.Authorization="Bearer "+session.checkout_token;
   const res=await fetch("/api/commercial/mac/"+action,{method:"POST",credentials:"omit",cache:"no-store",headers,body:JSON.stringify(data)});
-  if(!res.ok)throw Error("request");
+  if(!res.ok){
+   if(action==="charge"&&res.status===503&&(await res.json()).error==="pix_cost_blocked")throw Error("cost");
+   throw Error("request");
+  }
   return res.json();
  };
  const args=()=>({installation_id:session.installation_id,order_id:oid});
@@ -58,8 +61,9 @@
   $("choose").disabled=true;
   try{
    const out=await post("order",{installation_id:session.installation_id,plan_months:selected});
-   if(!/^[a-f0-9]{64}$/.test(out.order_id)||out.plan_months!==selected||out.amount_cents!==catalog[selected]||!["draft","charge_reserved","payment_bound"].includes(out.status))throw Error();
+   if(!/^[a-f0-9]{64}$/.test(out.order_id)||out.plan_months!==selected||![catalog[selected],catalog[selected]-79].includes(out.amount_cents)||!["draft","charge_reserved","payment_bound"].includes(out.status))throw Error();
    oid=out.order_id;months=selected;cents=out.amount_cents;$("price").textContent=currency(cents);$("term").textContent=months+" meses";
+   $("breakdown").textContent=cents===catalog[selected]?"Licença "+currency(cents-79)+" + processamento PIX "+currency(79):"Pedido anterior com preço preservado.";
    $("plans").hidden=true;$("payment").hidden=false;
    if(out.status==="draft"){status.textContent="Pedido preparado. Confira o valor antes de gerar o PIX.";}
    else{
@@ -74,7 +78,13 @@
   if($("charge").disabled||!confirm("Gerar uma cobrança PIX de "+currency(cents)+"?"))return;
   $("charge").disabled=true;$("check").hidden=false;$("readQr").hidden=false;
   try{const out=await post("charge",args());if(out.order_id!==oid||out.status!=="payment_bound"||out.access_granted!==false)throw Error();await showQr();}
-  catch(_){reserved=true;status.textContent="Cobrança não confirmada. Não gere outro PIX. Consulte o mesmo pedido.";await check();}
+  catch(err){
+   if(err.message==="cost"){
+    $("check").hidden=true;$("readQr").hidden=true;
+    status.textContent="PIX indisponível na verificação de custos. Nenhuma cobrança foi criada nesta tentativa. Entre em contato com o suporte.";
+    return;
+   }
+   reserved=true;status.textContent="Cobrança não confirmada. Não gere outro PIX. Consulte o mesmo pedido.";await check();}
   if(timer===null)timer=setInterval(check,30000);
  };
  if(!/^[A-Za-z0-9_-]{43}$/.test(ticket)){status.textContent="Abra a ativação dentro do aplicativo.";return;}

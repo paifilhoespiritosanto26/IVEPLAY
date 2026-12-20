@@ -12,7 +12,7 @@ from firestore_devices import authenticated_device
 from mac_commercial_preflight import verify_commercial_configuration
 from mac_commercial_order_draft import draft_commercial_order
 from mac_commercial_pix_binding import reserve_pix, bind_pix, _check_order
-from mac_license_transition_preflight import MacTransitionError
+from mac_license_transition_preflight import MacTransitionError, PIX_PRICING, PixCostBlocked
 
 
 class CommercialCheckoutRepository:
@@ -109,7 +109,7 @@ class CommercialCheckoutRepository:
                         "amount_cents":prior["amount_cents"],"status":prior["status"]}
             row = draft_commercial_order(order_id=oid,installation_id=ident,device=device,
                 seller_id=seller,customer_id=customer.get("customer_id"),plan_months=plan_months,
-                now=now,pending_order=pending)
+                now=now,pending_order=pending,pricing_version=PIX_PRICING)
             tx.create(ref(self.client,"commercial_mac_orders",oid),row)
             tx.create(pointer,{"order_id":oid})
             return {"order_id":oid,"plan_months":row["plan_months"],"amount_cents":row["amount_cents"],"status":"draft"}
@@ -135,7 +135,7 @@ class CommercialCheckoutRepository:
         try:
             check_cost(snapshot["provider_payload"]["customer"], due_date)
         except Exception:
-            raise MacTransitionError("PIX cost verification unavailable or over limit") from None
+            raise PixCostBlocked("PIX cost verification unavailable or over limit") from None
 
         def action(tx):
             doc,result=validate(tx)

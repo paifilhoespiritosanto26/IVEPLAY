@@ -1,0 +1,17 @@
+name: PIX price checks
+on:
+  push:
+    branches: ['fix/iveplay-prices-pix79-20261220']
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          cd admin-platform
+          python -m py_compile commercial_checkout_http.py commercial_browser_handoff.py mac_commercial_checkout_repository.py
+          python -m unittest test_pix_price test_founder_finance test_mac_commercial_order_draft test_mac_commercial_pix_binding test_mac_commercial_pix_qr test_mac_commercial_pix_transport test_mac_commercial_checkout test_founder_sale_inbox test_mac_license_transition_preflight
+          python -m pip install playwright==1.56.0
+          python tests/browser/commercial_prices.py

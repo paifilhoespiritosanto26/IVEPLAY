@@ -5,13 +5,13 @@ customer from the commercial database. A future transaction must recheck the
 snapshots, account hierarchy, credit balance and uniqueness of pending orders.
 """
 import re
-from mac_license_transition_preflight import MacTransitionError
+from mac_license_transition_preflight import MacTransitionError, price_table
 
-PLANS = {3: (90, 500), 6: (180, 1000), 12: (365, 2000)}
+PLANS = price_table(None)
 
 
 def draft_commercial_order(*, order_id, installation_id, device, seller_id,
-                           customer_id, plan_months, now, pending_order=None):
+                           customer_id, plan_months, now, pending_order=None, pricing_version=None):
     def matches(value, pattern):
         return isinstance(value, str) and re.fullmatch(pattern, value) is not None
 
@@ -38,8 +38,9 @@ def draft_commercial_order(*, order_id, installation_id, device, seller_id,
             or start is not None and (type(start) is not int or not 0 < start <= now)
             or device.get("license_kind") is None and (expiry is not None or start is not None)):
         raise MacTransitionError("Invalid license state")
-    days, cents = PLANS[plan_months]
+    days, cents = price_table(pricing_version)[plan_months]
     return {
+        **({"pricing_version": pricing_version} if pricing_version else {}),
         "order_id": order_id, "installation_id": installation_id,
         "seller_id": seller_id, "customer_id": customer_id,
         "environment": "production", "currency": "BRL", "billing_type": "PIX",

@@ -5,7 +5,7 @@ import time
 from flask import Flask,jsonify,request,send_from_directory
 from pathlib import Path
 from firestore_devices import DeviceError
-from mac_license_transition_preflight import MacTransitionError
+from mac_license_transition_preflight import MacTransitionError, PixCostBlocked
 from asaas_payment_reconciliation import ReconciliationError
 from mac_commercial_checkout import CommercialPixCheckout
 
@@ -36,6 +36,10 @@ def create_commercial_checkout_app(repository,*,ready,checkout=None,clock=time.t
     def gate():
         if not enabled():
             return jsonify(error="commercial_unavailable"),503
+
+    @app.errorhandler(PixCostBlocked)
+    def blocked_cost(exc):
+        return jsonify(error="pix_cost_blocked"),503
 
     @app.errorhandler(DeviceError)
     @app.errorhandler(MacTransitionError)
