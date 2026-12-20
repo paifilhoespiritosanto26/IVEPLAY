@@ -176,6 +176,29 @@ class IveActivationPanel(context: Context, private val accent: Int,
     }
     private val recoverButton = action("Recuperar minha licença", onRecovery).apply { visibility = View.GONE }
     private val saveRecoveryButton = action("Gerar código de recuperação", onSaveRecovery).apply { visibility = View.GONE }
+    private val infoButton = action("Informações do app") {
+        val info = buildString {
+            appendLine("IVEPLAY PRO")
+            appendLine("Versão ${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})")
+            appendLine("Compilação: ${BuildConfig.PILOT_BUILD}")
+            appendLine("Pacote: ${context.packageName}")
+            appendLine("Android ${android.os.Build.VERSION.RELEASE} • API ${android.os.Build.VERSION.SDK_INT}")
+            appendLine("Aparelho: ${android.os.Build.MANUFACTURER} ${android.os.Build.MODEL}")
+            appendLine(macLabel.text)
+            appendLine(if (BuildConfig.LICENSE_PILOT_URL.isBlank()) "Ambiente: sem servidor" else "Ambiente: homologação")
+            appendLine(if (BuildConfig.CHECKOUT_ORIGIN.isBlank()) "Portal: não configurado" else "Portal: comercial")
+            append("Ativação: ").append(stateLabel.text)
+        }
+        android.app.AlertDialog.Builder(context)
+            .setTitle("Informações do app")
+            .setMessage(info)
+            .setPositiveButton("Fechar", null)
+            .setNeutralButton("Copiar dados") { _, _ ->
+                val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+                clipboard.setPrimaryClip(android.content.ClipData.newPlainText("IVEPLAY PRO", info))
+                android.widget.Toast.makeText(context, "Dados copiados", android.widget.Toast.LENGTH_SHORT).show()
+            }.show()
+    }
     private val refreshButton = action("Consultar ativação", onRefresh)
     private val pairButton = action("Gerar código de vinculação", onPair).apply { isEnabled=false; visibility=View.GONE }
     fun enablePairing(enabled: Boolean) { pairButton.isEnabled = false; pairButton.visibility = View.GONE }
@@ -253,7 +276,12 @@ class IveActivationPanel(context: Context, private val accent: Int,
         gridCell(gridTop,channelTrialButton)
         tile(right,gridTop)
         tile(right,gridBottom)
-        tile(right,refreshButton)
+        val controls = LinearLayout(context).apply { orientation = HORIZONTAL }
+        for (control in listOf(refreshButton, infoButton)) {
+            control.textSize = 13f
+            controls.addView(control, LayoutParams(0,dp(58),1f).apply { setMargins(dp(2),0,dp(2),0) })
+        }
+        tile(right,controls)
         // Approved recovery notice; keep the existing entry grid unchanged.
         val recoveryNotice = LinearLayout(context).apply {
             orientation=HORIZONTAL

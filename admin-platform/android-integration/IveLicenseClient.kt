@@ -219,6 +219,37 @@ class IveLicenseClient(context: Context, private val base: String, private val p
         return result
     }
     @Synchronized fun status(): JSONObject {
+        val privateState = try {
+            privateStatus()
+        } catch (e: LicenseHttpException) {
+            if (!ProLicenseRoute.retryCommercial(e.status, hasLocalIdentity())) throw e
+            null
+        }
+        if (privateState != null && !ProLicenseRoute.needsCommercial(
+                privateState.getBoolean("active"), privateState.getBoolean("blocked"),
+                privateState.optBoolean("recovery_pending", false),
+                privateState.optString("license_kind"))) return privateState
+
+        if (prefs.getBoolean("seller_recovery_pending_v1", false)) throw LicenseUnavailableException()
+        val installation = prefs.getString("id", null)?.takeIf { it.matches(Regex("[a-f0-9]{32}")) }
+            ?: throw LicenseUnavailableException()
+        val commercial = try {
+            verifiedState(call("/api/commercial/mac/device-status", "POST",
+                JSONObject().put("installation_id", installation)))
+        } catch (e: LicenseHttpException) {
+            // An unlinked pilot can retain its inactive state and registration options.
+            if (privateState != null && e.status == 409) return privateState
+            throw e
+        }
+        if (commercial.getBoolean("active")) {
+            check(ProLicenseRoute.validPaid(commercial.getString("license_kind"),
+                commercial.getBoolean("blocked"), commercial.optBoolean("recovery_pending", false),
+                commercial.getLong("expires_at"), commercial.getLong("server_time")))
+        }
+        return commercial
+    }
+
+    private fun privateStatus(): JSONObject {
         val currentId = id()
         try {
             return verifiedState(call("/api/device/" + currentId))

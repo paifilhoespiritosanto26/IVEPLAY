@@ -3,6 +3,7 @@ name: IVEPLAY PRO validation
 on:
   push:
     branches:
+      - fix/pro-info-commercial-20261220
       - fix/pro-browser-return-license-20261215
       - fix/pro-commercial-ticket-guard-20261216
   workflow_dispatch:
@@ -176,16 +177,16 @@ jobs:
           "$TOOLS/apksigner" verify --print-certs "$APK" > signed-candidate/SIGNING.txt
           grep -iF "Signer #1 certificate SHA-256 digest: 94c4321f87cf493380f67344629792aafeb296bce585ab32a021a09db05b4d8f" signed-candidate/SIGNING.txt
           "$TOOLS/aapt" dump badging "$APK" > "$RUNNER_TEMP/pro-badging.txt"
-          grep -F "package: name='com.ive.play.pro' versionCode='3' versionName='1.0.2'" "$RUNNER_TEMP/pro-badging.txt"
-          cp "$APK" signed-candidate/IVEPLAY-PRO-1.0.2-HOMOLOGACAO.apk
-          (cd signed-candidate && sha256sum IVEPLAY-PRO-1.0.2-HOMOLOGACAO.apk > SHA256SUMS.txt)
+          grep -F "package: name='com.ive.play.pro' versionCode='4' versionName='1.0.3'" "$RUNNER_TEMP/pro-badging.txt"
+          cp "$APK" signed-candidate/IVEPLAY-PRO-1.0.3-HOMOLOGACAO.apk
+          (cd signed-candidate && sha256sum IVEPLAY-PRO-1.0.3-HOMOLOGACAO.apk > SHA256SUMS.txt)
       - name: Remove temporary signing key
         if: always()
         run: rm -f "$RUNNER_TEMP/iveplay-pro.jks"
       - name: Store verified signed candidate privately
         uses: actions/upload-artifact@v4
         with:
-          name: iveplay-pro-1.0.2-signed-candidate
+          name: iveplay-pro-1.0.3-signed-candidate
           path: signed-candidate/
           if-no-files-found: error
           retention-days: 7
