@@ -1,0 +1,15 @@
+name: Founder activation link
+on:
+  push:
+    branches: [fix/founder-activation-link-20261220]
+permissions:
+  contents: read
+jobs:
+  link:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - run: python -m pip install playwright==1.56.0 zxing-cpp pillow
+      - run: node --check admin-platform/static/admin-ui.js
+      - run: python admin-platform/tests/browser/founder_portal_link.py
