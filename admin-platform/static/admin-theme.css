@@ -253,3 +253,14 @@ body:not([data-authenticated-role="super_admin"]) #operationsSection{display:non
 #overview .metric strong{display:block;max-width:100%;min-width:0;white-space:normal;overflow-wrap:anywhere;word-break:normal;line-height:1.15;font-size:clamp(15px,3.8vw,24px)}
 #dashboard.menu-open #overview .metric strong{font-size:clamp(13px,3.1vw,18px);line-height:1.15}
 #dashboard.menu-open #overview .grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+
+/* Only the notification entries scroll, including on narrow Android screens. */
+dialog.inbox-modal[open]{display:flex;flex-direction:column;max-height:86vh;max-height:86dvh;overflow:hidden;padding:14px;background:#111;color:#fff;border-radius:16px}
+dialog.inbox-modal h2{margin:0 0 8px;font-size:1.2rem}
+dialog.inbox-modal .inbox-bar{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px;flex:none}
+dialog.inbox-modal .inbox-bar button{margin:0;min-height:44px;padding:8px 12px;font-size:.92rem;white-space:normal}
+dialog.inbox-modal .inbox-bar button:first-child{background:linear-gradient(#ffe69e,#efb739);color:#211500}
+dialog.inbox-modal .inbox-bar button:disabled{opacity:.65}
+dialog.inbox-modal .inbox-list{overflow-y:auto;min-height:0;overscroll-behavior:contain;padding:2px}
+dialog.inbox-modal>p{font-size:.88rem;margin:8px 0}
+@media(max-height:400px){dialog.inbox-modal h2{display:none}dialog.inbox-modal[open]{padding:8px;max-height:94dvh}}
