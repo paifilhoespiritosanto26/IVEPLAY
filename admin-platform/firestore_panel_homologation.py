@@ -240,6 +240,8 @@ def create_panel_homologation_app(client):
         response.headers["Cache-Control"] = "no-store"
         return response
 
+    import founder_sale_inbox as sales
+
     @app.get("/api/notifications/inbox")
     def notification_inbox():
         import time
@@ -250,7 +252,7 @@ def create_panel_homologation_app(client):
             raise auth.AuthError("Invalid session")
         @firestore.transactional
         def read(tx):
-            ident,_=auth.session_actor(client,tx,header[7:],int(time.time()))
+            ident,actor=auth.session_actor(client,tx,header[7:],int(time.time()))
             col=client.collection("notification_inboxes").document(ident).collection("items")
             rows=[]
             for doc in col.order_by("created_at",direction=firestore.Query.DESCENDING).limit(50).stream(transaction=tx):
@@ -259,8 +261,9 @@ def create_panel_homologation_app(client):
                 if item["category"]=="messages" and isinstance(row.get("peer_id"),str):
                     item["peer_id"]=row["peer_id"]
                 rows.append(item)
-            return rows
-        rows=read(client.transaction())
+            return ident, sales.binding(ident,actor), rows
+        ident,seller,rows=read(client.transaction())
+        rows=sales.combined(client,ident,seller,rows)
         response=jsonify(items=rows,unread_recent=sum(not row["read"] for row in rows),limit=50)
         response.headers["Cache-Control"]="no-store"
         return response
@@ -277,15 +280,35 @@ def create_panel_homologation_app(client):
         payload=request.get_json(silent=True)
         if not isinstance(payload,dict) or set(payload)!={"ids"} or not isinstance(payload["ids"],list) or not 1<=len(payload["ids"])<=50 or any(not isinstance(v,str) or not re.fullmatch(r"[A-Za-z0-9_-]{1,128}",v) for v in payload["ids"]):
             return jsonify(error="Invalid notification IDs"),400
+        regular,commercial=sales.split_ids(payload["ids"])
+        if commercial:
+            @firestore.transactional
+            def authorize(tx):
+                ident,actor=auth.session_actor(client,tx,header[7:],int(time.time()))
+                return ident,sales.binding(ident,actor)
+            owner,seller=authorize(client.transaction())
+            if not seller:
+                return jsonify(error="Invalid notification IDs"),400
+            try:
+                allowed={item["id"] for item in sales.recent(seller)}
+            except Exception:
+                return jsonify(error="Sale inbox unavailable"),503
+            if not commercial.issubset(allowed):
+                return jsonify(error="Invalid notification IDs"),400
+
         @firestore.transactional
         def apply(tx):
-            ident,_=auth.session_actor(client,tx,header[7:],int(time.time()))
+            ident,actor=auth.session_actor(client,tx,header[7:],int(time.time()))
+            if commercial and (ident!=owner or sales.binding(ident,actor)!=seller):
+                raise auth.AuthError("Invalid session")
             col=client.collection("notification_inboxes").document(ident).collection("items")
-            docs=[col.document(v) for v in set(payload["ids"])]
+            docs=[col.document(v) for v in regular]
             existing=[doc for doc in docs if doc.get(transaction=tx).exists]
             for doc in existing:
                 tx.update(doc,{"read":True})
-            return len(existing)
+            for key in commercial:
+                tx.set(sales.markers(client,ident).document(key),{"read":True})
+            return len(existing)+len(commercial)
         return jsonify(ok=True,updated=apply(client.transaction()))
 
     @app.route("/api/notifications/preferences",methods=["GET","PUT"])
