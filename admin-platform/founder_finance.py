@@ -1,6 +1,6 @@
 """Read-only founder statement. No sandbox, account balance or transfer access."""
 from contextlib import closing
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 from decimal import Decimal
 import re
 from time import monotonic
@@ -22,24 +22,24 @@ def cents(value):
     return int(amount)
 
 
-def pix_fee():
+def pix_fee(due_date=None):
     row = _request(BASE+"myAccount/fees/", _key())["payment"]["pix"]
     if row["type"] != "FIXED" or row["percentageFee"] not in (0,None):
         raise ValueError("Unknown fee model")
     fee = cents(row["fixedFeeValue"])
     if row.get("fixedFeeValueWithDiscount") is not None and row.get("discountExpiration"):
         end = datetime.strptime(row["discountExpiration"], "%Y-%m-%d %H:%M:%S").replace(tzinfo=ZONE)
-        if end > datetime.now(ZONE):
+        if end > datetime.now(ZONE) and (due_date is None or date.fromisoformat(due_date) < end.date()):
             fee = cents(row["fixedFeeValueWithDiscount"])
     if fee < 0:
         raise ValueError("Invalid fee")
     return fee
 
 
-def check_cost(customer):
+def check_cost(customer, due_date=None):
     if not re.fullmatch(r"cus_[A-Za-z0-9_-]{1,100}",customer) or customer.startswith("cus_fixture_"):
         raise ValueError("Invalid customer")
-    if pix_fee() > MAX_PIX_CENTS:
+    if pix_fee(due_date) > MAX_PIX_CENTS:
         raise ValueError("PIX fee above limit")
     url = BASE+"customers/"+customer
     key = _key()

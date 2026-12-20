@@ -133,7 +133,7 @@ class CommercialCheckoutRepository:
         _,snapshot=self._run(validate)
         from founder_finance import check_cost
         try:
-            check_cost(snapshot["provider_payload"]["customer"])
+            check_cost(snapshot["provider_payload"]["customer"], due_date)
         except Exception:
             raise MacTransitionError("PIX cost verification unavailable or over limit") from None
 

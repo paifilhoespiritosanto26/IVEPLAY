@@ -39,6 +39,9 @@ class Finance(TestCase):
             get.side_effect=[dict(payment=dict(pix=fee)),profile,dict(data=[dict(row,**changes)],totalCount=1,hasMore=False)]
             f.check_cost("cus_test")
         run()
+        get.side_effect=[dict(payment=dict(pix=fee))]
+        with self.assertRaises(ValueError):
+            f.check_cost("cus_test","2099-03-13")
         for k in ("emailEnabledForCustomer","smsEnabledForCustomer","phoneCallEnabledForCustomer","whatsappEnabledForCustomer"):
             with self.assertRaises(ValueError):
                 run(**{k:True})
