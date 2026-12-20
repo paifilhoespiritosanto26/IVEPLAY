@@ -401,14 +401,14 @@ def create_app(client):
         actor=account_id()
         d=body()
         return jsonify(activate_annual(client,actor,identifier(ident),d.get("request_id"),d.get("sale_cents",0),d.get("cost_cents",0),plan_months=d.get("plan_months")))
-    def scoped_read(fn):
+    def scoped_read(fn, finish=jsonify):
         session=token()
         t=int(time.time())
         @firestore.transactional
         def read(tx):
             ident,actor=auth.session_actor(client,tx,session,t)
             return fn(tx,ident,actor)
-        return jsonify(read(client.transaction()))
+        return finish(read(client.transaction()))
     def descendants(tx,ident,actor):
         # Read only the caller's subtree; never expose password hashes.
         found={}
@@ -440,7 +440,11 @@ def create_app(client):
         return scoped_read(lambda tx,ident,actor:list(descendants(tx,ident,actor).values()))
     @app.get("/api/clients")
     def clients_list():
+        import founder_sale_inbox as sales
+        import founder_mac_view
         def read(tx,ident,actor):
+            seller=sales.panel_binding(client,tx,ident,actor)
+            now=int(time.time())
             col=client.collection("installations")
             # Customer service is a direct-seller responsibility at every tier.
             docs=col.where("owner_id","==",ident).limit(5001).stream(transaction=tx)
@@ -452,10 +456,25 @@ def create_app(client):
                 contact=auth.ref(client,"client_contacts",doc.id).get(transaction=tx).to_dict() or {}
                 name=contact.get("name","") if contact.get("owner_id")==ident else ""
                 rows.append({"id":doc.id,"name":name,**{k:d.get(k) for k in ("app","mac","owner_id","expires_at","blocked","retired","transferred_to","transferred_from","license_kind")}})
+                if seller and d.get("app")=="pro" and not d.get("retired"):
+                    state=devices._hosted_sandbox_test_state(client,tx,doc.id,d,now,devices.state(d,now))
+                    if state.get("homologation_only"):
+                        rows[-1]["test_until"]=state["expires_at"]
                 if len(rows)>5000:
                     raise ValueError("Client scope exceeds pilot limit")
-            return rows
-        return scoped_read(read)
+            return seller,rows
+        def finish(result):
+            seller,rows=result
+            if not seller:
+                return jsonify(rows)
+            try:
+                return jsonify(founder_mac_view.combined(seller,rows))
+            except Exception:
+                app.logger.warning("Founder commercial MAC list unavailable")
+                response=jsonify(rows)
+                response.headers["X-Commercial-Macs"]="unavailable"
+                return response
+        return scoped_read(read,finish)
     @app.route("/api/clients/<client_id>/contact",methods=["GET","PUT"])
     def client_contact(client_id):
         identifier(client_id)

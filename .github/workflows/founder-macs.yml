@@ -1,0 +1,17 @@
+name: Founder MAC view
+on:
+  push:
+    branches: ['fix/founder-commercial-macs-20261220']
+permissions:
+  contents: read
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          cd admin-platform
+          node --check static/admin-ui.js
+          python -m unittest test_founder_mac_view
+          python -m pip install playwright==1.56.0
+          python tests/browser/founder_macs.py

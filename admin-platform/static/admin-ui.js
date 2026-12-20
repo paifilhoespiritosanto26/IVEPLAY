@@ -8,10 +8,13 @@ const panelViews={
  financeSection:["financeSection"],walletSection:["walletSection"],portalSection:["portalSection"],
  settingsSection:["settingsSection"],foguetinhoSection:["foguetinhoSection"]
 };
+let reloadMacs=null;
+document.addEventListener("visibilitychange",()=>{if(token&&!document.hidden)reloadMacs?.();});
 function openPanelView(view,scroll=true){
  if(!role||!Object.prototype.hasOwnProperty.call(panelViews,view))return;
  const link=[...$("quickNav").querySelectorAll("a")].find(a=>a.getAttribute("href")==="#"+view);
  if(view!=="top"&&(!link||link.hidden))return;
+ if(view==="clientSection"||view==="top")reloadMacs?.();
  const active=panelViews[view];
  for(const section of $("dashboard").querySelectorAll(":scope > section")){
   if(section.id==="helpWindow")continue;
@@ -45,11 +48,14 @@ const requestId=()=>crypto.randomUUID();
 async function api(path,method="GET",data){
  const res=await fetch(path,{method,cache:"no-store",headers:{...(token?{Authorization:"Bearer "+token}:{}),...(data?{"Content-Type":"application/json"}:{})},...(data?{body:JSON.stringify(data)}:{})});
  if(!res.ok){if(res.status===401&&token) reset();const error=Error("Operação não concluída (HTTP "+res.status+").");if(res.status===429&&path==="/api/founder/foguetinho/chat"){const info=await res.json().catch(()=>null);if(["interval","personal_daily","platform_daily"].includes(info?.reason))error.quotaReason=info.reason;}if(method==="POST"&&path==="/api/panels"&&res.status===403){const info=await res.json().catch(()=>null);if(typeof info?.reason==="string")error.creationReason=info.reason;}error.httpStatus=res.status;throw error;}
+ if(path==="/api/clients"&&res.headers?.get?.("X-Commercial-Macs")==="unavailable"){
+  const data=await res.json();data.partial=true;return data;
+ }
  return res.status===204?null:res.json();
 }
 function previewTheme(){const hint=new URLSearchParams(location.search).get("panel");const previewRole=Object.hasOwn(titles,hint)?hint:"super_admin";$("roleTitle").textContent=titles[previewRole];document.title=titles[previewRole]+" • IVEPLAY";$("founderSetupLink").hidden=previewRole!=="super_admin";document.body.classList.toggle("master",hint==="master_revenda");document.body.classList.toggle("ultra",hint==="ultra_master");const logo=$("panelLogo");const file=({chef_master:"super-admin.png",ultra_master:"ultra-master.png",master_revenda:"master-revenda.png"})[hint]||"chef-fundador.png";logo.onload=()=>{if(!role)logo.hidden=false;};logo.onerror=()=>{logo.hidden=true;};logo.hidden=true;logo.src="/static/logos/"+file;}
 previewTheme();
-function reset(){clearNotificationInbox();$("mobileNotificationSettings")?.remove();closePanelHelp();window.clearPanelMessages?.();$("clients").replaceChildren();panelCustomerRows=[];panelCustomerActorId="";$("panels").replaceChildren();$("panelCustomerSearch").value="";for(const d of document.querySelectorAll("dialog.panel-customer-detail"))d.close();clearIptvOffer();clearPanelSale();clearWallet();operationalRows=[];if($("operationsForm"))$("operationsForm").reset();if($("revokeForm"))$("revokeForm").reset();if($("pixForm"))$("pixForm").reset();if($("pixStatus"))$("pixStatus").textContent="Consulte sua configuração de recebimento.";$("panelLogo").hidden=true;$("panelLogo").removeAttribute("src");generation++;token="";role="";delete document.body.dataset.authenticatedRole;$("operationsSection").hidden=true;$("dashboard").hidden=true;$("login").hidden=false;$("roleTitle").textContent="ADMIN";previewTheme();$("roleSubtitle").textContent="Central administrativa";}
+function reset(){reloadMacs=null;clearNotificationInbox();$("mobileNotificationSettings")?.remove();closePanelHelp();window.clearPanelMessages?.();$("clients").replaceChildren();panelCustomerRows=[];panelCustomerActorId="";$("panels").replaceChildren();$("panelCustomerSearch").value="";for(const d of document.querySelectorAll("dialog.panel-customer-detail"))d.close();clearIptvOffer();clearPanelSale();clearWallet();operationalRows=[];if($("operationsForm"))$("operationsForm").reset();if($("revokeForm"))$("revokeForm").reset();if($("pixForm"))$("pixForm").reset();if($("pixStatus"))$("pixStatus").textContent="Consulte sua configuração de recebimento.";$("panelLogo").hidden=true;$("panelLogo").removeAttribute("src");generation++;token="";role="";delete document.body.dataset.authenticatedRole;$("operationsSection").hidden=true;$("dashboard").hidden=true;$("login").hidden=false;$("roleTitle").textContent="ADMIN";previewTheme();$("roleSubtitle").textContent="Central administrativa";}
 function element(tag,text,cls){const el=document.createElement(tag);if(text!==undefined)el.textContent=text;if(cls)el.className=cls;return el;}
 function action(label,fn){const b=element("button",label);b.type="button";b.addEventListener("click",()=>run(fn));return b;}
 async function run(fn){if(busy)return;busy=true;$("notice").textContent="";try{await fn();}catch(e){$("notice").textContent=e.message;}finally{busy=false;}}
@@ -208,7 +214,6 @@ function showPanelCustomer(p){
  const link=element("a","Abrir página de login");link.href=url.href;link.target="_blank";link.rel="noopener noreferrer";
  d.append(link,action("Copiar link de login",async()=>{if(g===generation){await navigator.clipboard.writeText(url.href);status.textContent="Link copiado. Use uma sessão separada para testar o login.";}}));
  d.append(element("p","Este endereço é apenas para clientes já cadastrados. Para um novo comprador, gere um link de cadastro e pagamento na Central de vendas."));
- if(p.parent_id===panelCustomerActorId&&(panelSaleRoles[role]||[]).includes(p.role)){d.append(action("Gerar link de cadastro e pagamento (teste)",()=>{if(g!==generation||!token)return;d.close();openPanelView("salesSection");$("panelSaleRole").value=p.role;syncFounderPanelPrice(true);$("panelSaleForm").scrollIntoView({block:"start"});$("panelSaleForm").elements.price.focus();}));}
  if(p.parent_id===panelCustomerActorId){const share=whatsappSaleLink(url.href,"Olá! Segue seu acesso ao painel "+(titles[p.role]||"IVEPLAY")+". Usuário: "+p.username+". Use sua senha cadastrada. Link:");share.textContent="Enviar login ao cliente cadastrado pelo WhatsApp";d.append(share);}
  if(p.parent_id===panelCustomerActorId){d.append(action("Editar informações",()=>{if(g===generation){d.close();editPanelCustomerContact(p);}}));}
  if(p.parent_id===panelCustomerActorId&&p.email_verified!==false&&(p.status==="active"||p.status==="blocked")){
@@ -245,7 +250,7 @@ function renderPanelCustomers(items){
  const q=$("panelCustomerSearch").value.trim().toLocaleLowerCase("pt-BR");
  const filtered=items.filter(p=>[p.username,p.full_name,titles[p.role]].some(v=>String(v||"").toLocaleLowerCase("pt-BR").includes(q)));
  rows("panels",filtered,(row,p)=>{
-  const summary=element("button",undefined,"customer-tile");summary.type="button";summary.append(element("span","♙","customer-tile-icon"),element("strong",p.full_name||p.username),element("span",panelCustomerStatus(p),"customer-tile-status"),element("small","Abrir ficha"));summary.onclick=()=>showPanelCustomer(p);row.append(summary);
+  const summary=element("button",undefined,"customer-tile");summary.type="button";summary.append(element("span","♙","customer-tile-icon"),element("strong",p.full_name||p.username),element("span",panelCustomerStatus(p),"customer-tile-status"),element("small",String(c.app).replaceAll("_"," ").toUpperCase()+(c.expires_at?" • "+date(c.expires_at):"")+" • Abrir ficha"));summary.onclick=()=>showPanelCustomer(p);row.append(summary);
  });
 }
 $("panelCustomerSearch").addEventListener("input",()=>renderPanelCustomers(panelCustomerRows));
@@ -297,10 +302,20 @@ function setupNotificationInbox(){
  let items=[];
  const load=async()=>{const out=await api("/api/notifications/inbox");if(g!==generation)return false;if(!Array.isArray(out.items)||out.items.length>50||!Number.isSafeInteger(out.unread_recent))throw Error("Resposta inválida.");items=out.items;window.setPanelMessageUnread?.(items.filter(row=>!row.read&&(row.category==="messages"||row.title==="Nova mensagem")).length);bell.textContent="🔔"+(out.unread_recent?" "+out.unread_recent:"");bell.setAttribute("aria-label","Notificações: "+out.unread_recent+" não lidas entre as últimas 50");return true;};
  const poll=()=>{if(g===generation&&!document.hidden)load().catch(()=>{if(g===generation)bell.title="Consulta temporariamente indisponível";});};
- bell.onclick=async()=>{if(g!==generation||notificationDialog?.open)return;const d=element("dialog"),list=element("div"),status=element("p","Consultando..."),close=element("button","Fechar");notificationDialog=d;close.type="button";close.onclick=()=>d.close();d.append(element("h2","Notificações"),status,list,close);document.body.append(d);d.addEventListener("close",()=>{d.remove();if(notificationDialog===d)notificationDialog=null;},{once:true});d.showModal();
+ bell.onclick=async()=>{if(g!==generation||notificationDialog?.open)return;const d=element("dialog"),list=element("div"),status=element("p","Consultando..."),close=element("button","Sair");
+  d.className="panel-customer-detail inbox-modal";list.className="inbox-list";
+  const bar=element("div",undefined,"inbox-bar"),mark=element("button","Marcar como lido");
+  mark.type="button";mark.disabled=true;bar.append(mark,close);
+  notificationDialog=d;close.type="button";close.onclick=()=>d.close();d.append(element("h2","Notificações"),bar,status,list);document.body.append(d);d.addEventListener("close",()=>{d.remove();if(notificationDialog===d)notificationDialog=null;},{once:true});d.showModal();
   try{if(!await load()||!d.open)return;status.textContent="Últimas 50 notificações.";if(!items.length)list.append(element("p","Nenhuma notificação recebida."));
    for(const row of items){const box=element("div",undefined,"entry");box.append(element("strong",(row.read?"":"● ")+String(row.title)),element("p",String(row.body)),element("small",date(row.created_at)));if(row.category==="messages"||row.title==="Nova mensagem"){const open=element("button","Abrir chat");open.type="button";open.onclick=async()=>{if(g!==generation)return;d.close();window.openNotificationChat?.(typeof row.peer_id==="string"?row.peer_id:"");if(!row.read){try{await api("/api/notifications/read","POST",{ids:[row.id]});if(g===generation)await load();}catch{}}};box.append(open);}list.append(box);}
-   const unread=items.filter(row=>!row.read).map(row=>row.id);if(unread.length){const readButton=action("Marcar como lidas",async()=>{if(g!==generation||!d.open)return;await api("/api/notifications/read","POST",{ids:unread});if(g===generation){await load();if(d.open)d.close();}});list.append(readButton);}
+   const unread=items.filter(row=>!row.read).map(row=>row.id);mark.disabled=!unread.length;
+   mark.onclick=async()=>{
+    if(g!==generation||!d.open||mark.disabled)return;
+    mark.disabled=true;
+    try{await api("/api/notifications/read","POST",{ids:unread});if(g===generation){await load();if(d.open)d.close();}}
+    catch(e){if(g===generation&&d.open){status.textContent=e.message;mark.disabled=false;}}
+   };
   }catch(e){if(g===generation&&d.open)status.textContent=e.message;}
  };
  poll();notificationTimer=setInterval(poll,15000);
@@ -317,10 +332,9 @@ async function setupNotificationPreferences(){
  const enabled=field("Ativar notificações no celular");
  for(const [k,label] of Object.entries(labels))fields[k]=field(label);
  const save=element("button","Salvar preferências");save.type="submit";save.disabled=true;f.append(save);
- const test=element("button","Enviar notificação de teste neste aparelho");test.type="button";test.disabled=true;
  const device=element("button","Autorizar este aparelho");device.type="button";device.disabled=true;
  const deviceStatus=element("p","A autorização do navegador é separada do cadastro remoto.");deviceStatus.setAttribute("role","status");
- const sync=()=>{for(const i of Object.values(fields))i.disabled=!enabled.checked;test.disabled=!enabled.checked||save.disabled;device.disabled=test.disabled||registering;};
+ const sync=()=>{for(const i of Object.values(fields))i.disabled=!enabled.checked;device.disabled=!enabled.checked||save.disabled||registering;};
  enabled.onchange=sync;
  let registering=false, savedEnabled=false, lastRegistration=0;
  const renewDevice=async(interactive=false)=>{if(g!==generation||!savedEnabled||registering||(!interactive&&Date.now()-lastRegistration<300000))return;if(!interactive&&(!("Notification" in window)||Notification.permission!=="granted"))return;registering=true;device.disabled=true;try{if(!window.isSecureContext||!("Notification" in window)||!("serviceWorker" in navigator)||!("PushManager" in window))throw Error("Este navegador não suporta notificações remotas.");const permission=interactive?await Notification.requestPermission():Notification.permission;if(g!==generation)return;if(permission!=="granted")throw Error("Permissão não concedida no aparelho.");const reg=await navigator.serviceWorker.getRegistration("/admin");if(g!==generation)return;if(!reg?.active)throw Error("Abra o painel novamente para ativar o serviço de notificações.");const settings=await api("/api/notifications/web-config");if(g!==generation)return;if(!settings.ready){deviceStatus.textContent="Permissão local concedida. Configuração Firebase pendente.";return;}const sdk=await import("https://www.gstatic.com/firebasejs/11.10.0/firebase-app.js");const fcm=await import("https://www.gstatic.com/firebasejs/11.10.0/firebase-messaging.js");if(g!==generation)return;if(!await fcm.isSupported())throw Error("Firebase Messaging não suportado neste navegador.");if(g!==generation)return;const name="iveplay-notifications";const app=sdk.getApps().find(a=>a.name===name)||sdk.initializeApp(settings.config,name);const messaging=fcm.getMessaging(app);const deviceToken=await fcm.getToken(messaging,{vapidKey:settings.vapidKey,serviceWorkerRegistration:reg});if(g!==generation)return;if(!deviceToken)throw Error("Não foi possível obter o registro do aparelho.");await api("/api/notifications/device","PUT",{token:deviceToken});if(g===generation){lastRegistration=Date.now();deviceStatus.textContent="Registro do aparelho atualizado. O recebimento remoto ainda precisa ser testado.";}}catch(e){if(g===generation)deviceStatus.textContent=e.message;}finally{registering=false;if(g===generation)sync();}};
@@ -331,169 +345,12 @@ async function setupNotificationPreferences(){
  document.addEventListener("visibilitychange",refreshDevice,{signal:controller.signal});
  const leaseTimer=setInterval(refreshDevice,30*60*1000);
  notificationRegistrationCleanup=()=>{controller.abort();clearInterval(leaseTimer);};
- section.append(element("h3","🔔 Notificações no celular"),element("p","Configure seus avisos. O envio automático em segundo plano ainda está em integração."),f,device,deviceStatus,test,status);
- if(role==="super_admin"){
-  const remoteStatus=element("p","Teste remoto pelo servidor; não representa pagamento.");remoteStatus.setAttribute("role","status");
-  const remote=action("Enviar notificação remota de teste",async()=>{
-   if(g!==generation||!confirm("Enviar aviso de teste aos aparelhos autorizados da sua conta? Mantenha Novas vendas ativada nas preferências salvas."))return;
-   remote.disabled=true;remoteStatus.textContent="Solicitando envio ao Firebase...";
-   try{const out=await api("/api/founder/notifications/test","POST",{confirm:"FCM_TEST"});if(g!==generation)return;
-    if(out.ok!==true||typeof out.enabled!=="boolean"||!Number.isSafeInteger(out.sent)||out.sent<0)throw Error("Resposta inválida.");
-    const reasons={device_expired_or_changed:"Registro vencido ou alterado",invalid_session_reference:"Referência de sessão inválida",invalid_device_token:"Token do aparelho inválido",token_mismatch:"Token incompatível",session_expired_or_missing:"Sessão vencida ou ausente",account_inactive:"Conta inativa",session_revoked:"Sessão revogada",preferences_disabled:"Preferência de Novas vendas desativada",permission_denied:"Permissão de envio negada pelo Firebase",authentication_failed:"Falha de autenticação no Firebase",not_found:"Registro não encontrado pelo Firebase",invalid_argument:"Parâmetro de envio inválido",provider_unavailable:"Firebase indisponível",quota_exceeded:"Limite de envio atingido",provider_error:"Erro de envio no Firebase"};
-    const details=Object.entries(out.diagnostics||{}).filter(([k,v])=>Object.hasOwn(reasons,k)&&Number.isSafeInteger(v)&&v>0&&v<=50).map(([k,v])=>reasons[k]+" ("+v+")");
-    remoteStatus.textContent=!out.enabled?"Envio remoto ainda desativado no servidor.":out.sent>0?"Firebase aceitou "+out.sent+" envio(s). Confira a notificação no celular.":details.length?"Nenhum envio aceito: "+details.join(" • "):"Nenhum aparelho elegível encontrado. Confira o registro e as preferências.";
-   }catch(e){if(g===generation)remoteStatus.textContent="Teste remoto não confirmado: "+e.message;}
-   finally{if(g===generation)remote.disabled=false;}
-  });
-  section.append(remote,remoteStatus);
- }
+ section.append(element("h3","🔔 Notificações no celular"),element("p","Configure seus avisos. O envio automático em segundo plano ainda está em integração."),f,device,deviceStatus,status);
  $("settingsSection").prepend(section);
  try{const out=await api("/api/notifications/preferences");if(g!==generation)return;savedEnabled=out.enabled===true;enabled.checked=savedEnabled;for(const k of Object.keys(fields))fields[k].checked=out.categories?.[k]===true;save.disabled=false;sync();status.textContent="Preferências carregadas.";void renewDevice();}catch(e){if(g===generation)status.textContent=e.message;}
  f.onsubmit=async e=>{e.preventDefault();if(g!==generation||save.disabled)return;save.disabled=true;try{const out=await api("/api/notifications/preferences","PUT",{enabled:enabled.checked,categories:Object.fromEntries(Object.entries(fields).map(([k,i])=>[k,i.checked]))});if(g===generation){savedEnabled=out.enabled===true;lastRegistration=0;status.textContent="Preferências salvas.";void renewDevice();}}catch(e){if(g===generation)status.textContent=e.message;}finally{save.disabled=false;sync();}};
- test.onclick=async()=>{if(g!==generation||!enabled.checked)return;try{if(!("Notification" in window)||!("serviceWorker" in navigator))throw Error("Este navegador não suporta notificações.");const permission=await Notification.requestPermission();if(g!==generation)return;if(permission!=="granted")throw Error("Permissão não concedida no aparelho.");const reg=await navigator.serviceWorker.getRegistration("/admin");if(g!==generation)return;if(!reg?.active)throw Error("Abra o painel novamente para ativar o serviço de notificações.");await reg.showNotification("IVEPLAY — notificação de teste",{body:"Notificações locais autorizadas neste aparelho.",icon:"/static/icons/"+role+"-192.png",tag:"iveplay-local-test"});status.textContent="Teste local enviado. Não é uma confirmação de PIX nem um teste de push remoto.";}catch(e){if(g===generation)status.textContent=e.message;}};
-}
-function setupAsaasTest(){
- const old=document.getElementById("asaasSandboxTest");if(old)old.remove();
- if(role!=="super_admin")return;
- const f=$("pixForm");if(!f)return;
- const box=element("div");box.id="asaasSandboxTest";
- const status=element("p","Nenhuma cobrança real será criada.");status.setAttribute("role","status");
- const g=generation;
- const button=action("Testar conexão Asaas Sandbox",async()=>{
-  if(g!==generation||!confirm("Consultar conexão Asaas Sandbox sem movimentar dinheiro?"))return;
-  button.disabled=true;status.textContent="Consultando Asaas...";
-  try{const out=await api("/api/founder/asaas/test","POST",{confirm:"ASAAS_SANDBOX_TEST"});if(g!==generation)return;if(out.ok!==true||out.environment!=="sandbox")throw Error("Conexão não confirmada.");status.textContent="Asaas Sandbox conectado com sucesso.";}
-  catch(e){if(g===generation)status.textContent="Teste não confirmado: "+e.message;}
-  finally{button.disabled=false;}
- });
- const webhookStatus=element("p","Consulte as notificações recebidas.");webhookStatus.setAttribute("role","status");
- const events=element("div");
- const webhookButton=action("Consultar notificações Asaas",async()=>{
-  if(g!==generation)return;
-  webhookButton.disabled=true;webhookStatus.textContent="Consultando notificações...";events.replaceChildren();
-  try{const out=await api("/api/founder/asaas/webhook-status");if(g!==generation)return;if(out.ok!==true||out.environment!=="sandbox"||!Array.isArray(out.events)||out.events.length>20)throw Error("Resposta inválida.");
-   webhookStatus.textContent=(out.token_configured?"Token configurado no servidor. ":"Token ausente ou inválido. ")+(out.events.length?out.events.length+" notificações recentes.":"Nenhuma notificação registrada.");
-   for(const row of out.events){events.append(element("p",String(row.event)+" • "+date(row.received_at)+" • "+(row.status==="pending_verification"?"Aguardando verificação":String(row.status))));}
-  }catch(e){if(g===generation)webhookStatus.textContent="Consulta indisponível: "+e.message;}
-  finally{webhookButton.disabled=false;}
- });
- const backoffStatus=element("p","Use somente após corrigir a falha de entrega.");backoffStatus.setAttribute("role","status");
- const backoffButton=action("Remover penalização do Webhook",async()=>{
-  if(g!==generation||!confirm("Remover a penalização do IVEPLAY FINANCEIRO SANDBOX para permitir novo envio de notificações?"))return;
-  backoffButton.disabled=true;backoffStatus.textContent="Solicitando remoção ao Asaas...";
-  try{const out=await api("/api/founder/asaas/remove-backoff","POST",{confirm:"REMOVE_SANDBOX_BACKOFF"});if(g!==generation)return;if(out.ok!==true||out.provider_status!==204)throw Error("Remoção não confirmada.");backoffStatus.textContent="Penalização removida pelo Asaas (HTTP 204). Consulte as notificações para verificar a entrega.";}
-  catch(e){if(g===generation)backoffStatus.textContent="Remoção não confirmada: "+e.message;}
-  finally{backoffButton.disabled=false;}
- });
- const reconcileStatus=element("p","Verificação exclusiva de cobranças Sandbox vinculadas.");reconcileStatus.setAttribute("role","status");
- const reconcileButton=action("Verificar pagamentos de teste",async()=>{
-  if(g!==generation||!confirm("Conferir pagamentos Sandbox? Nenhum saldo ou acesso real será liberado."))return;
-  reconcileButton.disabled=true;reconcileStatus.textContent="Verificando pagamentos de teste...";
-  try{const out=await api("/api/founder/asaas/reconcile","POST",{confirm:"RECONCILE_SANDBOX"});if(g!==generation)return;if(out.ok!==true||out.environment!=="sandbox"||!Array.isArray(out.results)||out.results.length>3||out.processed!==out.results.length)throw Error("Resposta inválida.");
-   const labels={verified_sandbox:"Confirmado em teste",already_verified:"Já verificado",unmatched:"Sem cobrança vinculada",not_verified:"Pagamento não confirmado",changed_retry:"Tentar novamente",verification_failed:"Falha de verificação",ignored:"Ignorado",disabled:"Desativado"};
-   reconcileStatus.textContent=out.results.length?out.results.map(v=>labels[v]||"Resultado não reconhecido").join(" • "):"Nenhum pagamento pendente elegível.";
-   const pushLabels={device_expired_or_changed:"Registro vencido ou alterado",invalid_session_reference:"Referência de sessão inválida",invalid_device_token:"Token inválido",token_mismatch:"Token incompatível",session_expired_or_missing:"Sessão vencida ou ausente",account_inactive:"Conta inativa",session_revoked:"Sessão revogada",preferences_disabled:"Preferências desativadas",permission_denied:"Permissão Firebase negada",authentication_failed:"Falha de autenticação",not_found:"Registro não encontrado",invalid_argument:"Parâmetro inválido",provider_unavailable:"Firebase indisponível",quota_exceeded:"Limite de envio atingido",provider_error:"Erro no Firebase"};
-   if(Array.isArray(out.push_results)&&out.push_results.length<=3){
-    for(const p of out.push_results){
-     if(!p||!Number.isSafeInteger(p.accepted)||p.accepted<0||p.accepted>50)continue;
-     const detail=Object.entries(p.diagnostics||{}).filter(([k,v])=>Object.hasOwn(pushLabels,k)&&Number.isSafeInteger(v)&&v>0&&v<=50).map(([k,v])=>pushLabels[k]+" ("+v+")").join(" • ");
-     reconcileStatus.textContent+=" | Notificação: "+(p.error===true?"Falha no processamento do envio":p.enabled===false?"Envio desativado":p.accepted>0?"Firebase aceitou "+p.accepted+" envio(s); confira o aparelho":detail||"Nenhum envio aceito; confira o registro e as preferências");
-    }
-   }
-  }catch(e){if(g===generation)reconcileStatus.textContent="Verificação indisponível: "+e.message;}
-  finally{if(g===generation)reconcileButton.disabled=false;}
- });
- const customerStatus=element("p","Localize o cadastro Iveplayteste no Sandbox.");customerStatus.setAttribute("role","status");
- const customerButton=action("Localizar cliente de teste",async()=>{
-  if(g!==generation||customerButton.disabled)return;
-  customerButton.disabled=true;customerStatus.textContent="Consultando cliente Sandbox...";
-  try{const out=await api("/api/founder/asaas/test-customer");if(g!==generation)return;
-   if(out.ok!==true||out.environment!=="sandbox"||!Number.isSafeInteger(out.matches)||out.matches<0)throw Error("Resposta inválida.");
-   if(out.matches===1){if(typeof out.customer_id!=="string"||!/^cus_[A-Za-z0-9_-]{1,100}$/.test(out.customer_id))throw Error("Identificador inválido.");customerStatus.textContent="Cliente localizado: "+out.customer_id;}
-   else customerStatus.textContent=out.matches===0?"Cliente de teste não encontrado.":"Mais de um cadastro encontrado; não selecione automaticamente.";
-  }catch(e){if(g===generation)customerStatus.textContent="Consulta não confirmada: "+e.message;}
-  finally{if(g===generation)customerButton.disabled=false;}
- });
- const chargeStatus=element("p","Consultando modalidade de teste configurada...");chargeStatus.setAttribute("role","status");
- const qrBox=element("div"),qrStatus=element("p","QR Code exclusivamente de teste. Não pague com dinheiro real.");qrStatus.setAttribute("role","status");
- const qrLabel=element("label","Identificador da cobrança PIX Sandbox");
- const qrId=element("input");qrId.type="text";qrId.maxLength=104;qrId.placeholder="pay_...";qrLabel.append(qrId);
- let chargeMethod=null;
- const qrButton=action("Consultar QR Code PIX de teste",async()=>{
-  if(g!==generation||qrButton.disabled)return;
-  const id=qrId.value.trim();
-  if(!/^pay_[A-Za-z0-9_-]{1,100}$/.test(id)){qrStatus.textContent="Informe o identificador da cobrança.";return;}
-  qrButton.disabled=true;qrBox.replaceChildren();qrStatus.textContent="Consultando QR Code Sandbox...";
-  try{
-   const out=await api("/api/founder/asaas/test-pix-qr","POST",{payment_id:id});
-   if(g!==generation)return;
-   if(out.environment!=="sandbox"||out.payment_id!==id||out.amount_cents!==500||typeof out.encodedImage!=="string"||out.encodedImage.length>500000||!/^iVBORw0KGgo[A-Za-z0-9+/=]*$/.test(out.encodedImage)||typeof out.payload!=="string"||out.payload.length<1||out.payload.length>2048||typeof out.expirationDate!=="string")throw Error("Resposta inválida.");
-   const img=element("img");img.alt="QR Code PIX Sandbox — não pagar";img.style.maxWidth="220px";img.style.width="100%";img.src="data:image/png;base64,"+out.encodedImage;
-   const payload=element("textarea");payload.readOnly=true;payload.value=out.payload;payload.setAttribute("aria-label","Código PIX de teste");
-   const copy=action("Copiar código PIX de teste",async()=>{try{await navigator.clipboard.writeText(payload.value);qrStatus.textContent="Código de teste copiado. Não faça pagamento real.";}catch(e){qrStatus.textContent="Selecione e copie o código manualmente."; }});
-   qrBox.append(img,element("p","Validade: "+out.expirationDate),payload,copy);
-   qrStatus.textContent="QR Code Sandbox consultado. Não utilize em aplicativo bancário real.";
-  }catch(e){if(g===generation)qrStatus.textContent="Consulta não confirmada: "+e.message;}
-  finally{if(g===generation)qrButton.disabled=false;}
- });
- const pixPaymentStatus=element("p","Consulte a confirmação no Asaas e o registro do Webhook.");pixPaymentStatus.setAttribute("role","status");
- const pixPaymentButton=action("Conferir pagamento PIX de teste",async()=>{
-  if(g!==generation||pixPaymentButton.disabled)return;
-  const id=qrId.value.trim();
-  if(!/^pay_[A-Za-z0-9_-]{1,100}$/.test(id)){pixPaymentStatus.textContent="Informe o identificador da cobrança.";return;}
-  pixPaymentButton.disabled=true;pixPaymentStatus.textContent="Consultando confirmação Sandbox...";
-  try{
-   const out=await api("/api/founder/asaas/test-pix-status","POST",{payment_id:id});
-   if(g!==generation)return;
-   if(out.environment!=="sandbox"||out.payment_id!==id||out.amount_cents!==500||typeof out.provider_confirmed!=="boolean"||typeof out.webhook_recorded!=="boolean"||out.access_granted!==false||out.wallet_credited!==false)throw Error("Resposta inválida.");
-   pixPaymentStatus.textContent=(out.provider_confirmed?"PIX de teste confirmado pelo Asaas.":"Pagamento ainda não confirmado pelo Asaas.")+" "+(out.webhook_recorded?"Confirmação registrada pelo Webhook.":"Registro do Webhook ainda não encontrado.")+" Nenhum acesso ou saldo real liberado.";
-  }catch(e){if(g===generation)pixPaymentStatus.textContent="Consulta indisponível: "+e.message;}
-  finally{if(g===generation)pixPaymentButton.disabled=false;}
- });
- const chargeButton=action("Gerar cobrança de teste",async()=>{
-  if(g!==generation||chargeButton.disabled||!chargeMethod||!confirm("Criar "+chargeMethod+" Sandbox de R$ 5,00? Não pague com dinheiro real."))return;
-  chargeButton.disabled=true;qrBox.replaceChildren();qrId.value="";chargeStatus.textContent="Solicitando cobrança Sandbox...";
-  try{
-   const requestId=Array.from(crypto.getRandomValues(new Uint8Array(16)),v=>v.toString(16).padStart(2,"0")).join("");
-   const out=await api("/api/founder/asaas/test-charge","POST",{confirm:"CREATE_SANDBOX_"+chargeMethod,request_id:requestId});
-   if(g!==generation)return;
-   if(out.ok!==true||out.environment!=="sandbox"||out.amount_cents!==500||typeof out.payment_id!=="string"||!/^pay_[A-Za-z0-9_-]{1,100}$/.test(out.payment_id))throw Error("Resposta inválida.");
-   chargeStatus.textContent="Cobrança Sandbox vinculada: "+out.payment_id+" • R$ 5,00. Confirme a simulação no Asaas Sandbox.";
-   if(chargeMethod==="PIX")qrId.value=out.payment_id;
-  }catch(e){if(g===generation)chargeStatus.textContent="Criação não confirmada. Confira o Asaas Sandbox antes de repetir. "+e.message;}
- });
- chargeButton.disabled=true;
- void (async()=>{
-  try{
-   const out=await api("/api/founder/asaas/test-charge-config");
-   if(g!==generation)return;
-   if(out.environment!=="sandbox"||out.enabled!==true||!["BOLETO","PIX"].includes(out.billing_type)||out.amount_cents!==500){chargeStatus.textContent="Geração de cobrança de teste desativada no servidor.";return;}
-   chargeMethod=out.billing_type;chargeButton.textContent="Gerar "+chargeMethod+" de teste";
-   chargeStatus.textContent="Somente Sandbox: "+chargeMethod+" simulado de R$ 5,00, sem pagamento real.";chargeButton.disabled=false;
-  }catch(e){if(g===generation)chargeStatus.textContent="Configuração de cobrança indisponível.";}
- })();
- const retryLabel=element("label","Identificador da cobrança Sandbox já confirmada");
- const retryId=element("input");retryId.type="text";retryId.maxLength=104;retryId.placeholder="pay_...";retryLabel.append(retryId);
- const retryStatus=element("p","Reenvia somente o aviso de um pagamento já verificado. Não gera cobrança nem altera saldo.");retryStatus.setAttribute("role","status");
- const retryButton=action("Reenviar aviso financeiro de teste",async()=>{
-  if(g!==generation||retryButton.disabled)return;
-  const id=retryId.value.trim();
-  if(!/^pay_[A-Za-z0-9_-]{1,100}$/.test(id)){retryStatus.textContent="Informe o identificador completo da cobrança confirmada.";return;}
-  if(!confirm("Reenviar o aviso Sandbox deste pagamento? Pode chegar uma notificação repetida. Nenhuma cobrança será criada."))return;
-  retryButton.disabled=true;retryStatus.textContent="Solicitando reenvio...";
-  try{
-   const out=await api("/api/founder/asaas/retry-notice","POST",{confirm:"RETRY_SANDBOX_NOTICE",payment_id:id});if(g!==generation)return;
-   if(out.ok!==true||out.environment!=="sandbox"||typeof out.enabled!=="boolean"||!Number.isSafeInteger(out.sent)||out.sent<0||out.sent>50)throw Error("Resposta inválida.");
-   const reasons={device_expired_or_changed:"Registro vencido ou alterado",invalid_session_reference:"Referência de sessão inválida",invalid_device_token:"Token inválido",token_mismatch:"Token incompatível",session_expired_or_missing:"Sessão vencida ou ausente",account_inactive:"Conta inativa",session_revoked:"Sessão revogada",preferences_disabled:"Preferências desativadas",permission_denied:"Permissão Firebase negada",authentication_failed:"Falha de autenticação",not_found:"Registro não encontrado",invalid_argument:"Parâmetro inválido",provider_unavailable:"Firebase indisponível",quota_exceeded:"Limite de envio atingido",provider_error:"Erro no Firebase"};
-   const details=Object.entries(out.diagnostics||{}).filter(([k,v])=>Object.hasOwn(reasons,k)&&Number.isSafeInteger(v)&&v>0&&v<=50).map(([k,v])=>reasons[k]+" ("+v+")").join(" • ");
-   retryStatus.textContent=!out.enabled?"Envio desativado.":out.sent>0?"Firebase aceitou "+out.sent+" envio(s). Confira o celular.":"Nenhum envio aceito: "+(details||"nenhum aparelho elegível");
-  }catch(e){if(g===generation)retryStatus.textContent="Reenvio não confirmado: "+e.message;}
-  finally{if(g===generation)retryButton.disabled=false;}
- });
- box.append(element("h3","Integração Asaas — testes"),button,status,webhookButton,webhookStatus,events,backoffButton,backoffStatus,customerButton,customerStatus,chargeButton,chargeStatus,qrLabel,qrButton,qrStatus,qrBox,pixPaymentButton,pixPaymentStatus,reconcileButton,reconcileStatus,retryLabel,retryButton,retryStatus);f.after(box);
 }
 async function loadPixSettings(){
- setupAsaasTest();
  const g=generation;
  const f=$("pixForm");
  if(!f)return;
@@ -556,7 +413,10 @@ async function editClientContact(c){
 function licenseNotice(c,now=Date.now()/1000){
  if(c.retired)return "MAC substituído";
  if(c.blocked)return "Bloqueado";
- if(!c.expires_at)return "Sem licença";
+ if(c.license_kind==="review")return "Em verificação";
+ if(c.test_until>now)return "Acesso de teste";
+ if(c.license_kind==="trial"&&c.expires_at>now)return "Período de teste";
+ if(!c.expires_at)return c.commercial?"Sem licença comercial":"Sem licença";
  const remaining=c.expires_at-now;
  if(remaining<=0)return "Licença vencida";
  if(remaining<=86400)return "Vence em até 24 horas";
@@ -879,7 +739,7 @@ async function loadWallet(){
  const balance=element("div",undefined,"wallet-balance"),values=element("div");
  values.append(element("small","Saldo disponível"),element("strong",simulated?money(w.available_cents):"Indisponível"));
  balance.append(window.walletIcon("wallet"),values);
- box.replaceChildren(balance,walletTile("coins","Total recebido","Não apurado"),walletTile("cash","Saques realizados","Não apurado"),walletTile("withdraw","Solicitar saque",null,showWithdrawalDesign,true),walletTile("statement",simulated?"Extrato":"Extrato (demonstração)",null,async()=>{if(simulated)await showWalletHistory();else showWalletStatementDesign();}));
+ box.replaceChildren(balance,walletTile("coins","Total recebido","Não apurado"),walletTile("cash","Saques realizados","Não apurado"),...(simulated?[walletTile("statement","Extrato simulado",null,showWalletHistory)]:[]));
  $("walletStatus").textContent=simulated?"Saldo simulado. Nenhuma movimentação representa dinheiro real.":"Carteira real ainda não integrada. Nenhum saldo foi consultado.";
  section.hidden=false;
 }
@@ -917,27 +777,31 @@ function renderOverviewCharts(finance,clients,panels){
 }
 async function refresh(){
  const g=generation;const historyRequest=api("/api/credits/history").then(value=>({value}),()=>({error:true}));const [credits,finance,panels,clients,config,me]=await Promise.all([api("/api/credits"),api("/api/finance"),api("/api/panels"),api("/api/clients"),api("/api/config"),api("/api/me")]);if(g!==generation)return;
+ const showMetrics=clients=>{
  $("metrics").replaceChildren(metric("Créditos",credits.unlimited?"∞ Ilimitados":credits.balance,"∞",role==="master_revenda"?"walletSection":"transfers"),...(panelSaleRoles[role]||[]).map(r=>metric(titles[r],panels.filter(p=>p.role===r).length,"♛","panelCustomers")),metric("MACs ativos",clients.filter(c=>!c.retired&&!c.blocked&&c.expires_at>Date.now()/1000).length,"▣","clientSection"),metric("Vencem em 7 dias",clients.filter(c=>!c.retired&&!c.blocked&&c.expires_at>Date.now()/1000&&c.expires_at<=Date.now()/1000+7*86400).length,"◷","clientSection"),metric("Licenças vencidas",clients.filter(c=>!c.retired&&!c.blocked&&c.expires_at&&c.expires_at<=Date.now()/1000).length,"!","clientSection"));
  renderOverviewCharts(finance,clients,panels);
+ };showMetrics(clients);
  $("financeMetrics").replaceChildren(metric("Ativações",finance.activations,"↗"),metric("Faturamento registrado",money(finance.revenue_cents),"▥"),metric("Margem bruta registrada",money(finance.gross_margin_cents),"◇"));
  options("targets",panels);options("ultras",panels.filter(p=>p.role==="ultra_master"));
  panelCustomerActorId=me.id;renderPanelCustomers(panels);
+ const showClients=clients=>{
  const clientSearch=element("input");clientSearch.type="search";clientSearch.placeholder="Buscar por nome, MAC, aplicativo ou situação";clientSearch.setAttribute("aria-label","Buscar clientes por nome, MAC, aplicativo ou situação");const previousSearch=$("clients").querySelector('input[type="search"]');if(previousSearch)clientSearch.value=previousSearch.value;
  rows("clients",[...clients].sort((a,b)=>Number(!!a.retired)-Number(!!b.retired)),(row,c)=>{
   row.dataset.clientSearch=((c.name||"")+" "+c.mac+" "+c.app+" "+licenseNotice(c)).toLowerCase();
   row.classList.add("client-card");
   const summary=element("button");summary.type="button";summary.className="client-card-summary customer-tile";
-  summary.append(element("span","▣","customer-tile-icon"),element("strong",c.name||c.mac),element("span",licenseNotice(c),"customer-tile-status"),element("small","Abrir ficha"));
+  summary.append(element("span","▣","customer-tile-icon"),element("strong",c.name||c.mac),element("span",licenseNotice(c),"customer-tile-status"),element("small",String(c.app).replaceAll("_"," ").toUpperCase()+(c.expires_at?" • "+date(c.expires_at):"")+" • Abrir ficha"));
   row.append(summary);
   summary.onclick=()=>{
-   const dialog=element("dialog");dialog.append(element("h2",c.name||"Gerenciar cliente"),element("p",c.mac+" • "+c.app),element("p",licenseNotice(c)+" • Validade: "+date(c.expires_at)));
+   const dialog=element("dialog");dialog.append(element("h2",c.name||"Gerenciar cliente"),element("p",c.mac+" • "+c.app),element("p",licenseNotice(c)+(c.test_until>Date.now()/1000?" • Teste até "+date(c.test_until):c.expires_at?" • Validade: "+date(c.expires_at):"")));
+   if(c.commercial)dialog.append(element("p",c.license_kind==="paid"?"Licença comercial • Consulta automática":c.license_kind==="review"?"Verifique a situação da instalação.":"Licença comercial não ativada."));
    const controls=element("div");dialog.append(controls);
-   if(!c.retired&&c.owner_id===me.id){
-    controls.append(action("Ativar / renovar MAC",async()=>{const choice=prompt("Escolha o plano: 3 meses = R$ 5,00; 6 meses = R$ 10,00; 12 meses = R$ 20,00. Digite 3, 6 ou 12.","12");if(choice===null)return;if(!["3","6","12"].includes(choice))throw Error("Escolha 3, 6 ou 12 meses.");if(!confirm("Confirmar ativação manual de "+choice+" meses? Consome 1 crédito (exceto contas ilimitadas). Nenhum PIX será gerado."))return;await api("/api/clients/"+c.id+"/activate","POST",{request_id:requestId(),plan_months:Number(choice)});await refresh();}),action(c.blocked?"Desbloquear":"Bloquear",async()=>{if(!confirm("Alterar situação deste MAC?"))return;await api("/api/clients/"+c.id,"PATCH",{blocked:!c.blocked});await refresh();}));if(c.owner_id===me.id)controls.append(action("Contato e anotações",()=>editClientContact(c)));if(!c.blocked&&c.license_kind==="paid")controls.append(action("Reativar (1 a 12 meses) • prévia",()=>previewClientReactivation(c)));if(c.owner_id===me.id&&!c.blocked&&!c.retired&&c.expires_at>Date.now()/1000){if(config.seller_recovery_preview_enabled===true)controls.append(action("Transferir licença para novo MAC",()=>approveClientMacRequest(c)));else controls.append(action("Transferir licença / MAC",()=>transferClientLicense(c)));}
+   if(!c.commercial&&!c.retired&&c.owner_id===me.id){
+    controls.append(action("Ativar / renovar MAC",async()=>{const choice=prompt("Escolha o plano: 3 meses = R$ 5,00; 6 meses = R$ 10,00; 12 meses = R$ 20,00. Digite 3, 6 ou 12.","12");if(choice===null)return;if(!["3","6","12"].includes(choice))throw Error("Escolha 3, 6 ou 12 meses.");if(!confirm("Confirmar ativação manual de "+choice+" meses? Consome 1 crédito (exceto contas ilimitadas). Nenhum PIX será gerado."))return;await api("/api/clients/"+c.id+"/activate","POST",{request_id:requestId(),plan_months:Number(choice)});await refresh();}),action(c.blocked?"Desbloquear":"Bloquear",async()=>{if(!confirm("Alterar situação deste MAC?"))return;await api("/api/clients/"+c.id,"PATCH",{blocked:!c.blocked});await refresh();}));if(c.owner_id===me.id)controls.append(action("Contato e anotações",()=>editClientContact(c)));if(c.owner_id===me.id&&!c.blocked&&!c.retired&&c.expires_at>Date.now()/1000){if(config.seller_recovery_preview_enabled===true)controls.append(action("Transferir licença para novo MAC",()=>approveClientMacRequest(c)));else controls.append(action("Transferir licença / MAC",()=>transferClientLicense(c)));}
    }else if(c.retired){dialog.append(element("p","MAC substituído. Registro mantido para histórico."));const next=clients.find(x=>x.id===c.transferred_to&&x.owner_id===me.id);if(next)dialog.append(element("p","Transferido para: "+next.mac));}
    const close=element("button","Fechar");close.type="button";close.onclick=()=>dialog.close();dialog.append(close);
    const deleteStatus=element("p","");deleteStatus.setAttribute("role","status");
-   if(c.owner_id===me.id){const remove=element("button","Excluir cliente MAC");remove.type="button";remove.dataset.keepDialog="true";remove.style.cssText="background:#9b2323;color:white;border-color:#c44343";remove.onclick=async()=>{if(g!==generation||remove.disabled||!confirm("Excluir este cliente e revogar o acesso deste MAC? O histórico financeiro será preservado."))return;remove.disabled=true;deleteStatus.textContent="Excluindo cliente MAC...";try{const result=await api("/api/clients/"+encodeURIComponent(c.id),"DELETE");if(result.ok!==true)throw Error("Exclusão não confirmada.");if(g!==generation)return;deleteStatus.textContent="Cliente MAC excluído. Acesso revogado.";try{await refresh();}catch(_){deleteStatus.textContent="Cliente MAC excluído. Atualize a lista.";return;}if(g===generation){dialog.close();$("notice").textContent="Cliente MAC excluído. Acesso revogado.";}}catch(e){if(g===generation){deleteStatus.textContent=e.message;remove.disabled=false;}}};controls.append(remove,deleteStatus);}
+   if(!c.commercial&&c.owner_id===me.id){const remove=element("button","Excluir cliente MAC");remove.type="button";remove.dataset.keepDialog="true";remove.style.cssText="background:#9b2323;color:white;border-color:#c44343";remove.onclick=async()=>{if(g!==generation||remove.disabled||!confirm("Excluir este cliente e revogar o acesso deste MAC? O histórico financeiro será preservado."))return;remove.disabled=true;deleteStatus.textContent="Excluindo cliente MAC...";try{const result=await api("/api/clients/"+encodeURIComponent(c.id),"DELETE");if(result.ok!==true)throw Error("Exclusão não confirmada.");if(g!==generation)return;deleteStatus.textContent="Cliente MAC excluído. Acesso revogado.";try{await refresh();}catch(_){deleteStatus.textContent="Cliente MAC excluído. Atualize a lista.";return;}if(g===generation){dialog.close();$("notice").textContent="Cliente MAC excluído. Acesso revogado.";}}catch(e){if(g===generation){deleteStatus.textContent=e.message;remove.disabled=false;}}};controls.append(remove,deleteStatus);}
     controls.addEventListener("click",event=>{const button=event.target.closest("button");if(button&&!button.dataset.keepDialog)dialog.close();},true);
    document.body.append(dialog);dialog.addEventListener("close",()=>dialog.remove(),{once:true});dialog.showModal();
   };
@@ -948,12 +812,26 @@ async function refresh(){
  $("clients").prepend(action("Exportar relatório CSV",exportClientReport));
  $("clients").prepend(action("Comprovantes de ativação",showActivationReceipts));
  $("clients").prepend(action("Central de suporte",showSupport));
+ if(clients.partial)$("clients").prepend(element("p","Consulta comercial indisponível. A lista está incompleta."));
+ };
+ showClients(clients);
+ let last=Date.now(),pending=false;
+ reloadMacs=async()=>{
+  if(g!==generation||role!=="super_admin"||pending||Date.now()-last<10000||document.hidden)return;
+  pending=true;
+  try{
+   const fresh=await api("/api/clients");
+   if(g!==generation||document.querySelector("dialog[open]")||$("clients").contains(document.activeElement))return;
+   last=Date.now();showClients(fresh);showMetrics(fresh);
+  }catch{if(g===generation)$("notice").textContent="Não foi possível atualizar os MACs.";}
+  finally{pending=false;}
+ };
  $("history").textContent="Carregando histórico…";
  historyRequest.then(result=>{if(g!==generation)return;if(result.error){$("history").textContent="Histórico temporariamente indisponível. Atualize para tentar novamente.";return;}rows("history",result.value,(row,h)=>row.append(element("strong",h.action+" • "+h.quantity),element("p",date(h.created_at))));});
  $("portalForm").hidden=role!=="super_admin";$("portalForm").elements.portal_url.value=config.portal_url||"";
  $("portal").replaceChildren();if(config.portal_url&&config.portal_url.startsWith("https://")){const link=element("a",config.portal_url);link.href=config.portal_url;link.rel="noopener noreferrer";link.target="_blank";$("portal").append(link,action("Copiar",()=>copy(config.portal_url)));}else $("portal").textContent="Endereço ainda não configurado.";
- setupPanelSale();
- const secondary=await Promise.allSettled([catalog(),loadStore(),loadPixSettings(),loadOperations(),loadIptvOffer(),loadIptvSupplier(),loadWallet(),loadPanelOrders(),loadPanelOffers()]);
+ if(role==="super_admin")clearPanelSale();else setupPanelSale();
+ const secondary=await Promise.allSettled([catalog(),loadStore(),loadPixSettings(),loadOperations(),loadIptvOffer(),loadIptvSupplier(),loadWallet(),...(role==="super_admin"?[]:[loadPanelOrders(),loadPanelOffers()])]);
  if(g===generation&&secondary.some(result=>result.status==="rejected"))$("notice").textContent="Algumas áreas estão temporariamente indisponíveis. A visão geral permanece disponível.";
 }
 let operationalRows=[];
@@ -1448,12 +1326,6 @@ function openPanelHelp(){
   b.append(window.walletIcon(symbols[guide.label]||"info"),document.createTextNode(guide.label));
   b.onclick=()=>sendHelpQuestion(guide.label,guide);
   $("helpTopics").append(b);
- }
- if(role==="super_admin"){
-  const pilot=element("button","Testar inteligência artificial");pilot.type="button";
-  pilot.disabled=foguetinhoPilotBusy;
-  pilot.onclick=()=>foguetinhoGeminiPilot(pilot);
-  $("helpTopics").append(pilot);
  }
  w.hidden=false;$("helpBubble").setAttribute("aria-expanded","true");
 }
