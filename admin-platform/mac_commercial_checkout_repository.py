@@ -116,7 +116,7 @@ class CommercialCheckoutRepository:
         return self._run(action)
 
     def reserve(self, oid, ident, key, *, now, due_date):
-        def action(tx):
+        def validate(tx):
             doc,order,device,pending = self._rows(tx,oid,ident,key)
             seller = self._seller(tx,device,now)
             customer = ref(self.client,"commercial_mac_customers",ident).get(transaction=tx).to_dict() or {}
@@ -127,6 +127,20 @@ class CommercialCheckoutRepository:
             if "provider_candidate_id" in order:
                 raise MacTransitionError("Existing charge requires reconciliation")
             result = reserve_pix(order,device,pending,now=now,due_date=due_date)
+            return doc,result
+
+        # Read-only preflight outside any transaction. No reservation on refusal.
+        _,snapshot=self._run(validate)
+        from founder_finance import check_cost
+        try:
+            check_cost(snapshot["provider_payload"]["customer"])
+        except Exception:
+            raise MacTransitionError("PIX cost verification unavailable or over limit") from None
+
+        def action(tx):
+            doc,result=validate(tx)
+            if result["provider_payload"]!=snapshot["provider_payload"]:
+                raise MacTransitionError("Commercial terms changed")
             tx.update(doc,result["order_update"])
             return result["provider_payload"]
         return self._run(action)

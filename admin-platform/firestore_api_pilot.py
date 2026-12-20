@@ -524,6 +524,18 @@ def create_app(client):
         return scoped_read(read)
     @app.get("/api/finance")
     def finance():
+        if request.args.get("commercial")=="1":
+            from founder_sale_inbox import panel_binding
+            from founder_finance import report
+            def finish(seller):
+                if not seller:
+                    return jsonify(error="Unavailable"),403
+                try:
+                    return jsonify(report(seller))
+                except Exception as exc:
+                    app.logger.warning("Founder finance reconciliation unavailable (%s)",type(exc).__name__)
+                    return jsonify(error="Reconciliation pending"),503
+            return scoped_read(lambda tx,ident,actor:panel_binding(client,tx,ident,actor),finish)
         def read(tx,ident,actor):
             count=revenue=cost=0
             from datetime import datetime, timedelta, timezone

@@ -1,0 +1,168 @@
+"""Read-only founder statement. No sandbox, account balance or transfer access."""
+from contextlib import closing
+from datetime import datetime, timedelta
+from decimal import Decimal
+import re
+from time import monotonic
+from zoneinfo import ZoneInfo
+from founder_sale_inbox import batch, pinned, verified_labels
+from mac_commercial_pix_transport import _key, _request
+
+ZONE = ZoneInfo("America/Sao_Paulo")
+BASE = "https://api.asaas.com/v3/"
+MAX_PIX_CENTS = 79
+
+
+def cents(value):
+    if type(value) not in (int, Decimal) or not Decimal(value).is_finite() or abs(value)>1000000000:
+        raise ValueError("Invalid amount")
+    amount = value * 100
+    if int(amount) != amount:
+        raise ValueError("Invalid precision")
+    return int(amount)
+
+
+def pix_fee():
+    row = _request(BASE+"myAccount/fees/", _key())["payment"]["pix"]
+    if row["type"] != "FIXED" or row["percentageFee"] not in (0,None):
+        raise ValueError("Unknown fee model")
+    fee = cents(row["fixedFeeValue"])
+    if row.get("fixedFeeValueWithDiscount") is not None and row.get("discountExpiration"):
+        end = datetime.strptime(row["discountExpiration"], "%Y-%m-%d %H:%M:%S").replace(tzinfo=ZONE)
+        if end > datetime.now(ZONE):
+            fee = cents(row["fixedFeeValueWithDiscount"])
+    if fee < 0:
+        raise ValueError("Invalid fee")
+    return fee
+
+
+def check_cost(customer):
+    if not re.fullmatch(r"cus_[A-Za-z0-9_-]{1,100}",customer) or customer.startswith("cus_fixture_"):
+        raise ValueError("Invalid customer")
+    if pix_fee() > MAX_PIX_CENTS:
+        raise ValueError("PIX fee above limit")
+    url = BASE+"customers/"+customer
+    key = _key()
+    profile = _request(url,key)
+    if profile.get("id") != customer or profile.get("deleted") is True:
+        raise ValueError("Invalid customer")
+    if profile.get("notificationDisabled") is True:
+        return
+    rules = _request(url+"/notifications",key)
+    if rules.get("hasMore") is not False or not rules["data"] or len(rules["data"]) != rules["totalCount"]:
+        raise ValueError("Incomplete notifications")
+    for row in rules["data"]:
+        if row.get("enabled") is False:
+            continue
+        if (row.get("enabled") is not True or row.get("emailEnabledForCustomer") is not False
+                or row.get("smsEnabledForCustomer") is not False
+                or row.get("whatsappEnabledForCustomer") is not False
+                or any(v is not False and v is not None for k,v in row.items() if "Enabled" in k)):
+            raise ValueError("Paid notification risk")
+
+
+def statement(start, end):
+    key = _key()
+    deadline = monotonic()+9
+    offset = 0
+    while offset < 5000 and monotonic()<deadline:
+        page = _request(BASE+f"financialTransactions?startDate={start}&finishDate={end}&limit=100&offset={offset}&order=asc",key,limit=524288)
+        rows = page["data"]
+        if not isinstance(rows,list) or len(rows)>100:
+            raise ValueError("Invalid statement")
+        yield from rows
+        offset += len(rows)
+        if page.get("hasMore") is False:
+            if page.get("totalCount",offset)!=offset:
+                raise ValueError("Statement changed")
+            return
+        if not rows or page.get("hasMore") is not True:
+            break
+    raise ValueError("Incomplete statement")
+
+
+def verified_sales(db,seller):
+    if not pinned(db,seller):
+        raise ValueError("Wrong founder")
+    account = db.collection("accounts").document(seller).get(timeout=3,retry=None).to_dict() or {}
+    if (account.get("id")!=seller or account.get("role")!="super_admin" or account.get("status")!="active"
+            or account.get("source")!="commercial_bootstrap_v1" or account.get("parent_id") is not None
+            or account.get("expires_at") is not None):
+        raise ValueError("Invalid founder")
+    sales = {}
+    query=db.collection("activation_sales").where("seller_id","==",seller).limit(5001)
+    ids=[doc.id for doc in query.stream(timeout=5,retry=None)]
+    if len(ids)>5000:
+        raise ValueError("Too many sales")
+    for i in range(0,len(ids),100):
+        group=ids[i:i+100]
+        labels=dict(verified_labels(db,seller,group))
+        if len(labels)!=len(group):
+            raise ValueError("Unverified activation")
+        events=batch(db,"credit_events",labels)
+        receipts=batch(db,"commercial_mac_receipts",[r["payment_id"] for r in events.values()])
+        for fid,app in labels.items():
+            event=events[fid]
+            pid=event["payment_id"]
+            receipt=receipts[pid]
+            if (pid in sales or event["seller_id"]!=seller or receipt["seller_id"]!=seller
+                    or receipt["wallet_credited"] is not True or receipt["access_granted"] is not True):
+                raise ValueError("Invalid receipt")
+            sales[pid]=dict(app=app,stamp=event["created_at"],gross=event["amount_cents"],
+                            expected_fee=receipt["provider_fee_cents"])
+    return sales
+
+
+def reconcile(sales, entries, today):
+    rows={p:dict(app=r["app"],stamp=r["stamp"],gross=0,pix=0,messages=0,other=0) for p,r in sales.items()}
+    seen=set()
+    for item in entries:
+        pid=item.get("paymentId")
+        if pid not in rows:
+            continue
+        key=item["id"]
+        if not key or key in seen:
+            raise ValueError("Repeated entry")
+        seen.add(key)
+        row=rows[pid]
+        value=cents(item["value"])
+        kind=item["type"]
+        if kind=="PAYMENT_RECEIVED":
+            if row["gross"] or value<=0:
+                raise ValueError("Repeated payment")
+            row["gross"]=value
+        elif kind=="PAYMENT_FEE":
+            row["pix"]-=value
+        elif kind=="PAYMENT_MESSAGING_NOTIFICATION_FEE":
+            row["messages"]-=value
+        else:
+            row["other"]+=value
+    days={(today-timedelta(days=i)).isoformat():dict(count=0,revenue_cents=0,margin_cents=0) for i in range(6,-1,-1)}
+    for pid,row in rows.items():
+        if row["gross"]!=sales[pid]["gross"] or row["pix"]!=sales[pid]["expected_fee"]:
+            raise ValueError("Pending reconciliation")
+        row["net"]=row["gross"]-row["pix"]-row["messages"]+row["other"]
+        day=datetime.fromtimestamp(row["stamp"],ZONE).date().isoformat()
+        if day in days:
+            days[day]["count"]+=1
+            days[day]["revenue_cents"]+=row["gross"]
+            days[day]["margin_cents"]+=row["net"]
+    totals={k:sum(r[k] for r in rows.values()) for k in ("gross","pix","messages","net","other")}
+    return dict(commercial=True,activations=len(rows),revenue_cents=totals["gross"],totals=totals,
+                activation_days=[dict(date=k,**d) for k,d in days.items()],
+                entries=sorted(rows.values(),key=lambda r:r["stamp"],reverse=True)[:50])
+
+
+def report(seller):
+    from mac_commercial_client import create_commercial_client
+    with closing(create_commercial_client()) as db:
+        sales=verified_sales(db,seller)
+    today=datetime.now(ZONE).date()
+    start=min((datetime.fromtimestamp(r["stamp"],ZONE).date() for r in sales.values()),default=today)
+    out=reconcile(sales,statement(start-timedelta(days=1),today) if sales else [],today)
+    out["limit"]=MAX_PIX_CENTS
+    try:
+        out["fee"]=pix_fee()
+    except Exception:
+        out["fee"]=None
+    return out

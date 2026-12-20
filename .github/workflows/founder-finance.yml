@@ -1,0 +1,18 @@
+name: Founder finance checks
+on:
+  push:
+    branches: ['fix/founder-pix-finance-20261220']
+permissions:
+  contents: read
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          cd admin-platform
+          node --check static/admin-ui.js
+          python -m py_compile firestore_api_pilot.py mac_commercial_checkout_repository.py
+          python -m unittest test_founder_finance test_founder_sale_inbox test_founder_mac_view test_mac_commercial_pix_transport test_mac_commercial_checkout
+          python -m pip install playwright==1.56.0
+          python tests/browser/founder_finance.py
