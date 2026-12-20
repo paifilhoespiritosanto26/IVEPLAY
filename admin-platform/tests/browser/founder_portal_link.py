@@ -11,7 +11,8 @@ png = re.search('const founderPortalPng="data:image/png;base64,([^"]+)"',ui)[1]
 assert zxingcpp.read_barcode(Image.open(BytesIO(base64.b64decode(png)))).text == expected
 print("QR decoded OK")
 parts = [ui[ui.index("const founderPortal="):ui.index("let notificationTimer")],
-         ui[ui.index("function whatsappSaleLink("):ui.index("async function editClientContact(")]]
+         ui[ui.index("function whatsappSaleLink("):].splitlines()[0],
+         ui[ui.index("async function loadStore("):ui.index("async function editClientContact(")]]
 with sync_playwright() as pw:
     browser=pw.chromium.launch(channel="chrome")
     page=browser.new_page(viewport={"width":330,"height":720})
