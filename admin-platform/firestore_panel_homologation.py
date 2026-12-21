@@ -12,7 +12,9 @@ PANEL_RULES = {
     "/privacy": {"GET"},
     "/terms": {"GET"},
     "/admin": {"GET"},
+    "/api/wallet/destination": {"GET","PUT"},
     "/api/login": {"POST"},
+    "/api/founder/email-recovery": {"POST"},
     "/api/founder/setup": {"POST"},
     "/api/logout": {"POST"},
     "/api/session/resume": {"POST"},
@@ -82,6 +84,10 @@ def create_panel_homologation_app(client):
         raise RuntimeError("Real homologation requires real isolated database")
     verify_private_database(client)
     app = create_app(client)
+    from founder_email_recovery import register as register_email_recovery
+    register_email_recovery(app, client)
+    from seller_destinations import register as register_destinations
+    register_destinations(app, client)
     from drive_public_info import register_drive_public_info
     register_drive_public_info(app)
     if os.environ.get("IVEPLAY_DRIVE_OAUTH_ENABLED") == "yes":

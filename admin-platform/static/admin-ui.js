@@ -59,7 +59,7 @@ async function api(path,method="GET",data){
 }
 function previewTheme(){const hint=new URLSearchParams(location.search).get("panel");const previewRole=Object.hasOwn(titles,hint)?hint:"super_admin";$("roleTitle").textContent=titles[previewRole];document.title=titles[previewRole]+" • IVEPLAY";$("founderSetupLink").hidden=previewRole!=="super_admin";document.body.classList.toggle("master",hint==="master_revenda");document.body.classList.toggle("ultra",hint==="ultra_master");const logo=$("panelLogo");const file=({chef_master:"super-admin.png",ultra_master:"ultra-master.png",master_revenda:"master-revenda.png"})[hint]||"chef-fundador.png";logo.onload=()=>{if(!role)logo.hidden=false;};logo.onerror=()=>{logo.hidden=true;};logo.hidden=true;logo.src="/static/logos/"+file;}
 previewTheme();
-function reset(){linkedPanel=false;$("financeMetrics").replaceChildren();$("storeLink").replaceChildren();for(const id of ["activationChart","revenueChart","marginChart","clientChart","resellerChart"])$(id)?.remove();reloadFinance=null;financeVersion++;reloadMacs=null;clearNotificationInbox();$("mobileNotificationSettings")?.remove();closePanelHelp();window.clearPanelMessages?.();$("clients").replaceChildren();panelCustomerRows=[];panelCustomerActorId="";$("panels").replaceChildren();$("panelCustomerSearch").value="";for(const d of document.querySelectorAll("dialog.panel-customer-detail"))d.close();clearIptvOffer();clearPanelSale();clearWallet();operationalRows=[];if($("operationsForm"))$("operationsForm").reset();if($("revokeForm"))$("revokeForm").reset();if($("pixForm"))$("pixForm").reset();if($("pixStatus"))$("pixStatus").textContent="Consulte sua configuração de recebimento.";$("panelLogo").hidden=true;$("panelLogo").removeAttribute("src");generation++;token="";role="";delete document.body.dataset.authenticatedRole;$("operationsSection").hidden=true;$("dashboard").hidden=true;$("login").hidden=false;$("roleTitle").textContent="ADMIN";previewTheme();$("roleSubtitle").textContent="Central administrativa";}
+function reset(){for(const d of document.querySelectorAll("dialog[data-payout]"))d.close();linkedPanel=false;$("financeMetrics").replaceChildren();$("storeLink").replaceChildren();for(const id of ["activationChart","revenueChart","marginChart","clientChart","resellerChart"])$(id)?.remove();reloadFinance=null;financeVersion++;reloadMacs=null;clearNotificationInbox();$("mobileNotificationSettings")?.remove();closePanelHelp();window.clearPanelMessages?.();$("clients").replaceChildren();panelCustomerRows=[];panelCustomerActorId="";$("panels").replaceChildren();$("panelCustomerSearch").value="";for(const d of document.querySelectorAll("dialog.panel-customer-detail"))d.close();clearIptvOffer();clearPanelSale();clearWallet();operationalRows=[];if($("operationsForm"))$("operationsForm").reset();if($("revokeForm"))$("revokeForm").reset();if($("pixForm"))$("pixForm").reset();if($("pixStatus"))$("pixStatus").textContent="Consulte sua configuração de recebimento.";$("panelLogo").hidden=true;$("panelLogo").removeAttribute("src");generation++;token="";role="";delete document.body.dataset.authenticatedRole;$("operationsSection").hidden=true;$("dashboard").hidden=true;$("login").hidden=false;$("roleTitle").textContent="ADMIN";previewTheme();$("roleSubtitle").textContent="Central administrativa";}
 function element(tag,text,cls){const el=document.createElement(tag);if(text!==undefined)el.textContent=text;if(cls)el.className=cls;return el;}
 function action(label,fn){const b=element("button",label);b.type="button";b.addEventListener("click",()=>run(fn));return b;}
 async function run(fn){if(busy)return;busy=true;$("notice").textContent="";try{await fn();}catch(e){$("notice").textContent=e.message;}finally{busy=false;}}
@@ -766,6 +766,72 @@ function showWalletStatementDesign(){
  dialog.append(list,close);document.body.append(dialog);dialog.addEventListener("close",()=>dialog.remove(),{once:true});dialog.showModal();
 }
 let reloadFinance=null,financeVersion=0;
+function payoutPreview(cents,founder){
+ if(!Number.isSafeInteger(cents)||cents<=0||cents>100000000)return null;
+ const fee=founder?0:Math.floor((cents*3+50)/100);
+ return {fee,net:cents-fee};
+}
+function payoutBox(box){
+ const g=generation, founder=role==="super_admin";
+ const group=element("div",undefined,"entry"),status=element("p","Consultando destinos…");
+ group.append(element("h3","Onde receber"),status);
+ const pix=element("button","Cadastrar chave Pix"),bank=element("button","Cadastrar conta bancária");
+ const show=data=>{
+  pix.textContent=data.pix?"Alterar chave Pix":"Cadastrar chave Pix";
+  bank.textContent=data.bank?"Alterar conta bancária":"Cadastrar conta bancária";
+  status.textContent="Cadastro individual. Saques pelo painel ainda indisponíveis.";
+ };
+ for(const [button,method] of [[pix,"pix"],[bank,"bank"]]){
+  button.type="button";button.disabled=true;group.append(button);
+  button.onclick=()=>{
+   if(g!==generation)return;
+   const d=element("dialog"),f=element("form"),result=element("p");
+   d.className="panel-customer-detail";d.dataset.payout="true";
+   const isPix=method==="pix";
+   f.append(element("h2",button.textContent),element("p","Use dados de sua titularidade. Salvar substitui este destino, sem transferir dinheiro."));
+   const field=(name,title,options)=>{
+    const label=element("label",title),input=element(options?"select":"input");input.name=name;input.required=true;
+    if(options){for(const [v,t] of options){const o=element("option",t);o.value=v;input.append(o);}}
+    else{input.maxLength=100;input.autocomplete="off";}
+    label.append(input);f.append(label);return input;
+   };
+   if(isPix){
+    field("type","Tipo de chave",[["cpf","CPF"],["cnpj","CNPJ"],["phone","Telefone com +55"],["email","E-mail"],["random","Aleatória"]]);
+    field("key","Chave Pix sem espaços");
+   }else{
+    field("holder","Nome do titular");field("document","CPF ou CNPJ, só números");
+    field("bank","Código do banco (3 dígitos)");field("agency","Agência sem dígito");
+    field("number","Conta sem dígito");field("digit","Dígito");
+    field("type","Tipo de conta",[["checking","Corrente"],["savings","Poupança"]]);
+   }
+   const pw=field("password","Senha do painel para confirmar");pw.type="password";pw.autocomplete="current-password";pw.maxLength=512;
+   const save=element("button","Salvar destino"),cancel=element("button","Cancelar");
+   cancel.type="button";cancel.onclick=()=>d.close();result.setAttribute("role","status");
+   f.append(result,save,cancel);d.append(f);document.body.append(d);
+   d.addEventListener("close",()=>{f.reset();d.remove();},{once:true});d.showModal();
+   f.onsubmit=async e=>{
+    e.preventDefault();if(save.disabled||g!==generation)return;
+    const {password,...destination}=Object.fromEntries(new FormData(f));save.disabled=true;
+    try{
+     const out=await api("/api/wallet/destination","PUT",{method,destination,password});
+     if(g!==generation)return;
+     show(out);status.textContent="Destino salvo. Nenhum dinheiro foi transferido.";d.close();
+    }catch(err){result.textContent=err.httpStatus===429?"Aguarde 15 minutos antes de tentar novamente.":"Não foi possível salvar. Confira os dados e a senha.";}
+    finally{pw.value="";save.disabled=false;}
+   };
+  };
+ }
+ api("/api/wallet/destination").then(out=>{if(g===generation){show(out);pix.disabled=bank.disabled=false;}}).catch(()=>{status.textContent="Cadastro indisponível. Atualize o painel.";});
+ const label=element("label","Prévia de saque (R$)"),value=element("input"),details=element("p");
+ value.inputMode="decimal";value.placeholder="0,00";label.append(value);
+ value.oninput=()=>{
+  const raw=value.value.trim();
+  const q=/^[0-9]{1,7}([.,][0-9]{1,2})?$/.test(raw)?payoutPreview(Math.round(Number(raw.replace(",","."))*100),founder):null;
+  details.textContent=q?"Projeto "+money(q.fee)+" • Repasse antes de tarifas bancárias "+money(q.net):"Informe um valor válido.";
+ };
+ group.append(element("p",founder?"Chef Fundador isento. A contribuição dos vendedores é de 3% sobre o saque.":"3% do saque são destinados à melhoria do projeto."),label,details,element("small","Simulação sem movimentação de dinheiro. Não confirma saldo disponível."));
+ box.append(group);
+}
 function displayCommercial(data){
  const t=data.totals,box=$("walletMetrics");
  if(data.commercial!==true||!t||!["gross","net","pix","messages","other"].every(k=>Number.isSafeInteger(t[k]))||
@@ -787,6 +853,7 @@ function displayCommercial(data){
  if(t.other)line("Outros ajustes",t.other);
  const fee=data.fee==null?"Tarifa indisponível":("Tarifa PIX atual de "+money(data.fee));
  box.append(element("p",fee+" • Limite de "+money(data.limit)+". "+(data.fee==null||data.fee>data.limit?"Novos PIX bloqueados.":"Novos PIX exigem mensageria desativada.")));
+ payoutBox(box);
  if(role==="super_admin"){
   const transfer=element("div",undefined,"entry"),how=element("p","Consulte o saldo disponível no Asaas antes de transferir. O líquido acima soma as ativações.");
   transfer.append(element("h3","Retirar pelo Asaas"),how);
@@ -1017,7 +1084,7 @@ form("revokeForm",async(d,f)=>{
  if(!confirm("Encerrar todas as sessões desta conta?"))return;
  try{await api("/api/session/revoke-all","POST",{password:d.password});reset();$("notice").textContent="Sessões encerradas. Entre novamente.";}finally{f.reset();}
 });
-async function enterPanel(out){token=out.token;role=out.role;generation++;closePanelHelp();window.clearPanelMessages?.();const logo={super_admin:"chef-fundador.png",chef_master:"super-admin.png",ultra_master:"ultra-master.png",master_revenda:"master-revenda.png"}[role];if(logo){const img=$("panelLogo");img.onerror=()=>{img.hidden=true;};img.onload=()=>{if(role===out.role)img.hidden=false;};img.alt=titles[role]||"Painel administrativo";img.hidden=true;img.src="/static/logos/"+logo;}$("loginForm").reset();$("roleTitle").textContent=titles[role]||"ADMIN";document.title=(titles[role]||"IVEPLAY")+" • IVEPLAY";document.body.classList.toggle("master",role==="master_revenda");document.body.classList.toggle("ultra",role==="ultra_master");$("roleSubtitle").textContent=role==="super_admin"?"Controle geral da plataforma":role==="chef_master"?"Administração da própria rede":role==="ultra_master"?"Painel de revenda":"Painel do revendedor";for(const a of document.querySelectorAll("[data-roles]"))a.hidden=!a.dataset.roles.split(" ").includes(role);document.body.dataset.authenticatedRole=role;$("operationsSection").hidden=role!=="super_admin";const roleSelect=$("panelForm").elements.role;roleSelect.replaceChildren();for(const key of (panelSaleRoles[role]||[])){const opt=element("option",titles[key]);opt.value=key;roleSelect.append(opt);}$("appForm").hidden=role!=="super_admin";$("login").hidden=true;$("dashboard").hidden=false;openPanelView("top");setupNotificationInbox();await setupNotificationPreferences();await refresh();if(role==="super_admin"&&new URLSearchParams(location.search).get("authorize")==="phone"){openPanelView("settingsSection");$("mobileNotificationSettings")?.scrollIntoView({block:"start"});history.replaceState(null,"",location.pathname+"?panel=super_admin");}if(location.hash==="#messages"&&window.openNotificationChat?.())history.replaceState(null,"",location.pathname+location.search);}
+async function enterPanel(out){confirmFounder.hidden=out.role!=="super_admin";token=out.token;role=out.role;generation++;closePanelHelp();window.clearPanelMessages?.();const logo={super_admin:"chef-fundador.png",chef_master:"super-admin.png",ultra_master:"ultra-master.png",master_revenda:"master-revenda.png"}[role];if(logo){const img=$("panelLogo");img.onerror=()=>{img.hidden=true;};img.onload=()=>{if(role===out.role)img.hidden=false;};img.alt=titles[role]||"Painel administrativo";img.hidden=true;img.src="/static/logos/"+logo;}$("loginForm").reset();$("roleTitle").textContent=titles[role]||"ADMIN";document.title=(titles[role]||"IVEPLAY")+" • IVEPLAY";document.body.classList.toggle("master",role==="master_revenda");document.body.classList.toggle("ultra",role==="ultra_master");$("roleSubtitle").textContent=role==="super_admin"?"Controle geral da plataforma":role==="chef_master"?"Administração da própria rede":role==="ultra_master"?"Painel de revenda":"Painel do revendedor";for(const a of document.querySelectorAll("[data-roles]"))a.hidden=!a.dataset.roles.split(" ").includes(role);document.body.dataset.authenticatedRole=role;$("operationsSection").hidden=role!=="super_admin";const roleSelect=$("panelForm").elements.role;roleSelect.replaceChildren();for(const key of (panelSaleRoles[role]||[])){const opt=element("option",titles[key]);opt.value=key;roleSelect.append(opt);}$("appForm").hidden=role!=="super_admin";$("login").hidden=true;$("dashboard").hidden=false;openPanelView("top");setupNotificationInbox();await setupNotificationPreferences();await refresh();if(role==="super_admin"&&new URLSearchParams(location.search).get("authorize")==="phone"){openPanelView("settingsSection");$("mobileNotificationSettings")?.scrollIntoView({block:"start"});history.replaceState(null,"",location.pathname+"?panel=super_admin");}if(location.hash==="#messages"&&window.openNotificationChat?.())history.replaceState(null,"",location.pathname+location.search);}
 const loginPassword=$("loginForm").elements.password;
 const revealLogin=element("button","Mostrar senha");revealLogin.type="button";
 const maskLogin=()=>{loginPassword.type="password";revealLogin.textContent="Mostrar senha";revealLogin.setAttribute("aria-pressed","false");};
@@ -1025,6 +1092,47 @@ revealLogin.onclick=()=>{if(loginPassword.type==="text"){maskLogin();return;}log
 loginPassword.closest("label").after(revealLogin);maskLogin();
 $("loginForm").addEventListener("reset",maskLogin);
 document.addEventListener("visibilitychange",()=>{if(document.hidden)maskLogin();});
+function founderEmail(purpose){
+ const verify=purpose==="verify", d=element("dialog"), f=element("form"), msg=element("p");
+ d.className="panel-customer-detail";
+ const input=(caption,type,autocomplete)=>{
+  const l=element("label",caption),i=element("input");i.type=type;i.required=true;i.autocomplete=autocomplete;l.append(i);f.append(l);return i;
+ };
+ f.append(element("h2",verify?"Confirmar e-mail do Fundador":"Recuperar senha do Fundador"));
+ const first=verify?input("Senha atual","password","current-password"):input("E-mail confirmado","email","email");
+ const send=element("button","Enviar código");send.type="submit";
+ const close=element("button","Cancelar");close.type="button";close.onclick=()=>d.close();
+ msg.setAttribute("role","status");msg.textContent=verify?"Use o e-mail cadastrado na criação da conta.":"O código é válido por 10 minutos.";
+ f.append(msg,send,close);d.append(f);document.body.append(d);d.addEventListener("close",()=>{f.reset();d.remove();},{once:true});d.showModal();
+ let code,pass,again;
+ f.onsubmit=async e=>{
+  e.preventDefault();if(send.disabled)return;
+  const body={purpose};
+  if(!verify)body.email=first.value.trim();
+  if(code){
+   body.code=code.value.trim();
+   if(!verify){
+    if(pass.value!==again.value){msg.textContent="As senhas não conferem.";return;}
+    body.password=pass.value;
+   }
+  }else if(verify)body.password=first.value;
+  send.disabled=true;
+  try{
+   await api("/api/founder/email-recovery","POST",body);
+   if(!d.open)return;
+   if(code){f.reset();f.replaceChildren(element("p",verify?"E-mail confirmado.":"Senha atualizada. Entre com a nova senha."),close);close.textContent="Fechar";return;}
+   first.readOnly=true;if(verify)first.value="";
+   code=input("Código recebido","text","one-time-code");code.maxLength=24;
+   if(!verify){pass=input("Nova senha (mínimo 12 caracteres)","password","new-password");pass.minLength=12;again=input("Repita a nova senha","password","new-password");}
+   msg.textContent="Se o e-mail estiver habilitado, confira a caixa de entrada e o spam.";send.textContent=verify?"Confirmar e-mail":"Redefinir senha";f.append(msg,send,close);code.focus();
+  }catch(err){msg.textContent=err.httpStatus===503?"Envio de e-mail ainda indisponível.":err.httpStatus===429?"Aguarde antes de tentar novamente.":"Confira os dados e a validade do código.";}
+  finally{send.disabled=false;}
+ };
+}
+const forgotFounder=element("button","Esqueci minha senha • Chef Fundador");
+forgotFounder.type="button";forgotFounder.onclick=()=>founderEmail("reset");$("loginForm").after(forgotFounder);
+const confirmFounder=element("button","Confirmar e-mail para recuperação");
+confirmFounder.type="button";confirmFounder.hidden=true;confirmFounder.onclick=()=>founderEmail("verify");$("revokeForm").before(confirmFounder);
 form("loginForm",async(d,f)=>{
  maskLogin();
  if(!checkAccountField(f.elements.username)||!checkAccountField(f.elements.password)){f.reportValidity();return;}
