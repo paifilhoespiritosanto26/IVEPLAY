@@ -12,6 +12,7 @@ from google.cloud import firestore
 from mac_commercial_preflight import verify_commercial_configuration
 from mac_commercial_reconciliation import reconcile_commercial_mac_event
 from mac_commercial_fulfillment import fulfill_commercial_mac_event
+from panel_sale_push import panel_push_enabled
 from mac_commercial_push import dispatch_commercial_sale_notice
 
 logger = logging.getLogger(__name__)
@@ -62,7 +63,7 @@ def process_commercial_inbox(client, cursors=None, limit=10):
                 status="retry"
             counts[status]=counts.get(status,0)+1
     result={"status":"processed","counts":counts,"cursors":next_cursors}
-    if os.environ.get("IVEPLAY_COMMERCIAL_FCM_ENABLED")=="yes":
+    if os.environ.get("IVEPLAY_COMMERCIAL_FCM_ENABLED")=="yes" or panel_push_enabled():
         # The financial transaction has already committed. A push failure must
         # never retry a charge or roll back a license or wallet credit.
         try:
@@ -98,7 +99,7 @@ def process_push_queue(client,collection,cursor,limit):
                 status="manual_review"
             else:
                 status=dispatch_commercial_sale_notice(client,seller,fid).get("status")
-            if status in ("accepted","not_delivered","uncertain","unchanged","manual_review"):
+            if status in ("expired","accepted","not_delivered","uncertain","unchanged","manual_review"):
                 row.reference.update({PUSH_STAGE:False,"commercial_push_result":status})
             else:
                 status="retry"

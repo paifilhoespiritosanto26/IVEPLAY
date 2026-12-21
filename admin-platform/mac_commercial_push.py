@@ -1,4 +1,4 @@
-"""Commercial sale push dispatcher. Not scheduled or mounted.
+"""Commercial sale push dispatcher. Commercial or linked panel delivery.
 
 A durable inbox notice remains authoritative. A single attempt is claimed
 before external delivery; ambiguous delivery is not automatically repeated.
@@ -9,6 +9,7 @@ import time
 from google.cloud import firestore
 from firestore_auth import ref, account_chain
 from mac_commercial_preflight import verify_commercial_configuration
+from panel_sale_push import panel_push_enabled, deliver_panel_sale
 from notification_fcm import _deliver_registered_notice
 
 
@@ -33,13 +34,14 @@ def _commercial_fcm(project):
 
 def dispatch_commercial_sale_notice(client, seller, fid):
     project, database = verify_commercial_configuration(os.environ, client)
-    if os.environ.get("IVEPLAY_COMMERCIAL_FCM_ENABLED") != "yes":
+    panel_mode = panel_push_enabled()
+    if not panel_mode and os.environ.get("IVEPLAY_COMMERCIAL_FCM_ENABLED") != "yes":
         return {"status":"disabled"}
     if (not isinstance(seller,str) or not re.fullmatch(r"[A-Za-z0-9_-]{1,128}",seller)
             or not isinstance(fid,str) or not re.fullmatch(r"[a-f0-9]{64}",fid)):
         raise ValueError("Invalid commercial notice identity")
     notice = ref(client,"notification_inboxes",seller).collection("items").document(fid)
-    app = _commercial_fcm(project)
+    app = None if panel_mode else _commercial_fcm(project)
 
     @firestore.transactional
     def claim(tx):
@@ -56,6 +58,12 @@ def dispatch_commercial_sale_notice(client, seller, fid):
             return "manual_review"
         if "commercial_push_attempted_at" in row:
             return "unchanged"
+        if panel_mode:
+            created = row.get("created_at")
+            if type(created) is not int or created > time.time():
+                return "manual_review"
+            if time.time() - created > 900:
+                return "expired"
         chain=account_chain(client,tx,seller,int(time.time()))
         if any(v.get("source")=="hosted_panel_sandbox_login" for v in chain.values()):
             return "manual_review"
@@ -67,11 +75,18 @@ def dispatch_commercial_sale_notice(client, seller, fid):
     if decision!="claimed":
         return {"status":decision}
     try:
-        result=_deliver_registered_notice(client,seller,"sales","sales",app)
+        result=(deliver_panel_sale(client,seller,fid) if panel_mode else
+                _deliver_registered_notice(client,seller,"sales","sales",app))
         sent=result.get("sent",0)
         if type(sent) is not int or sent < 0:
             raise RuntimeError("Invalid delivery result")
         status="accepted" if sent else "not_delivered"
+        if result.get("status") == "manual_review":
+            status="manual_review"
+        if panel_mode and not sent:
+            import logging
+            logging.getLogger(__name__).warning("Panel sale push %s reasons=%s", status,
+                                                sorted(result.get("diagnostics", {})))
     except Exception:
         status,sent="uncertain",0
     # If this update fails, the claimed attempt still prevents duplicate sends.
