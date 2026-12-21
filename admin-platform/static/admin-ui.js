@@ -745,8 +745,9 @@ function founderPixDialog(amount){
    return;
   }
   title.textContent=Number.isSafeInteger(out.amount)?"Pix registrado • "+money(out.amount):"Saque via Pix";
+  if(out.state==="DONE")reloadFinance?.(true);
   const pending=["PENDING","BANK_PROCESSING","RESERVED","UNCERTAIN"].includes(out.state);
-  const text={DONE:"Pix concluído pelo Asaas.",PENDING:"Aguardando o Asaas. Confira se há autorização pendente no aplicativo do Asaas.",
+  const text={DONE:"Pix concluído pelo Asaas.",PENDING:"Pix pendente. Abra o app Asaas e confira o valor e o destinatário. Se reconhecer a operação, autorize no app e volte aqui. Não envie outro Pix.",
     BANK_PROCESSING:"Pix em processamento no banco.",FAILED:"O Asaas informou falha. Confira o extrato antes de qualquer nova operação.",
     CANCELLED:"Pix cancelado pelo Asaas.",NEW:"Nenhum envio registrado. Reabra a revisão para conferir os dados.",
     RESERVED:"Solicitação reservada. Não repita o saque. Confira o extrato do Asaas.",
@@ -757,7 +758,20 @@ function founderPixDialog(amount){
   if(out.state==="DONE"&&Number.isSafeInteger(out.net))dialog.append(element("p","Líquido informado: "+money(out.net)));
   if(pending){
    const refresh=element("button","Consultar situação");refresh.type="button";
-   refresh.onclick=async()=>{refresh.disabled=true;show(await call({action:"status"}));};
+   refresh.onclick=async()=>{
+    if(!active()||refresh.disabled)return;
+    refresh.disabled=true;
+    show(await call({action:"status"}));
+   };
+   if(out.state==="PENDING"||out.state==="BANK_PROCESSING"){
+    const resume=()=>{
+     if(document.hidden)return;
+     document.removeEventListener("visibilitychange",resume);
+     if(active()&&!refresh.disabled)refresh.onclick();
+    };
+    document.addEventListener("visibilitychange",resume);
+    dialog.addEventListener("close",()=>document.removeEventListener("visibilitychange",resume),{once:true});
+   }
    dialog.append(refresh);
   }
   dialog.append(close);
@@ -890,26 +904,41 @@ function startFinance(finance,clients,panels,g){
  if(role==="super_admin")destinations.append(available);
  payoutBox(destinations);
  const active=()=>g===generation&&version===financeVersion;
- async function loadBalance(){
-  if(role!=="super_admin"||!active())return;
+ async function syncedStatement(){
+  if(role!=="super_admin")return api("/api/finance?commercial=1");
   const values=element("div"),amount=element("strong","Consultando…"),note=element("small");
   values.append(element("small","Saldo disponível no Asaas"),amount,note);
   available.replaceChildren(values);
+  let seen=false,statement;
   try{
-   const result=await api("/api/finance?commercial=1&view=balance");
-   if(!active())return;
-   if(!Number.isSafeInteger(result.balance_cents)||!Number.isSafeInteger(result.checked_at))throw Error();
-   amount.textContent=money(result.balance_cents);
-   note.textContent="Consultado às "+new Date(result.checked_at*1000).toLocaleTimeString("pt-BR");
-  }catch{
-   if(active()){amount.textContent="Não confirmado";note.textContent="Aguardando consulta ao Asaas.";}
+   for(let n=0;n<17&&active();n++){
+    const out=await api("/api/finance?commercial=1&view=sync");
+    if(!active())return;
+    const b=out.balance;
+    if(b&&Number.isSafeInteger(b.balance_cents)&&Number.isSafeInteger(b.checked_at)){
+     amount.textContent=money(b.balance_cents);
+     note.textContent="Consultado em "+new Date(b.checked_at*1000).toLocaleString("pt-BR");
+     seen=true;
+    }else if(b?.error){
+     amount.textContent="Não confirmado";
+     note.textContent=({timeout:"Tempo de espera esgotado.",access:"Acesso recusado pelo Asaas.",not_found:"Consulta indisponível (404).",limited:"Limite de consultas atingido."})[b.error]||"Consulta indisponível.";
+     seen=true;
+    }
+    if(out.statement)statement=out.statement;
+    if(seen&&statement)break;
+    await new Promise(resolve=>setTimeout(resolve,2500));
+   }
+   if(!statement||statement.error)throw Error("Extrato indisponível");
+   return statement;
+  }finally{
+   if(active()&&!seen){amount.textContent="Não confirmado";note.textContent="Consulta indisponível.";}
   }
  }
  function showReceipts(data){
   if(data.receipts_only!==true||![data.activations,data.gross,data.pix].every(Number.isSafeInteger)||
      data.gross<data.pix||data.pix<0||data.activations<0||!Array.isArray(data.activation_days))throw Error();
   const cards=()=>[metric("Ativações Pix",data.activations,"↗"),metric("Vendas brutas",money(data.gross),"▥"),
-                    metric("Após tarifa Pix",money(data.gross-data.pix),"◇")];
+                    metric("Antes de mensageria e ajustes",money(data.gross-data.pix),"◇")];
   summary.replaceChildren(...cards());
   $("financeMetrics").replaceChildren(...cards(),action("Abrir carteira",()=>openPanelView("walletSection")));
   $("financeMetrics").nextElementSibling.textContent="Comprovantes de ativação. Mensageria e outros ajustes aguardam conciliação.";
@@ -917,8 +946,11 @@ function startFinance(finance,clients,panels,g){
   renderOverviewCharts(finance,clients,panels);
  }
  let busy=false,last=0,hasReceipts=false;
- reloadFinance=async()=>{
-  if(busy||Date.now()-last<15000||!active())return;
+ let refreshAfterPix=false;
+ reloadFinance=async(force=false)=>{
+  if(!active())return;
+  if(busy){if(force===true)refreshAfterPix=true;return;}
+  if(force!==true&&Date.now()-last<15000)return;
   busy=true;
   const markUnavailable=msg=>{
    $("walletMetrics").replaceChildren();$("walletStatus").textContent=msg;
@@ -928,7 +960,6 @@ function startFinance(finance,clients,panels,g){
   try{
    if(!hasReceipts)markUnavailable("Carregando as ativações…");
    else $("walletStatus").textContent="Atualizando vendas…";
-   void loadBalance();
    try{
     const data=await api("/api/finance?commercial=1&view=receipts");
     if(!active())return;
@@ -939,10 +970,10 @@ function startFinance(finance,clients,panels,g){
     if(!hasReceipts)pendingSummary("Indisponível");
    }
    $("walletStatus").textContent="Conferindo o extrato no Asaas…";
-   const data=await api("/api/finance?commercial=1");
+   const data=await syncedStatement();
    if(!active())return;
    displayCommercial(data);
-   summary.replaceChildren(metric("Ativações Pix",data.activations,"↗"),metric("Vendas brutas",money(data.totals.gross),"▥"));
+   summary.replaceChildren(metric("Ativações Pix",data.activations,"↗"),metric("Vendas brutas",money(data.totals.gross),"▥"),metric("Mensageria",money(data.totals.messages),"◇"),metric("Líquido das vendas",money(data.totals.net),"◇"));
    Object.assign(finance,data);renderOverviewCharts(finance,clients,panels);last=Date.now();
   }catch(error){
    if(!active())return;
@@ -960,7 +991,7 @@ function startFinance(finance,clients,panels,g){
     $("financeMetrics").append(action("Abrir carteira",()=>openPanelView("walletSection")));
    }
 
-  }finally{busy=false;}
+  }finally{busy=false;if(active()&&refreshAfterPix){refreshAfterPix=false;void reloadFinance(true);}}
  };
  return reloadFinance();
 }
@@ -1077,7 +1108,7 @@ async function refresh(){
  const portalAddress=(role==="super_admin"||linkedPanel)?founderPortal:config.portal_url;
  $("portal").replaceChildren();if(typeof portalAddress==="string"&&portalAddress.startsWith("https://")){const link=element("a",portalAddress);link.href=portalAddress;link.rel="noopener noreferrer";link.target="_blank";$("portal").append(link,action("Copiar",()=>copy(portalAddress)));if(portalAddress===founderPortal)$("portal").append(element("small"," Inicie a ativação no aplicativo para identificar o MAC."));}else $("portal").textContent="Endereço ainda não configurado.";
  if(role==="super_admin"||linkedPanel)clearPanelSale();else setupPanelSale();
- const secondary=await Promise.allSettled([catalog(),loadStore(),loadPixSettings(),loadOperations(),loadIptvOffer(),loadIptvSupplier(),(role==="super_admin"||linkedPanel)?startFinance(finance,clients,panels,g):loadWallet(),...((role==="super_admin"||linkedPanel)?[]:[loadPanelOrders(),loadPanelOffers()])]);
+ const secondary=await Promise.allSettled([catalog(),loadStore(),loadPixSettings(),loadOperations(),loadIptvOffer(),loadIptvSupplier(),(role==="super_admin"||linkedPanel)?void startFinance(finance,clients,panels,g).catch(()=>{if(g===generation)$("walletStatus").textContent="Consulta interrompida. Atualize o painel.";}):loadWallet(),...((role==="super_admin"||linkedPanel)?[]:[loadPanelOrders(),loadPanelOffers()])]);
  if(g===generation&&secondary.some(result=>result.status==="rejected"))$("notice").textContent="Algumas áreas estão temporariamente indisponíveis. A visão geral permanece disponível.";
 }
 let operationalRows=[];

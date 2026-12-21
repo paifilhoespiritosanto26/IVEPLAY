@@ -63,32 +63,33 @@ def check_cost(customer, due_date=None):
             raise ValueError("Paid notification risk")
 
 
-def _statement_page(url, key, deadline):
+def _finance_read(url, key, deadline, kind):
     # Retry only this read. Never replay a transfer or a charge.
     for attempt in range(2):
         remaining = deadline - monotonic()
         if remaining <= 0:
             raise ValueError("Statement deadline reached")
         try:
-            return _request(url, key, limit=524288, timeout=min(4.4, remaining))
+            return _request(url, key, limit=524288, timeout=min(12, remaining))
         except ReconciliationError as exc:
             cause = exc.__context__
             status = getattr(cause, "code", None)
-            transient = status in (408, 502, 503, 504) or (
+            transient = status in (404, 408, 502, 503, 504) or (
                 status is None and isinstance(cause, (TimeoutError, ConnectionError, OSError)))
             logging.getLogger(__name__).warning(
-                "Statement read failed: attempt=%d response=%s category=%s",
-                attempt+1, status if type(status) is int else "none", type(cause).__name__)
+                "%s read failed: attempt=%d response=%s category=%s format=%s", kind,
+                attempt+1, status if type(status) is int else "none", type(cause).__name__,
+                "json" if "json" in str((getattr(cause,"headers",None) or {}).get("Content-Type","")).lower() else "other")
             if attempt or not transient:
                 raise
 
 
 def statement(start, end):
     key = _key()
-    deadline = monotonic()+9
+    deadline = monotonic()+24
     offset = 0
     while offset < 5000 and monotonic()<deadline:
-        page = _statement_page(BASE+f"financialTransactions?startDate={start}&finishDate={end}&limit=100&offset={offset}&order=asc", key, deadline)
+        page = _finance_read(BASE+f"financialTransactions?startDate={start}&finishDate={end}&limit=100&offset={offset}&order=asc", key, deadline, "statement")
         rows = page["data"]
         if not isinstance(rows,list) or len(rows)>100:
             raise ValueError("Invalid statement")
@@ -151,7 +152,7 @@ def reconcile(sales, entries, today):
             row["gross"]=value
         elif kind=="PAYMENT_FEE":
             row["pix"]-=value
-        elif kind=="PAYMENT_MESSAGING_NOTIFICATION_FEE":
+        elif kind in ("PAYMENT_MESSAGING_NOTIFICATION_FEE","PAYMENT_SMS_NOTIFICATION_FEE","PHONE_CALL_NOTIFICATION_FEE"):
             row["messages"]-=value
         else:
             row["other"]+=value
@@ -198,7 +199,7 @@ def founder_balance(seller):
         lock=db.collection("system").document("super_admin").get(timeout=3,retry=None).to_dict()
         if not owner_valid(db,seller) or not is_founder_checkout(seller,lock):
             raise ValueError("Not founder")
-    result=_request(BASE+"finance/balance",_key(),timeout=8)
+    result=_finance_read(BASE+"finance/balance",_key(),monotonic()+24,"balance")
     return dict(balance_cents=cents(result["balance"]),checked_at=int(datetime.now(ZONE).timestamp()))
 
 

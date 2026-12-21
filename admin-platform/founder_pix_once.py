@@ -197,6 +197,9 @@ def register(app, private):
             # Do not log provider URLs, passwords, tickets or destination data.
             data=request.get_json(silent=True)
             result={"state":"UNAVAILABLE" if isinstance(data,dict) and data.get("action")=="review" else "UNCERTAIN"}
+        if result.get("state")=="DONE":
+            from founder_wallet_sync import invalidate
+            invalidate()
         response=jsonify(result)
         response.headers["Cache-Control"]="no-store"
         return response

@@ -86,3 +86,33 @@ class Finance(TestCase):
         self.sales["PRO"]["expected_fee"]=501
         with self.assertRaises(ValueError):
             f.receipt_summary(self.sales,self.today)
+
+
+    def test_three_sales_and_two_notifications(self):
+        self.sales["EXTRA"]=dict(self.sales["PRO"],gross=579)
+        self.entries.extend([dict(id="credit",paymentId="EXTRA",type="PAYMENT_RECEIVED",value=Decimal("5.79")),
+                             dict(id="fee",paymentId="EXTRA",type="PAYMENT_FEE",value=Decimal("-0.79"))])
+        result=f.reconcile(self.sales,self.entries,self.today)
+        self.assertEqual(result["activations"],3)
+        self.assertEqual(result["totals"],dict(gross=1579,pix=237,messages=198,other=0,net=1144))
+
+    def test_sync_isolation_and_failure(self):
+        import founder_wallet_sync as sync
+        from threading import Event
+        import os,time
+        gate=Event()
+        with patch.dict(os.environ,IVEPLAY_INBOX_COMMERCIAL_FOUNDER_ID="owner"), patch.object(sync,"_current",{}), \
+                patch.object(sync,"founder_balance",side_effect=TimeoutError()), \
+                patch.object(sync,"report",side_effect=lambda seller:gate.wait(2) and {"ok":True}) as report:
+            with self.assertRaises(ValueError):
+                sync.snapshot("different")
+            self.assertIsNone(sync.snapshot("owner")["statement"])
+            gate.set()
+            for _ in range(100):
+                data=sync.snapshot("owner")
+                if data["statement"] and data["balance"]:
+                    break
+                time.sleep(.01)
+            self.assertEqual(data["balance"],{"error":"timeout"})
+            self.assertEqual(data["statement"],{"ok":True})
+            report.assert_called_once_with("owner")

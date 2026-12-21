@@ -19,10 +19,13 @@ const context={role:'super_admin',token:'test',generation:1,
  FormData:class{*[Symbol.iterator](){}},
  api:async(path,method='GET')=>{requests.push([path,method]);return {pix:method==='PUT',bank:false}}};
 context.document.createTextNode=text=>new Node('text',text);
-let phase='review';
+let resume,renewed=false;
+context.reloadFinance=force=>{renewed=force};
+context.document.addEventListener=(name,fn)=>{resume=fn};
+context.document.removeEventListener=()=>{};
 context.api=async(path,method,data)=>{
  assert.equal(path,"/api/wallet/founder-pix");
- requests.push(data.action);assert.equal(data.amount,1342);
+ requests.push(data.action);if(data.action==="status")return {state:"DONE",fee:0,amount:1342};assert.equal(data.amount,1342);
  if(data.action==="review")return {state:"REVIEW",amount:1342,name:"Teste",suffix:"1234",ticket:"ticket",fee:0};
  assert.equal(data.amount,1342);
  assert.equal(data.max_fee,0);
@@ -41,5 +44,8 @@ vm.runInNewContext(part('function founderPixDialog','function payoutBox'),contex
  assert.equal(pw.value,"");
  assert.deepEqual(requests,["review","confirm"]);
  assert(current.find("Consultar situação"));
- console.log("Founder confirmation OK");
+ resume();await new Promise(resolve=>setImmediate(resolve));
+ assert.deepEqual(requests,["review","confirm","status"]);
+ assert(renewed);assert(current.find("Pix concluído pelo Asaas."));
+ console.log("Founder confirmation and return from Asaas OK");
 })().catch(err=>{console.error(err);process.exitCode=1});
