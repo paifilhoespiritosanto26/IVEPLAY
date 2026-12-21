@@ -254,7 +254,7 @@ function renderPanelCustomers(items){
  const q=$("panelCustomerSearch").value.trim().toLocaleLowerCase("pt-BR");
  const filtered=items.filter(p=>[p.username,p.full_name,titles[p.role]].some(v=>String(v||"").toLocaleLowerCase("pt-BR").includes(q)));
  rows("panels",filtered,(row,p)=>{
-  const summary=element("button",undefined,"customer-tile");summary.type="button";summary.append(element("span","♙","customer-tile-icon"),element("strong",p.full_name||p.username),element("span",panelCustomerStatus(p),"customer-tile-status"),element("small",String(c.app).replaceAll("_"," ").toUpperCase()+(c.expires_at?" • "+date(c.expires_at):"")+" • Abrir ficha"));summary.onclick=()=>showPanelCustomer(p);row.append(summary);
+  const summary=element("button",undefined,"customer-tile");summary.type="button";summary.append(element("span","♙","customer-tile-icon"),element("strong",p.full_name||p.username),element("span",panelCustomerStatus(p),"customer-tile-status"),element("small",(titles[p.role]||"Revendedor")+(p.expires_at?" • "+date(p.expires_at):"")+" • Abrir ficha"));summary.onclick=()=>showPanelCustomer(p);row.append(summary);
  });
 }
 $("panelCustomerSearch").addEventListener("input",()=>renderPanelCustomers(panelCustomerRows));
@@ -748,6 +748,7 @@ function displayCommercial(data){
  if(data.commercial!==true||!t||!["gross","net","pix","messages","other"].every(k=>Number.isSafeInteger(t[k]))||
     t.gross-t.pix-t.messages+t.other!==t.net||!Array.isArray(data.entries))throw Error("Extrato incompleto");
  $("financeMetrics").replaceChildren(metric("Ativações PIX",data.activations,"↗"),metric("Faturamento bruto",money(t.gross),"▥"),metric("Líquido das vendas",money(t.net),"◇"));
+ $("financeMetrics").append(action("Abrir carteira",()=>openPanelView("walletSection")));
  $("financeMetrics").nextElementSibling.textContent="Vendas de licenças confirmadas pelo Asaas. Registros manuais e testes ficam de fora.";
  const balance=element("div",undefined,"wallet-balance"),values=element("div");
  values.append(element("small","Líquido das ativações"),element("strong",money(t.net)));
@@ -841,10 +842,12 @@ function renderOverviewCharts(finance,clients,panels){
  if(!(panelSaleRoles[role]||[]).length)$("resellerChart").hidden=true;else $("resellerChart").hidden=false;
 }
 async function refresh(){
- const g=generation;const historyRequest=api("/api/credits/history").then(value=>({value}),()=>({error:true}));const [credits,finance,panels,clients,config,me]=await Promise.all([api("/api/credits"),role==="super_admin"?{}:api("/api/finance"),api("/api/panels"),api("/api/clients"),api("/api/config"),api("/api/me")]);if(g!==generation)return;
+ const g=generation;const historyRequest=api("/api/credits/history").then(value=>({value}),()=>({error:true}));const [credits,finance,panelResult,clients,configResult,me]=await Promise.all([api("/api/credits"),role==="super_admin"?{}:api("/api/finance"),api("/api/panels").catch(()=>null),api("/api/clients"),api("/api/config").catch(()=>null),api("/api/me")]);if(g!==generation)return;
+ const panels=Array.isArray(panelResult)?panelResult:[],config=configResult||{};
+ const panelFailure=()=>{$("panels").replaceChildren(element("p","Não foi possível listar as revendas. Use Atualizar painel."));};
  linkedPanel=role!=="super_admin"&&clients.linked===true;
  const showMetrics=clients=>{
- $("metrics").replaceChildren(metric(linkedPanel?"Créditos do painel":"Créditos",credits.unlimited?"∞ Ilimitados":credits.balance,"∞",role==="master_revenda"?"walletSection":"transfers"),...(panelSaleRoles[role]||[]).map(r=>metric(titles[r],panels.filter(p=>p.role===r).length,"♛","panelCustomers")),metric("MACs ativos",clients.filter(c=>!c.retired&&!c.blocked&&c.expires_at>Date.now()/1000).length,"▣","clientSection"),metric("Vencem em 7 dias",clients.filter(c=>!c.retired&&!c.blocked&&c.expires_at>Date.now()/1000&&c.expires_at<=Date.now()/1000+7*86400).length,"◷","clientSection"),metric("Licenças vencidas",clients.filter(c=>!c.retired&&!c.blocked&&c.expires_at&&c.expires_at<=Date.now()/1000).length,"!","clientSection"));
+ $("metrics").replaceChildren(metric(linkedPanel?"Créditos do painel":"Créditos",credits.unlimited?"∞ Ilimitados":credits.balance,"∞",role==="master_revenda"?"walletSection":"transfers"),...(panelSaleRoles[role]||[]).map(r=>metric(titles[r],panelResult?panels.filter(p=>p.role===r).length:"—","♛","panelCustomers")),metric("MACs ativos",clients.filter(c=>!c.retired&&!c.blocked&&c.expires_at>Date.now()/1000).length,"▣","clientSection"),metric("Vencem em 7 dias",clients.filter(c=>!c.retired&&!c.blocked&&c.expires_at>Date.now()/1000&&c.expires_at<=Date.now()/1000+7*86400).length,"◷","clientSection"),metric("Licenças vencidas",clients.filter(c=>!c.retired&&!c.blocked&&c.expires_at&&c.expires_at<=Date.now()/1000).length,"!","clientSection"));
  renderOverviewCharts(finance,clients,panels);
  };showMetrics(clients);
  if(role!=="super_admin"&&!linkedPanel){
@@ -852,7 +855,12 @@ async function refresh(){
  $("financeMetrics").replaceChildren(metric("Ativações",finance.activations,"↗"),metric("Faturamento registrado",money(finance.revenue_cents),"▥"),metric("Margem bruta registrada",money(finance.gross_margin_cents),"◇"));
  }
  options("targets",panels);options("ultras",panels.filter(p=>p.role==="ultra_master"));
- panelCustomerActorId=me.id;renderPanelCustomers(panels);
+ panelCustomerActorId=me.id;
+ try{
+  $("panelCustomerSearch").disabled=!panelResult;
+  if(panelResult)renderPanelCustomers(panels);
+  else{panelCustomerRows=[];panelFailure();}
+ }catch{panelCustomerRows=[];panelFailure();}
  const showClients=clients=>{
  const clientSearch=element("input");clientSearch.type="search";clientSearch.placeholder="Buscar por nome, MAC, aplicativo ou situação";clientSearch.setAttribute("aria-label","Buscar clientes por nome, MAC, aplicativo ou situação");const previousSearch=$("clients").querySelector('input[type="search"]');if(previousSearch)clientSearch.value=previousSearch.value;
  rows("clients",[...clients].sort((a,b)=>Number(!!a.retired)-Number(!!b.retired)),(row,c)=>{
@@ -881,6 +889,7 @@ async function refresh(){
  $("clients").prepend(action("Exportar relatório CSV",exportClientReport));
  $("clients").prepend(action("Comprovantes de ativação",showActivationReceipts));
  $("clients").prepend(action("Central de suporte",showSupport));
+ if(role!=="master_revenda")$("clients").prepend(action("Clientes de painéis",()=>openPanelView("panelCustomers")));
  if(clients.partial)$("clients").prepend(element("p","Consulta comercial indisponível. A lista está incompleta."));
  };
  showClients(clients);
@@ -897,8 +906,9 @@ async function refresh(){
  };
  $("history").textContent="Carregando histórico…";
  historyRequest.then(result=>{if(g!==generation)return;if(result.error){$("history").textContent="Histórico temporariamente indisponível. Atualize para tentar novamente.";return;}rows("history",result.value,(row,h)=>row.append(element("strong",h.action+" • "+h.quantity),element("p",date(h.created_at))));});
- $("portalForm").hidden=role!=="super_admin";$("portalForm").elements.portal_url.value=config.portal_url||"";
- $("portal").replaceChildren();if(config.portal_url&&config.portal_url.startsWith("https://")){const link=element("a",config.portal_url);link.href=config.portal_url;link.rel="noopener noreferrer";link.target="_blank";$("portal").append(link,action("Copiar",()=>copy(config.portal_url)));}else $("portal").textContent="Endereço ainda não configurado.";
+ $("portalForm").hidden=role!=="super_admin"||!configResult;$("portalForm").elements.portal_url.value=config.portal_url||"";
+ const portalAddress=(role==="super_admin"||linkedPanel)?founderPortal:config.portal_url;
+ $("portal").replaceChildren();if(typeof portalAddress==="string"&&portalAddress.startsWith("https://")){const link=element("a",portalAddress);link.href=portalAddress;link.rel="noopener noreferrer";link.target="_blank";$("portal").append(link,action("Copiar",()=>copy(portalAddress)));if(portalAddress===founderPortal)$("portal").append(element("small"," Inicie a ativação no aplicativo para identificar o MAC."));}else $("portal").textContent="Endereço ainda não configurado.";
  if(role==="super_admin"||linkedPanel)clearPanelSale();else setupPanelSale();
  const secondary=await Promise.allSettled([catalog(),loadStore(),loadPixSettings(),loadOperations(),loadIptvOffer(),loadIptvSupplier(),(role==="super_admin"||linkedPanel)?startFinance(finance,clients,panels,g):loadWallet(),...((role==="super_admin"||linkedPanel)?[]:[loadPanelOrders(),loadPanelOffers()])]);
  if(g===generation&&secondary.some(result=>result.status==="rejected"))$("notice").textContent="Algumas áreas estão temporariamente indisponíveis. A visão geral permanece disponível.";
