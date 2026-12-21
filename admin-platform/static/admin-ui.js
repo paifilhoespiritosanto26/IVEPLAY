@@ -343,7 +343,23 @@ async function setupNotificationPreferences(){
  const sync=()=>{for(const i of Object.values(fields))i.disabled=!enabled.checked;device.disabled=!enabled.checked||save.disabled||registering;};
  enabled.onchange=sync;
  let registering=false, savedEnabled=false, lastRegistration=0;
- const renewDevice=async(interactive=false)=>{if(g!==generation||!savedEnabled||registering||(!interactive&&Date.now()-lastRegistration<300000))return;if(!interactive&&(!("Notification" in window)||Notification.permission!=="granted")){
+ const phoneURL="https://iveplay-painel-homologacao.onrender.com/admin?panel=super_admin&authorize=phone";
+ const nativeChrome=/IVEPLAYFounderNative\/1\.4\b/.test(navigator.userAgent);
+ const browserMissing=()=>!window.isSecureContext||!("Notification" in window)||!("serviceWorker" in navigator)||!("PushManager" in window);
+ const phoneHelp=element("input");phoneHelp.readOnly=true;phoneHelp.value=phoneURL;phoneHelp.setAttribute("aria-label","Endereço para abrir no Chrome");phoneHelp.hidden=true;
+ phoneHelp.onclick=()=>phoneHelp.select();
+ const renewDevice=async(interactive=false)=>{if(g!==generation||!savedEnabled||registering||(!interactive&&Date.now()-lastRegistration<300000))return;if(browserMissing()&&role==="super_admin"){
+   device.textContent=nativeChrome?"Autorizar pelo Chrome":"Copiar endereço para o Chrome";
+   phoneHelp.hidden=nativeChrome;
+   deviceStatus.textContent=nativeChrome?"O Chrome abrirá o painel. Entre e toque em Autorizar este aparelho.":"Este aplicativo usa um navegador interno. Abra o endereço no Chrome, entre no painel e autorize o aparelho.";
+   if(interactive){
+    if(nativeChrome){location.assign(phoneURL);return;}
+    try{await navigator.clipboard.writeText(phoneURL);deviceStatus.textContent="Endereço copiado. Cole na barra do Chrome e entre no painel.";}
+    catch{phoneHelp.focus();phoneHelp.select();deviceStatus.textContent="Copie o endereço selecionado e cole na barra do Chrome.";}
+   }
+   return;
+  }
+  if(!interactive&&(!("Notification" in window)||Notification.permission!=="granted")){
     deviceStatus.textContent=!("Notification" in window)?"Abra o painel no Chrome para autorizar avisos.":Notification.permission==="denied"?"Avisos bloqueados. Permita notificações deste site no Chrome e nas configurações do Android.":"Toque em Autorizar este aparelho para receber avisos.";
     return;
    }registering=true;device.disabled=true;try{if(!window.isSecureContext||!("Notification" in window)||!("serviceWorker" in navigator)||!("PushManager" in window))throw Error("Este navegador não suporta notificações remotas.");const permission=interactive?await Notification.requestPermission():Notification.permission;if(g!==generation)return;if(permission!=="granted")throw Error("Permissão não concedida no aparelho.");let reg=await navigator.serviceWorker.getRegistration("/admin");if(!reg?.active)reg=await Promise.race([navigator.serviceWorker.ready,new Promise(resolve=>setTimeout(()=>resolve(null),8000))]);if(g!==generation)return;if(!reg?.active)throw Error("Abra o painel novamente para ativar o serviço de notificações.");const settings=await api("/api/notifications/web-config");if(g!==generation)return;if(!settings.ready){deviceStatus.textContent="Permissão local concedida. Configuração Firebase pendente.";return;}const sdk=await import("https://www.gstatic.com/firebasejs/11.10.0/firebase-app.js");const fcm=await import("https://www.gstatic.com/firebasejs/11.10.0/firebase-messaging.js");if(g!==generation)return;if(!await fcm.isSupported())throw Error("Firebase Messaging não suportado neste navegador.");if(g!==generation)return;const name="iveplay-notifications";const app=sdk.getApps().find(a=>a.name===name)||sdk.initializeApp(settings.config,name);const messaging=fcm.getMessaging(app);const deviceToken=await fcm.getToken(messaging,{vapidKey:settings.vapidKey,serviceWorkerRegistration:reg});if(g!==generation)return;if(!deviceToken)throw Error("Não foi possível obter o registro do aparelho.");await api("/api/notifications/device","PUT",{token:deviceToken});if(g===generation){lastRegistration=Date.now();deviceStatus.textContent="Registro do aparelho atualizado. Mantenha a sessão conectada para receber avisos.";}}catch(e){if(g===generation)deviceStatus.textContent=e.message;}finally{registering=false;if(g===generation)sync();}};
@@ -356,7 +372,7 @@ async function setupNotificationPreferences(){
  document.addEventListener("visibilitychange",refreshDevice,{signal:controller.signal});
  const leaseTimer=setInterval(refreshDevice,30*60*1000);
  notificationRegistrationCleanup=()=>{controller.abort();clearInterval(leaseTimer);};
- section.append(element("h3","🔔 Notificações no celular"),element("p","Para receber avisos de vendas, marque Novas vendas, salve as preferências e autorize este aparelho."),f,device,deviceStatus,status);
+ section.append(element("h3","🔔 Notificações no celular"),element("p","Para receber avisos de vendas, marque Novas vendas, salve as preferências e autorize este aparelho."),f,device,deviceStatus,phoneHelp,status);
  $("settingsSection").prepend(section);
  try{const out=await api("/api/notifications/preferences");if(g!==generation)return;savedEnabled=out.enabled===true;enabled.checked=savedEnabled;for(const k of Object.keys(fields))fields[k].checked=out.categories?.[k]===true;save.disabled=false;sync();status.textContent="Preferências carregadas.";void renewDevice();}catch(e){if(g===generation)status.textContent=e.message;}
  f.onsubmit=async e=>{e.preventDefault();if(g!==generation||save.disabled)return;save.disabled=true;try{const out=await api("/api/notifications/preferences","PUT",{enabled:enabled.checked,categories:Object.fromEntries(Object.entries(fields).map(([k,i])=>[k,i.checked]))});if(g===generation){savedEnabled=out.enabled===true;lastRegistration=0;status.textContent="Preferências salvas.";void renewDevice();}}catch(e){if(g===generation)status.textContent=e.message;}finally{save.disabled=false;sync();}};
@@ -771,6 +787,18 @@ function displayCommercial(data){
  if(t.other)line("Outros ajustes",t.other);
  const fee=data.fee==null?"Tarifa indisponível":("Tarifa PIX atual de "+money(data.fee));
  box.append(element("p",fee+" • Limite de "+money(data.limit)+". "+(data.fee==null||data.fee>data.limit?"Novos PIX bloqueados.":"Novos PIX exigem mensageria desativada.")));
+ if(role==="super_admin"){
+  const transfer=element("div",undefined,"entry"),how=element("p","Consulte o saldo disponível no Asaas antes de transferir. O líquido acima soma as ativações.");
+  transfer.append(element("h3","Retirar pelo Asaas"),how);
+  for(const [name,method] of [["Sacar via Pix","Pix"],["Transferência bancária","TED"]]){
+   const b=element("button",name);b.type="button";b.onclick=()=>{how.textContent="No Asaas, abra Meu Dinheiro → Transferências. Escolha a conta, o valor, a data e "+method+". Confira as tarifas e confirme somente no Asaas.";};
+   transfer.append(b);
+  }
+  const link=element("a","Abrir Asaas");link.href="https://www.asaas.com/login";link.rel="noreferrer noopener";
+  if(/IVEPLAYFounderNative\/1\.[0-3]\b/.test(navigator.userAgent))transfer.append(element("p","Abra o aplicativo Asaas no celular."));
+  else transfer.append(link);
+  box.append(transfer);
+ }
  if(data.entries.length)box.append(element("h3","Últimas ativações"));
  for(const item of data.entries){
   const entry=element("div",undefined,"entry");
@@ -989,8 +1017,16 @@ form("revokeForm",async(d,f)=>{
  if(!confirm("Encerrar todas as sessões desta conta?"))return;
  try{await api("/api/session/revoke-all","POST",{password:d.password});reset();$("notice").textContent="Sessões encerradas. Entre novamente.";}finally{f.reset();}
 });
-async function enterPanel(out){token=out.token;role=out.role;generation++;closePanelHelp();window.clearPanelMessages?.();const logo={super_admin:"chef-fundador.png",chef_master:"super-admin.png",ultra_master:"ultra-master.png",master_revenda:"master-revenda.png"}[role];if(logo){const img=$("panelLogo");img.onerror=()=>{img.hidden=true;};img.onload=()=>{if(role===out.role)img.hidden=false;};img.alt=titles[role]||"Painel administrativo";img.hidden=true;img.src="/static/logos/"+logo;}$("loginForm").reset();$("roleTitle").textContent=titles[role]||"ADMIN";document.title=(titles[role]||"IVEPLAY")+" • IVEPLAY";document.body.classList.toggle("master",role==="master_revenda");document.body.classList.toggle("ultra",role==="ultra_master");$("roleSubtitle").textContent=role==="super_admin"?"Controle geral da plataforma":role==="chef_master"?"Administração da própria rede":role==="ultra_master"?"Painel de revenda":"Painel do revendedor";for(const a of document.querySelectorAll("[data-roles]"))a.hidden=!a.dataset.roles.split(" ").includes(role);document.body.dataset.authenticatedRole=role;$("operationsSection").hidden=role!=="super_admin";const roleSelect=$("panelForm").elements.role;roleSelect.replaceChildren();for(const key of (panelSaleRoles[role]||[])){const opt=element("option",titles[key]);opt.value=key;roleSelect.append(opt);}$("appForm").hidden=role!=="super_admin";$("login").hidden=true;$("dashboard").hidden=false;openPanelView("top");setupNotificationInbox();await setupNotificationPreferences();await refresh();if(location.hash==="#messages"&&window.openNotificationChat?.())history.replaceState(null,"",location.pathname+location.search);}
+async function enterPanel(out){token=out.token;role=out.role;generation++;closePanelHelp();window.clearPanelMessages?.();const logo={super_admin:"chef-fundador.png",chef_master:"super-admin.png",ultra_master:"ultra-master.png",master_revenda:"master-revenda.png"}[role];if(logo){const img=$("panelLogo");img.onerror=()=>{img.hidden=true;};img.onload=()=>{if(role===out.role)img.hidden=false;};img.alt=titles[role]||"Painel administrativo";img.hidden=true;img.src="/static/logos/"+logo;}$("loginForm").reset();$("roleTitle").textContent=titles[role]||"ADMIN";document.title=(titles[role]||"IVEPLAY")+" • IVEPLAY";document.body.classList.toggle("master",role==="master_revenda");document.body.classList.toggle("ultra",role==="ultra_master");$("roleSubtitle").textContent=role==="super_admin"?"Controle geral da plataforma":role==="chef_master"?"Administração da própria rede":role==="ultra_master"?"Painel de revenda":"Painel do revendedor";for(const a of document.querySelectorAll("[data-roles]"))a.hidden=!a.dataset.roles.split(" ").includes(role);document.body.dataset.authenticatedRole=role;$("operationsSection").hidden=role!=="super_admin";const roleSelect=$("panelForm").elements.role;roleSelect.replaceChildren();for(const key of (panelSaleRoles[role]||[])){const opt=element("option",titles[key]);opt.value=key;roleSelect.append(opt);}$("appForm").hidden=role!=="super_admin";$("login").hidden=true;$("dashboard").hidden=false;openPanelView("top");setupNotificationInbox();await setupNotificationPreferences();await refresh();if(role==="super_admin"&&new URLSearchParams(location.search).get("authorize")==="phone"){openPanelView("settingsSection");$("mobileNotificationSettings")?.scrollIntoView({block:"start"});history.replaceState(null,"",location.pathname+"?panel=super_admin");}if(location.hash==="#messages"&&window.openNotificationChat?.())history.replaceState(null,"",location.pathname+location.search);}
+const loginPassword=$("loginForm").elements.password;
+const revealLogin=element("button","Mostrar senha");revealLogin.type="button";
+const maskLogin=()=>{loginPassword.type="password";revealLogin.textContent="Mostrar senha";revealLogin.setAttribute("aria-pressed","false");};
+revealLogin.onclick=()=>{if(loginPassword.type==="text"){maskLogin();return;}loginPassword.type="text";revealLogin.textContent="Ocultar senha";revealLogin.setAttribute("aria-pressed","true");};
+loginPassword.closest("label").after(revealLogin);maskLogin();
+$("loginForm").addEventListener("reset",maskLogin);
+document.addEventListener("visibilitychange",()=>{if(document.hidden)maskLogin();});
 form("loginForm",async(d,f)=>{
+ maskLogin();
  if(!checkAccountField(f.elements.username)||!checkAccountField(f.elements.password)){f.reportValidity();return;}
  try{const out=await api("/api/login","POST",{...d,username:d.username.trim(),remember:$("rememberLogin").checked});await enterPanel(out);}
  catch(e){$("notice").textContent=e.httpStatus===429?"Muitas tentativas. Tente novamente mais tarde.":e.httpStatus===403?"Não foi possível entrar. Confira usuário e senha ou consulte seu responsável.":"Não foi possível conectar. Tente novamente.";}
