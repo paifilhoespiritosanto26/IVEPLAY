@@ -887,6 +887,32 @@ function displayCommercial(data){
  }
  $("walletStatus").textContent="Extrato das vendas de aplicativos. O saldo disponível para saque depende das demais movimentações da conta Asaas.";
 }
+async function mercadoPagoBox(parent){
+ if(role==="super_admin"||!token)return;
+ const g=generation;
+ let info;
+ try{info=await api("/api/mp/status");}catch{return;}
+ if(g!==generation||typeof info.connected!=="boolean")return;
+ const box=element("div",undefined,"entry"),note=element("p");
+ box.append(element("h3","Receber pelo Mercado Pago"),note);
+ if(!parent.isConnected)return;
+ parent.prepend(box);
+ if(parent===$("walletMetrics"))$("walletStatus").textContent="Ambiente de teste. Nenhum dinheiro real será movimentado.";
+ if(info.connected){note.textContent="Mercado Pago conectado para testes. A licença será liberada após a confirmação do pagamento de teste.";return;}
+ note.textContent="Conecte sua conta de teste para receber pelas licenças. A autorização acontece no Mercado Pago.";
+ const btn=element("button","Conectar Mercado Pago");btn.type="button";
+ btn.onclick=async()=>{
+  if(g!==generation||btn.disabled)return;
+  btn.disabled=true;
+  try{
+   const result=await api("/api/mp/connect","POST",{});
+   const url=new URL(result.url);
+   if(url.origin!=="https://auth.mercadopago.com"||url.pathname!=="/authorization")throw Error();
+   if(g===generation)location.assign(url.href);
+  }catch{note.textContent="Não foi possível conectar. Tente novamente.";btn.disabled=false;}
+ };
+ box.append(btn);
+}
 function startFinance(finance,clients,panels,g){
  const version=++financeVersion;
  // The statement is optional. Destination and withdrawal endpoints independently
@@ -902,6 +928,7 @@ function startFinance(finance,clients,panels,g){
  pendingSummary("Consultando…");
  destinations.append(element("h3","Resumo de ativações"),summary);
  if(role==="super_admin")destinations.append(available);
+ void mercadoPagoBox(destinations);
  payoutBox(destinations);
  const active=()=>g===generation&&version===financeVersion;
  async function syncedStatement(){
@@ -1005,6 +1032,7 @@ async function loadWallet(){
  balance.append(window.walletIcon("wallet"),values);
  box.replaceChildren(balance,walletTile("coins","Total recebido","Não apurado"),walletTile("cash","Saques realizados","Não apurado"));
  $("walletStatus").textContent="Carteira real ainda não integrada. Nenhum saldo foi consultado.";
+ void mercadoPagoBox(box);
  section.hidden=false;
 }
 function overviewChart(id,title,entries,format=String){

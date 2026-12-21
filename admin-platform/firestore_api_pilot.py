@@ -1201,6 +1201,9 @@ def create_app(client):
     @app.put("/api/admin/apps/<ident>")
     def catalog_save(ident):
         return jsonify(save_app(client,token(),ident,body()))
+    if os.getenv("IVEPLAY_MP_MODE")=="sandbox" and client.project.startswith("demo-") and os.getenv("FIRESTORE_EMULATOR_HOST"):
+        from mercado_pago_pilot import mount
+        mount(app,client,token)
     return app
 
 def emulator_app():

@@ -24,7 +24,7 @@ function $(id){if(id==="walletDestinations")return nodes[id];return nodes[id]||(
 $('walletTitle').after=n=>{n.remove=()=>delete nodes[n.id];nodes[n.id]=n;};
 $('financeMetrics').nextElementSibling=new Node('small');
 context.document.querySelectorAll=()=>[];
-Object.assign(context,{$,metric:(label,v)=>new Node("div",label+" "+v),financeVersion:0,action:text=>new Node('button',text),renderOverviewCharts:()=>{},
+Object.assign(context,{$,metric:(label,v)=>new Node("div",label+" "+v),mercadoPagoBox:()=>{},financeVersion:0,action:text=>new Node('button',text),renderOverviewCharts:()=>{},
  api:async(path,method='GET')=>{
   assert.equal(method,'GET');
   requests.push(path);
