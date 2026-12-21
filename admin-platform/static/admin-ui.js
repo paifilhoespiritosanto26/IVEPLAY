@@ -770,23 +770,52 @@ function walletTile(name,label,value,fn,primary=false){
  if(fn)row.append(element("span","›","wallet-chevron"));
  return row;
 }
-function showWithdrawalDesign(){
- const dialog=element("dialog"),form=element("form",undefined,"wallet-form");
- dialog.dataset.walletPreview="true";
- const back=element("button");back.type="button";back.setAttribute("aria-label","Voltar à carteira");back.append(window.walletIcon("arrow"));back.onclick=()=>dialog.close();
- const title=element("h2");title.append(window.walletIcon("withdraw"),document.createTextNode("Solicitar saque"));
- const typeLabel=element("label");typeLabel.append(window.walletIcon("pix"),document.createTextNode("Tipo PIX"));
- const select=element("select");select.required=true;
- for(const [value,label] of [["","Selecionar"],["cpf","CPF"],["cnpj","CNPJ"],["email","E-mail"],["phone","Telefone"],["random","Chave aleatória"]]){const option=element("option",label);option.value=value;select.append(option);}
- typeLabel.append(select);
- const keyLabel=element("label");keyLabel.append(window.walletIcon("key"),document.createTextNode("Digite sua chave"));
- const key=element("input");key.placeholder="Chave de recebimento";key.disabled=true;keyLabel.append(key);
- const amountLabel=element("label");amountLabel.append(window.walletIcon("coins"),document.createTextNode("Valor do saque"));
- const amount=element("input");amount.type="number";amount.min="0.01";amount.step="0.01";amount.placeholder="R$ 0,00";amountLabel.append(amount);
- const confirm=element("button");confirm.type="submit";confirm.disabled=true;confirm.className="wallet-primary";confirm.append(window.walletIcon("send"),document.createTextNode("Confirmar saque"));
- const status=element("p","Prévia de homologação. Cadastro de chave e saques reais ainda não habilitados.");
- form.append(title,typeLabel,keyLabel,amountLabel,confirm,status);form.onsubmit=e=>e.preventDefault();
- dialog.append(back,form);document.body.append(dialog);dialog.addEventListener("close",()=>dialog.remove(),{once:true});dialog.showModal();
+function pixAmountCents(value){
+ const match=/^(\d{1,7}|\d{1,3}(?:\.\d{3}){1,2})(?:,(\d{1,2}))?$/.exec(value.trim())||
+             /^(\d{1,7})\.(\d{1,2})$/.exec(value.trim());
+ if(!match)return null;
+ const cents=Number(match[1].replaceAll(".",""))*100+Number((match[2]||"").padEnd(2,"0"));
+ return cents>0&&cents<=100000000?cents:null;
+}
+function simulatePixWithdrawal(){
+ if(!token||!["super_admin","chef_master","ultra_master","master_revenda"].includes(role))return;
+ const g=generation,founder=role==="super_admin";
+ const dialog=element("dialog"),form=element("form"),amount=element("input");
+ dialog.className="panel-customer-detail";dialog.dataset.payout="true";
+ const label=element("label","Valor do saque (R$)");
+ amount.type="text";amount.inputMode="decimal";amount.autocomplete="off";
+ amount.placeholder="0,00";amount.required=true;amount.maxLength=14;amount.style.fontSize="20px";
+ label.append(amount);
+ const message=element("p"),review=element("button","Revisar simulação"),close=element("button","Cancelar");
+ message.setAttribute("role","status");review.type="submit";close.type="button";
+ close.onclick=()=>dialog.close();
+ form.append(element("h2","Simular saque via Pix"),element("p","Chave Pix cadastrada. Esta simulação não consulta o saldo nem transfere dinheiro."),label,message,review,close);
+ amount.oninput=()=>{message.textContent="";};
+ form.onsubmit=e=>{
+  e.preventDefault();
+  if(g!==generation||!token){dialog.close();return;}
+  const cents=pixAmountCents(amount.value);
+  if(cents===null){message.textContent="Informe de R$ 0,01 a R$ 1.000.000,00. Exemplo: 25,50.";amount.focus();return;}
+  const quote=payoutPreview(cents,founder);
+  const summary=element("div");
+  summary.append(element("p","Valor solicitado: "+money(cents)));
+  if(!founder)summary.append(element("p","Contribuição para o projeto (3%): "+money(quote.fee)));
+  summary.append(element("strong","Líquido antes de eventuais tarifas bancárias: "+money(quote.net)));
+  const finish=element("button","Concluir simulação"),edit=element("button","Alterar valor");
+  finish.type=edit.type="button";
+  edit.onclick=()=>{form.append(close);dialog.replaceChildren(form);amount.focus();amount.select();};
+  finish.onclick=()=>{
+   if(g!==generation||!token){dialog.close();return;}
+   close.textContent="Fechar";
+   dialog.replaceChildren(element("h2","Simulação concluída"),element("p","Nenhum Pix foi enviado e seu saldo não mudou."),close);
+   close.focus();
+  };
+  dialog.replaceChildren(element("h2","Revisão do saque simulado"),summary,element("p","Nenhum dinheiro será transferido."),finish,edit,close);
+  edit.focus({preventScroll:true});dialog.scrollTop=0;
+ };
+ dialog.append(form);document.body.append(dialog);
+ dialog.addEventListener("close",()=>dialog.remove(),{once:true});
+ dialog.showModal();amount.focus();
 }
 function showWalletStatementDesign(){
  const dialog=element("dialog"),list=element("div");
@@ -815,10 +844,14 @@ function payoutBox(box){
  const group=element("div",undefined,"entry"),status=element("p","Consultando destinos…");
  group.append(element("h3","Onde receber"),status);
  const pix=element("button","Cadastrar chave Pix"),bank=element("button","Cadastrar conta bancária");
+ const simulate=element("button","Simular saque via Pix");
+ simulate.type="button";simulate.hidden=true;
+ simulate.onclick=()=>{if(g===generation&&!simulate.hidden)simulatePixWithdrawal();};
  const show=data=>{
+  simulate.hidden=data.pix!==true;
   pix.textContent=data.pix?"Alterar chave Pix":"Cadastrar chave Pix";
   bank.textContent=data.bank?"Alterar conta bancária":"Cadastrar conta bancária";
-  status.textContent="Cadastro individual. Salvar os dados não habilita cobranças ou saques.";
+  status.textContent=data.pix?"Chave Pix cadastrada. Você pode simular um saque.":"Cadastre sua chave Pix para simular um saque.";
  };
  for(const [button,method] of [[pix,"pix"],[bank,"bank"]]){
   button.type="button";button.disabled=true;group.append(button);
@@ -854,13 +887,17 @@ function payoutBox(box){
     try{
      const out=await api("/api/wallet/destination","PUT",{method,destination,password});
      if(g!==generation)return;
-     show(out);status.textContent="Destino salvo. Nenhum dinheiro foi transferido.";d.close();
+     show(out);status.textContent="Destino salvo. Nenhum dinheiro foi transferido.";
+     const advance=isPix&&out.pix===true&&d.open;
+     d.close();
+     if(advance)simulatePixWithdrawal();
     }catch(err){result.textContent=err.httpStatus===429?"Aguarde 15 minutos antes de tentar novamente.":"Não foi possível salvar. Confira os dados e a senha.";}
     finally{pw.value="";save.disabled=false;}
    };
   };
  }
  api("/api/wallet/destination").then(out=>{if(g===generation){show(out);pix.disabled=bank.disabled=false;}}).catch(()=>{status.textContent="Cadastro indisponível. Atualize o painel.";});
+ group.append(simulate);
  box.append(group);
 }
 function displayCommercial(data){
@@ -891,8 +928,8 @@ function displayCommercial(data){
  payoutBox(box);
  if(role==="super_admin"){
   const transfer=element("div",undefined,"entry"),how=element("p","Consulte o saldo disponível no Asaas antes de transferir. O líquido acima soma as ativações.");
-  transfer.append(element("h3","Retirar pelo Asaas"),how);
-  for(const [name,method] of [["Sacar via Pix","Pix"],["Transferência bancária","TED"]]){
+  transfer.append(element("h3","Como transferir pelo Asaas"),how);
+  for(const [name,method] of [["Instruções para Pix","Pix"],["Instruções para TED","TED"]]){
    const b=element("button",name);b.type="button";b.onclick=()=>{how.textContent="No Asaas, abra Meu Dinheiro → Transferências. Escolha a conta, o valor, a data e "+method+". Confira as tarifas e confirme somente no Asaas.";};
    transfer.append(b);
   }
