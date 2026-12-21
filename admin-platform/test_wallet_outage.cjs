@@ -24,15 +24,17 @@ function $(id){if(id==="walletDestinations")return nodes[id];return nodes[id]||(
 $('walletTitle').after=n=>{n.remove=()=>delete nodes[n.id];nodes[n.id]=n;};
 $('financeMetrics').nextElementSibling=new Node('small');
 context.document.querySelectorAll=()=>[];
-Object.assign(context,{$,financeVersion:0,action:text=>new Node('button',text),renderOverviewCharts:()=>{},
+Object.assign(context,{$,metric:(label,v)=>new Node("div",label+" "+v),financeVersion:0,action:text=>new Node('button',text),renderOverviewCharts:()=>{},
  api:async(path,method='GET')=>{
   assert.equal(method,'GET');
   requests.push(path);
   if(path==='/api/wallet/destination')return {pix:true};
   if(path.includes('/api/iptv/'))throw {httpStatus:404};
+  if(path.endsWith('view=balance')){if(status)throw {httpStatus:status};return {balance_cents:511,checked_at:123};}
+  if(path.endsWith('view=receipts'))return {receipts_only:true,activations:3,gross:1579,pix:79,activation_days:[]};
   assert.equal(path,'/api/finance?commercial=1');
   if(status)throw {httpStatus:status};
-  return {commercial:true};
+  return {commercial:true,activations:3,totals:{gross:1579}};
  },
  displayCommercial:()=>{$('walletStatus').textContent="OK";}
 });
@@ -41,16 +43,19 @@ vm.runInNewContext(part('function clearWallet','function walletTile')+
  part('function startFinance','async function loadWallet')+
  part('async function optionalListSettings','async function loadIptvOffer'),context);
 (async()=>{
- const label='Revisar saque real de R$ 5,00 via Pix';
+ const label='Sacar R$ 5,00 via Pix';
  await context.startFinance({},[],[],1);
  const group=nodes.walletDestinations;
  assert(group.find(label));
+ assert(group.find('Ativações Pix 3'));
+ assert(group.find('Após tarifa Pix 1500'));
+ assert(group.find('Não confirmado'));
  assert($('walletStatus').textContent.includes('indisponível'));
  assert($('walletMetrics').find('Tentar carregar o extrato'));
  assert($('financeMetrics').find('Abrir carteira'));
  status=0;await context.reloadFinance();
  assert.equal($('walletStatus').textContent,'OK');
- assert.equal(nodes.walletDestinations,group);
+ assert.equal(nodes.walletDestinations,group);assert(group.find('511'));
  assert.equal(requests.filter(p=>p==='/api/wallet/destination').length,1);
  status=403;await context.startFinance({},[],[],1);
  assert(!nodes.walletDestinations);

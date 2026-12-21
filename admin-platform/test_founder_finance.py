@@ -71,3 +71,18 @@ class Finance(TestCase):
             with self.assertRaises(f.ReconciliationError):
                 list(f.statement(self.today,self.today))
             self.assertEqual(send.call_count,1)
+
+
+    def test_independent_receipts(self):
+        with patch.object(f,"_request") as request:
+            data=f.receipt_summary(self.sales,self.today)
+            request.assert_not_called()
+        self.assertEqual((data["activations"],data["gross"],data["pix"]),(2,1000,158))
+        self.assertEqual(data["activation_days"][-1]["count"],2)
+        self.assertIsNone(data["activation_days"][-1]["margin_cents"])
+        self.assertNotIn("net",data)
+
+    def test_bad_receipt(self):
+        self.sales["PRO"]["expected_fee"]=501
+        with self.assertRaises(ValueError):
+            f.receipt_summary(self.sales,self.today)

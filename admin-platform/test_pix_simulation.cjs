@@ -18,40 +18,24 @@ const context={role:'super_admin',token:'test',generation:1,
  element:(tag,text)=>new Node(tag,text),document:{body:new Node('body')},money:c=>String(c),
  FormData:class{*[Symbol.iterator](){}},
  api:async(path,method='GET')=>{requests.push([path,method]);return {pix:method==='PUT',bank:false}}};
-vm.runInNewContext(part('function pixAmountCents','function showWalletStatementDesign')+
- part('function payoutPreview','function displayCommercial'),context);
-for(const [s,n] of [['0,01',1],['25,5',2550],['25.50',2550],['1.000,75',100075],['1000000',100000000],['-2',null],['0',null],['2,555',null],['1e2',null],['1000000,01',null],['',null]]){
- assert.equal(context.pixAmountCents(s),n);
-}
-const e={preventDefault(){}};
+let reviewed=0;
+context.founderPixDialog=()=>reviewed++;
+vm.runInNewContext(part('function payoutBox','function displayCommercial'),context);
 (async()=>{
  const box=new Node('div');
  context.payoutBox(box);
  await new Promise(resolve=>setImmediate(resolve));
- const simulate=box.find('Simular saque via Pix');
- assert(simulate.hidden);
+ const button=box.find('Sacar R$ 5,00 via Pix');
+ assert(button.disabled);
+ assert(!src.includes('Simular saque via Pix'));
  box.find('Cadastrar chave Pix').onclick();
- await current.children[0].onsubmit(e);
- assert(!simulate.hidden);
- simulate.onclick();assert(current.find('Valor do saque (R$)'));
- for(const role of ['super_admin','chef_master','ultra_master','master_revenda']){
-  context.role=role;
-  simulate.onclick();
-  const dialog=current,form=dialog.children[0],input=form.all().find(n=>n.tag==='input');
-  assert.equal(input.inputMode,'decimal');
-  assert(!dialog.all().some(n=>n.textContent.includes('3%')));
-  input.value='0';form.onsubmit(e);assert.equal(dialog.children[0],form);
-  input.value='100,00';form.onsubmit(e);
-  const founder=role==='super_admin';
-  assert.equal(dialog.all().some(n=>n.textContent.includes('3%')),!founder);
-  assert(dialog.find('Líquido antes de eventuais tarifas bancárias: '+(founder?10000:9700)));
-  dialog.find('Alterar valor').onclick();assert(dialog.find('Cancelar'));
-  assert(!dialog.all().some(n=>n.textContent.includes('3%')));
-  input.value='22,50';form.onsubmit(e);
-  dialog.find('Concluir simulação').onclick();
-  assert(dialog.find('Simulação concluída'));
-  dialog.find('Fechar').onclick();assert(!dialog.open);
- }
- assert.deepEqual(requests,[['/api/wallet/destination','GET'],['/api/wallet/destination','PUT']]);
- console.log('Pix simulation OK: amount parsing, registration, 4 roles, editing, no payment calls.');
+ await current.children[0].onsubmit({preventDefault(){}});
+ assert(!button.disabled);
+ button.onclick();
+ assert.equal(reviewed,1);
+ assert(requests.every(([path])=>path==='/api/wallet/destination'));
+ context.generation++;
+ button.onclick();
+ assert.equal(reviewed,1);
+ console.log('Pix: only review after key registration OK');
 })().catch(err=>{console.error(err);process.exitCode=1});

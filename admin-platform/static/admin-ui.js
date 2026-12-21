@@ -675,87 +675,6 @@ async function showSupport(){
  dialog.append(list,status,close);document.body.append(dialog);
  dialog.addEventListener("close",()=>dialog.remove(),{once:true});dialog.showModal();
 }
-function showWalletPreview(w){
- const g=generation,dialog=element("dialog"),f=element("form");
- const input=element("input");input.type="number";input.min="0.01";input.max="1000000";input.step="0.01";input.required=true;
- const label=element("label","Valor do saque simulado (R$)");label.append(input);
- const result=element("p","Informe o valor para calcular."),status=element("p","");
- result.setAttribute("aria-live","polite");status.setAttribute("role","status");
- const calculate=element("button","Revisar saque simulado");calculate.type="submit";
- const close=element("button","Fechar");close.type="button";close.onclick=()=>{if(attempted&&quote){status.textContent="Repita a mesma solicitação para confirmar o resultado antes de fechar.";return;}dialog.close();};
- const feeRate=w.withdrawal_fee_basis_points;
- let quote=null, pending=false, attempted=false;
- const confirmButton=element("button","Confirmar solicitação simulada");confirmButton.type="button";confirmButton.disabled=true;
- confirmButton.onclick=async()=>{
-  if(!quote||pending||g!==generation||!token)return;
-  pending=true;attempted=true;input.disabled=true;calculate.disabled=true;close.disabled=true;confirmButton.disabled=true;
-  try{
-   const out=await api("/api/wallet/withdrawals","POST",{request_id:quote.id,amount_cents:quote.cents});
-   if(g!==generation)return;
-   if(out.mode!=="simulation"||out.real_withdrawals_enabled!==false)throw Error("Resposta inválida.");
-   result.replaceChildren(element("strong","Comprovante de solicitação simulada"),element("p","Identificador: "+out.request_id),element("p","Valor reservado: "+money(out.gross)),element("p","Taxa prevista: "+money(out.fee)),element("p","Valor líquido previsto: "+money(out.net)));
-   status.textContent="Solicitação registrada. Nenhuma transferência bancária realizada.";
-   quote=null;
-   close.onclick=()=>{dialog.close();run(loadWallet);};
-  }catch(e){if(g===generation){status.textContent="Não foi possível confirmar a resposta. Repita a mesma solicitação para evitar duplicidade.";confirmButton.disabled=false;}}
-  finally{pending=false;close.disabled=false;}
- };
- dialog.addEventListener("cancel",e=>{if(pending||attempted&&quote)e.preventDefault();});
- f.append(element("h2","Simular saque via PIX"),element("p","Prévia sem movimentação financeira. Nenhum saque será efetuado."),label,result,status,calculate,confirmButton,close);
- input.oninput=()=>{quote=null;confirmButton.disabled=true;result.textContent="Informe o valor para calcular.";status.textContent="";};
- f.onsubmit=e=>{
-  e.preventDefault();if(g!==generation||!token){dialog.close();return;}
-  if(attempted)return;
-  const raw=input.value;
-  if(!/^\d+(?:\.\d{1,2})?$/.test(raw)){status.textContent="Valor inválido.";return;}
-  const parts=raw.split("."),cents=Number(parts[0])*100+Number((parts[1]||"").padEnd(2,"0"));
-  if(!Number.isSafeInteger(cents)||cents<1||cents>100000000||![0,300].includes(feeRate)){status.textContent="Valor inválido.";return;}
-  quote=null;
-  confirmButton.disabled=true;
-  result.replaceChildren();
-  const founder=role==="super_admin";
-  if(!founder&&!["chef_master","ultra_master","master_revenda"].includes(role)||feeRate!==(founder?0:300)){
-   status.textContent="Condições do saque indisponíveis. Atualize a carteira.";return;
-  }
-  if(!Number.isSafeInteger(w.available_cents)||cents>w.available_cents){
-   status.textContent="Saldo simulado insuficiente.";return;
-  }
-  const {fee,net}=payoutPreview(cents,founder);
-  quote={id:requestId(),cents};
-  result.append(element("strong","Valor solicitado: "+money(cents)));
-  if(!founder)result.append(element("span"," • Contribuição para o projeto (3%): "+money(fee)));
-  result.append(element("strong"," • Valor líquido: "+money(net)));
-  confirmButton.disabled=false;
-  status.textContent="Confira os valores antes de confirmar a simulação.";
- };
- dialog.append(f);document.body.append(dialog);
- dialog.addEventListener("close",()=>dialog.remove(),{once:true});dialog.dataset.walletPreview="true";dialog.showModal();
-}
-async function showWalletHistory(){
- const g=generation;
- const data=await api("/api/wallet/history");
- if(g!==generation||!token)return;
- if(data.mode!=="simulation"||!Array.isArray(data.entries))throw Error("Extrato indisponível.");
- const dialog=element("dialog"),list=element("div");
- dialog.dataset.walletPreview="true";
- dialog.append(element("h2",role==="super_admin"?"Extrato financeiro do FUNDADOR":"Meu extrato financeiro"),element("p","Últimos 100 registros simulados. Não representam dinheiro real."));
- if(!data.entries.length)list.append(element("p","Nenhuma movimentação registrada."));
- const states={pending:"Pendente",settled:"Concluído",failed:"Falhou — saldo devolvido"};
- for(const row of data.entries){
-  const entry=element("div",undefined,"entry");
-  if(row.kind==="fee"&&role==="super_admin"){
-   entry.append(element("strong","Taxa recebida: "+money(row.amount_cents)));
-  }else if(["panel_sale","mac_sale","credit_sale","subscription_sale"].includes(row.kind)){
-   const labels={panel_sale:"Venda de painel",mac_sale:"Venda de ativação MAC",credit_sale:"Venda de créditos",subscription_sale:"Renovação de assinatura"};
-   entry.append(element("strong",labels[row.kind]+": "+money(row.amount_cents)),element("p","Recebimento simulado"));
-  }else if(row.kind==="withdrawal"){
-   entry.append(element("strong","Saque: "+money(row.gross_cents)),element("p","Taxa: "+money(row.fee_cents)+" • Líquido: "+money(row.net_cents)),element("p",states[row.status]||"Estado desconhecido"));
-  }else continue;
-  entry.append(element("small",new Date(row.created_at*1000).toLocaleString("pt-BR")));list.append(entry);
- }
- const close=element("button","Fechar");close.type="button";close.onclick=()=>dialog.close();
- dialog.append(list,close);document.body.append(dialog);dialog.addEventListener("close",()=>dialog.remove(),{once:true});dialog.showModal();
-}
 function clearWallet(){
  $("walletDestinations")?.remove();
  for(const dialog of document.querySelectorAll("dialog[data-wallet-preview]"))dialog.close();
@@ -771,75 +690,7 @@ function walletTile(name,label,value,fn,primary=false){
  if(fn)row.append(element("span","›","wallet-chevron"));
  return row;
 }
-function pixAmountCents(value){
- const match=/^(\d{1,7}|\d{1,3}(?:\.\d{3}){1,2})(?:,(\d{1,2}))?$/.exec(value.trim())||
-             /^(\d{1,7})\.(\d{1,2})$/.exec(value.trim());
- if(!match)return null;
- const cents=Number(match[1].replaceAll(".",""))*100+Number((match[2]||"").padEnd(2,"0"));
- return cents>0&&cents<=100000000?cents:null;
-}
-function simulatePixWithdrawal(){
- if(!token||!["super_admin","chef_master","ultra_master","master_revenda"].includes(role))return;
- const g=generation,founder=role==="super_admin";
- const dialog=element("dialog"),form=element("form"),amount=element("input");
- dialog.className="panel-customer-detail";dialog.dataset.payout="true";
- const label=element("label","Valor do saque (R$)");
- amount.type="text";amount.inputMode="decimal";amount.autocomplete="off";
- amount.placeholder="0,00";amount.required=true;amount.maxLength=14;amount.style.fontSize="20px";
- label.append(amount);
- const message=element("p"),review=element("button","Revisar simulação"),close=element("button","Cancelar");
- message.setAttribute("role","status");review.type="submit";close.type="button";
- close.onclick=()=>dialog.close();
- form.append(element("h2","Simular saque via Pix"),element("p","Chave Pix cadastrada. Esta simulação não consulta o saldo nem transfere dinheiro."),label,message,review,close);
- amount.oninput=()=>{message.textContent="";};
- form.onsubmit=e=>{
-  e.preventDefault();
-  if(g!==generation||!token){dialog.close();return;}
-  const cents=pixAmountCents(amount.value);
-  if(cents===null){message.textContent="Informe de R$ 0,01 a R$ 1.000.000,00. Exemplo: 25,50.";amount.focus();return;}
-  const quote=payoutPreview(cents,founder);
-  const summary=element("div");
-  summary.append(element("p","Valor solicitado: "+money(cents)));
-  if(!founder)summary.append(element("p","Contribuição para o projeto (3%): "+money(quote.fee)));
-  summary.append(element("strong","Líquido antes de eventuais tarifas bancárias: "+money(quote.net)));
-  const finish=element("button","Concluir simulação"),edit=element("button","Alterar valor");
-  finish.type=edit.type="button";
-  edit.onclick=()=>{form.append(close);dialog.replaceChildren(form);amount.focus();amount.select();};
-  finish.onclick=()=>{
-   if(g!==generation||!token){dialog.close();return;}
-   close.textContent="Fechar";
-   dialog.replaceChildren(element("h2","Simulação concluída"),element("p","Nenhum Pix foi enviado e seu saldo não mudou."),close);
-   close.focus();
-  };
-  dialog.replaceChildren(element("h2","Revisão do saque simulado"),summary,element("p","Nenhum dinheiro será transferido."),finish,edit,close);
-  edit.focus({preventScroll:true});dialog.scrollTop=0;
- };
- dialog.append(form);document.body.append(dialog);
- dialog.addEventListener("close",()=>dialog.remove(),{once:true});
- dialog.showModal();amount.focus();
-}
-function showWalletStatementDesign(){
- const dialog=element("dialog"),list=element("div");
- dialog.dataset.walletPreview="true";
- dialog.append(element("h2","Demonstração do extrato"),element("p","Exemplos fictícios de apresentação. Não são transações da sua conta e não alteram seu saldo."));
- const examples=[["Venda de painel",10000],["Venda de ativação MAC",2000],["Venda de créditos",5000],["Renovação de assinatura",3000]];
- for(const [label,cents] of examples){
-  const entry=element("div",undefined,"entry");
-  entry.append(element("strong",label+": "+money(cents)),element("p","Exemplo fictício de recebimento"));
-  list.append(entry);
- }
- const withdrawal=element("div",undefined,"entry");
- withdrawal.append(element("strong","Saque fictício: "+money(10000)));
- list.append(withdrawal);
- const close=element("button","Fechar");close.type="button";close.onclick=()=>dialog.close();
- dialog.append(list,close);document.body.append(dialog);dialog.addEventListener("close",()=>dialog.remove(),{once:true});dialog.showModal();
-}
 let reloadFinance=null,financeVersion=0;
-function payoutPreview(cents,founder){
- if(!Number.isSafeInteger(cents)||cents<=0||cents>100000000)return null;
- const fee=founder?0:Math.floor((cents*3+50)/100);
- return {fee,net:cents-fee};
-}
 function founderPixDialog(){
  if(role!=="super_admin"||!token)return;
  const g=generation,dialog=element("dialog"),status=element("p","Consultando saldo, tarifa e destinatário no Asaas…");
@@ -916,14 +767,14 @@ function payoutBox(box){
  const group=element("div",undefined,"entry"),status=element("p","Consultando destinos…");
  group.append(element("h3","Onde receber"),status);
  const pix=element("button","Cadastrar chave Pix"),bank=element("button","Cadastrar conta bancária");
- const simulate=element("button","Simular saque via Pix");
- simulate.type="button";simulate.hidden=true;
- simulate.onclick=()=>{if(g===generation&&!simulate.hidden)simulatePixWithdrawal();};
+ const real=element("button","Sacar R$ 5,00 via Pix");
+ real.type="button";real.disabled=true;real.className="wallet-primary";
+ real.onclick=()=>{if(g===generation&&!real.disabled&&role==="super_admin")founderPixDialog();};
  const show=data=>{
-  simulate.hidden=data.pix!==true;
+  real.disabled=role!=="super_admin"||data.pix!==true;
   pix.textContent=data.pix?"Alterar chave Pix":"Cadastrar chave Pix";
   bank.textContent=data.bank?"Alterar conta bancária":"Cadastrar conta bancária";
-  status.textContent=data.pix?"Chave Pix cadastrada.":"Cadastre sua chave Pix para simular um saque.";
+  status.textContent=data.pix?"Chave Pix cadastrada.":"Cadastre uma chave Pix de sua titularidade.";
  };
  for(const [button,method] of [[pix,"pix"],[bank,"bank"]]){
   button.type="button";button.disabled=true;group.append(button);
@@ -959,22 +810,14 @@ function payoutBox(box){
     try{
      const out=await api("/api/wallet/destination","PUT",{method,destination,password});
      if(g!==generation)return;
-     show(out);status.textContent=isPix&&role==="super_admin"?"Chave salva. Escolha abaixo entre saque real e simulação.":"Destino salvo. Nenhum dinheiro foi transferido.";
-     const advance=isPix&&out.pix===true&&d.open;
-     d.close();
-     if(advance&&role!=="super_admin")simulatePixWithdrawal();
+     show(out);status.textContent="Destino salvo. Nenhum dinheiro foi transferido.";d.close();
     }catch(err){result.textContent=err.httpStatus===429?"Aguarde 15 minutos antes de tentar novamente.":"Não foi possível salvar. Confira os dados e a senha.";}
     finally{pw.value="";save.disabled=false;}
    };
   };
  }
  api("/api/wallet/destination").then(out=>{if(g===generation){show(out);pix.disabled=bank.disabled=false;}}).catch(()=>{status.textContent="Cadastro indisponível. Atualize o painel.";});
- if(role==="super_admin"){
-  const real=element("button","Revisar saque real de R$ 5,00 via Pix");
-  real.type="button";real.onclick=()=>{if(g===generation)founderPixDialog();};
-  group.append(real);
- }
- group.append(simulate);
+ if(role==="super_admin")group.append(real);
  box.append(group);
 }
 function displayCommercial(data){
@@ -1002,18 +845,6 @@ function displayCommercial(data){
  const fee=data.fee==null?"Tarifa indisponível":("Tarifa PIX atual de "+money(data.fee));
  box.append(element("p",fee+" • Limite de "+money(data.limit)+". "+(data.fee==null||data.fee>data.limit?"Novos PIX bloqueados.":"Novos PIX exigem mensageria desativada.")));
  }
- if(role==="super_admin"){
-  const transfer=element("div",undefined,"entry"),how=element("p","Consulte o saldo disponível no Asaas antes de transferir. O líquido acima soma as ativações.");
-  transfer.append(element("h3","Como transferir pelo Asaas"),how);
-  for(const [name,method] of [["Instruções para Pix","Pix"],["Instruções para TED","TED"]]){
-   const b=element("button",name);b.type="button";b.onclick=()=>{how.textContent="No Asaas, abra Meu Dinheiro → Transferências. Escolha a conta, o valor, a data e "+method+". Confira as tarifas e confirme somente no Asaas.";};
-   transfer.append(b);
-  }
-  const link=element("a","Abrir Asaas");link.href="https://www.asaas.com/login";link.rel="noreferrer noopener";
-  if(/IVEPLAYFounderNative\/1\.[0-3]\b/.test(navigator.userAgent))transfer.append(element("p","Abra o aplicativo Asaas no celular."));
-  else transfer.append(link);
-  box.append(transfer);
- }
  if(data.entries.length)box.append(element("h3","Últimas ativações"));
  for(const item of data.entries){
   const entry=element("div",undefined,"entry");
@@ -1031,34 +862,81 @@ function startFinance(finance,clients,panels,g){
  $("walletSection").hidden=false;
  const destinations=element("div");destinations.id="walletDestinations";
  $("walletTitle").after(destinations);
+ const summary=element("div",undefined,"grid");
+ const available=element("div",undefined,"wallet-balance");
+ destinations.append(summary);
+ if(role==="super_admin")destinations.append(available);
  payoutBox(destinations);
- let busy=false,last=0;
+ const active=()=>g===generation&&version===financeVersion;
+ async function loadBalance(){
+  if(role!=="super_admin"||!active())return;
+  const values=element("div"),amount=element("strong","Consultando…"),note=element("small");
+  values.append(element("small","Saldo disponível no Asaas"),amount,note);
+  available.replaceChildren(values);
+  try{
+   const result=await api("/api/finance?commercial=1&view=balance");
+   if(!active())return;
+   if(!Number.isSafeInteger(result.balance_cents)||!Number.isSafeInteger(result.checked_at))throw Error();
+   amount.textContent=money(result.balance_cents);
+   note.textContent="Consultado às "+new Date(result.checked_at*1000).toLocaleTimeString("pt-BR");
+  }catch{
+   if(active()){amount.textContent="Não confirmado";note.textContent="Aguardando consulta ao Asaas.";}
+  }
+ }
+ function showReceipts(data){
+  if(data.receipts_only!==true||![data.activations,data.gross,data.pix].every(Number.isSafeInteger)||
+     data.gross<data.pix||data.pix<0||data.activations<0||!Array.isArray(data.activation_days))throw Error();
+  const cards=()=>[metric("Ativações Pix",data.activations,"↗"),metric("Vendas brutas",money(data.gross),"▥"),
+                    metric("Após tarifa Pix",money(data.gross-data.pix),"◇")];
+  summary.replaceChildren(...cards());
+  $("financeMetrics").replaceChildren(...cards(),action("Abrir carteira",()=>openPanelView("walletSection")));
+  $("financeMetrics").nextElementSibling.textContent="Comprovantes de ativação. Mensageria e outros ajustes aguardam conciliação.";
+  finance.activation_days=data.activation_days;
+  renderOverviewCharts(finance,clients,panels);
+ }
+ let busy=false,last=0,hasReceipts=false;
  reloadFinance=async()=>{
-  if(busy||Date.now()-last<15000||g!==generation||version!==financeVersion)return;
+  if(busy||Date.now()-last<15000||!active())return;
   busy=true;
-  const pending=msg=>{
+  const markUnavailable=msg=>{
    $("walletMetrics").replaceChildren();$("walletStatus").textContent=msg;
    $("financeMetrics").replaceChildren(element("p",msg));$("financeMetrics").nextElementSibling.textContent="";
-   finance.activation_days=null;
-   renderOverviewCharts(finance,clients,panels);
+   finance.activation_days=null;renderOverviewCharts(finance,clients,panels);
   };
   try{
-   pending("Consultando o extrato de vendas…");
+   if(!hasReceipts)markUnavailable("Carregando as ativações…");
+   else $("walletStatus").textContent="Atualizando vendas…";
+   try{
+    const data=await api("/api/finance?commercial=1&view=receipts");
+    if(!active())return;
+    showReceipts(data);hasReceipts=true;
+   }catch(error){
+    if(!active())return;
+    if([401,403].includes(error.httpStatus))throw error;
+   }
+   void loadBalance();
+   $("walletStatus").textContent="Conferindo o extrato no Asaas…";
    const data=await api("/api/finance?commercial=1");
-   if(g!==generation||version!==financeVersion)return;
-   displayCommercial(data);Object.assign(finance,data);renderOverviewCharts(finance,clients,panels);last=Date.now();
+   if(!active())return;
+   displayCommercial(data);
+   summary.replaceChildren(metric("Ativações Pix",data.activations,"↗"),metric("Vendas brutas",money(data.totals.gross),"▥"));
+   Object.assign(finance,data);renderOverviewCharts(finance,clients,panels);last=Date.now();
   }catch(error){
-   if(g!==generation||version!==financeVersion)return;
+   if(!active())return;
    if([401,403].includes(error.httpStatus)){
-    destinations.remove();
-    pending("Acesso à carteira indisponível. Entre novamente no painel.");
+    destinations.remove();hasReceipts=false;
+    markUnavailable("Acesso à carteira indisponível. Entre novamente no painel.");
     return;
    }
-   pending("Extrato de vendas indisponível. Os valores ainda não foram conferidos.");
-   $("financeMetrics").append(action("Abrir carteira",()=>openPanelView("walletSection")));
+   if(hasReceipts){
+    $("walletMetrics").replaceChildren();
+    $("walletStatus").textContent="Extrato indisponível. Valores dos últimos comprovantes carregados, antes de mensageria e outros ajustes.";
+   }else{
+    markUnavailable("Extrato de vendas indisponível. Os valores ainda não foram conferidos.");
+    $("financeMetrics").append(action("Abrir carteira",()=>openPanelView("walletSection")));
+   }
    $("walletMetrics").append(action("Tentar carregar o extrato",()=>reloadFinance()));
-  }
-  finally{busy=false;}
+  }finally{busy=false;}
  };
  return reloadFinance();
 }
@@ -1066,14 +944,12 @@ async function loadWallet(){
  const section=$("walletSection");if(!section||!token)return;
  const g=generation;clearWallet();
  const box=$("walletMetrics");$("walletTitle").textContent="MINHA CARTEIRA";
- let w=null;try{w=await api("/api/wallet");}catch{}
  if(g!==generation)return;
- const simulated=w?.mode==="simulation"&&w.real_withdrawals_enabled===false&&Number.isSafeInteger(w.available_cents);
  const balance=element("div",undefined,"wallet-balance"),values=element("div");
- values.append(element("small","Saldo disponível"),element("strong",simulated?money(w.available_cents):"Indisponível"));
+ values.append(element("small","Saldo disponível"),element("strong","Indisponível"));
  balance.append(window.walletIcon("wallet"),values);
- box.replaceChildren(balance,walletTile("coins","Total recebido","Não apurado"),walletTile("cash","Saques realizados","Não apurado"),...(simulated?[walletTile("statement","Extrato simulado",null,showWalletHistory)]:[]));
- $("walletStatus").textContent=simulated?"Saldo simulado. Nenhuma movimentação representa dinheiro real.":"Carteira real ainda não integrada. Nenhum saldo foi consultado.";
+ box.replaceChildren(balance,walletTile("coins","Total recebido","Não apurado"),walletTile("cash","Saques realizados","Não apurado"));
+ $("walletStatus").textContent="Carteira real ainda não integrada. Nenhum saldo foi consultado.";
  section.hidden=false;
 }
 function overviewChart(id,title,entries,format=String){

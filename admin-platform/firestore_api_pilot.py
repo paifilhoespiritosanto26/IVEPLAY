@@ -544,15 +544,30 @@ def create_app(client):
     def finance():
         if request.args.get("commercial")=="1":
             from founder_sale_inbox import panel_binding
-            from founder_finance import report
+            from founder_finance import report, founder_balance
+            view=request.args.get("view")
             def finish(seller):
                 if not seller:
                     return jsonify(error="Unavailable"),403
                 try:
-                    return jsonify(report(seller))
+                    if view=="balance":
+                        result=founder_balance(seller)
+                    elif view=="receipts":
+                        result=report(seller,receipts_only=True)
+                    else:
+                        result=report(seller)
+                    response=jsonify(result)
+                    response.headers["Cache-Control"]="private, no-store"
+                    return response
                 except Exception as exc:
-                    app.logger.warning("Founder finance reconciliation unavailable (%s)",type(exc).__name__)
+                    cause=exc.__context__
+                    app.logger.warning("Finance %s unavailable (%s/%s) status=%s",
+                        view if view in ("balance","receipts") else "statement",type(exc).__name__,
+                        type(cause).__name__,getattr(cause,"code",None) if type(getattr(cause,"code",None)) is int else "-")
                     return jsonify(error="Reconciliation pending"),503
+            if view=="balance":
+                from founder_sale_inbox import binding, pinned
+                return scoped_read(lambda tx,ident,actor:binding(ident,actor) if pinned(client,ident,tx) else None,finish)
             return scoped_read(lambda tx,ident,actor:panel_binding(client,tx,ident,actor),finish)
         def read(tx,ident,actor):
             count=revenue=cost=0

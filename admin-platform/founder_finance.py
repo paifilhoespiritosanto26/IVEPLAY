@@ -1,4 +1,4 @@
-"""Read-only founder statement. No sandbox, account balance or transfer access."""
+"""Read-only commercial receipts, statement and pinned founder balance."""
 from contextlib import closing
 from datetime import date, datetime, timedelta
 from decimal import Decimal
@@ -171,7 +171,38 @@ def reconcile(sales, entries, today):
                 entries=sorted(rows.values(),key=lambda r:r["stamp"],reverse=True)[:50])
 
 
-def report(seller):
+def receipt_summary(sales, today):
+    """Only verified activations. This is not an available bank balance."""
+    days={(today-timedelta(days=i)).isoformat():dict(count=0,revenue_cents=0,margin_cents=None)
+          for i in range(6,-1,-1)}
+    gross=fees=0
+    for row in sales.values():
+        amount,fee=row["gross"],row["expected_fee"]
+        if type(amount) is not int or type(fee) is not int or not 0 <= fee <= amount or amount<=0:
+            raise ValueError("Invalid receipt amounts")
+        gross+=amount
+        fees+=fee
+        day=datetime.fromtimestamp(row["stamp"],ZONE).date().isoformat()
+        if day in days:
+            days[day]["count"]+=1
+            days[day]["revenue_cents"]+=amount
+    return dict(receipts_only=True,activations=len(sales),gross=gross,pix=fees,
+                activation_days=[dict(date=k,**v) for k,v in days.items()])
+
+
+def founder_balance(seller):
+    from commercial_resellers import owner_valid
+    from mac_commercial_client import create_commercial_client
+    from billing_owner import is_founder_checkout
+    with closing(create_commercial_client()) as db:
+        lock=db.collection("system").document("super_admin").get(timeout=3,retry=None).to_dict()
+        if not owner_valid(db,seller) or not is_founder_checkout(seller,lock):
+            raise ValueError("Not founder")
+    result=_request(BASE+"finance/balance",_key(),timeout=8)
+    return dict(balance_cents=cents(result["balance"]),checked_at=int(datetime.now(ZONE).timestamp()))
+
+
+def report(seller, *, receipts_only=False):
     from mac_commercial_client import create_commercial_client
     with closing(create_commercial_client()) as db:
         sales=verified_sales(db,seller)
@@ -185,6 +216,8 @@ def report(seller):
             credit_info=dict(balance=credits["balance"],unlimited=owner.get("role")=="chef_master" or
                              (credits.get("unlimited_until") or 0)>int(datetime.now(ZONE).timestamp()))
     today=datetime.now(ZONE).date()
+    if receipts_only:
+        return receipt_summary(sales,today)
     start=min((datetime.fromtimestamp(r["stamp"],ZONE).date() for r in sales.values()),default=today)
     out=reconcile(sales,statement(start-timedelta(days=1),today) if sales else [],today)
     out["commercial_credits"]=credit_info
