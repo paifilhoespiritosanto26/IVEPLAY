@@ -50,6 +50,16 @@ public final class MainActivity extends Activity {
             && (uri.getPort() == -1 || uri.getPort() == 443) && uri.getUserInfo() == null;
     }
     private boolean handleNavigation(Uri uri) {
+        if (uri.toString().equals(URL + "&authorize=phone") ||
+                uri.toString().equals("https://www.asaas.com/login")) {
+            android.content.Intent intent = new android.content.Intent(android.content.Intent.ACTION_VIEW, uri);
+            intent.setPackage("com.android.chrome");
+            try { startActivity(intent); }
+            catch (android.content.ActivityNotFoundException ignored) {
+                android.widget.Toast.makeText(this, "Abra o endereço no Chrome.", android.widget.Toast.LENGTH_LONG).show();
+            }
+            return true;
+        }
         if (allowed(uri)) return false;
         if ("https".equals(uri.getScheme()) && "wa.me".equalsIgnoreCase(uri.getHost())
                 && uri.getUserInfo() == null && (uri.getPort() == -1 || uri.getPort() == 443)) {
@@ -63,6 +73,9 @@ public final class MainActivity extends Activity {
     }
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
+        if (android.os.Build.VERSION.SDK_INT >= 31) {
+            getSplashScreen().setOnExitAnimationListener(view -> view.remove());
+        }
         root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
         root.setBackgroundColor(Color.BLACK);
@@ -71,7 +84,7 @@ public final class MainActivity extends Activity {
         web.setBackgroundColor(Color.BLACK);
         WebSettings settings = web.getSettings();
         settings.setJavaScriptEnabled(true);
-        settings.setUserAgentString(settings.getUserAgentString() + " IVEPLAYFounderNative/1.2");
+        settings.setUserAgentString(settings.getUserAgentString() + " IVEPLAYFounderNative/1.4");
         settings.setDomStorageEnabled(true);
         settings.setAllowFileAccess(false);
         settings.setAllowContentAccess(false);
@@ -115,11 +128,11 @@ public final class MainActivity extends Activity {
         FrameLayout.LayoutParams videoLayout=new FrameLayout.LayoutParams(-1,-1,Gravity.CENTER);
         stage.addView(intro,videoLayout);
         setContentView(stage);
-        intro.setOnPreparedListener(player -> { if (intro != null && !introFinished) { player.setVolume(0f,0f); intro.start(); } });
+        intro.setOnPreparedListener(player -> { if (intro != null && !introFinished) { player.setVolume(0f,0f); launchHandler.removeCallbacks(introTimeout); launchHandler.postDelayed(introTimeout,Math.max(12000L,player.getDuration()+1500L)); intro.start(); } });
         intro.setOnCompletionListener(player -> finishIntro());
         intro.setOnErrorListener((player,what,extra) -> {finishIntro();return true;});
         intro.setVideoURI(Uri.parse("android.resource://"+getPackageName()+"/"+R.raw.founder_intro));
-        launchHandler.postDelayed(introTimeout,11000);
+        launchHandler.postDelayed(introTimeout,8000);
         web.loadUrl(URL);
     }
     private void showError() {

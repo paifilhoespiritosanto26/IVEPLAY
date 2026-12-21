@@ -1,7 +1,7 @@
 name: Founder Android APK pilot
 on:
   push:
-    branches: [iveplay-firestore-migracao]
+    branches: [iveplay-firestore-migracao, fix/founder-android-alerts-14]
     paths:
       - 'panel-android/**'
       - 'admin-platform/static/logos/chef-fundador.png'
@@ -24,6 +24,22 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.9'
+      - name: Generate black launcher art from the approved crest
+        run: |
+          python -m pip install Pillow
+          python admin-platform/panel_icons.py
+          mkdir -p panel-android/src/main/res/mipmap-nodpi
+          cp admin-platform/static/icons/super_admin-512.png panel-android/src/main/res/mipmap-nodpi/founder_launcher.png
+          python - <<'PY'
+          from PIL import Image
+          path="admin-platform/static/logos/chef-fundador.png"
+          image=Image.open(path).convert("RGBA")
+          image=image.crop(image.getbbox())
+          image.thumbnail((320,320))
+          bg=Image.new("RGBA",(512,512))
+          bg.alpha_composite(image,((512-image.width)//2,(512-image.height)//2))
+          bg.save("panel-android/src/main/res/mipmap-nodpi/founder_art.png")
+          PY
       - name: Build signed debug APK for private testing
         run: gradle :panel-android:assembleDebug --no-daemon
       - name: Verify APK signature
