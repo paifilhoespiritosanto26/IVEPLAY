@@ -48,9 +48,11 @@ def _seller_evidence(client, tx, ident):
                 referral_observed="client.referral" in actions, ownership_verified=False)
 
 
-def _inspect(client, tx, ident, mac):
+def _inspect(client, tx, ident, mac, *, app="premium"):
+    if app not in ("premium", "ultra_hd"):
+        raise p.RecoveryError("Invalid trial app")
     p._boundary(client, tx, commercial=False)
-    index = p._digest("premium:" + mac)
+    index = p._digest(app + ":" + mac)
     if p._row(client, tx, "device_macs", index) != {"id": ident}:
         raise p.RecoveryError("MAC mismatch")
     p._require_absent(client, tx, (("installations", ident), (p.AUDIT, ident)))
@@ -74,7 +76,7 @@ def _inspect(client, tx, ident, mac):
         "license_granted": False,
         "trial_granted": False,
     }
-    pilot = p._row(client, tx, "system", "clean_install_premium_trial_v1")
+    pilot = p._row(client, tx, "system", f"clean_install_{app}_trial_v1")
     result["pilot_trial"] = pilot_state(pilot, ident, created if same else None)
     for name in ("client_contacts", "device_claim_codes", "activation_portal_pending",
                  "activation_order_pending", "private_premium_recovery_anchors"):

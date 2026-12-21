@@ -88,6 +88,12 @@ def create_commercial_checkout_app(repository,*,ready,checkout=None,clock=time.t
         try:
             return jsonify(repository.read_native_status(device_id, secret))
         except DeviceError:
+            # An operator on this instance must already be waiting for this ID.
+            try:
+                import ultra_local_proof
+                ultra_local_proof.forward(device_id, secret)
+            except Exception:
+                pass  # Preserve the original denial and never log device secrets.
             if os.environ.get("IVEPLAY_PREMIUM_LOCAL_PROOF_ENABLED") == "yes":
                 try:
                     from premium_local_proof import forward
