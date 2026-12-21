@@ -651,7 +651,7 @@ function showWalletPreview(w){
  const label=element("label","Valor do saque simulado (R$)");label.append(input);
  const result=element("p","Informe o valor para calcular."),status=element("p","");
  result.setAttribute("aria-live","polite");status.setAttribute("role","status");
- const calculate=element("button","Calcular saque");calculate.type="submit";
+ const calculate=element("button","Revisar saque simulado");calculate.type="submit";
  const close=element("button","Fechar");close.type="button";close.onclick=()=>{if(attempted&&quote){status.textContent="Repita a mesma solicitação para confirmar o resultado antes de fechar.";return;}dialog.close();};
  const feeRate=w.withdrawal_fee_basis_points;
  let quote=null, pending=false, attempted=false;
@@ -680,12 +680,23 @@ function showWalletPreview(w){
   if(!/^\d+(?:\.\d{1,2})?$/.test(raw)){status.textContent="Valor inválido.";return;}
   const parts=raw.split("."),cents=Number(parts[0])*100+Number((parts[1]||"").padEnd(2,"0"));
   if(!Number.isSafeInteger(cents)||cents<1||cents>100000000||![0,300].includes(feeRate)){status.textContent="Valor inválido.";return;}
-  const fee=Math.floor((cents*feeRate+5000)/10000);
-  result.replaceChildren(element("strong","Valor solicitado: "+money(cents)),element("p","Taxa da plataforma: "+money(fee)),element("strong","Valor líquido: "+money(cents-fee)));
-  if(feeRate===300)result.append(element("p","3% de taxa destinado a melhoria do projeto"));
-  quote=([0,300].includes(feeRate)&&cents<=w.available_cents)?{id:requestId(),cents}:null;
-  confirmButton.disabled=!quote;
-  status.textContent=cents>w.available_cents?"Saldo simulado insuficiente. Esta é apenas uma prévia.":"Prévia calculada. Nenhum saque realizado.";
+  quote=null;
+  confirmButton.disabled=true;
+  result.replaceChildren();
+  const founder=role==="super_admin";
+  if(!founder&&!["chef_master","ultra_master","master_revenda"].includes(role)||feeRate!==(founder?0:300)){
+   status.textContent="Condições do saque indisponíveis. Atualize a carteira.";return;
+  }
+  if(!Number.isSafeInteger(w.available_cents)||cents>w.available_cents){
+   status.textContent="Saldo simulado insuficiente.";return;
+  }
+  const {fee,net}=payoutPreview(cents,founder);
+  quote={id:requestId(),cents};
+  result.append(element("strong","Valor solicitado: "+money(cents)));
+  if(!founder)result.append(element("span"," • Contribuição para o projeto (3%): "+money(fee)));
+  result.append(element("strong"," • Valor líquido: "+money(net)));
+  confirmButton.disabled=false;
+  status.textContent="Confira os valores antes de confirmar a simulação.";
  };
  dialog.append(f);document.body.append(dialog);
  dialog.addEventListener("close",()=>dialog.remove(),{once:true});dialog.dataset.walletPreview="true";dialog.showModal();
@@ -743,9 +754,8 @@ function showWithdrawalDesign(){
  const amountLabel=element("label");amountLabel.append(window.walletIcon("coins"),document.createTextNode("Valor do saque"));
  const amount=element("input");amount.type="number";amount.min="0.01";amount.step="0.01";amount.placeholder="R$ 0,00";amountLabel.append(amount);
  const confirm=element("button");confirm.type="submit";confirm.disabled=true;confirm.className="wallet-primary";confirm.append(window.walletIcon("send"),document.createTextNode("Confirmar saque"));
- const note=element("p",undefined,"fee-note");note.append(window.walletIcon("info"),document.createTextNode("3% de taxa destinada à melhoria do projeto."));
  const status=element("p","Prévia de homologação. Cadastro de chave e saques reais ainda não habilitados.");
- form.append(title,typeLabel,keyLabel,amountLabel,confirm,note,status);form.onsubmit=e=>e.preventDefault();
+ form.append(title,typeLabel,keyLabel,amountLabel,confirm,status);form.onsubmit=e=>e.preventDefault();
  dialog.append(back,form);document.body.append(dialog);dialog.addEventListener("close",()=>dialog.remove(),{once:true});dialog.showModal();
 }
 function showWalletStatementDesign(){
@@ -753,14 +763,13 @@ function showWalletStatementDesign(){
  dialog.dataset.walletPreview="true";
  dialog.append(element("h2","Demonstração do extrato"),element("p","Exemplos fictícios de apresentação. Não são transações da sua conta e não alteram seu saldo."));
  const examples=[["Venda de painel",10000],["Venda de ativação MAC",2000],["Venda de créditos",5000],["Renovação de assinatura",3000]];
- if(role==="super_admin")examples.push(["Taxa da plataforma",300]);
  for(const [label,cents] of examples){
   const entry=element("div",undefined,"entry");
   entry.append(element("strong",label+": "+money(cents)),element("p","Exemplo fictício de recebimento"));
   list.append(entry);
  }
  const withdrawal=element("div",undefined,"entry");
- withdrawal.append(element("strong","Saque: "+money(10000)),element("p","Exemplo fictício — taxa: "+money(role==="super_admin"?0:300)+" • Líquido: "+money(role==="super_admin"?10000:9700)));
+ withdrawal.append(element("strong","Saque fictício: "+money(10000)));
  list.append(withdrawal);
  const close=element("button","Fechar");close.type="button";close.onclick=()=>dialog.close();
  dialog.append(list,close);document.body.append(dialog);dialog.addEventListener("close",()=>dialog.remove(),{once:true});dialog.showModal();
@@ -772,7 +781,7 @@ function payoutPreview(cents,founder){
  return {fee,net:cents-fee};
 }
 function payoutBox(box){
- const g=generation, founder=role==="super_admin";
+ const g=generation;
  const group=element("div",undefined,"entry"),status=element("p","Consultando destinos…");
  group.append(element("h3","Onde receber"),status);
  const pix=element("button","Cadastrar chave Pix"),bank=element("button","Cadastrar conta bancária");
@@ -822,14 +831,6 @@ function payoutBox(box){
   };
  }
  api("/api/wallet/destination").then(out=>{if(g===generation){show(out);pix.disabled=bank.disabled=false;}}).catch(()=>{status.textContent="Cadastro indisponível. Atualize o painel.";});
- const label=element("label","Prévia de saque (R$)"),value=element("input"),details=element("p");
- value.inputMode="decimal";value.placeholder="0,00";label.append(value);
- value.oninput=()=>{
-  const raw=value.value.trim();
-  const q=/^[0-9]{1,7}([.,][0-9]{1,2})?$/.test(raw)?payoutPreview(Math.round(Number(raw.replace(",","."))*100),founder):null;
-  details.textContent=q?"Projeto "+money(q.fee)+" • Repasse antes de tarifas bancárias "+money(q.net):"Informe um valor válido.";
- };
- group.append(element("p",founder?"Chef Fundador isento. A contribuição dos vendedores é de 3% sobre o saque.":"3% do saque são destinados à melhoria do projeto."),label,details,element("small","Simulação sem movimentação de dinheiro. Não confirma saldo disponível."));
  box.append(group);
 }
 function displayCommercial(data){
