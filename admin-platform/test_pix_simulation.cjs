@@ -19,7 +19,7 @@ const context={role:'super_admin',token:'test',generation:1,
  FormData:class{*[Symbol.iterator](){}},
  api:async(path,method='GET')=>{requests.push([path,method]);return {pix:method==='PUT',bank:false}}};
 let reviewed=0;
-context.founderPixDialog=amount=>{assert.equal(amount,1342);reviewed++;};
+context.founderPixDialog=amount=>{assert.equal(amount,reviewed===0?1342:500);reviewed++;};
 vm.runInNewContext(part('function payoutBox','function displayCommercial'),context);
 (async()=>{
  const box=new Node('div');
@@ -32,15 +32,17 @@ vm.runInNewContext(part('function payoutBox','function displayCommercial'),conte
  await current.children[0].onsubmit({preventDefault(){}});
  assert(!button.disabled);
  const input=box.all().find(n=>n.inputMode==="decimal");
- for(const invalid of ["","-1","1,555","0","1e2","1.000"]){
+ for(const invalid of ["","-1","1,555","0","1e2","1.000","5 00","5,0 0","5, 000"]){
   input.value=invalid;button.onclick();assert.equal(reviewed,0);
  }
  input.value="13,42";
  button.onclick();
  assert.equal(reviewed,1);
  assert(requests.every(([path])=>path==='/api/wallet/destination'));
+ input.value="5, 00";button.onclick();
+ assert.equal(input.value,"5,00");assert.equal(reviewed,2);
  context.generation++;
  button.onclick();
- assert.equal(reviewed,1);
+ assert.equal(reviewed,2);
  console.log('Pix: only review after key registration OK');
 })().catch(err=>{console.error(err);process.exitCode=1});

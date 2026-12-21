@@ -771,20 +771,23 @@ function payoutBox(box){
  const pix=element("button","Cadastrar chave Pix"),bank=element("button","Cadastrar conta bancária");
  const label=element("label","Valor do saque (R$)"),fieldAmount=element("input");
  fieldAmount.type="text";fieldAmount.inputMode="decimal";fieldAmount.placeholder="0,00";
- fieldAmount.autocomplete="off";fieldAmount.maxLength=13;fieldAmount.required=true;
+ fieldAmount.autocomplete="off";fieldAmount.maxLength=24;fieldAmount.required=true;
  label.append(fieldAmount);
  const warning=element("small");warning.setAttribute("role","alert");
+ warning.style.display="block";
+ fieldAmount.oninput=()=>{warning.textContent="";};
  const real=element("button","Sacar via Pix");
  real.type="button";real.disabled=true;real.className="wallet-primary";
  real.onclick=()=>{
   if(g!==generation||real.disabled||role!=="super_admin")return;
-  const match=/^(\d{1,10})(?:[,.](\d{1,2}))?$/.exec(fieldAmount.value.trim());
+  const match=/^(\d{1,10})(?:\s*[,.]\s*(\d{1,2}))?$/.exec(fieldAmount.value.trim());
   const amount=match?Number(match[1])*100+Number((match[2]||"").padEnd(2,"0")):0;
   if(!amount){
    warning.textContent="Digite um valor positivo, sem separador de milhares e com até duas casas decimais.";
    fieldAmount.focus();return;
   }
   warning.textContent="";
+  fieldAmount.value=Math.floor(amount/100)+","+String(amount%100).padStart(2,"0");
   founderPixDialog(amount);
  };
  const show=data=>{
