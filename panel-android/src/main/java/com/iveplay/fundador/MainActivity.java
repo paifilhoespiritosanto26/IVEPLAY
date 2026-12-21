@@ -54,6 +54,7 @@ public final class MainActivity extends Activity {
                 uri.toString().equals("https://www.asaas.com/login")) {
             android.content.Intent intent = new android.content.Intent(android.content.Intent.ACTION_VIEW, uri);
             intent.setPackage("com.android.chrome");
+            intent.putExtra(android.provider.Browser.EXTRA_APPLICATION_ID, getPackageName());
             try { startActivity(intent); }
             catch (android.content.ActivityNotFoundException ignored) {
                 android.widget.Toast.makeText(this, "Abra o endereço no Chrome.", android.widget.Toast.LENGTH_LONG).show();
