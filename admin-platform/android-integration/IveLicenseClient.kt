@@ -180,14 +180,27 @@ class IveLicenseClient(context: Context, private val base: String, private val p
         return prefs.getString("mac", null)?.takeIf { it.matches(Regex("02(?::[0-9A-F]{2}){5}")) }
     }
     fun status(): JSONObject = verifiedState(call("/api/device/" + id()))
-    /** Keep the legacy status contract, but recover from its HTTP 400 using the
-     * separately authenticated commercial read-only status on HTTP 400/409. Never grant access
-     * on an error or based on a locally cached MAC. */
-    fun activationStatus(): JSONObject = try {
-        status()
-    } catch (e: LicenseHttpException) {
-        if (e.status != 400 && e.status != 409) throw e
-        commercialDeviceStatus()
+    @Synchronized fun activationStatus(): JSONObject {
+        // Registration errors must not retry registration through the commercial fallback.
+        val installation = id()
+        val local = try {
+            verifiedState(call("/api/device/" + installation))
+        } catch (e: LicenseHttpException) {
+            if (e.operation != "consulta_licenca" || e.status !in listOf(400,409)) throw e
+            null
+        }
+        if (local != null) {
+            if (local.optBoolean("recovery_pending", false)) throw LicenseUnavailableException()
+            if (!UltraRoute.consult(local.getBoolean("active"),local.getBoolean("blocked"),
+                    local.optBoolean("homologation_only",false),local.optString("license_kind"))) return local
+        }
+        val state = commercialDeviceStatus()
+        check(!state.optBoolean("homologation_only",false) && !state.optBoolean("recovery_pending",false))
+        if (state.getBoolean("active")) {
+            check(UltraRoute.paid(state.getString("license_kind"),state.getBoolean("blocked"),
+                state.getLong("expires_at"),state.getLong("server_time")))
+        }
+        return state
     }
     fun startTrial(): JSONObject = verifiedState(call("/api/device/" + id() + "/trial","POST"))
     fun claimCode(): JSONObject = call("/api/device/" + id() + "/claim-code","POST")

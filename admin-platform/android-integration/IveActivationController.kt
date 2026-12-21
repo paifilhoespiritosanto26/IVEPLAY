@@ -133,6 +133,7 @@ class IveActivationController(
                 trialAvailable = foundMac != null && !blocked && !allowed && state.getBoolean("trial_available")
                 message = when {
                     blocked -> "Licença bloqueada. Procure seu revendedor."
+                    allowed && state.optBoolean("homologation_only", false) -> "Acesso de teste ativo. Licença comercial não ativada."
                     allowed -> if (state.optString("license_kind") == "trial") "Período de teste ativo" else "Licença ativa"
                     else -> "Ativação necessária"
                 }
@@ -151,13 +152,15 @@ class IveActivationController(
             } catch (e: LicenseHttpException) {
                 allowed = false
                 trialAvailable = false
-                message = if (e.status == 409 && e.operation == "consulta_comercial")
+                message = if (e.operation == "registro")
+                    "Cadastro do MAC recusado (HTTP " + e.status + "). Informe este código ao suporte."
+                else if (e.status == 409 && e.operation == "consulta_comercial")
                     "Consulta comercial recusada (HTTP 409). Peça ao suporte para conferir o vínculo deste MAC."
                 else "Consulta recusada (HTTP " + e.status + "; etapa: " + e.operation + "). Consulte novamente."
             } catch (_: LicenseUnavailableException) {
                 allowed = false
                 trialAvailable = false
-                message = "Servidor temporariamente indisponível. Consulte novamente."
+                message = if (client.cachedMac() == null) "Identificação indisponível. Confira a conexão e toque em Consultar ativação." else "Servidor temporariamente indisponível. Consulte novamente."
             } catch (_: Exception) {
                 allowed = false
                 trialAvailable = false
