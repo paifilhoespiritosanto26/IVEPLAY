@@ -46,10 +46,10 @@ jobs:
         run: |
           SDK="${ANDROID_HOME:?}"
           SIGNER="$(find "$SDK/build-tools" -name apksigner -type f | sort -V | tail -1)"
-          "$SIGNER" verify --verbose panel-android/build/outputs/apk/debug/panel-android-debug.apk
+          "$SIGNER" verify --print-certs --verbose panel-android/build/outputs/apk/debug/panel-android-debug.apk
       - uses: actions/upload-artifact@v4
         with:
-          name: CHEF-FUNDADOR-TESTE
+          name: CHEF-FUNDADOR-1.4-TESTE
           path: panel-android/build/outputs/apk/debug/panel-android-debug.apk
           if-no-files-found: error
           retention-days: 7
