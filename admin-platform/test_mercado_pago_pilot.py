@@ -39,13 +39,14 @@ class MP(TestCase):
         env=patch.dict(os.environ,FIRESTORE_EMULATOR_HOST="localhost:8080")
         env.start()
         self.addCleanup(env.stop)
-        self.env=dict(IVEPLAY_MP_MODE="sandbox",IVEPLAY_MP_CLIENT_ID="123",IVEPLAY_MP_CLIENT_SECRET="fake",
+        self.env=dict(IVEPLAY_MP_TEST_SELLER_ID="20",IVEPLAY_MP_TEST_BUYER_EMAIL="buyer@example.invalid",IVEPLAY_MP_MODE="sandbox",IVEPLAY_MP_CLIENT_ID="123",IVEPLAY_MP_CLIENT_SECRET="fake",
             IVEPLAY_MP_ENCRYPTION_KEY=Fernet.generate_key().decode(),IVEPLAY_MP_FOUNDER_USER_ID="10",
             IVEPLAY_MP_ORIGIN="https://example.invalid",IVEPLAY_MP_WEBHOOK_SECRET="x"*32)
         self.mp=Pilot(self.db,self.env,self.transport)
         self.uid="20"
-        self.pay=dict(status="approved",status_detail="accredited",live_mode=False,id=91,
-            transaction_amount=5,transaction_amount_refunded=0,currency_id="BRL",collector_id=20)
+        self.pid="ORDTST01KS5AJ6HTK2HRQ3XJ3C2JCKP9"
+        self.pay=dict(type="online",status="processed",status_detail="accredited",id=self.pid,
+            total_amount="5.00",total_paid_amount="5.00",currency="BRL",user_id="20")
         self.db["credit_wallets","shop"]={"balance":1}
         self.db["seller_profiles","shop"]=dict(enabled=True,annual_price_cents=2000,public_id="p"*24)
         self.db["storefront_ids","p"*24]={"seller_id":"shop"}
@@ -57,13 +58,15 @@ class MP(TestCase):
             self.assertIs(body["test_token"],True)
             return dict(user_id=self.uid,access_token="test",expires_in=600,refresh_token="renew",scope="offline_access")
         self.assertEqual(token,"test")
-        if path=="/checkout/preferences":
+        if path=="/v1/orders":
             self.assertFalse({"marketplace_fee","application_fee","splits"} & body.keys())
-            self.assertEqual(body["items"][0]["unit_price"],5)
+            self.assertEqual(body["items"][0]["unit_price"],"5.00")
+            self.assertEqual(body["processing_mode"],"manual")
+            self.assertEqual(body["payer"]["email"],"buyer@example.invalid")
             self.pay["external_reference"]=body["external_reference"]
-            return dict(id="pref",collector_id="20",external_reference=body["external_reference"],
-                        sandbox_init_point="https://sandbox.mercadopago.com.br/test")
-        self.assertEqual(path,"/v1/payments/91")
+            return dict(self.pay,status="created",total_paid_amount="0.00",
+                        checkout_url="https://www.mercadopago.com.br/checkout/v1/redirect?order_id="+self.pid)
+        self.assertEqual(path,"/v1/orders/"+self.pid)
         return self.pay
 
     def connect(self,sid="shop"):
@@ -81,8 +84,8 @@ class MP(TestCase):
 
     def notify(self,secret=None):
         ts=int(time.time())
-        sig=hmac.digest((secret or self.mp.hook).encode(),f"id:91;request-id:req;ts:{ts};".encode(),"sha256").hex()
-        return self.mp.notify(f"ts={ts},v1={sig}","req","91",dict(type="payment",data={"id":91},live_mode=False,user_id=20))
+        sig=hmac.digest((secret or self.mp.hook).encode(),f"id:{self.pid.lower()};request-id:req;ts:{ts};".encode(),"sha256").hex()
+        return self.mp.notify(f"ts={ts},v1={sig}","req",self.pid,dict(type="order",application_id="123",data={"id":self.pid},live_mode=False,user_id=20))
 
     def test_activation(self):
         self.checkout()
@@ -94,8 +97,8 @@ class MP(TestCase):
     def test_invalid_payment(self):
         self.checkout()
         with self.assertRaises(ValueError):self.notify("wrong")
-        for change in [dict(transaction_amount=4),dict(collector_id=10),dict(live_mode=True),
-                       dict(transaction_amount_refunded=1),dict(currency_id="USD")]:
+        for change in [dict(total_amount="4"),dict(user_id="10"),dict(live_mode=True),
+                       dict(refunded_amount="1"),dict(currency="USD"),dict(total_paid_amount="4.99"),dict(status_detail="pending"),dict(id="other")]:
             with patch.dict(self.pay,change),self.assertRaises(ValueError):self.notify()
         self.pay["status"]="pending"
         self.assertFalse(self.notify())
@@ -139,3 +142,37 @@ class MP(TestCase):
         self.db["installations",self.device]["owner_id"]="other"
         with self.assertRaises(ValueError):self.notify()
         self.assertEqual(self.db["credit_wallets","shop"]["balance"],1)
+
+    def test_unrelated_order(self):
+        self.checkout()
+        self.db["activation_checkout_orders",self.pay["external_reference"]]["mp_order"]="different"
+        with self.assertRaises(ValueError):self.notify()
+        self.assertEqual(self.db["credit_wallets","shop"]["balance"],1)
+
+    def test_production_id(self):
+        self.pid=self.pid.replace("ORDTST","ORD")
+        self.pay["id"]=self.pid
+        with self.assertRaises(ValueError):self.checkout()
+
+    def test_no_buyer(self):
+        self.mp.buyer=""
+        with self.assertRaises(ValueError):self.checkout()
+        self.assertNotIn("external_reference",self.pay)
+
+    def test_other_seller(self):
+        self.uid="30"
+        with self.assertRaises(ValueError):self.connect()
+
+    def test_http_idempotency(self):
+        from mercado_pago_pilot import send
+        with patch("urllib.request.build_opener") as build:
+            response=build.return_value.open.return_value.__enter__.return_value
+            response.status=201
+            response.read.return_value=b"{}"
+            for _ in range(2):
+                send("/v1/orders",{"external_reference":"a"*64},"test")
+            calls=build.return_value.open.call_args_list
+            keys=[call.args[0].get_header("X-idempotency-key") for call in calls]
+            self.assertTrue(keys[0])
+            self.assertEqual(keys[0],keys[1])
+            with self.assertRaises(ValueError):send("/v1/orders/ORD123",None,"test")
