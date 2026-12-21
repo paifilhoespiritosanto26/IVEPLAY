@@ -1,0 +1,19 @@
+name: Loaded panel checks
+on:
+  push:
+    branches: ['fix/founder-nonempty-panels-20261220']
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          cd admin-platform
+          node --check static/admin-ui.js
+          python -m unittest test_commercial_resellers test_founder_mac_view test_pix_price test_founder_finance test_mac_commercial_order_draft test_mac_commercial_pix_binding test_mac_commercial_pix_qr test_mac_commercial_pix_transport test_mac_commercial_checkout test_founder_sale_inbox test_mac_license_transition_preflight
+          python -m pip install playwright==1.56.0
+          python tests/browser/loaded_panels.py
+          python tests/browser/founder_finance.py
+          python tests/browser/resellers.py
