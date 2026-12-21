@@ -55,7 +55,7 @@ body.ultra button[type=submit],body.ultra form button:not([type]),body.ultra .do
 #quickNav a{justify-content:flex-start;text-align:left;padding:12px;min-height:44px}
 #quickNav a[aria-current="page"]{border-color:var(--accent);color:var(--accent);box-shadow:inset 3px 0 var(--accent)}
 #panelMenu{display:none}
-@media(max-width:760px){#dashboard{grid-template-columns:minmax(0,1fr)}#dashboard > section:not(#helpWindow){grid-column:1}#dashboard > #quickNav{display:none;grid-column:1;grid-row:2;position:static}#dashboard.menu-open > #quickNav{display:flex}#panelMenu{display:inline-flex}.toolbar{flex-wrap:wrap}}
+
 
 /* Approved CHEF dashboard: compact side rail and elevated chat composer. */
 #dashboard > #quickNav{gap:3px;padding:8px;background:color-mix(in srgb,var(--surface) 96%,transparent)}
@@ -69,13 +69,6 @@ body.ultra button[type=submit],body.ultra form button:not([type]),body.ultra .do
 #helpWindow #helpClear{align-self:flex-end;min-height:30px;font-size:11px;padding:4px 8px;margin:0}
 #helpMessages{flex:1 1 auto;min-height:80px;max-height:32dvh}
 @media(max-width:760px){
-#dashboard.menu-open{grid-template-columns:minmax(100px,30%) minmax(0,1fr);gap:8px}
-#dashboard.menu-open > #quickNav{grid-column:1;grid-row:2 / span 8;position:sticky;top:8px;padding:4px}
-#dashboard.menu-open > section:not(#helpWindow){grid-column:2;min-width:0;padding:8px}
-#dashboard.menu-open .grid{grid-template-columns:repeat(auto-fit,minmax(min(100%,100px),1fr));gap:5px}
-#dashboard.menu-open .metric{padding:8px 5px}
-#dashboard.menu-open .metric strong{font-size:17px}
-#dashboard.menu-open #quickNav a{font-size:10px;min-height:37px;padding:6px 4px;overflow-wrap:anywhere}
 #helpWindow{right:8px;width:min(430px,calc(100vw - 16px));padding:10px;gap:6px;bottom:calc(115px + env(safe-area-inset-bottom))}
 }
 
@@ -107,7 +100,7 @@ button.wallet-row{width:100%;margin:0;color:var(--accent);font-size:16px}button.
 .remember-login{display:flex;align-items:center;gap:8px}.remember-login input{width:auto;margin:0}
 @media(prefers-reduced-motion:reduce){.metric,.wallet-balance{transition:none}}
 
-.wallet-icon svg{width:100%;height:100%;display:block}#quickNav .wallet-icon,.toolbar .wallet-icon,#installPanel .wallet-icon{width:19px;height:19px;flex:none}#quickNav a,.toolbar button,#installPanel{display:flex;align-items:center;gap:6px}#quickNav a[aria-current="page"] .wallet-icon{color:inherit;filter:none}.bottom-nav .wallet-icon{width:24px;height:24px;margin:auto}.bottom-nav a[aria-current="page"]{color:var(--accent);box-shadow:inset 0 -3px var(--accent),0 0 12px var(--glow)}.toolbar button[hidden]{display:none!important}@media(max-width:760px){#dashboard.menu-open #quickNav .wallet-icon{width:14px;height:14px}}
+.wallet-icon svg{width:100%;height:100%;display:block}#quickNav .wallet-icon,.toolbar .wallet-icon,#installPanel .wallet-icon{width:19px;height:19px;flex:none}#quickNav a,.toolbar button,#installPanel{display:flex;align-items:center;gap:6px}#quickNav a[aria-current="page"] .wallet-icon{color:inherit;filter:none}.bottom-nav .wallet-icon{width:24px;height:24px;margin:auto}.bottom-nav a[aria-current="page"]{color:var(--accent);box-shadow:inset 0 -3px var(--accent),0 0 12px var(--glow)}.toolbar button[hidden]{display:none!important}
 
 .wallet-form .wallet-icon{width:24px;height:24px;display:inline-flex;vertical-align:middle}.wallet-form h2,.wallet-form .fee-note{display:flex;align-items:center;gap:8px}.wallet-form label{grid-template-columns:26px 1fr;align-items:center}.wallet-form label input,.wallet-form label select{grid-column:1/-1}.wallet-form button{display:flex;align-items:center;justify-content:center;gap:8px}.wallet-primary small{color:#080808;font-weight:800}.wallet-row>div{flex:1}.wallet-form select:valid{border-color:var(--accent);background:var(--glow)}
 
@@ -251,8 +244,6 @@ body:not([data-authenticated-role="super_admin"]) #operationsSection{display:non
 /* Keep founder metrics readable in the narrow mobile column when the side menu is open. */
 #overview .metric{min-width:0;overflow:hidden;overflow-wrap:anywhere}
 #overview .metric strong{display:block;max-width:100%;min-width:0;white-space:normal;overflow-wrap:anywhere;word-break:normal;line-height:1.15;font-size:clamp(15px,3.8vw,24px)}
-#dashboard.menu-open #overview .metric strong{font-size:clamp(13px,3.1vw,18px);line-height:1.15}
-#dashboard.menu-open #overview .grid{grid-template-columns:repeat(2,minmax(0,1fr))}
 
 /* Only the notification entries scroll, including on narrow Android screens. */
 dialog.inbox-modal[open]{display:flex;flex-direction:column;max-height:86vh;max-height:86dvh;overflow:hidden;padding:14px;background:#111;color:#fff;border-radius:16px}
@@ -264,3 +255,32 @@ dialog.inbox-modal .inbox-bar button:disabled{opacity:.65}
 dialog.inbox-modal .inbox-list{overflow-y:auto;min-height:0;overscroll-behavior:contain;padding:2px}
 dialog.inbox-modal>p{font-size:.88rem;margin:8px 0}
 @media(max-height:400px){dialog.inbox-modal h2{display:none}dialog.inbox-modal[open]{padding:8px;max-height:94dvh}}
+
+/* Keep the dashboard at its normal width while the phone menu is open. */
+.panel-menu-shade{display:none}
+@media (max-width:760px), (pointer:coarse) and (max-height:540px) {
+ #dashboard{grid-template-columns:minmax(0,1fr)}
+ #dashboard > section:not(#helpWindow){grid-column:1;min-width:0}
+ .toolbar{flex-wrap:wrap}
+ .toolbar #panelMenu{
+  display:inline-flex;order:10;position:relative;
+  max-width:calc(50vw - 18px);min-height:44px;white-space:nowrap;
+ }
+ #panelMenu[aria-expanded="true"]{z-index:103;color:var(--accent);border-color:var(--accent);background:var(--surface);box-shadow:0 0 12px var(--glow)}
+ #dashboard > #quickNav{
+  display:flex;position:fixed;inset:0 auto auto 0;z-index:102;
+  width:50vw;height:100vh;height:100dvh;overflow-y:auto;overscroll-behavior:contain;
+  padding:calc(12px + env(safe-area-inset-top,0px)) 8px calc(18px + env(safe-area-inset-bottom,0px)) calc(8px + env(safe-area-inset-left,0px));
+  border:0;border-right:1px solid var(--edge);border-radius:0;
+  background:linear-gradient(160deg,var(--glow),transparent 12rem),var(--surface);
+  box-shadow:6px 0 24px #0007;
+  transform:translateX(-100%);visibility:hidden;pointer-events:none;
+  transition:transform .22s ease-out,visibility 0s linear .22s;
+ }
+ #quickNav::before{content:"IVEPLAY";font-size:13px;letter-spacing:.14em;font-weight:800;color:var(--accent);padding:8px 6px 13px}
+ #dashboard > #quickNav a{flex:none;min-height:44px;padding:10px 7px;font-size:clamp(12px,3.5vw,15px);line-height:1.3;overflow-wrap:anywhere}
+ #dashboard > #quickNav a:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+ #dashboard.menu-open > #quickNav{transform:translateX(0);visibility:visible;pointer-events:auto;transition-delay:0s}
+ #dashboard.menu-open > .panel-menu-shade{display:block;position:fixed;inset:0;z-index:101;background:rgba(0,0,0,.36);touch-action:none}
+}
+@media (prefers-reduced-motion:reduce){#dashboard > #quickNav{transition:none}}

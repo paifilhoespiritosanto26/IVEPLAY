@@ -23,8 +23,7 @@ function openPanelView(view,scroll=true){
   const allowed=!section.dataset.roles||section.dataset.roles.split(" ").includes(role);
   section.style.display=allowed&&active.includes(section.id)?"":"none";
  }
- $("dashboard").classList.remove("menu-open");
- $("panelMenu").setAttribute("aria-expanded","false");
+ setPanelMenu(false);
  const back=$("panelBack");back.hidden=view==="top";
  for(const a of $("dashboard").querySelectorAll("nav a")){
   if(a.getAttribute("href")==="#"+view)a.setAttribute("aria-current","page");
@@ -40,7 +39,38 @@ $("dashboard").addEventListener("click",e=>{
  e.preventDefault();openPanelView(view);
 });
 $("panelBack").addEventListener("click",()=>openPanelView("top"));
-$("panelMenu").addEventListener("click",()=>{const opened=$("dashboard").classList.toggle("menu-open");$("panelMenu").setAttribute("aria-expanded",String(opened));});
+const menuButton=$("panelMenu"),menuNav=$("quickNav");
+const drawerSize=window.matchMedia("(max-width:760px), (pointer:coarse) and (max-height:540px)");
+const menuShade=document.createElement("div");
+menuShade.className="panel-menu-shade";
+menuShade.setAttribute("aria-hidden","true");
+menuNav.before(menuShade);
+function setPanelMenu(open){
+ $("dashboard").classList.toggle("menu-open",open);
+ menuButton.setAttribute("aria-expanded",String(open));
+ if(open)menuNav.scrollTop=0;
+}
+function dismissPanelMenu(){
+ setPanelMenu(false);
+ menuButton.focus({preventScroll:true});
+}
+menuButton.addEventListener("click",e=>{
+ const open=menuButton.getAttribute("aria-expanded")!=="true";
+ setPanelMenu(open);
+ if(open&&e.detail===0)menuNav.querySelector("a:not([hidden])")?.focus({preventScroll:true});
+});
+menuShade.addEventListener("click",dismissPanelMenu);
+document.addEventListener("keydown",e=>{
+ if(menuButton.getAttribute("aria-expanded")!=="true")return;
+ if(e.key==="Escape"){e.preventDefault();dismissPanelMenu();return;}
+ if(e.key!=="Tab")return;
+ const links=[...menuNav.querySelectorAll("a:not([hidden])")];
+ const next=e.shiftKey?links[links.length-1]:links[0];
+ if(document.activeElement===menuButton&&next){e.preventDefault();next.focus();}
+ else if(document.activeElement===(e.shiftKey?links[0]:links[links.length-1])){e.preventDefault();menuButton.focus();}
+});
+if(drawerSize.addEventListener)drawerSize.addEventListener("change",()=>setPanelMenu(false));
+else drawerSize.addListener(()=>setPanelMenu(false));
 
 const titles={super_admin:"CHEF FUNDADOR",chef_master:"CHEF ULTRA MASTER",ultra_master:"ULTRA MASTER",master_revenda:"MASTER REVENDAS"};
 const money=n=>(n/100).toLocaleString("pt-BR",{style:"currency",currency:"BRL"});
@@ -59,7 +89,7 @@ async function api(path,method="GET",data){
 }
 function previewTheme(){const hint=new URLSearchParams(location.search).get("panel");const previewRole=Object.hasOwn(titles,hint)?hint:"super_admin";$("roleTitle").textContent=titles[previewRole];document.title=titles[previewRole]+" • IVEPLAY";$("founderSetupLink").hidden=previewRole!=="super_admin";document.body.classList.toggle("master",hint==="master_revenda");document.body.classList.toggle("ultra",hint==="ultra_master");const logo=$("panelLogo");const file=({chef_master:"super-admin.png",ultra_master:"ultra-master.png",master_revenda:"master-revenda.png"})[hint]||"chef-fundador.png";logo.onload=()=>{if(!role)logo.hidden=false;};logo.onerror=()=>{logo.hidden=true;};logo.hidden=true;logo.src="/static/logos/"+file;}
 previewTheme();
-function reset(){for(const d of document.querySelectorAll("dialog[data-payout]"))d.close();linkedPanel=false;$("financeMetrics").replaceChildren();$("storeLink").replaceChildren();for(const id of ["activationChart","revenueChart","marginChart","clientChart","resellerChart"])$(id)?.remove();reloadFinance=null;financeVersion++;reloadMacs=null;clearNotificationInbox();$("mobileNotificationSettings")?.remove();closePanelHelp();window.clearPanelMessages?.();$("clients").replaceChildren();panelCustomerRows=[];panelCustomerActorId="";$("panels").replaceChildren();$("panelCustomerSearch").value="";for(const d of document.querySelectorAll("dialog.panel-customer-detail"))d.close();clearIptvOffer();clearPanelSale();clearWallet();operationalRows=[];if($("operationsForm"))$("operationsForm").reset();if($("revokeForm"))$("revokeForm").reset();if($("pixForm"))$("pixForm").reset();if($("pixStatus"))$("pixStatus").textContent="Consulte sua configuração de recebimento.";$("panelLogo").hidden=true;$("panelLogo").removeAttribute("src");generation++;token="";role="";delete document.body.dataset.authenticatedRole;$("operationsSection").hidden=true;$("dashboard").hidden=true;$("login").hidden=false;$("roleTitle").textContent="ADMIN";previewTheme();$("roleSubtitle").textContent="Central administrativa";}
+function reset(){setPanelMenu(false);for(const d of document.querySelectorAll("dialog[data-payout]"))d.close();linkedPanel=false;$("financeMetrics").replaceChildren();$("storeLink").replaceChildren();for(const id of ["activationChart","revenueChart","marginChart","clientChart","resellerChart"])$(id)?.remove();reloadFinance=null;financeVersion++;reloadMacs=null;clearNotificationInbox();$("mobileNotificationSettings")?.remove();closePanelHelp();window.clearPanelMessages?.();$("clients").replaceChildren();panelCustomerRows=[];panelCustomerActorId="";$("panels").replaceChildren();$("panelCustomerSearch").value="";for(const d of document.querySelectorAll("dialog.panel-customer-detail"))d.close();clearIptvOffer();clearPanelSale();clearWallet();operationalRows=[];if($("operationsForm"))$("operationsForm").reset();if($("revokeForm"))$("revokeForm").reset();if($("pixForm"))$("pixForm").reset();if($("pixStatus"))$("pixStatus").textContent="Consulte sua configuração de recebimento.";$("panelLogo").hidden=true;$("panelLogo").removeAttribute("src");generation++;token="";role="";delete document.body.dataset.authenticatedRole;$("operationsSection").hidden=true;$("dashboard").hidden=true;$("login").hidden=false;$("roleTitle").textContent="ADMIN";previewTheme();$("roleSubtitle").textContent="Central administrativa";}
 function element(tag,text,cls){const el=document.createElement(tag);if(text!==undefined)el.textContent=text;if(cls)el.className=cls;return el;}
 function action(label,fn){const b=element("button",label);b.type="button";b.addEventListener("click",()=>run(fn));return b;}
 async function run(fn){if(busy)return;busy=true;$("notice").textContent="";try{await fn();}catch(e){$("notice").textContent=e.message;}finally{busy=false;}}
