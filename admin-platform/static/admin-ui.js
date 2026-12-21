@@ -730,7 +730,7 @@ function founderPixDialog(amount){
    consent.append(check,document.createTextNode(" Confirmo que a chave é minha e aceito a tarifa de até "+money(out.fee)+"."));
    const send=element("button","Confirmar Pix de "+money(amount));send.type="submit";
    f.append(element("strong","Destinatário: "+out.name),element("p","Chave Pix cadastrada • final "+out.suffix),
-    element("p","Valor solicitado: "+money(amount)+" • Contribuição: isento"),
+    element("p","Valor solicitado: "+money(amount)),
     element("p","Tarifa de tabela: "+money(out.fee)+". Pode haver isenção. Se descontada do repasse, você recebe no mínimo "+money(amount-out.fee)+"."),
     element("p","Débito máximo previsto com tarifa: "+money(amount+out.fee)+". Confira os dados antes de enviar. Esta operação é única."),
     label,consent,send,close);

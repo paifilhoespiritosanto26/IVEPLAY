@@ -9,8 +9,7 @@ MAX_CENTS = 100_000_000
 def split_withdrawal(cents):
     if type(cents) is not int or not 1 <= cents <= MAX_CENTS:
         raise ValueError("Invalid withdrawal amount")
-    fee = (cents * 3 + 50) // 100
-    return cents - fee, fee
+    return cents, 0
 
 def _guard(client):
     import os
@@ -26,8 +25,6 @@ def reserve_in_transaction(client, tx, seller, request_id, cents):
     _guard(client)
     seller, request_id = _key(seller), _key(request_id)
     net, fee = split_withdrawal(cents)
-    if seller == FOUNDER:
-        net, fee = cents, 0
     wallet = client.collection("sim_wallets").document(seller)
     operation = wallet.collection("withdrawals").document(request_id)
     old = operation.get(transaction=tx).to_dict()
@@ -58,7 +55,6 @@ def settle(client, seller, request_id, success):
     if type(success) is not bool:
         raise ValueError("Invalid settlement")
     wallet = client.collection("sim_wallets").document(seller)
-    founder = client.collection("sim_wallets").document(FOUNDER)
     operation = wallet.collection("withdrawals").document(request_id)
     target = "settled" if success else "failed"
     @firestore.transactional
@@ -73,21 +69,14 @@ def settle(client, seller, request_id, success):
         balance = wallet.get(transaction=tx).to_dict()
         if not balance or any(type(balance.get(k)) is not int or balance[k] < 0 for k in ("available", "reserved")) or balance["reserved"] < row["gross"]:
             raise ValueError("Invalid reservation")
-        owner = founder.get(transaction=tx).to_dict() or {}
         changes = dict(reserved=balance["reserved"]-row["gross"])
-        if success and seller != FOUNDER:
-            owner_available = owner.get("available", 0)
-            if type(owner_available) is not int or owner_available < 0:
-                raise ValueError("Invalid simulated founder balance")
-            tx.set(founder, {"available":owner_available+row["fee"]}, merge=True)
-            if row["fee"]:
-                fee_id = hashlib.sha256((seller+":"+request_id).encode()).hexdigest()
-                tx.create(founder.collection("fee_entries").document(fee_id),
-                          {"amount":row["fee"], "created_at":int(time.time())})
-        elif not success:
+        if success:
+            # Remove the former contribution on pre-existing pending reservations too.
+            row = dict(row,net=row["gross"],fee=0)
+        else:
             changes["available"] = balance["available"]+row["gross"]
         tx.update(wallet, changes)
-        tx.update(operation, {"status":target})
+        tx.update(operation, {"status":target, "net":row["net"], "fee":row["fee"]})
         return {**row,"status":target}
     return apply(client.transaction())
 

@@ -21,7 +21,7 @@ class WalletAccessTests(unittest.TestCase):
             db.collection("sim_wallets").document(ident).set({"available":value,"reserved":0})
         api = create_app(db).test_client()
         self.assertEqual(api.get("/api/wallet").status_code, 403)
-        for token, value, fee in ((at,10000,300),(bt,20000,300),(root,300,0)):
+        for token, value, fee in ((at,10000,0),(bt,20000,0),(root,300,0)):
             response = api.get("/api/wallet?owner=founder", headers={"Authorization":"Bearer "+token})
             self.assertEqual(response.status_code,200)
             self.assertEqual(response.json["available_cents"],value)
@@ -52,19 +52,20 @@ class WalletAccessTests(unittest.TestCase):
         for _ in range(2):
             out = api.post(url,json=payload,headers=headers(st))
             self.assertEqual(out.status_code,200)
-            self.assertEqual((out.json["gross"],out.json["net"],out.json["fee"]),(10000,9700,300))
+            self.assertEqual((out.json["gross"],out.json["net"],out.json["fee"]),(10000,10000,0))
         self.assertEqual(wallet.document(other).get().to_dict()["available"],20000)
         self.assertEqual(wallet.document(seller).get().to_dict(),{"available":0,"reserved":10000})
         self.assertEqual(api.post(url,json={"request_id":"req-2","amount_cents":1},headers=headers(st)).status_code,400)
         settle(db,seller,"req-1",True)
         settle(db,seller,"req-1",True)
-        self.assertEqual(wallet.document("founder").get().to_dict()["available"],300)
-        for token, kind, count in ((root,"fee",1),(st,"withdrawal",1),(ot,"withdrawal",0)):
+        self.assertFalse(wallet.document("founder").get().exists)
+        for token, kind, count in ((root,"fee",0),(st,"withdrawal",1),(ot,"withdrawal",0)):
             out = api.get("/api/wallet/history",headers=headers(token))
             self.assertEqual(out.status_code,200)
             self.assertEqual(len(out.json["entries"]),count)
             if count:
                 self.assertEqual(out.json["entries"][0]["kind"],kind)
+        wallet.document("founder").set({"available":300,"reserved":0})
         out = api.post(url,json={"request_id":"root-1","amount_cents":300},headers=headers(root))
         self.assertEqual(out.status_code,200)
         self.assertEqual((out.json["net"],out.json["fee"]),(300,0))
@@ -75,4 +76,4 @@ class WalletAccessTests(unittest.TestCase):
         settle(db,"founder","root-2",True)
         settle(db,"founder","root-2",True)
         self.assertEqual(wallet.document("founder").get().to_dict(),{"available":0,"reserved":0})
-        self.assertEqual(len(list(wallet.document("founder").collection("fee_entries").stream())),1)
+        self.assertEqual(len(list(wallet.document("founder").collection("fee_entries").stream())),0)

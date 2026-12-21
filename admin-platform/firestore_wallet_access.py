@@ -14,7 +14,7 @@ def wallet_summary(client, token):
         row = auth.ref(client, "sim_wallets", wallet_id).get(transaction=tx).to_dict() or {}
         return {"available_cents": row.get("available", 0),
                 "reserved_cents": row.get("reserved", 0),
-                "withdrawal_fee_basis_points": 0 if actor["role"] == FOUNDER else 300,
+                "withdrawal_fee_basis_points": 0,
                 "currency": "BRL", "mode": "simulation",
                 "real_withdrawals_enabled": False}
     return read(client.transaction())
