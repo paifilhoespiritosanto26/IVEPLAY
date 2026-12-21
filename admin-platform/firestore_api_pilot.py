@@ -883,7 +883,9 @@ def create_app(client):
         return response
     @app.get("/admin")
     def admin_page():
-        return app.send_static_file("admin.html")
+        response=app.send_static_file("admin.html")
+        response.headers["Cache-Control"]="private, no-store"
+        return response
     @app.get("/")
     def portal_page():
         return app.send_static_file("portal.html")

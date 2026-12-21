@@ -18,7 +18,7 @@ const context={role:'super_admin',token:'test',generation:1,
  element:(tag,text)=>new Node(tag,text),document:{body:new Node('body')},money:c=>String(c),
  FormData:class{*[Symbol.iterator](){}},
  api:async(path,method='GET')=>{requests.push([path,method]);return {pix:method==='PUT',bank:false}}};
-let status=503;
+let status=503,receiptsDown=false;
 const nodes={};
 function $(id){if(id==="walletDestinations")return nodes[id];return nodes[id]||(nodes[id]=new Node('div'));}
 $('walletTitle').after=n=>{n.remove=()=>delete nodes[n.id];nodes[n.id]=n;};
@@ -31,6 +31,7 @@ Object.assign(context,{$,metric:(label,v)=>new Node("div",label+" "+v),financeVe
   if(path==='/api/wallet/destination')return {pix:true};
   if(path.includes('/api/iptv/'))throw {httpStatus:404};
   if(path.endsWith('view=balance')){if(status)throw {httpStatus:status};return {balance_cents:511,checked_at:123};}
+  if(path.endsWith('view=receipts')&&receiptsDown)throw {httpStatus:503};
   if(path.endsWith('view=receipts'))return {receipts_only:true,activations:3,gross:1579,pix:79,activation_days:[]};
   assert.equal(path,'/api/finance?commercial=1');
   if(status)throw {httpStatus:status};
@@ -51,7 +52,7 @@ vm.runInNewContext(part('function clearWallet','function walletTile')+
  assert(group.find('Após tarifa Pix 1500'));
  assert(group.find('Não confirmado'));
  assert($('walletStatus').textContent.includes('indisponível'));
- assert($('walletMetrics').find('Tentar carregar o extrato'));
+ assert(!$('walletMetrics').find('Tentar carregar o extrato'));
  assert($('financeMetrics').find('Abrir carteira'));
  status=0;await context.reloadFinance();
  assert.equal($('walletStatus').textContent,'OK');
@@ -59,6 +60,13 @@ vm.runInNewContext(part('function clearWallet','function walletTile')+
  assert.equal(requests.filter(p=>p==='/api/wallet/destination').length,1);
  status=403;await context.startFinance({},[],[],1);
  assert(!nodes.walletDestinations);
+ status=503;receiptsDown=true;
+ await context.startFinance({},[],[],1);
+ assert(nodes.walletDestinations.find('Ativações Pix Indisponível'));
+ assert(nodes.walletDestinations.find(label));
+ assert(!nodes.walletDestinations.find('Ativações Pix 0'));
+ receiptsDown=false;await context.reloadFinance();
+ assert(nodes.walletDestinations.find('Ativações Pix 3'));
  context.role='ultra_master';status=503;
  await context.startFinance({},[],[],1);
  assert(!nodes.walletDestinations.find(label));

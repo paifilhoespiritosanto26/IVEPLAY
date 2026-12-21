@@ -864,7 +864,9 @@ function startFinance(finance,clients,panels,g){
  $("walletTitle").after(destinations);
  const summary=element("div",undefined,"grid");
  const available=element("div",undefined,"wallet-balance");
- destinations.append(summary);
+ const pendingSummary=label=>summary.replaceChildren(metric("Ativações Pix",label,"↗"),metric("Vendas brutas",label,"▥"));
+ pendingSummary("Consultando…");
+ destinations.append(element("h3","Resumo de ativações"),summary);
  if(role==="super_admin")destinations.append(available);
  payoutBox(destinations);
  const active=()=>g===generation&&version===financeVersion;
@@ -906,6 +908,7 @@ function startFinance(finance,clients,panels,g){
   try{
    if(!hasReceipts)markUnavailable("Carregando as ativações…");
    else $("walletStatus").textContent="Atualizando vendas…";
+   void loadBalance();
    try{
     const data=await api("/api/finance?commercial=1&view=receipts");
     if(!active())return;
@@ -913,8 +916,8 @@ function startFinance(finance,clients,panels,g){
    }catch(error){
     if(!active())return;
     if([401,403].includes(error.httpStatus))throw error;
+    if(!hasReceipts)pendingSummary("Indisponível");
    }
-   void loadBalance();
    $("walletStatus").textContent="Conferindo o extrato no Asaas…";
    const data=await api("/api/finance?commercial=1");
    if(!active())return;
@@ -932,10 +935,11 @@ function startFinance(finance,clients,panels,g){
     $("walletMetrics").replaceChildren();
     $("walletStatus").textContent="Extrato indisponível. Valores dos últimos comprovantes carregados, antes de mensageria e outros ajustes.";
    }else{
-    markUnavailable("Extrato de vendas indisponível. Os valores ainda não foram conferidos.");
+    pendingSummary("Indisponível");
+    markUnavailable("Extrato de vendas indisponível. Use Atualizar painel para consultar novamente.");
     $("financeMetrics").append(action("Abrir carteira",()=>openPanelView("walletSection")));
    }
-   $("walletMetrics").append(action("Tentar carregar o extrato",()=>reloadFinance()));
+
   }finally{busy=false;}
  };
  return reloadFinance();
