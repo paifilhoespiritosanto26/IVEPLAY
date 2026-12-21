@@ -8,9 +8,9 @@ import re
 import secrets
 import time
 import urllib.request
-from datetime import datetime, timezone
+from uuid import UUID
 from decimal import Decimal
-from urllib.parse import urlencode, urlsplit
+from urllib.parse import urlencode
 from cryptography.fernet import Fernet
 
 
@@ -28,9 +28,21 @@ class NoRedirect(urllib.request.HTTPRedirectHandler):
         return None
 
 
+TEST_ID = r"ORDTST[A-Z0-9]{26}"
+
+
+def money(value):
+    check(isinstance(value, str) and re.fullmatch(r"[0-9]{1,12}(?:[.][0-9]{1,2})?", value))
+    return int(Decimal(value) * 100)
+
+
 def send(path, body=None, token=None):
-    check(path in ("/oauth/token","/checkout/preferences") or re.fullmatch(r"/v1/payments/[0-9]{1,25}",path))
+    check((path == "/oauth/token" and body and body.get("test_token") is True)
+          or (path == "/v1/orders" and body and token)
+          or (body is None and token and re.fullmatch("/v1/orders/" + TEST_ID, path)))
     headers={"Content-Type":"application/json","Accept":"application/json"}
+    if path == "/v1/orders":
+        headers["X-Idempotency-Key"] = str(UUID(body["external_reference"][:32], version=4))
     if token:
         headers["Authorization"]="Bearer "+token
     req=urllib.request.Request("https://api.mercadopago.com"+path,
@@ -45,14 +57,14 @@ def send(path, body=None, token=None):
 
 
 def signed(secret,signature,rid,pid,now):
-    check(re.fullmatch(r"[0-9]{1,25}",pid) and re.fullmatch(r"[A-Za-z0-9_-]{1,128}",rid))
+    check(re.fullmatch(TEST_ID,pid) and re.fullmatch(r"[A-Za-z0-9_-]{1,128}",rid))
     parts=[x.strip().split("=",1) for x in signature.split(",")]
     check(len(parts)==2 and all(len(x)==2 for x in parts))
     fields=dict(parts)
     ts=fields.get("ts","")
     check(re.fullmatch(r"[0-9]{10}(?:[0-9]{3})?",ts))
     check(abs(now-int(ts[:10]))<=300)
-    template=f"id:{pid};request-id:{rid};ts:{ts};"
+    template=f"id:{pid.lower()};request-id:{rid};ts:{ts};"
     expected=hmac.digest(secret.encode(),template.encode(),"sha256").hex()
     check(hmac.compare_digest(expected,fields.get("v1","")))
 
@@ -64,10 +76,13 @@ class Pilot:
         self.db,self.send=db,transport
         self.base=env["IVEPLAY_MP_ORIGIN"]
         check(re.fullmatch(r"https://[a-z0-9.-]+",self.base))
+        self.buyer = env.get("IVEPLAY_MP_TEST_BUYER_EMAIL", "")
         self.client=env["IVEPLAY_MP_CLIENT_ID"]
         self.secret=env["IVEPLAY_MP_CLIENT_SECRET"]
         self.hook=env["IVEPLAY_MP_WEBHOOK_SECRET"]
         self.founder=env["IVEPLAY_MP_FOUNDER_USER_ID"]
+        self.test_seller = env.get("IVEPLAY_MP_TEST_SELLER_ID", "")
+        check(re.fullmatch(r"[1-9][0-9]{0,24}", self.test_seller) and self.test_seller != self.founder)
         check(self.client.isdigit() and self.founder.isdigit() and self.secret and len(self.hook)>=16)
         self.box=Fernet(env["IVEPLAY_MP_ENCRYPTION_KEY"].encode())
         self.callback=self.base+"/api/mp/callback"
@@ -105,8 +120,8 @@ class Pilot:
         result=self.send("/oauth/token",dict(client_id=self.client,client_secret=self.secret,
                          test_token=True,**fields))
         uid=str(result["user_id"])
-        check(re.fullmatch(r"[0-9]{1,25}",uid) and uid!=self.founder and result["access_token"]
-              and result.get("live_mode") is not True and int(result["expires_in"])>120)
+        check(re.fullmatch(r"[0-9]{1,25}",uid) and uid==self.test_seller and result["access_token"]
+              and result.get("live_mode", False) is False and int(result["expires_in"])>120)
         return uid,result
 
     def pack(self,sid,uid,result):
@@ -140,7 +155,7 @@ class Pilot:
         row=self.read("mp_connections",sid)
         check(row.get("uid")==uid and self.read("mp_owners",uid).get("seller")==sid)
         owner,user,access,refresh=json.loads(self.box.decrypt(row["sealed"].encode()))
-        check((owner,user)==(sid,uid) and uid!=self.founder)
+        check((owner,user)==(sid,uid) and uid==self.test_seller)
         if row["expires"]>time.time()+90:
             return access
         check(refresh)
@@ -172,7 +187,7 @@ class Pilot:
         actor=account_chain(self.db,tx,sid,now)[sid]
         check(actor["role"] in ("chef_master","ultra_master","master_revenda") and not actor.get("source"))
         uid=self.read("mp_connections",sid,tx)["uid"]
-        check(uid!=self.founder and self.read("mp_owners",uid,tx).get("seller")==sid)
+        check(uid==self.test_seller and self.read("mp_owners",uid,tx).get("seller")==sid)
         w=self.read("credit_wallets",sid,tx)
         unlimited=(has_intrinsic_unlimited_credits(actor["role"]) or (w.get("unlimited_until") or 0)>now
                    or (actor.get("mode")=="monthly" and (actor.get("expires_at") or 0)>now))
@@ -181,6 +196,7 @@ class Pilot:
         return uid,None if unlimited else w["balance"]
 
     def checkout(self,ticket,months):
+        check(re.fullmatch(r"[A-Za-z0-9._+-]{1,64}@[A-Za-z0-9.-]{1,185}", self.buyer))
         from firestore_devices import redeem_activation_portal_ticket
         q=redeem_activation_portal_ticket(self.db,ticket,stage_order=True,plan_months=months)
         oid=q["order_id"]
@@ -192,38 +208,47 @@ class Pilot:
             return order,uid
         order,uid=self.run(reserve)
         token=self.token(order["seller_id"],uid)
-        def stamp(t):
-            return datetime.fromtimestamp(t,timezone.utc).isoformat(timespec="milliseconds")
-        # Customer pays the license only. No project fee or split.
-        pref=self.send("/checkout/preferences",dict(external_reference=oid,
-            items=[dict(id=oid,title=f"IVEPLAY {q['app']} · {months} meses",quantity=1,
-                        currency_id="BRL",unit_price=q["amount_cents"]/100)],
-            notification_url=self.base+"/api/mp/webhook",expires=True,
-            expiration_date_from=stamp(order["created_at"]),expiration_date_to=stamp(order["expires_at"])),token)
-        url=pref["sandbox_init_point"]
-        check(urlsplit(url).netloc=="sandbox.mercadopago.com.br" and urlsplit(url).scheme=="https"
-              and str(pref["collector_id"])==uid and pref["external_reference"]==oid and pref["id"])
-        self.ref("activation_checkout_orders",oid).update(dict(status="mp_pending",preference=pref["id"]))
+        check(order["currency"] == "BRL" and order["amount_cents"] > 0)
+        amount = format(Decimal(order["amount_cents"]) / 100, ".2f")
+        ttl = order["expires_at"] - int(time.time())
+        check(ttl > 0)
+        created = self.send("/v1/orders", dict(
+            type="online", processing_mode="manual", external_reference=oid,
+            payer={"email": self.buyer}, total_amount=amount, expiration_time=f"PT{ttl}S",
+            items=[dict(title=f"IVEPLAY {q['app']} · {months} meses", quantity=1, unit_price=amount)]
+        ), token)
+        pid = created["id"]
+        check(re.fullmatch(TEST_ID, pid) and created["status"] == "created"
+              and created.get("live_mode", False) is False and str(created["user_id"]) == uid
+              and created["external_reference"] == oid and created["currency"] == "BRL"
+              and money(created["total_amount"]) == order["amount_cents"])
+        url = created["checkout_url"]
+        check(url == "https://www.mercadopago.com.br/checkout/v1/redirect?order_id=" + pid)
+        self.ref("activation_checkout_orders",oid).update(dict(status="mp_pending", mp_order=pid))
         return url
 
     def notify(self,signature,rid,pid,body):
+        pid = pid.upper()
         signed(self.hook,signature,rid,pid,int(time.time()))
-        check(body["type"]=="payment" and str(body["data"]["id"])==pid and body["live_mode"] is False)
-        uid=str(body["user_id"])
-        sid=self.read("mp_owners",uid)["seller"]
-        payment=self.send("/v1/payments/"+pid,None,self.token(sid,uid))
-        check(str(payment["id"])==pid and payment["live_mode"] is False and str(payment["collector_id"])==uid)
-        if payment["status"]!="approved":
+        check(body["type"] == "order" and body["data"]["id"] == pid and body["live_mode"] is False
+              and str(body["application_id"]) == self.client)
+        uid = str(body["user_id"])
+        sid = self.read("mp_owners",uid)["seller"]
+        payment = self.send("/v1/orders/" + pid, None, self.token(sid,uid))
+        check(payment["id"] == pid and payment.get("live_mode", False) is False
+              and str(payment["user_id"]) == uid and payment["type"] == "online")
+        if payment["status"] != "processed":
             return False
-        oid=payment["external_reference"]
-        check(re.fullmatch(r"[0-9a-f]{64}",oid) and payment["currency_id"]=="BRL"
-              and payment["status_detail"]=="accredited" and payment.get("transaction_amount_refunded")==0)
-        amount=payment["transaction_amount"]
-        check(type(amount) in (Decimal,int) and amount>0)
+        oid = payment["external_reference"]
+        check(re.fullmatch(r"[0-9a-f]{64}",oid) and payment["currency"] == "BRL"
+              and payment["status_detail"] == "accredited" and not payment.get("refunds"))
+        amount = money(payment["total_amount"])
+        check(amount > 0 and money(payment["total_paid_amount"]) == amount
+              and money(payment.get("refunded_amount", "0")) == 0)
         def grant(tx):
             old=self.read("mp_receipts",pid,tx)
             order=self.read("activation_checkout_orders",oid,tx)
-            check(order["seller_id"]==sid and order["merchant"]==uid and amount*100==order["amount_cents"])
+            check(order["seller_id"]==sid and order["merchant"]==uid and order["mp_order"]==pid and amount==order["amount_cents"])
             if old:
                 check(old["order"]==oid and order["status"]=="mp_paid")
                 return False
