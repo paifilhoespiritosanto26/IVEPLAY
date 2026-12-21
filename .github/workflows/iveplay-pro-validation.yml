@@ -5,6 +5,7 @@ on:
     branches:
       - fix/pro-browser-return-license-20261215
       - fix/pro-commercial-ticket-guard-20261216
+      - experiment/pro-cronosplay-player-20261216
   workflow_dispatch:
 
 permissions:

@@ -1665,8 +1665,21 @@ class MainActivity : Activity() {
     @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
     private fun compatiblePlayer(view: PlayerView, entry: MediaEntry): ExoPlayer {
         check(licenseValid()) { "Activation required" }
-        val vodRecovery = if (entry.kind == "Filmes" || entry.kind == "Séries") IveVodRecovery(entry.url) else null
-        val engine = IvePlaybackEngine.create(this, vodRecovery)
+        // Experimental CRONOSPLAY-style player for VOD only; keep live-TV engine unchanged.
+        val isVod = entry.kind == "Filmes" || entry.kind == "Séries"
+        val vodRecovery = if (isVod) IveVodRecovery(entry.url) else null
+        val engine = if (isVod) {
+            val http = androidx.media3.datasource.DefaultHttpDataSource.Factory()
+                .setUserAgent("IVEPLAY/2.0")
+                .setAllowCrossProtocolRedirects(true)
+                .setConnectTimeoutMs(15000)
+                .setReadTimeoutMs(30000)
+            val source = androidx.media3.exoplayer.source.DefaultMediaSourceFactory(this)
+                .setDataSourceFactory(androidx.media3.datasource.DefaultDataSource.Factory(this, http))
+            ExoPlayer.Builder(this).setMediaSourceFactory(source).build()
+        } else {
+            IvePlaybackEngine.create(this, null)
+        }
         val prefs = getPreferences(MODE_PRIVATE)
         view.resizeMode = if (fullScreenPlayback) androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_FIT else prefs.getInt("player_resize",0)
         view.keepScreenOn = prefs.getBoolean("player_keep_screen",true)
