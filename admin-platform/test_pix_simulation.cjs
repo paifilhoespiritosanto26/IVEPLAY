@@ -33,7 +33,7 @@ const e={preventDefault(){}};
  box.find('Cadastrar chave Pix').onclick();
  await current.children[0].onsubmit(e);
  assert(!simulate.hidden);
- assert(current.find('Valor do saque (R$)'));
+ simulate.onclick();assert(current.find('Valor do saque (R$)'));
  for(const role of ['super_admin','chef_master','ultra_master','master_revenda']){
   context.role=role;
   simulate.onclick();

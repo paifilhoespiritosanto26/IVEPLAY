@@ -839,6 +839,77 @@ function payoutPreview(cents,founder){
  const fee=founder?0:Math.floor((cents*3+50)/100);
  return {fee,net:cents-fee};
 }
+function founderPixDialog(){
+ if(role!=="super_admin"||!token)return;
+ const g=generation,dialog=element("dialog"),status=element("p","Consultando saldo, tarifa e destinatário no Asaas…");
+ dialog.className="panel-customer-detail";dialog.dataset.payout="true";status.setAttribute("role","status");
+ const close=element("button","Cancelar");close.type="button";close.onclick=()=>dialog.close();
+ const title=element("h2","Saque real • Pix de R$ 5,00");
+ let submitting=false;
+ dialog.append(title,status,close);document.body.append(dialog);
+ dialog.addEventListener("cancel",e=>{if(submitting)e.preventDefault();});
+ dialog.addEventListener("close",()=>dialog.remove(),{once:true});
+ dialog.showModal();
+ const active=()=>dialog.open&&g===generation&&role==="super_admin";
+ const explain={
+  insufficient:"Saldo disponível inferior a R$ 5,00.",
+  margin:"Saldo insuficiente para cobrir o valor e a possível tarifa.",
+  balance:"O Asaas não confirmou o saldo da conta do Fundador.",
+  fees:"O Asaas não confirmou uma tarifa compatível com este saque.",
+  recipient:"Não foi possível validar o titular no Asaas. Confira a chave Pix e a permissão de consulta.",
+  destination:"Confira a chave Pix cadastrada na sua carteira.",
+  limited:"Limite de tentativas atingido. Aguarde 15 minutos.",
+  password:"Senha não confirmada. Reabra a revisão para tentar novamente.",
+  session:"Entre novamente como Chef Fundador.",
+  expired:"A revisão expirou ou os dados mudaram. Reabra a revisão."
+ };
+ const call=async data=>{
+  try{return await api("/api/wallet/founder-pix","POST",data);}
+  catch{return {state:data.action==="review"?"UNAVAILABLE":"UNCERTAIN"};}
+ };
+ function show(out){
+  if(!active())return;
+  close.disabled=false;
+  if(out.state==="REVIEW"&&out.name&&out.suffix&&out.ticket&&Number.isSafeInteger(out.fee)&&out.fee>=0&&out.fee<500){
+   const f=element("form"),label=element("label","Senha do painel"),password=element("input");
+   password.type="password";password.autocomplete="current-password";password.required=true;password.maxLength=512;label.append(password);
+   const consent=element("label"),check=element("input");check.type="checkbox";check.required=true;
+   consent.append(check,document.createTextNode(" Confirmo que a chave é minha e aceito a tarifa de até "+money(out.fee)+"."));
+   const send=element("button","Confirmar Pix real de R$ 5,00");send.type="submit";
+   f.append(element("strong","Destinatário: "+out.name),element("p","Chave Pix cadastrada • final "+out.suffix),
+    element("p","Valor solicitado: R$ 5,00 • Contribuição: isento"),
+    element("p","Tarifa de tabela: "+money(out.fee)+". Pode haver isenção. Se descontada do repasse, você recebe no mínimo "+money(500-out.fee)+"."),
+    element("p","Débito máximo previsto com tarifa: "+money(500+out.fee)+". Confira os dados antes de enviar. Esta operação é única."),
+    label,consent,send,close);
+   dialog.replaceChildren(title,f);
+   f.onsubmit=async e=>{
+    e.preventDefault();if(!active()||submitting||!check.checked||!password.value)return;
+    submitting=true;send.disabled=close.disabled=true;
+    const pending=call({action:"confirm",amount:500,max_fee:out.fee,ticket:out.ticket,password:password.value});
+    password.value="";status.textContent="Enviando uma única solicitação. Aguarde…";dialog.replaceChildren(title,status);
+    const result=await pending;submitting=false;show(result);
+   };
+   return;
+  }
+  const pending=["PENDING","BANK_PROCESSING","RESERVED","UNCERTAIN"].includes(out.state);
+  const text={DONE:"Pix concluído pelo Asaas.",PENDING:"Aguardando o Asaas. Confira se há autorização pendente no aplicativo do Asaas.",
+    BANK_PROCESSING:"Pix em processamento no banco.",FAILED:"O Asaas informou falha. Confira o extrato antes de qualquer nova operação.",
+    CANCELLED:"Pix cancelado pelo Asaas.",NEW:"Nenhum envio registrado. Reabra a revisão para conferir os dados.",
+    RESERVED:"Solicitação reservada. Não repita o saque. Confira o extrato do Asaas.",
+    UNCERTAIN:"Não foi possível confirmar o resultado. Não repita o envio. Consulte o extrato do Asaas."};
+  status.textContent=text[out.state]||explain[out.reason]||"Consulta indisponível. Não foi possível liberar o saque.";
+  close.textContent="Fechar";dialog.replaceChildren(title,status);
+  if(out.state==="DONE"&&Number.isSafeInteger(out.fee))dialog.append(element("p","Tarifa informada: "+money(out.fee)));
+  if(out.state==="DONE"&&Number.isSafeInteger(out.net))dialog.append(element("p","Líquido informado: "+money(out.net)));
+  if(pending){
+   const refresh=element("button","Consultar situação");refresh.type="button";
+   refresh.onclick=async()=>{refresh.disabled=true;show(await call({action:"status"}));};
+   dialog.append(refresh);
+  }
+  dialog.append(close);
+ }
+ call({action:"review"}).then(show);
+}
 function payoutBox(box){
  const g=generation;
  const group=element("div",undefined,"entry"),status=element("p","Consultando destinos…");
@@ -851,7 +922,7 @@ function payoutBox(box){
   simulate.hidden=data.pix!==true;
   pix.textContent=data.pix?"Alterar chave Pix":"Cadastrar chave Pix";
   bank.textContent=data.bank?"Alterar conta bancária":"Cadastrar conta bancária";
-  status.textContent=data.pix?"Chave Pix cadastrada. Você pode simular um saque.":"Cadastre sua chave Pix para simular um saque.";
+  status.textContent=data.pix?"Chave Pix cadastrada.":"Cadastre sua chave Pix para simular um saque.";
  };
  for(const [button,method] of [[pix,"pix"],[bank,"bank"]]){
   button.type="button";button.disabled=true;group.append(button);
@@ -887,16 +958,21 @@ function payoutBox(box){
     try{
      const out=await api("/api/wallet/destination","PUT",{method,destination,password});
      if(g!==generation)return;
-     show(out);status.textContent="Destino salvo. Nenhum dinheiro foi transferido.";
+     show(out);status.textContent=isPix&&role==="super_admin"?"Chave salva. Escolha abaixo entre saque real e simulação.":"Destino salvo. Nenhum dinheiro foi transferido.";
      const advance=isPix&&out.pix===true&&d.open;
      d.close();
-     if(advance)simulatePixWithdrawal();
+     if(advance&&role!=="super_admin")simulatePixWithdrawal();
     }catch(err){result.textContent=err.httpStatus===429?"Aguarde 15 minutos antes de tentar novamente.":"Não foi possível salvar. Confira os dados e a senha.";}
     finally{pw.value="";save.disabled=false;}
    };
   };
  }
  api("/api/wallet/destination").then(out=>{if(g===generation){show(out);pix.disabled=bank.disabled=false;}}).catch(()=>{status.textContent="Cadastro indisponível. Atualize o painel.";});
+ if(role==="super_admin"){
+  const real=element("button","Revisar saque real de R$ 5,00 via Pix");
+  real.type="button";real.onclick=()=>{if(g===generation)founderPixDialog();};
+  group.append(real);
+ }
  group.append(simulate);
  box.append(group);
 }

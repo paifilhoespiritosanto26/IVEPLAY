@@ -12,6 +12,7 @@ PANEL_RULES = {
     "/privacy": {"GET"},
     "/terms": {"GET"},
     "/admin": {"GET"},
+    "/api/wallet/founder-pix": {"POST"},
     "/api/wallet/destination": {"GET","PUT"},
     "/api/login": {"POST"},
     "/api/founder/email-recovery": {"POST"},
@@ -91,6 +92,8 @@ def create_panel_homologation_app(client):
     register_email_recovery(app, client)
     from seller_destinations import register as register_destinations
     register_destinations(app, client)
+    from founder_pix_once import register as register_founder_pix
+    register_founder_pix(app, client)
     from drive_public_info import register_drive_public_info
     register_drive_public_info(app)
     if os.environ.get("IVEPLAY_DRIVE_OAUTH_ENABLED") == "yes":
