@@ -216,8 +216,8 @@ function showPanelCustomer(p){
  }
  const url=new URL("/admin",location.origin);url.searchParams.set("panel",p.role);
  const link=element("a","Abrir página de login");link.href=url.href;link.target="_blank";link.rel="noopener noreferrer";
- d.append(link,action("Copiar link de login",async()=>{if(g===generation){await navigator.clipboard.writeText(url.href);status.textContent="Link copiado. Use uma sessão separada para testar o login.";}}));
- d.append(element("p","Este endereço é apenas para clientes já cadastrados. Para um novo comprador, gere um link de cadastro e pagamento na Central de vendas."));
+ d.append(link,action("Copiar link de login",async()=>{if(g===generation){await navigator.clipboard.writeText(url.href);status.textContent="Link copiado. Entre com o usuário e a senha do cliente.";}}));
+ d.append(element("p","O link abre a tela de login. Confira o usuário preenchido pelo Google antes de entrar. Para um novo comprador, gere um link de cadastro e pagamento na Central de vendas."));
  if(p.parent_id===panelCustomerActorId){const share=whatsappSaleLink(url.href,"Olá! Segue seu acesso ao painel "+(titles[p.role]||"IVEPLAY")+". Usuário: "+p.username+". Use sua senha cadastrada. Link:");share.textContent="Enviar login ao cliente cadastrado pelo WhatsApp";d.append(share);}
  if(p.parent_id===panelCustomerActorId){d.append(action("Editar informações",()=>{if(g===generation){d.close();editPanelCustomerContact(p);}}));}
  if(p.parent_id===panelCustomerActorId&&p.email_verified!==false&&(p.status==="active"||p.status==="blocked")){
@@ -1088,7 +1088,27 @@ form("revokeForm",async(d,f)=>{
  if(!confirm("Encerrar todas as sessões desta conta?"))return;
  try{await api("/api/session/revoke-all","POST",{password:d.password});reset();$("notice").textContent="Sessões encerradas. Entre novamente.";}finally{f.reset();}
 });
-async function enterPanel(out){confirmFounder.hidden=out.role!=="super_admin";token=out.token;role=out.role;generation++;closePanelHelp();window.clearPanelMessages?.();const logo={super_admin:"chef-fundador.png",chef_master:"super-admin.png",ultra_master:"ultra-master.png",master_revenda:"master-revenda.png"}[role];if(logo){const img=$("panelLogo");img.onerror=()=>{img.hidden=true;};img.onload=()=>{if(role===out.role)img.hidden=false;};img.alt=titles[role]||"Painel administrativo";img.hidden=true;img.src="/static/logos/"+logo;}$("loginForm").reset();$("roleTitle").textContent=titles[role]||"ADMIN";document.title=(titles[role]||"IVEPLAY")+" • IVEPLAY";document.body.classList.toggle("master",role==="master_revenda");document.body.classList.toggle("ultra",role==="ultra_master");$("roleSubtitle").textContent=role==="super_admin"?"Controle geral da plataforma":role==="chef_master"?"Administração da própria rede":role==="ultra_master"?"Painel de revenda":"Painel do revendedor";for(const a of document.querySelectorAll("[data-roles]"))a.hidden=!a.dataset.roles.split(" ").includes(role);document.body.dataset.authenticatedRole=role;$("operationsSection").hidden=role!=="super_admin";const roleSelect=$("panelForm").elements.role;roleSelect.replaceChildren();for(const key of (panelSaleRoles[role]||[])){const opt=element("option",titles[key]);opt.value=key;roleSelect.append(opt);}$("appForm").hidden=role!=="super_admin";$("login").hidden=true;$("dashboard").hidden=false;openPanelView("top");setupNotificationInbox();await setupNotificationPreferences();await refresh();if(role==="super_admin"&&new URLSearchParams(location.search).get("authorize")==="phone"){openPanelView("settingsSection");$("mobileNotificationSettings")?.scrollIntoView({block:"start"});history.replaceState(null,"",location.pathname+"?panel=super_admin");}if(location.hash==="#messages"&&window.openNotificationChat?.())history.replaceState(null,"",location.pathname+location.search);}
+let loginStarted=false;
+function manualLogin(){loginStarted=true;}
+for(const event of ["input","submit"])$("loginForm").addEventListener(event,manualLogin,true);
+function needsExplicitLogin(){
+ const q=new URLSearchParams(location.search);
+ return q.has("panel")&&!(q.get("panel")==="super_admin"&&q.get("authorize")==="phone");
+}
+async function checkedAccount(out,expected){
+ if(!out?.token||!Object.hasOwn(titles,out.role))throw Error("Sessão inválida.");
+ const headers={Authorization:"Bearer "+out.token};
+ const response=await fetch("/api/me",{headers,cache:"no-store",credentials:"omit"});
+ if(!response.ok)throw Error("Sessão inválida.");
+ const account=await response.json();
+ if(!account?.id||!account.username||account.role!==out.role||
+    (expected!==undefined&&account.username.toLowerCase()!==expected.trim().toLowerCase())){
+  try{await fetch("/api/logout",{method:"POST",cache:"no-store",headers});}catch{}
+  throw Error("Conta divergente.");
+ }
+ return account;
+}
+async function enterPanel(out,account){confirmFounder.hidden=out.role!=="super_admin";token=out.token;role=out.role;generation++;closePanelHelp();window.clearPanelMessages?.();const logo={super_admin:"chef-fundador.png",chef_master:"super-admin.png",ultra_master:"ultra-master.png",master_revenda:"master-revenda.png"}[role];if(logo){const img=$("panelLogo");img.onerror=()=>{img.hidden=true;};img.onload=()=>{if(role===out.role)img.hidden=false;};img.alt=titles[role]||"Painel administrativo";img.hidden=true;img.src="/static/logos/"+logo;}$("loginForm").reset();$("roleTitle").textContent=titles[role]||"ADMIN";document.title=(titles[role]||"IVEPLAY")+" • IVEPLAY";document.body.classList.toggle("master",role==="master_revenda");document.body.classList.toggle("ultra",role==="ultra_master");$("roleSubtitle").textContent="Usuário conectado • "+account.username;for(const a of document.querySelectorAll("[data-roles]"))a.hidden=!a.dataset.roles.split(" ").includes(role);document.body.dataset.authenticatedRole=role;$("operationsSection").hidden=role!=="super_admin";const roleSelect=$("panelForm").elements.role;roleSelect.replaceChildren();for(const key of (panelSaleRoles[role]||[])){const opt=element("option",titles[key]);opt.value=key;roleSelect.append(opt);}$("appForm").hidden=role!=="super_admin";$("login").hidden=true;$("dashboard").hidden=false;openPanelView("top");setupNotificationInbox();await setupNotificationPreferences();await refresh();if(role==="super_admin"&&new URLSearchParams(location.search).get("authorize")==="phone"){openPanelView("settingsSection");$("mobileNotificationSettings")?.scrollIntoView({block:"start"});history.replaceState(null,"",location.pathname+"?panel=super_admin");}if(location.hash==="#messages"&&window.openNotificationChat?.())history.replaceState(null,"",location.pathname+location.search);}
 const loginPassword=$("loginForm").elements.password;
 const revealLogin=element("button","Mostrar senha");revealLogin.type="button";
 const maskLogin=()=>{loginPassword.type="password";revealLogin.textContent="Mostrar senha";revealLogin.setAttribute("aria-pressed","false");};
@@ -1140,7 +1160,7 @@ confirmFounder.type="button";confirmFounder.hidden=true;confirmFounder.onclick=(
 form("loginForm",async(d,f)=>{
  maskLogin();
  if(!checkAccountField(f.elements.username)||!checkAccountField(f.elements.password)){f.reportValidity();return;}
- try{const out=await api("/api/login","POST",{...d,username:d.username.trim(),remember:$("rememberLogin").checked});await enterPanel(out);}
+ try{const out=await api("/api/login","POST",{...d,username:d.username.trim(),remember:$("rememberLogin").checked});await enterPanel(out,await checkedAccount(out,d.username));}
  catch(e){$("notice").textContent=e.httpStatus===429?"Muitas tentativas. Tente novamente mais tarde.":e.httpStatus===403?"Não foi possível entrar. Confira usuário e senha ou consulte seu responsável.":"Não foi possível conectar. Tente novamente.";}
 });
 if($("pixForm"))form("pixForm",async(d,f)=>{
@@ -1588,4 +1608,16 @@ $("helpForm").addEventListener("submit",e=>{
 document.addEventListener("keydown",e=>{if(e.key==="Escape"&&!$("helpWindow").hidden){closePanelHelp();$("helpBubble").focus();}});
 
 // Restore only through the server-validated HttpOnly cookie, never local storage.
-(async()=>{let out;try{out=await api("/api/session/resume","POST",{});}catch{return;}if(!token&&!busy)await run(()=>enterPanel(out));})();
+async function resumeRememberedPanel(){
+ if(needsExplicitLogin()||loginStarted||token||busy)return;
+ const start=generation;
+ const stale=()=>start!==generation||loginStarted||token||busy;
+ let out,account;
+ try{
+  out=await api("/api/session/resume","POST",{});
+  if(stale()||(new URLSearchParams(location.search).get("authorize")==="phone"&&out.role!=="super_admin"))return;
+  account=await checkedAccount(out);
+ }catch{return;}
+ if(!stale())await run(()=>enterPanel(out,account));
+}
+resumeRememberedPanel();
