@@ -29,6 +29,8 @@ def create_order(client, offer_id, request_id):
         chain=account_chain(client,tx,seller,now)
         if not can_create_panel(chain[seller]["role"],offer["role"]):
             raise AuthError("Offer unavailable")
+        from resale_prices import validate_offer
+        validate_offer(chain[seller]["role"],offer["role"],offer["mode"],offer["days"],offer["price_cents"])
         days=offer["days"]
         if days is not None and any(a.get("expires_at") is not None and now+days*86400>a["expires_at"] for a in chain.values()):
             raise AuthError("Offer exceeds superior validity")

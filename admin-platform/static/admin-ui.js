@@ -154,7 +154,7 @@ function renewPanelCustomer(p){
  const g=generation,d=element("dialog"),f=element("form"),status=element("p","");
  d.classList.add("panel-customer-detail");
  f.append(element("h2","Renovar mensalidade"),element("p","Revendedor: "+p.username),element("p","Acrescenta 30 dias ao período válido. Registre somente pagamentos já recebidos."));
- const l=element("label","Valor recebido (R$)"),price=element("input");price.type="number";price.min="0.01";price.max="1000000";price.step="0.01";price.required=true;l.append(price);
+ const l=element("label","Valor recebido (R$)"),price=element("input");price.type="number";price.min="0.01";price.max="1000000";price.step="0.01";price.required=true;price.readOnly=true;price.value=founderMonthlyPanelPrices[p.role].toFixed(2);l.append(price);
  const save=element("button","Confirmar renovação"),cancel=element("button","Cancelar");
  save.type="submit";cancel.type="button";cancel.onclick=()=>d.close();status.setAttribute("role","status");
  f.append(l,status,save,cancel);d.append(f);document.body.append(d);
@@ -1089,7 +1089,7 @@ form("revokeForm",async(d,f)=>{
  if(!confirm("Encerrar todas as sessões desta conta?"))return;
  try{await api("/api/session/revoke-all","POST",{password:d.password});reset();$("notice").textContent="Sessões encerradas. Entre novamente.";}finally{f.reset();}
 });
-async function enterPanel(out){confirmFounder.hidden=out.role!=="super_admin";token=out.token;role=out.role;generation++;closePanelHelp();window.clearPanelMessages?.();const logo={super_admin:"chef-fundador.png",chef_master:"super-admin.png",ultra_master:"ultra-master.png",master_revenda:"master-revenda.png"}[role];if(logo){const img=$("panelLogo");img.onerror=()=>{img.hidden=true;};img.onload=()=>{if(role===out.role)img.hidden=false;};img.alt=titles[role]||"Painel administrativo";img.hidden=true;img.src="/static/logos/"+logo;}$("loginForm").reset();$("roleTitle").textContent=titles[role]||"ADMIN";document.title=(titles[role]||"IVEPLAY")+" • IVEPLAY";document.body.classList.toggle("master",role==="master_revenda");document.body.classList.toggle("ultra",role==="ultra_master");$("roleSubtitle").textContent=role==="super_admin"?"Controle geral da plataforma":role==="chef_master"?"Administração da própria rede":role==="ultra_master"?"Painel de revenda":"Painel do revendedor";for(const a of document.querySelectorAll("[data-roles]"))a.hidden=!a.dataset.roles.split(" ").includes(role);document.body.dataset.authenticatedRole=role;$("operationsSection").hidden=role!=="super_admin";const roleSelect=$("panelForm").elements.role;roleSelect.replaceChildren();for(const key of (panelSaleRoles[role]||[])){const opt=element("option",titles[key]);opt.value=key;roleSelect.append(opt);}$("appForm").hidden=role!=="super_admin";$("login").hidden=true;$("dashboard").hidden=false;openPanelView("top");setupNotificationInbox();await setupNotificationPreferences();await refresh();if(role==="super_admin"&&new URLSearchParams(location.search).get("authorize")==="phone"){openPanelView("settingsSection");$("mobileNotificationSettings")?.scrollIntoView({block:"start"});history.replaceState(null,"",location.pathname+"?panel=super_admin");}if(location.hash==="#messages"&&window.openNotificationChat?.())history.replaceState(null,"",location.pathname+location.search);}
+async function enterPanel(out){confirmFounder.hidden=out.role!=="super_admin";token=out.token;role=out.role;generation++;closePanelHelp();window.clearPanelMessages?.();const logo={super_admin:"chef-fundador.png",chef_master:"super-admin.png",ultra_master:"ultra-master.png",master_revenda:"master-revenda.png"}[role];if(logo){const img=$("panelLogo");img.onerror=()=>{img.hidden=true;};img.onload=()=>{if(role===out.role)img.hidden=false;};img.alt=titles[role]||"Painel administrativo";img.hidden=true;img.src="/static/logos/"+logo;}$("loginForm").reset();$("roleTitle").textContent=titles[role]||"ADMIN";document.title=(titles[role]||"IVEPLAY")+" • IVEPLAY";document.body.classList.toggle("master",role==="master_revenda");document.body.classList.toggle("ultra",role==="ultra_master");$("roleSubtitle").textContent=role==="super_admin"?"Controle geral da plataforma":role==="chef_master"?"Administração da própria rede":role==="ultra_master"?"Painel de revenda":"Painel do revendedor";for(const a of document.querySelectorAll("[data-roles]"))a.hidden=!a.dataset.roles.split(" ").includes(role);document.body.dataset.authenticatedRole=role;$("operationsSection").hidden=role!=="super_admin";const roleSelect=$("panelForm").elements.role;roleSelect.replaceChildren();for(const key of (panelSaleRoles[role]||[])){const opt=element("option",titles[key]);opt.value=key;roleSelect.append(opt);}setupResaleTerms();$("appForm").hidden=role!=="super_admin";$("login").hidden=true;$("dashboard").hidden=false;openPanelView("top");setupNotificationInbox();await setupNotificationPreferences();await refresh();if(role==="super_admin"&&new URLSearchParams(location.search).get("authorize")==="phone"){openPanelView("settingsSection");$("mobileNotificationSettings")?.scrollIntoView({block:"start"});history.replaceState(null,"",location.pathname+"?panel=super_admin");}if(location.hash==="#messages"&&window.openNotificationChat?.())history.replaceState(null,"",location.pathname+location.search);}
 const loginPassword=$("loginForm").elements.password;
 const revealLogin=element("button","Mostrar senha");revealLogin.type="button";
 const maskLogin=()=>{loginPassword.type="password";revealLogin.textContent="Mostrar senha";revealLogin.setAttribute("aria-pressed","false");};
@@ -1153,22 +1153,55 @@ if($("pixForm"))form("pixForm",async(d,f)=>{
 form("storeForm",async(d,f)=>{const cents=Math.round(Number(d.price)*100);if(!Number.isSafeInteger(cents)||cents<1)throw Error("Preço inválido.");await api("/api/storefront","PUT",{display_name:d.display_name,annual_price_cents:cents,enabled:f.elements.enabled.checked});await loadStore();$("notice").textContent="Configuração comercial salva.";});
 form("portalForm",async(d)=>{if(!confirm("Atualizar o endereço oficial de ativação para todos os painéis?"))return;await api("/api/admin/config","PUT",d);await refresh();$("notice").textContent="Endereço oficial atualizado.";});
 form("claimForm",async(d,f)=>{await api("/api/clients/claim","POST",d);f.reset();await refresh();$("notice").textContent="Cliente vinculado com sucesso.";});
+function unitCents(value){
+ const cents=Math.round(Number(value)*100);
+ if(!/^\d+(?:\.\d{1,2})?$/.test(value)||!Number.isSafeInteger(cents)||cents>100000000||
+    (role==="super_admin"?cents!==200:cents<250))throw Error("Confira o preço por crédito.");
+ return cents;
+}
+function creditSummary(id,quantity){
+ const input=$(id+"Unit").querySelector("input"),out=$(id+"Total");
+ out.textContent="";
+ if(input.disabled)return;
+ try{
+  const unit=unitCents(input.value),n=Number(quantity);
+  if(Number.isInteger(n)&&n>0&&n<=1000000)out.textContent=n+" × "+money(unit)+" = "+money(n*unit)+" • Sem cobrança automática.";
+ }catch{out.textContent=role==="super_admin"?"Preço fixo de R$ 2,00.":"Mínimo de R$ 2,50 por crédito.";}
+}
+function setupResaleTerms(){
+ const founder=role==="super_admin";
+ for(const id of ["initial","transfer"]){
+  const input=$(id+"Unit").querySelector("input");
+  input.readOnly=founder;input.min=founder?"2.00":"2.50";input.defaultValue=input.value=input.min;
+ }
+ $("panelForm").oninput=syncDirectPanelMode;
+ const transfer=$("creditForm");
+ transfer.oninput=()=>creditSummary("transfer",transfer.elements.quantity.value);
+ transfer.oninput();syncDirectPanelMode();
+}
 function syncDirectPanelMode(){
  const monthly=$("directPanelMode").value==="monthly";
  $("directPanelDays").hidden=!monthly;
  $("directPanelCredits").hidden=monthly;
  $("panelForm").elements.initial_credits.disabled=monthly;
- $("panelForm").elements.days.disabled=!monthly;
+ const f=$("panelForm").elements;
+ f.days.disabled=!monthly;
+ const hasCredits=!monthly&&Number(f.initial_credits.value)>0;
+ $("initialUnit").hidden=f.credit_unit.disabled=!hasCredits;
+ creditSummary("initial",f.initial_credits.value);
+ const tariff=founderMonthlyPanelPrices[f.role.value];
+ $("resaleTerms").textContent=monthly&&tariff?
+  titles[f.role.value]+" • "+money(tariff*100)+" por 30 dias. Mensalistas ativos podem criar painéis autorizados e repassar créditos sem limite de quantidade.":
+  "Sem mensalidade no plano por créditos. "+(role==="super_admin"?"R$ 2,00 por crédito.":"Revenda a partir de R$ 2,50 por crédito.");
 }
 $("directPanelMode").addEventListener("change",syncDirectPanelMode);
-syncDirectPanelMode();
 form("panelForm",async(d,f)=>{
  const status=$("directPanelStatus"),g=generation;
  const valid=[...f.querySelectorAll("input:not([type=checkbox]),select")].map(checkAccountField).every(Boolean);if(!valid){status.textContent="Corrija os campos indicados.";f.reportValidity();return;}
  if(!/^[A-Za-z0-9_.@-]{1,80}$/.test(d.username.trim())){status.textContent="Usuário de login inválido. Use letras sem acentos, números, ponto, hífen ou underline, sem espaços. Informe o nome completo no campo Nome.";return;}
  status.textContent="Criando painel...";
  try{
-  const result=await api("/api/panels","POST",{username:d.username.trim(),password:d.password,role:d.role,mode:d.mode,days:d.mode==="monthly"?Number(d.days):null,full_name:d.full_name||"",email:d.email||"",whatsapp:d.whatsapp||"",initial_credits:d.mode==="credits"?Number(d.initial_credits):0});
+  const result=await api("/api/panels","POST",{username:d.username.trim(),password:d.password,role:d.role,mode:d.mode,days:d.mode==="monthly"?Number(d.days):null,full_name:d.full_name||"",email:d.email||"",whatsapp:d.whatsapp||"",initial_credits:d.mode==="credits"?Number(d.initial_credits):0,...(d.mode==="credits"&&Number(d.initial_credits)>0?{unit_price_cents:unitCents(d.credit_unit)}:{})});
   if(g!==generation)return;
   if(!result.id)throw Error("Cadastro não confirmado.");
   f.reset();syncDirectPanelMode();
@@ -1178,8 +1211,13 @@ form("panelForm",async(d,f)=>{
   if(g===generation){const warning=creationWarnings[e.creationReason];if(warning){const field=f.elements[warning[0]];if(field&&!field.disabled){fieldWarning(field,warning[1]);field.focus();}status.textContent=warning[1];}else status.textContent=e.httpStatus===403?"Cadastro não autorizado. Confira sua sessão e permissões.":"Não foi possível criar o painel. Tente novamente.";}
  }
 });
-form("creditForm",async(d,f)=>{if(!confirm("Confirmar transferência?"))return;await api("/api/credits/transfer","POST",{...d,quantity:Number(d.quantity),request_id:requestId()});f.reset();await refresh();});
-form("subscriptionForm",async(d,f)=>{if(!confirm("Confirma recebimento da mensalidade?"))return;await api("/api/subscriptions/"+d.target,"POST",{monthly_price_cents:Number(d.monthly_price_cents),request_id:requestId()});f.reset();await refresh();});
+form("creditForm",async(d,f)=>{
+ const quantity=Number(d.quantity),unit=unitCents(d.credit_unit);
+ if(!confirm("Repassar "+quantity+" crédito(s) por "+money(unit*quantity)+"? Não haverá cobrança automática."))return;
+ await api("/api/credits/transfer","POST",{target_id:d.target_id,quantity,unit_price_cents:unit,request_id:requestId()});
+ f.reset();f.oninput();await refresh();
+});
+form("subscriptionForm",async(d,f)=>{if(!confirm("Confirma recebimento da mensalidade?"))return;await api("/api/subscriptions/"+d.target,"POST",{monthly_price_cents:founderMonthlyPanelPrices.ultra_master*100,request_id:requestId()});f.reset();await refresh();});
 form("appForm",async(d,f)=>{const {id,...payload}=d;await api("/api/admin/apps/"+encodeURIComponent(id),"PUT",{...payload,published:f.elements.published.checked});f.reset();await catalog();$("notice").textContent="Catálogo atualizado.";});
 $("newApp").onclick=()=>$("appForm").reset();
 $("refresh").onclick=()=>run(refresh);
@@ -1297,14 +1335,13 @@ $("panelOrderFilter").addEventListener("change",renderPanelOrders);
 const panelSaleRoles={super_admin:["chef_master","ultra_master","master_revenda"],chef_master:["ultra_master","master_revenda"],ultra_master:["master_revenda"],master_revenda:[]};
 const founderMonthlyPanelPrices=Object.freeze({master_revenda:50,ultra_master:100,chef_master:150});
 function syncFounderPanelPrice(force=false){
- if(role!=="super_admin")return;
- const f=$("panelSaleForm"), price=f.elements.price;
- if(f.elements.mode.value!=="monthly"){
-  if(force)price.value="";
-  return;
- }
- const amount=founderMonthlyPanelPrices[f.elements.role.value];
- if(Number.isFinite(amount)&&(force||!price.value))price.value=amount.toFixed(2);
+ const f=$("panelSaleForm").elements,monthly=f.mode.value==="monthly",founder=role==="super_admin";
+ f.days.disabled=!monthly;f.days.value="30";
+ $("offerPriceCaption").textContent=monthly?"Mensalidade (R$)":founder?"Crédito (R$)":"Crédito (mínimo R$ 2,50)";
+ f.price.readOnly=monthly||founder;
+ f.price.min=monthly?"0.01":founder?"2.00":"2.50";
+ if(monthly)f.price.value=founderMonthlyPanelPrices[f.role.value].toFixed(2);
+ else if(founder||force||!f.price.value)f.price.value=f.price.min;
 }
 $("panelSaleRole").addEventListener("change",()=>syncFounderPanelPrice(true));
 $("panelSaleForm").elements.mode.addEventListener("change",()=>syncFounderPanelPrice(true));
@@ -1356,14 +1393,14 @@ function setupFounderInvite(){
  const result=element("div");result.id="founderInviteResult";result.setAttribute("role","status");
  const button=action("Enviar convite por WhatsApp",()=>prepareFounderInvite("whatsapp"));button.id="founderInviteButton";button.style.background="#25D366";button.style.color="#102d1b";
  const copyButton=action("Copiar link do convite",()=>prepareFounderInvite("copy"));copyButton.setAttribute("data-invite-copy","true");
- const prices=element("details"), summary=element("summary","Alterar preços para promoção (opcional)");
+ const prices=element("details"), summary=element("summary","Mensalidades por painel");
  prices.append(summary);
  for(const r of founderInviteRoles){
   const label=element("label",titles[r]+" — R$ / 30 dias"),input=element("input");
-  input.id="founderInvitePrice_"+r;input.type="number";input.min="0.01";input.max="1000000";input.step="0.01";input.required=true;input.value=founderMonthlyPanelPrices[r].toFixed(2);
+  input.id="founderInvitePrice_"+r;input.type="number";input.min="0.01";input.max="1000000";input.step="0.01";input.required=true;input.readOnly=true;input.value=founderMonthlyPanelPrices[r].toFixed(2);
   label.append(input);prices.append(label);
  }
- prices.append(element("small","Os valores alterados valem somente para o novo convite. Nenhum pagamento real."));
+ prices.append(element("small","Preços fixos por 30 dias. Convite de teste sem pagamento real."));
  box.append(element("h3","Convite de cadastro"),element("p","Envie um único link. O comprador escolhe o painel e realiza seu próprio cadastro."),button,copyButton,prices,result);
 }
 function clearPanelSale(){

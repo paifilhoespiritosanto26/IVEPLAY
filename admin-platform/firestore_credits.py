@@ -6,7 +6,7 @@ from firestore_activation import ActivationError
 from firestore_auth import account_chain, AuthError
 from firestore_permissions import has_intrinsic_unlimited_credits, can_manage_panel
 
-def transfer_credits(client, actor_id, target_id, quantity, request_id, timestamp=None):
+def transfer_credits(client, actor_id, target_id, quantity, request_id, timestamp=None, *, unit_price_cents=None):
     if type(quantity) is not int or not 1 <= quantity <= 1000000:
         raise ActivationError("Invalid quantity")
     if not isinstance(request_id,str) or not re.fullmatch(r"[a-zA-Z0-9_-]{16,64}",request_id):
@@ -28,6 +28,11 @@ def transfer_credits(client, actor_id, target_id, quantity, request_id, timestam
         event=ref("credit_events",request_id)
         old=event.get(transaction=tx).to_dict()
         expected={"actor_id":actor_id,"source_id":actor_id,"destination_id":target_id,"quantity":quantity,"action":"transfer"}
+        from resale_prices import credit_terms
+        try:
+            expected.update(credit_terms(a["role"],quantity,unit_price_cents))
+        except ValueError as exc:
+            raise ActivationError("Invalid credit price") from exc
         if old:
             if any(old.get(k)!=v for k,v in expected.items()):
                 raise ActivationError("Request ID conflict")

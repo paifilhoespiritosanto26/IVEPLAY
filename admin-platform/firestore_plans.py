@@ -38,6 +38,9 @@ def grant_monthly_plan(client, seller_id, buyer_id, request_id, monthly_price_ce
         seller=chain.get(seller_id)
         if not seller or not can_manage_panel(seller_id,seller["role"],buyer_id,buyer["role"],chain):
             raise ActivationError("Forbidden plan")
+        from resale_prices import MONTHLY
+        if monthly_price_cents != MONTHLY.get(buyer["role"]):
+            raise ActivationError("Invalid monthly price")
         event=ref("credit_events",request_id)
         expected={"actor_id":seller_id,"destination_id":buyer_id,"action":"adjustment","monthly_price_cents":monthly_price_cents,"plan_kind":"monthly_unlimited"}
         old=event.get(transaction=tx).to_dict()

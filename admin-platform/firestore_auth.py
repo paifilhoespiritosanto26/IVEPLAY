@@ -173,7 +173,7 @@ def normalize_panel_contact(full_name=None,email=None,whatsapp=None):
         contact["contact_email"]=contact.pop("email")
     return contact
 
-def create_panel(client, token, username, password, role, days, mode="monthly", *, full_name=None, email=None, whatsapp=None, initial_credits=0):
+def create_panel(client, token, username, password, role, days, mode="monthly", *, full_name=None, email=None, whatsapp=None, initial_credits=0, unit_price_cents=None):
     if type(initial_credits) is not int or not 0<=initial_credits<=1000000 or (mode!="credits" and initial_credits):
         raise AuthError("Invalid initial credits")
     contact=normalize_panel_contact(full_name,email,whatsapp)
@@ -199,7 +199,12 @@ def create_panel(client, token, username, password, role, days, mode="monthly", 
         index=ref(client,"usernames",key)
         if index.get(transaction=tx).exists:
             raise AuthError("Username unavailable")
+        from resale_prices import MONTHLY, credit_terms
         if initial_credits:
+            try:
+                terms=credit_terms(actor["role"],initial_credits,unit_price_cents)
+            except ValueError as exc:
+                raise AuthError("Invalid credit price") from exc
             source=ref(client,"credit_wallets",actor_id)
             sw=source.get(transaction=tx).to_dict() or {}
             balance=sw.get("balance",0)
@@ -210,9 +215,9 @@ def create_panel(client, token, username, password, role, days, mode="monthly", 
                 raise AuthError("Insufficient credits")
             if not unlimited:
                 tx.update(source,{"balance":balance-initial_credits})
-            tx.create(ref(client,"credit_events",uuid.uuid4().hex),{"actor_id":actor_id,"source_id":actor_id,"destination_id":ident,"quantity":initial_credits,"action":"transfer","installation_id":None,"created_at":t})
+            tx.create(ref(client,"credit_events",uuid.uuid4().hex),{"actor_id":actor_id,"source_id":actor_id,"destination_id":ident,"quantity":initial_credits,**terms,"action":"transfer","installation_id":None,"created_at":t})
         tx.create(index,{"account_id":ident})
-        tx.create(ref(client,"accounts",ident),{"id":ident,"parent_id":actor_id,"username":username,"password_hash":password_hash,"role":role,"mode":mode,"status":"active","expires_at":effective_expiry,"created_at":t,**contact})
+        tx.create(ref(client,"accounts",ident),{"id":ident,"parent_id":actor_id,"username":username,"password_hash":password_hash,"role":role,"mode":mode,"status":"active","expires_at":effective_expiry,"created_at":t,**({"monthly_price_cents":MONTHLY[role]} if mode=="monthly" else {}),**contact})
         tx.create(ref(client,"credit_wallets",ident),{"account_id":ident,"balance":initial_credits,"unlimited_until":effective_expiry if mode=="monthly" else None})
         tx.create(ref(client,"audit_events",uuid.uuid4().hex),{"actor_id":actor_id,"action":"panel.create","target_id":ident,"created_at":t})
         notice=client.collection("notification_inboxes").document(actor_id).collection("items").document("panel_"+ident)

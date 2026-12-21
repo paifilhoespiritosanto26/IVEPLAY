@@ -1,5 +1,6 @@
 """Panel-sale offers: emulator or explicitly enabled hosted checkout preview."""
 import os
+from resale_prices import validate_offer
 import secrets
 import time
 import re
@@ -41,6 +42,7 @@ def create_offer(client, token, role, mode, days, price_cents):
         ident, actor = session_actor(client, tx, token, now)
         if not can_create_panel(actor["role"], role):
             raise AuthError("Panel sale forbidden")
+        validate_offer(actor["role"],role,mode,days,price_cents)
         if days is not None and actor.get("expires_at") is not None and now + days*86400 > actor["expires_at"]:
             raise AuthError("Panel exceeds superior validity")
         tx.create(ref(client, collection, offer_id), {
@@ -63,6 +65,7 @@ def public_offer(client, offer_id):
         actor = account_chain(client, tx, seller, now)[seller]
         if not can_create_panel(actor["role"], row["role"]):
             raise AuthError("Offer unavailable")
+        validate_offer(actor["role"],row["role"],row["mode"],row["days"],row["price_cents"])
         if row["days"] is not None and actor.get("expires_at") is not None and now + row["days"]*86400 > actor["expires_at"]:
             raise AuthError("Offer unavailable")
         return {**{key: row[key] for key in ("role", "mode", "days", "price_cents")},

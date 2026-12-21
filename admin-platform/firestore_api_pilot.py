@@ -194,7 +194,7 @@ def create_app(client):
                 raise auth.AuthError("Forbidden")
         verify(client.transaction())
         try:
-            return jsonify(auth.create_panel(client,token(),d.get("username"),d.get("password"),d.get("role"),d.get("days"),d.get("mode","monthly"),full_name=d.get("full_name"),email=d.get("email"),whatsapp=d.get("whatsapp"),initial_credits=d.get("initial_credits",0))),201
+            return jsonify(auth.create_panel(client,token(),d.get("username"),d.get("password"),d.get("role"),d.get("days"),d.get("mode","monthly"),full_name=d.get("full_name"),email=d.get("email"),whatsapp=d.get("whatsapp"),initial_credits=d.get("initial_credits",0),unit_price_cents=d.get("unit_price_cents"))),201
         except auth.AuthError as exc:
             reasons={"Invalid username":"username_format","Invalid password":"password_format","Username unavailable":"username_unavailable","Insufficient credits":"insufficient_credits","Invalid initial credits":"credits_format","Invalid contact email":"email_format","Invalid contact phone":"phone_format","Invalid contact details":"contact_format","Invalid panel parameters":"panel_format","Seller plan does not cover requested period":"plan_period"}
             reason=reasons.get(str(exc))
@@ -369,7 +369,7 @@ def create_app(client):
     def transfer():
         actor=account_id()
         d=body()
-        return jsonify(transfer_credits(client,actor,identifier(d.get("target_id")),d.get("quantity"),d.get("request_id")))
+        return jsonify(transfer_credits(client,actor,identifier(d.get("target_id")),d.get("quantity"),d.get("request_id"),unit_price_cents=d.get("unit_price_cents")))
     @app.post("/api/subscriptions/<ident>")
     def subscription(ident):
         actor=account_id()
