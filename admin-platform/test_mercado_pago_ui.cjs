@@ -35,10 +35,15 @@ vm.runInNewContext(part,context);
  FormData:class{get(){return "6"}},fetch:async(path,opts)=>{
   assert.equal(path,"/api/mp/checkout");
   assert.deepEqual(JSON.parse(opts.body),{ticket:"x".repeat(43),months:6});
-  return {ok:true,json:async()=>({url:"https://sandbox.mercadopago.com.br/test"})};
+  return {ok:true,json:async()=>({url:"https://www.mercadopago.com.br/checkout/v1/redirect?order_id=ORDTST01KS5AJ6HTK2HRQ3XJ3C2JCKP9"})};
  }};
  vm.runInNewContext(checkout,page);
  await form.onsubmit({preventDefault(){}});
- assert.equal(navigation[1],"https://sandbox.mercadopago.com.br/test");
+ assert.equal(navigation[1],"https://www.mercadopago.com.br/checkout/v1/redirect?order_id=ORDTST01KS5AJ6HTK2HRQ3XJ3C2JCKP9");
+ submit.disabled=false;
+ page.fetch=async()=>({ok:true,json:async()=>({url:navigation[1].replace("ORDTST","ORD")})});
+ await form.onsubmit({preventDefault(){}});
+ assert.equal(navigation.length,2);
+ assert.match(note.textContent,/indisponível/);
  console.log("MP seller and checkout browser handlers OK");
 })().catch(err=>{console.error(err);process.exitCode=1});
