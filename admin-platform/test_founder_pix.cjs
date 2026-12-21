@@ -22,16 +22,16 @@ context.document.createTextNode=text=>new Node('text',text);
 let phase='review';
 context.api=async(path,method,data)=>{
  assert.equal(path,"/api/wallet/founder-pix");
- requests.push(data.action);
- if(data.action==="review")return {state:"REVIEW",name:"Teste",suffix:"1234",ticket:"ticket",fee:0};
- assert.equal(data.amount,500);
+ requests.push(data.action);assert.equal(data.amount,1342);
+ if(data.action==="review")return {state:"REVIEW",amount:1342,name:"Teste",suffix:"1234",ticket:"ticket",fee:0};
+ assert.equal(data.amount,1342);
  assert.equal(data.max_fee,0);
  return {state:"PENDING"};
 };
 vm.runInNewContext(part('function founderPixDialog','function payoutBox'),context);
 (async()=>{
- context.role='ultra_master';context.founderPixDialog();assert.equal(requests.length,0);
- context.role='super_admin';context.founderPixDialog();await new Promise(resolve=>setImmediate(resolve));
+ context.role='ultra_master';context.founderPixDialog(1342);assert.equal(requests.length,0);
+ context.role='super_admin';context.founderPixDialog(1342);await new Promise(resolve=>setImmediate(resolve));
  assert.deepEqual(requests,["review"]);
  const f=current.children.find(n=>n.tag==="form"),e={preventDefault(){}};
  const [pw,agree]=f.all().filter(n=>n.tag==="input");

@@ -84,10 +84,11 @@ class Wallet(unittest.TestCase):
             self.sent.append(payload)
             if self.status=="timeout":
                 raise TimeoutError
-        return dict(id="transfer-123",value=5,netValue=5,transferFee=0,status=self.status,
+        return dict(id="transfer-123",value=pix.Decimal(str(self.sent[0]["value"])),netValue=pix.Decimal(str(self.sent[0]["value"])),transferFee=0,status=self.status,
                     externalReference=self.sent[0]["externalReference"],operationType="PIX")
 
     def call(self,action="review",**fields):
+        if action=="review": fields.setdefault("amount",500)
         self.request.headers["Authorization"]="Bearer "+self.token
         self.request.get_json=lambda **kw:dict(action=action,**fields)
         return self.endpoint().data
@@ -142,4 +143,28 @@ class Wallet(unittest.TestCase):
     def test_insufficient(self):
         self.balance=4
         self.assertEqual(self.call()["reason"],"insufficient")
+        self.assertFalse(self.sent)
+
+    def test_custom_amount(self):
+        self.balance=20
+        review=self.call(amount=1342)
+        self.assertEqual(review["amount"],1342)
+        data=dict(ticket=review["ticket"],amount=1342,max_fee=0,password="sample")
+        self.assertEqual(self.call("confirm",**{**data,"amount":1343})["state"],"BLOCKED")
+        self.assertFalse(self.sent)
+        self.assertEqual(self.call("confirm",**data)["state"],"PENDING")
+        self.assertEqual(self.sent[0]["value"],13.42)
+        self.status="DONE"
+        self.assertEqual(self.call(amount=900)["amount"],1342)
+        self.assertEqual(len(self.sent),1)
+
+    def test_invalid_amounts(self):
+        for value in (0,-1,True,1.5,"500",None,10**12):
+            self.assertEqual(self.call(amount=value)["state"],"BLOCKED")
+        self.assertFalse(self.sent)
+
+    def test_custom_margin(self):
+        self.fee=1
+        self.assertEqual(self.call(amount=999)["reason"],"margin")
+        self.assertEqual(self.call(amount=1001)["reason"],"insufficient")
         self.assertFalse(self.sent)

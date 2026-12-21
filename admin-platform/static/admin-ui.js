@@ -691,12 +691,13 @@ function walletTile(name,label,value,fn,primary=false){
  return row;
 }
 let reloadFinance=null,financeVersion=0;
-function founderPixDialog(){
+function founderPixDialog(amount){
+ if(!Number.isSafeInteger(amount)||amount<=0||amount>=1e12)return;
  if(role!=="super_admin"||!token)return;
  const g=generation,dialog=element("dialog"),status=element("p","Consultando saldo, tarifa e destinatário no Asaas…");
  dialog.className="panel-customer-detail";dialog.dataset.payout="true";status.setAttribute("role","status");
  const close=element("button","Cancelar");close.type="button";close.onclick=()=>dialog.close();
- const title=element("h2","Saque real • Pix de R$ 5,00");
+ const title=element("h2","Saque via Pix • "+money(amount));
  let submitting=false;
  dialog.append(title,status,close);document.body.append(dialog);
  dialog.addEventListener("cancel",e=>{if(submitting)e.preventDefault();});
@@ -704,7 +705,7 @@ function founderPixDialog(){
  dialog.showModal();
  const active=()=>dialog.open&&g===generation&&role==="super_admin";
  const explain={
-  insufficient:"Saldo disponível inferior a R$ 5,00.",
+  insufficient:"Saldo disponível inferior ao valor solicitado.",
   margin:"Saldo insuficiente para cobrir o valor e a possível tarifa.",
   balance:"O Asaas não confirmou o saldo da conta do Fundador.",
   fees:"O Asaas não confirmou uma tarifa compatível com este saque.",
@@ -722,27 +723,28 @@ function founderPixDialog(){
  function show(out){
   if(!active())return;
   close.disabled=false;
-  if(out.state==="REVIEW"&&out.name&&out.suffix&&out.ticket&&Number.isSafeInteger(out.fee)&&out.fee>=0&&out.fee<500){
+  if(out.state==="REVIEW"&&out.amount===amount&&out.fee<amount&&out.name&&out.suffix&&out.ticket&&Number.isSafeInteger(out.fee)&&out.fee>=0&&out.fee<500){
    const f=element("form"),label=element("label","Senha do painel"),password=element("input");
    password.type="password";password.autocomplete="current-password";password.required=true;password.maxLength=512;label.append(password);
    const consent=element("label"),check=element("input");check.type="checkbox";check.required=true;
    consent.append(check,document.createTextNode(" Confirmo que a chave é minha e aceito a tarifa de até "+money(out.fee)+"."));
-   const send=element("button","Confirmar Pix real de R$ 5,00");send.type="submit";
+   const send=element("button","Confirmar Pix de "+money(amount));send.type="submit";
    f.append(element("strong","Destinatário: "+out.name),element("p","Chave Pix cadastrada • final "+out.suffix),
-    element("p","Valor solicitado: R$ 5,00 • Contribuição: isento"),
-    element("p","Tarifa de tabela: "+money(out.fee)+". Pode haver isenção. Se descontada do repasse, você recebe no mínimo "+money(500-out.fee)+"."),
-    element("p","Débito máximo previsto com tarifa: "+money(500+out.fee)+". Confira os dados antes de enviar. Esta operação é única."),
+    element("p","Valor solicitado: "+money(amount)+" • Contribuição: isento"),
+    element("p","Tarifa de tabela: "+money(out.fee)+". Pode haver isenção. Se descontada do repasse, você recebe no mínimo "+money(amount-out.fee)+"."),
+    element("p","Débito máximo previsto com tarifa: "+money(amount+out.fee)+". Confira os dados antes de enviar. Esta operação é única."),
     label,consent,send,close);
    dialog.replaceChildren(title,f);
    f.onsubmit=async e=>{
     e.preventDefault();if(!active()||submitting||!check.checked||!password.value)return;
     submitting=true;send.disabled=close.disabled=true;
-    const pending=call({action:"confirm",amount:500,max_fee:out.fee,ticket:out.ticket,password:password.value});
+    const pending=call({action:"confirm",amount,max_fee:out.fee,ticket:out.ticket,password:password.value});
     password.value="";status.textContent="Enviando uma única solicitação. Aguarde…";dialog.replaceChildren(title,status);
     const result=await pending;submitting=false;show(result);
    };
    return;
   }
+  title.textContent=Number.isSafeInteger(out.amount)?"Pix registrado • "+money(out.amount):"Saque via Pix";
   const pending=["PENDING","BANK_PROCESSING","RESERVED","UNCERTAIN"].includes(out.state);
   const text={DONE:"Pix concluído pelo Asaas.",PENDING:"Aguardando o Asaas. Confira se há autorização pendente no aplicativo do Asaas.",
     BANK_PROCESSING:"Pix em processamento no banco.",FAILED:"O Asaas informou falha. Confira o extrato antes de qualquer nova operação.",
@@ -760,16 +762,31 @@ function founderPixDialog(){
   }
   dialog.append(close);
  }
- call({action:"review"}).then(show);
+ call({action:"review",amount}).then(show);
 }
 function payoutBox(box){
  const g=generation;
  const group=element("div",undefined,"entry"),status=element("p","Consultando destinos…");
  group.append(element("h3","Onde receber"),status);
  const pix=element("button","Cadastrar chave Pix"),bank=element("button","Cadastrar conta bancária");
- const real=element("button","Sacar R$ 5,00 via Pix");
+ const label=element("label","Valor do saque (R$)"),fieldAmount=element("input");
+ fieldAmount.type="text";fieldAmount.inputMode="decimal";fieldAmount.placeholder="0,00";
+ fieldAmount.autocomplete="off";fieldAmount.maxLength=13;fieldAmount.required=true;
+ label.append(fieldAmount);
+ const warning=element("small");warning.setAttribute("role","alert");
+ const real=element("button","Sacar via Pix");
  real.type="button";real.disabled=true;real.className="wallet-primary";
- real.onclick=()=>{if(g===generation&&!real.disabled&&role==="super_admin")founderPixDialog();};
+ real.onclick=()=>{
+  if(g!==generation||real.disabled||role!=="super_admin")return;
+  const match=/^(\d{1,10})(?:[,.](\d{1,2}))?$/.exec(fieldAmount.value.trim());
+  const amount=match?Number(match[1])*100+Number((match[2]||"").padEnd(2,"0")):0;
+  if(!amount){
+   warning.textContent="Digite um valor positivo, sem separador de milhares e com até duas casas decimais.";
+   fieldAmount.focus();return;
+  }
+  warning.textContent="";
+  founderPixDialog(amount);
+ };
  const show=data=>{
   real.disabled=role!=="super_admin"||data.pix!==true;
   pix.textContent=data.pix?"Alterar chave Pix":"Cadastrar chave Pix";
@@ -817,7 +834,7 @@ function payoutBox(box){
   };
  }
  api("/api/wallet/destination").then(out=>{if(g===generation){show(out);pix.disabled=bank.disabled=false;}}).catch(()=>{status.textContent="Cadastro indisponível. Atualize o painel.";});
- if(role==="super_admin")group.append(real);
+ if(role==="super_admin")group.append(label,warning,real);
  box.append(group);
 }
 function displayCommercial(data){

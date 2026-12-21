@@ -19,18 +19,23 @@ const context={role:'super_admin',token:'test',generation:1,
  FormData:class{*[Symbol.iterator](){}},
  api:async(path,method='GET')=>{requests.push([path,method]);return {pix:method==='PUT',bank:false}}};
 let reviewed=0;
-context.founderPixDialog=()=>reviewed++;
+context.founderPixDialog=amount=>{assert.equal(amount,1342);reviewed++;};
 vm.runInNewContext(part('function payoutBox','function displayCommercial'),context);
 (async()=>{
  const box=new Node('div');
  context.payoutBox(box);
  await new Promise(resolve=>setImmediate(resolve));
- const button=box.find('Sacar R$ 5,00 via Pix');
+ const button=box.find('Sacar via Pix');
  assert(button.disabled);
  assert(!src.includes('Simular saque via Pix'));
  box.find('Cadastrar chave Pix').onclick();
  await current.children[0].onsubmit({preventDefault(){}});
  assert(!button.disabled);
+ const input=box.all().find(n=>n.inputMode==="decimal");
+ for(const invalid of ["","-1","1,555","0","1e2","1.000"]){
+  input.value=invalid;button.onclick();assert.equal(reviewed,0);
+ }
+ input.value="13,42";
  button.onclick();
  assert.equal(reviewed,1);
  assert(requests.every(([path])=>path==='/api/wallet/destination'));

@@ -44,7 +44,7 @@ vm.runInNewContext(part('function clearWallet','function walletTile')+
  part('function startFinance','async function loadWallet')+
  part('async function optionalListSettings','async function loadIptvOffer'),context);
 (async()=>{
- const label='Sacar R$ 5,00 via Pix';
+ const label='Sacar via Pix';
  await context.startFinance({},[],[],1);
  const group=nodes.walletDestinations;
  assert(group.find(label));
