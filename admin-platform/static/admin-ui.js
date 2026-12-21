@@ -779,7 +779,7 @@ function payoutBox(box){
  const show=data=>{
   pix.textContent=data.pix?"Alterar chave Pix":"Cadastrar chave Pix";
   bank.textContent=data.bank?"Alterar conta bancária":"Cadastrar conta bancária";
-  status.textContent="Cadastro individual. Saques pelo painel ainda indisponíveis.";
+  status.textContent="Cadastro individual. Salvar os dados não habilita cobranças ou saques.";
  };
  for(const [button,method] of [[pix,"pix"],[bank,"bank"]]){
   button.type="button";button.disabled=true;group.append(button);
@@ -851,8 +851,12 @@ function displayCommercial(data){
  }
  line("Recebido",t.gross);line("Tarifas PIX",-t.pix);line("Mensageria",-t.messages);
  if(t.other)line("Outros ajustes",t.other);
+ if(role!=="super_admin"){
+  box.append(element("p","Pix de ativação indisponível até a conexão de uma conta independente do vendedor. O cadastro bancário abaixo não conecta o banco."));
+ }else{
  const fee=data.fee==null?"Tarifa indisponível":("Tarifa PIX atual de "+money(data.fee));
  box.append(element("p",fee+" • Limite de "+money(data.limit)+". "+(data.fee==null||data.fee>data.limit?"Novos PIX bloqueados.":"Novos PIX exigem mensageria desativada.")));
+ }
  payoutBox(box);
  if(role==="super_admin"){
   const transfer=element("div",undefined,"entry"),how=element("p","Consulte o saldo disponível no Asaas antes de transferir. O líquido acima soma as ativações.");

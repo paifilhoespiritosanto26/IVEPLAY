@@ -74,11 +74,18 @@ class CommercialCheckoutRepository:
             raise MacTransitionError("Insufficient credits")
         return seller
 
+    def _check_billing_owner(self, tx, seller):
+        from billing_owner import is_founder_checkout
+        lock = ref(self.client,"system","super_admin").get(transaction=tx).to_dict()
+        if not is_founder_checkout(seller,lock):
+            raise MacTransitionError("Independent billing required")
+
     def stage(self, ident, key, plan_months, *, now):
         oid = secrets.token_hex(32)
         def action(tx):
             device = self._device(tx,ident,key)
             seller = self._seller(tx,device,now)
+            self._check_billing_owner(tx,seller)
             # Provisioned by an administrator in the commercial database;
             # never accept an Asaas customer ID supplied by the browser.
             customer = ref(self.client,"commercial_mac_customers",ident).get(transaction=tx).to_dict() or {}
@@ -119,6 +126,7 @@ class CommercialCheckoutRepository:
         def validate(tx):
             doc,order,device,pending = self._rows(tx,oid,ident,key)
             seller = self._seller(tx,device,now)
+            self._check_billing_owner(tx,seller)
             customer = ref(self.client,"commercial_mac_customers",ident).get(transaction=tx).to_dict() or {}
             if (customer.get("installation_id") != ident or customer.get("seller_id") != seller
                     or customer.get("environment") != "production"
@@ -198,6 +206,7 @@ class CommercialCheckoutRepository:
     def read_bound(self, oid, ident, key):
         def action(tx):
             _,order,device,pending = self._rows(tx,oid,ident,key)
+            self._check_billing_owner(tx,order.get("seller_id"))
             pid = order.get("payment_id")
             if (order.get("status") != "payment_bound" or not isinstance(pid,str)
                     or not re.fullmatch(r"pay_[A-Za-z0-9_-]{1,100}",pid)):
