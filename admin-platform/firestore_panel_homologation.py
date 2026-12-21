@@ -33,6 +33,9 @@ PANEL_RULES = {
     "/api/admin/apps": {"GET"},
     "/api/credits": {"GET"},
     "/api/credits/history": {"GET"},
+    "/api/credits/returns/<ident>": {"GET"},
+    "/api/credits/returns": {"POST"},
+    "/api/credits/transfer": {"POST"},
     "/api/finance": {"GET"},
     "/api/finance/receipts": {"GET"},
     # Authenticated own-store settings only; no public checkout or payment routes.

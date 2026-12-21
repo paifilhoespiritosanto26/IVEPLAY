@@ -216,8 +216,8 @@ function showPanelCustomer(p){
  }
  const url=new URL("/admin",location.origin);url.searchParams.set("panel",p.role);
  const link=element("a","Abrir página de login");link.href=url.href;link.target="_blank";link.rel="noopener noreferrer";
- d.append(link,action("Copiar link de login",async()=>{if(g===generation){await navigator.clipboard.writeText(url.href);status.textContent="Link copiado. Use uma sessão separada para testar o login.";}}));
- d.append(element("p","Este endereço é apenas para clientes já cadastrados. Para um novo comprador, gere um link de cadastro e pagamento na Central de vendas."));
+ d.append(link,action("Copiar link de login",async()=>{if(g===generation){await navigator.clipboard.writeText(url.href);status.textContent="Link copiado. Entre com o usuário e a senha do cliente.";}}));
+ d.append(element("p","O link abre a tela de login. Confira o usuário preenchido pelo Google antes de entrar. Para um novo comprador, gere um link de cadastro e pagamento na Central de vendas."));
  if(p.parent_id===panelCustomerActorId){const share=whatsappSaleLink(url.href,"Olá! Segue seu acesso ao painel "+(titles[p.role]||"IVEPLAY")+". Usuário: "+p.username+". Use sua senha cadastrada. Link:");share.textContent="Enviar login ao cliente cadastrado pelo WhatsApp";d.append(share);}
  if(p.parent_id===panelCustomerActorId){d.append(action("Editar informações",()=>{if(g===generation){d.close();editPanelCustomerContact(p);}}));}
  if(p.parent_id===panelCustomerActorId&&p.email_verified!==false&&(p.status==="active"||p.status==="blocked")){
@@ -961,7 +961,7 @@ async function refresh(){
  $("financeMetrics").nextElementSibling.textContent="Registros manuais, sem confirmação PIX.";
  $("financeMetrics").replaceChildren(metric("Ativações",finance.activations,"↗"),metric("Faturamento registrado",money(finance.revenue_cents),"▥"),metric("Margem bruta registrada",money(finance.gross_margin_cents),"◇"));
  }
- options("targets",panels);options("ultras",panels.filter(p=>p.role==="ultra_master"));
+ options("targets",panels);syncCreditOperation();options("ultras",panels.filter(p=>p.role==="ultra_master"));
  panelCustomerActorId=me.id;
  try{
   $("panelCustomerSearch").disabled=!panelResult;
@@ -1012,7 +1012,7 @@ async function refresh(){
   finally{pending=false;}
  };
  $("history").textContent="Carregando histórico…";
- historyRequest.then(result=>{if(g!==generation)return;if(result.error){$("history").textContent="Histórico temporariamente indisponível. Atualize para tentar novamente.";return;}rows("history",result.value,(row,h)=>row.append(element("strong",h.action+" • "+h.quantity),element("p",date(h.created_at))));});
+ historyRequest.then(result=>{if(g!==generation)return;if(result.error){$("history").textContent="Histórico temporariamente indisponível. Atualize para tentar novamente.";return;}rows("history",result.value,(row,h)=>row.append(element("strong",(h.action==="credit_return"?(h.actor_id===me.id?"Retirada de créditos":"Correção pelo vendedor"):h.action)+" • "+h.quantity),element("p",date(h.created_at))));});
  $("portalForm").hidden=role!=="super_admin"||!configResult;$("portalForm").elements.portal_url.value=config.portal_url||"";
  const portalAddress=(role==="super_admin"||linkedPanel)?founderPortal:config.portal_url;
  $("portal").replaceChildren();if(typeof portalAddress==="string"&&portalAddress.startsWith("https://")){const link=element("a",portalAddress);link.href=portalAddress;link.rel="noopener noreferrer";link.target="_blank";$("portal").append(link,action("Copiar",()=>copy(portalAddress)));if(portalAddress===founderPortal)$("portal").append(element("small"," Inicie a ativação no aplicativo para identificar o MAC."));}else $("portal").textContent="Endereço ainda não configurado.";
@@ -1089,7 +1089,27 @@ form("revokeForm",async(d,f)=>{
  if(!confirm("Encerrar todas as sessões desta conta?"))return;
  try{await api("/api/session/revoke-all","POST",{password:d.password});reset();$("notice").textContent="Sessões encerradas. Entre novamente.";}finally{f.reset();}
 });
-async function enterPanel(out){confirmFounder.hidden=out.role!=="super_admin";token=out.token;role=out.role;generation++;closePanelHelp();window.clearPanelMessages?.();const logo={super_admin:"chef-fundador.png",chef_master:"super-admin.png",ultra_master:"ultra-master.png",master_revenda:"master-revenda.png"}[role];if(logo){const img=$("panelLogo");img.onerror=()=>{img.hidden=true;};img.onload=()=>{if(role===out.role)img.hidden=false;};img.alt=titles[role]||"Painel administrativo";img.hidden=true;img.src="/static/logos/"+logo;}$("loginForm").reset();$("roleTitle").textContent=titles[role]||"ADMIN";document.title=(titles[role]||"IVEPLAY")+" • IVEPLAY";document.body.classList.toggle("master",role==="master_revenda");document.body.classList.toggle("ultra",role==="ultra_master");$("roleSubtitle").textContent=role==="super_admin"?"Controle geral da plataforma":role==="chef_master"?"Administração da própria rede":role==="ultra_master"?"Painel de revenda":"Painel do revendedor";for(const a of document.querySelectorAll("[data-roles]"))a.hidden=!a.dataset.roles.split(" ").includes(role);document.body.dataset.authenticatedRole=role;$("operationsSection").hidden=role!=="super_admin";const roleSelect=$("panelForm").elements.role;roleSelect.replaceChildren();for(const key of (panelSaleRoles[role]||[])){const opt=element("option",titles[key]);opt.value=key;roleSelect.append(opt);}setupResaleTerms();$("appForm").hidden=role!=="super_admin";$("login").hidden=true;$("dashboard").hidden=false;openPanelView("top");setupNotificationInbox();await setupNotificationPreferences();await refresh();if(role==="super_admin"&&new URLSearchParams(location.search).get("authorize")==="phone"){openPanelView("settingsSection");$("mobileNotificationSettings")?.scrollIntoView({block:"start"});history.replaceState(null,"",location.pathname+"?panel=super_admin");}if(location.hash==="#messages"&&window.openNotificationChat?.())history.replaceState(null,"",location.pathname+location.search);}
+let loginStarted=false;
+function manualLogin(){loginStarted=true;}
+for(const event of ["input","submit"])$("loginForm").addEventListener(event,manualLogin,true);
+function needsExplicitLogin(){
+ const q=new URLSearchParams(location.search);
+ return q.has("panel")&&!(q.get("panel")==="super_admin"&&q.get("authorize")==="phone");
+}
+async function checkedAccount(out,expected){
+ if(!out?.token||!Object.hasOwn(titles,out.role))throw Error("Sessão inválida.");
+ const headers={Authorization:"Bearer "+out.token};
+ const response=await fetch("/api/me",{headers,cache:"no-store",credentials:"omit"});
+ if(!response.ok)throw Error("Sessão inválida.");
+ const account=await response.json();
+ if(!account?.id||!account.username||account.role!==out.role||
+    (expected!==undefined&&account.username.toLowerCase()!==expected.trim().toLowerCase())){
+  try{await fetch("/api/logout",{method:"POST",cache:"no-store",headers});}catch{}
+  throw Error("Conta divergente.");
+ }
+ return account;
+}
+async function enterPanel(out,account){confirmFounder.hidden=out.role!=="super_admin";token=out.token;role=out.role;generation++;closePanelHelp();window.clearPanelMessages?.();const logo={super_admin:"chef-fundador.png",chef_master:"super-admin.png",ultra_master:"ultra-master.png",master_revenda:"master-revenda.png"}[role];if(logo){const img=$("panelLogo");img.onerror=()=>{img.hidden=true;};img.onload=()=>{if(role===out.role)img.hidden=false;};img.alt=titles[role]||"Painel administrativo";img.hidden=true;img.src="/static/logos/"+logo;}$("loginForm").reset();$("roleTitle").textContent=titles[role]||"ADMIN";document.title=(titles[role]||"IVEPLAY")+" • IVEPLAY";document.body.classList.toggle("master",role==="master_revenda");document.body.classList.toggle("ultra",role==="ultra_master");$("roleSubtitle").textContent="Usuário conectado • "+account.username;for(const a of document.querySelectorAll("[data-roles]"))a.hidden=!a.dataset.roles.split(" ").includes(role);document.body.dataset.authenticatedRole=role;$("operationsSection").hidden=role!=="super_admin";const roleSelect=$("panelForm").elements.role;roleSelect.replaceChildren();for(const key of (panelSaleRoles[role]||[])){const opt=element("option",titles[key]);opt.value=key;roleSelect.append(opt);}setupResaleTerms();$("appForm").hidden=role!=="super_admin";$("login").hidden=true;$("dashboard").hidden=false;openPanelView("top");setupNotificationInbox();await setupNotificationPreferences();await refresh();if(role==="super_admin"&&new URLSearchParams(location.search).get("authorize")==="phone"){openPanelView("settingsSection");$("mobileNotificationSettings")?.scrollIntoView({block:"start"});history.replaceState(null,"",location.pathname+"?panel=super_admin");}if(location.hash==="#messages"&&window.openNotificationChat?.())history.replaceState(null,"",location.pathname+location.search);}
 const loginPassword=$("loginForm").elements.password;
 const revealLogin=element("button","Mostrar senha");revealLogin.type="button";
 const maskLogin=()=>{loginPassword.type="password";revealLogin.textContent="Mostrar senha";revealLogin.setAttribute("aria-pressed","false");};
@@ -1141,7 +1161,7 @@ confirmFounder.type="button";confirmFounder.hidden=true;confirmFounder.onclick=(
 form("loginForm",async(d,f)=>{
  maskLogin();
  if(!checkAccountField(f.elements.username)||!checkAccountField(f.elements.password)){f.reportValidity();return;}
- try{const out=await api("/api/login","POST",{...d,username:d.username.trim(),remember:$("rememberLogin").checked});await enterPanel(out);}
+ try{const out=await api("/api/login","POST",{...d,username:d.username.trim(),remember:$("rememberLogin").checked});await enterPanel(out,await checkedAccount(out,d.username));}
  catch(e){$("notice").textContent=e.httpStatus===429?"Muitas tentativas. Tente novamente mais tarde.":e.httpStatus===403?"Não foi possível entrar. Confira usuário e senha ou consulte seu responsável.":"Não foi possível conectar. Tente novamente.";}
 });
 if($("pixForm"))form("pixForm",async(d,f)=>{
@@ -1176,7 +1196,9 @@ function setupResaleTerms(){
  }
  $("panelForm").oninput=syncDirectPanelMode;
  const transfer=$("creditForm");
- transfer.oninput=()=>creditSummary("transfer",transfer.elements.quantity.value);
+ $("creditOperation").value="send";
+ $("creditResult").textContent="";
+ transfer.oninput=()=>{if($("creditOperation").value==="send")creditSummary("transfer",transfer.elements.quantity.value);};
  transfer.oninput();syncDirectPanelMode();
 }
 function syncDirectPanelMode(){
@@ -1211,7 +1233,68 @@ form("panelForm",async(d,f)=>{
   if(g===generation){const warning=creationWarnings[e.creationReason];if(warning){const field=f.elements[warning[0]];if(field&&!field.disabled){fieldWarning(field,warning[1]);field.focus();}status.textContent=warning[1];}else status.textContent=e.httpStatus===403?"Cadastro não autorizado. Confira sua sessão e permissões.":"Não foi possível criar o painel. Tente novamente.";}
  }
 });
+let returnVersion=0,returnChoices=[];
+function selectedReturn(){
+ return returnChoices.find(row=>row.id===$("returnLot").value);
+}
+function updateReturn(){
+ const lot=selectedReturn(),input=$("creditForm").elements.quantity;
+ input.value="";
+ input.max=String(lot?.available||1000000);
+ $("creditSubmit").disabled=!lot;
+ $("transferTotal").textContent=lot?"Disponíveis para retirar: "+lot.available+". "+
+  (lot.refunded?"A quantidade volta ao seu saldo.":"Repasse ilimitado. A retirada não gera saldo extra."):"Nenhum repasse disponível para correção.";
+}
+async function syncCreditOperation(){
+ const version=++returnVersion,g=generation,ret=$("creditOperation").value==="return";
+ const target=$("targets").value,form=$("creditForm"),lot=$("returnLot");
+ returnChoices=[];lot.replaceChildren();lot.disabled=!ret;$("returnLabel").hidden=!ret;
+ $("transferUnit").hidden=form.elements.credit_unit.disabled=ret;
+ form.elements.quantity.value="";form.elements.quantity.max="1000000";
+ $("creditSubmit").textContent=ret?"Retirar":"Transferir";$("creditSubmit").disabled=ret;
+ $("transferTotal").textContent="";
+ if(!ret||!target)return;
+ $("transferTotal").textContent="Consultando repasses…";
+ try{
+  const result=await api("/api/credits/returns/"+encodeURIComponent(target));
+  if(version!==returnVersion||g!==generation)return;
+  returnChoices=result.transfers;
+  for(const row of returnChoices){
+   const option=element("option",new Date(row.created_at*1000).toLocaleString("pt-BR")+" • "+row.quantity+" crédito(s) • disponíveis "+row.available);
+   option.value=row.id;lot.append(option);
+  }
+  updateReturn();
+ }catch{
+  if(version===returnVersion&&g===generation)$("transferTotal").textContent="Não foi possível conferir seus repasses diretos. Atualize a página.";
+ }
+}
+for(const id of ["creditOperation","targets"])$(id).addEventListener("change",()=>{
+ $("creditResult").textContent="";syncCreditOperation();
+});
+$("returnLot").addEventListener("change",updateReturn);
+async function returnCredits(d){
+ const row=selectedReturn(),quantity=Number(d.quantity),g=generation;
+ if(!row||!Number.isSafeInteger(quantity)||quantity<1||quantity>row.available)throw Error("Confira a quantidade disponível.");
+ const name=$("targets").selectedOptions[0].textContent;
+ const effect=row.refunded?"Os créditos voltarão ao seu saldo.":"O repasse foi ilimitado. Nenhum saldo extra será criado.";
+ if(!confirm("Retirar "+quantity+" crédito(s) de "+name+"? "+effect+" Nenhum dinheiro será movimentado."))return;
+ const button=$("creditSubmit"),status=$("creditResult");
+ button.disabled=true;status.textContent="Conferindo retirada…";
+ try{
+  const out=await api("/api/credits/returns","POST",{target_id:d.target_id,transfer_id:row.id,quantity,returned:row.returned,request_id:requestId()});
+  if(g!==generation)return;
+  if(out.ok!==true||out.quantity!==quantity)throw Error();
+  status.textContent=quantity+" crédito(s) retirado(s) de "+name+"."+(out.refunded?" Devolução ao seu saldo concluída.":" Repasse ilimitado corrigido.");
+ }catch(e){
+  if(g===generation)status.textContent=e.httpStatus===409?"Retirada recusada. Confira o saldo e o repasse atualizado.":"Sem confirmação. Confira o histórico antes de repetir.";
+ }
+ if(g===generation){
+  await syncCreditOperation();
+  await refresh();
+ }
+}
 form("creditForm",async(d,f)=>{
+ if($("creditOperation").value==="return")return returnCredits(d);
  const quantity=Number(d.quantity),unit=unitCents(d.credit_unit);
  if(!confirm("Repassar "+quantity+" crédito(s) por "+money(unit*quantity)+"? Não haverá cobrança automática."))return;
  await api("/api/credits/transfer","POST",{target_id:d.target_id,quantity,unit_price_cents:unit,request_id:requestId()});
@@ -1626,4 +1709,16 @@ $("helpForm").addEventListener("submit",e=>{
 document.addEventListener("keydown",e=>{if(e.key==="Escape"&&!$("helpWindow").hidden){closePanelHelp();$("helpBubble").focus();}});
 
 // Restore only through the server-validated HttpOnly cookie, never local storage.
-(async()=>{let out;try{out=await api("/api/session/resume","POST",{});}catch{return;}if(!token&&!busy)await run(()=>enterPanel(out));})();
+async function resumeRememberedPanel(){
+ if(needsExplicitLogin()||loginStarted||token||busy)return;
+ const start=generation;
+ const stale=()=>start!==generation||loginStarted||token||busy;
+ let out,account;
+ try{
+  out=await api("/api/session/resume","POST",{});
+  if(stale()||(new URLSearchParams(location.search).get("authorize")==="phone"&&out.role!=="super_admin"))return;
+  account=await checkedAccount(out);
+ }catch{return;}
+ if(!stale())await run(()=>enterPanel(out,account));
+}
+resumeRememberedPanel();

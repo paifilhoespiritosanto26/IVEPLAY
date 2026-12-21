@@ -365,6 +365,22 @@ def create_app(client):
             w=auth.ref(client,"credit_wallets",ident).get(transaction=tx).to_dict() or {}
             return dict(balance=w.get("balance",0),unlimited=has_intrinsic_unlimited_credits(actor["role"]) or (w.get("unlimited_until") or 0)>t,unlimited_until=w.get("unlimited_until"),activation_days=365)
         return jsonify(read(client.transaction()))
+    @app.get("/api/credits/returns/<ident>")
+    @app.post("/api/credits/returns")
+    def correct_credit_transfer(ident=None):
+        from credit_correction import apply, CorrectionDenied
+        data = body() if request.method == "POST" else None
+        target = identifier(data.get("target_id") if data is not None else ident)
+        session = token()
+        @firestore.transactional
+        def correct(tx):
+            seller, actor = auth.session_actor(client, tx, session, int(time.time()))
+            return apply(client, tx, seller, actor, target, data)
+        try:
+            return jsonify(correct(client.transaction()))
+        except CorrectionDenied:
+            return jsonify(error="Correction unavailable"),409
+
     @app.post("/api/credits/transfer")
     def transfer():
         actor=account_id()
