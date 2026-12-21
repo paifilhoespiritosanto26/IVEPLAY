@@ -3,7 +3,7 @@ android {
     namespace = "com.iveplay.fundador"
     compileSdk = 35
     defaultConfig {
-        applicationId = "com.iveplay.fundador"
+        applicationId = "com.iveplay.fundador.mobile"
         minSdk = 23
         targetSdk = 35
         versionCode = 5
