@@ -284,3 +284,50 @@ dialog.inbox-modal>p{font-size:.88rem;margin:8px 0}
  #dashboard.menu-open > .panel-menu-shade{display:block;position:fixed;inset:0;z-index:101;background:rgba(0,0,0,.36);touch-action:none}
 }
 @media (prefers-reduced-motion:reduce){#dashboard > #quickNav{transition:none}}
+
+/* Compact signed-in header. The login and intro keep their original branding. */
+:root{--panel-bar:86px}
+@media(max-width:760px){:root{--panel-bar:76px}}
+@media(max-height:480px){:root{--panel-bar:60px}}
+html:has(body[data-authenticated-role]){scroll-padding-top:calc(var(--panel-bar) + 10px)}
+body[data-authenticated-role] main{padding-top:0}
+body[data-authenticated-role] #top{
+ position:sticky;top:0;z-index:7;
+ display:grid;grid-template-columns:calc(var(--panel-bar) - 12px) minmax(0,1fr);
+ grid-template-rows:auto auto;align-content:center;column-gap:10px;
+ height:var(--panel-bar);padding:5px 10px;
+ text-align:left;border-radius:0 0 12px 12px;
+ background:linear-gradient(105deg,var(--glow),transparent 60%),#0b0c10;
+ box-shadow:0 4px 12px #0005;
+}
+body[data-authenticated-role] #top #panelLogo{
+ grid-column:1;grid-row:1/3;align-self:center;
+ width:100%!important;max-width:100%!important;height:calc(var(--panel-bar) - 12px)!important;
+ min-height:0;min-width:0;
+ object-fit:contain;margin:0!important;filter:drop-shadow(0 1px 5px var(--glow));
+}
+body[data-authenticated-role] #top h1{
+ grid-column:2;grid-row:1;align-self:end;
+ margin:0;font-size:clamp(13px,3.8vw,21px);line-height:1.12;
+}
+body[data-authenticated-role] #roleSubtitle{
+ grid-column:2;grid-row:2;align-self:start;
+ margin:3px 0 0;font-size:clamp(12px,3.2vw,14px);line-height:1.25;
+ white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:#ddd;
+}
+body[data-authenticated-role] #notice{top:var(--panel-bar);margin:6px 0}
+body[data-authenticated-role] #notice:empty{display:none}
+body[data-authenticated-role] #dashboard{padding-top:8px;row-gap:8px}
+#dashboard > #overview{padding:10px}
+#overview > h2{margin-bottom:8px}
+#overview > .overview-chart{margin-top:9px}
+@media(max-width:760px){
+ #overview > #metrics{gap:7px}
+ #metrics > .metric{padding:10px 8px}
+}
+@media(min-width:761px){
+ #dashboard > #quickNav{top:calc(var(--panel-bar) + 8px);max-height:calc(100dvh - var(--panel-bar) - 16px);overflow-y:auto}
+}
+@media(pointer:coarse) and (max-height:540px){
+ #dashboard > #quickNav{top:0;max-height:none}
+}
