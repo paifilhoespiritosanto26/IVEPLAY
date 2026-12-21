@@ -757,6 +757,7 @@ async function showWalletHistory(){
  dialog.append(list,close);document.body.append(dialog);dialog.addEventListener("close",()=>dialog.remove(),{once:true});dialog.showModal();
 }
 function clearWallet(){
+ $("walletDestinations")?.remove();
  for(const dialog of document.querySelectorAll("dialog[data-wallet-preview]"))dialog.close();
  const section=$("walletSection");
  if(section){section.hidden=true;$("walletMetrics").replaceChildren();$("walletStatus").textContent="";}
@@ -1001,7 +1002,6 @@ function displayCommercial(data){
  const fee=data.fee==null?"Tarifa indisponível":("Tarifa PIX atual de "+money(data.fee));
  box.append(element("p",fee+" • Limite de "+money(data.limit)+". "+(data.fee==null||data.fee>data.limit?"Novos PIX bloqueados.":"Novos PIX exigem mensageria desativada.")));
  }
- payoutBox(box);
  if(role==="super_admin"){
   const transfer=element("div",undefined,"entry"),how=element("p","Consulte o saldo disponível no Asaas antes de transferir. O líquido acima soma as ativações.");
   transfer.append(element("h3","Como transferir pelo Asaas"),how);
@@ -1024,6 +1024,14 @@ function displayCommercial(data){
 }
 function startFinance(finance,clients,panels,g){
  const version=++financeVersion;
+ // The statement is optional. Destination and withdrawal endpoints independently
+ // verify the session, founder binding and Asaas account before any action.
+ clearWallet();
+ $("walletTitle").textContent="Minha carteira";
+ $("walletSection").hidden=false;
+ const destinations=element("div");destinations.id="walletDestinations";
+ $("walletTitle").after(destinations);
+ payoutBox(destinations);
  let busy=false,last=0;
  reloadFinance=async()=>{
   if(busy||Date.now()-last<15000||g!==generation||version!==financeVersion)return;
@@ -1034,13 +1042,22 @@ function startFinance(finance,clients,panels,g){
    finance.activation_days=null;
    renderOverviewCharts(finance,clients,panels);
   };
-  clearWallet();$("walletTitle").textContent="Minha carteira";$("walletSection").hidden=false;
   try{
-   pending("Consultando pagamentos e tarifas…");
+   pending("Consultando o extrato de vendas…");
    const data=await api("/api/finance?commercial=1");
    if(g!==generation||version!==financeVersion)return;
    displayCommercial(data);Object.assign(finance,data);renderOverviewCharts(finance,clients,panels);last=Date.now();
-  }catch{if(g===generation&&version===financeVersion)pending("Conciliação pendente. Use Atualizar painel para consultar novamente.");}
+  }catch(error){
+   if(g!==generation||version!==financeVersion)return;
+   if([401,403].includes(error.httpStatus)){
+    destinations.remove();
+    pending("Acesso à carteira indisponível. Entre novamente no painel.");
+    return;
+   }
+   pending("Extrato de vendas indisponível. Os valores ainda não foram conferidos.");
+   $("financeMetrics").append(action("Abrir carteira",()=>openPanelView("walletSection")));
+   $("walletMetrics").append(action("Tentar carregar o extrato",()=>reloadFinance()));
+  }
   finally{busy=false;}
  };
  return reloadFinance();
@@ -1679,9 +1696,25 @@ function clearIptvOffer(){
  $("iptvSupplierForm").reset();
  $("iptvSupplierStatus").textContent="";
 }
+async function optionalListSettings(path,formId,statusId){
+ const g=generation;
+ try{
+  const out=await api(path);
+  if(g===generation)$(formId).hidden=false;
+  return out;
+ }catch(err){
+  if(err.httpStatus!==404)throw err;
+  if(g===generation){
+   $(formId).hidden=true;
+   $(statusId).textContent="Configuração de listas indisponível neste painel.";
+   if(formId==="iptvOfferForm")$("iptvSupplierFields").hidden=true;
+  }
+  return null;
+ }
+}
 async function loadIptvOffer(){
- const g=generation, out=await api("/api/iptv/offer");
- if(g!==generation)return;
+ const g=generation, out=await optionalListSettings("/api/iptv/offer","iptvOfferForm","iptvOfferStatus");
+ if(!out||g!==generation)return;
  const f=$("iptvOfferForm");
  f.elements.enabled.checked=out.enabled===true;
  syncIptvOffer();
@@ -1699,8 +1732,8 @@ form("iptvOfferForm",async(d,f)=>{
 });
 
 async function loadIptvSupplier(){
- const g=generation, out=await api("/api/iptv/supplier-draft");
- if(g!==generation)return;
+ const g=generation, out=await optionalListSettings("/api/iptv/supplier-draft","iptvSupplierForm","iptvSupplierStatus");
+ if(!out||g!==generation)return;
  $("iptvSupplierForm").elements.name.value=out.name||"";
  $("iptvSupplierStatus").textContent=out.status==="pending_validation"?"Cadastro preliminar salvo. Aguardando validação da integração.":"Nenhum fornecedor cadastrado.";
 }

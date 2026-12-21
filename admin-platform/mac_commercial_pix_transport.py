@@ -36,7 +36,7 @@ def _payment_id(value):
     return value
 
 
-def _request(url, key, *, payload=None, limit=131072):
+def _request(url, key, *, payload=None, limit=131072, timeout=10):
     headers = {"access_token": key, "User-Agent": "IVEPLAY/1.0", "Accept": "application/json"}
     data = None
     if payload is not None:
@@ -45,7 +45,7 @@ def _request(url, key, *, payload=None, limit=131072):
     request = urllib.request.Request(url, data=data, headers=headers,
                                      method="POST" if payload is not None else "GET")
     try:
-        with urllib.request.build_opener(NoRedirect()).open(request, timeout=10) as response:
+        with urllib.request.build_opener(NoRedirect()).open(request, timeout=timeout) as response:
             raw = response.read(limit+1)
             if response.status not in ((200,201) if data is not None else (200,)) or len(raw)>limit:
                 raise ValueError("Invalid response")

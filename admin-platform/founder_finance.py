@@ -3,6 +3,8 @@ from contextlib import closing
 from datetime import date, datetime, timedelta
 from decimal import Decimal
 import re
+import logging
+from asaas_payment_reconciliation import ReconciliationError
 from time import monotonic
 from zoneinfo import ZoneInfo
 from founder_sale_inbox import batch, verified_labels
@@ -61,12 +63,32 @@ def check_cost(customer, due_date=None):
             raise ValueError("Paid notification risk")
 
 
+def _statement_page(url, key, deadline):
+    # Retry only this read. Never replay a transfer or a charge.
+    for attempt in range(2):
+        remaining = deadline - monotonic()
+        if remaining <= 0:
+            raise ValueError("Statement deadline reached")
+        try:
+            return _request(url, key, limit=524288, timeout=min(4.4, remaining))
+        except ReconciliationError as exc:
+            cause = exc.__context__
+            status = getattr(cause, "code", None)
+            transient = status in (408, 502, 503, 504) or (
+                status is None and isinstance(cause, (TimeoutError, ConnectionError, OSError)))
+            logging.getLogger(__name__).warning(
+                "Statement read failed: attempt=%d response=%s category=%s",
+                attempt+1, status if type(status) is int else "none", type(cause).__name__)
+            if attempt or not transient:
+                raise
+
+
 def statement(start, end):
     key = _key()
     deadline = monotonic()+9
     offset = 0
     while offset < 5000 and monotonic()<deadline:
-        page = _request(BASE+f"financialTransactions?startDate={start}&finishDate={end}&limit=100&offset={offset}&order=asc",key,limit=524288)
+        page = _statement_page(BASE+f"financialTransactions?startDate={start}&finishDate={end}&limit=100&offset={offset}&order=asc", key, deadline)
         rows = page["data"]
         if not isinstance(rows,list) or len(rows)>100:
             raise ValueError("Invalid statement")

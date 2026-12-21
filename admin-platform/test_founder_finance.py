@@ -53,3 +53,21 @@ class Finance(TestCase):
         with self.assertRaises(ValueError):
             run()
         self.assertTrue(all(len(call.args)==2 and not call.kwargs for call in get.call_args_list))
+
+    def test_transient_statement_read(self):
+        from urllib.error import HTTPError
+        from unittest.mock import MagicMock
+        reply=MagicMock()
+        reply.__enter__.return_value.status=200
+        reply.__enter__.return_value.read.return_value=b'{"data":[],"hasMore":false}'
+        with patch("founder_finance._key",return_value="offline"), patch("urllib.request.build_opener") as opener:
+            send=opener.return_value.open
+            send.side_effect=[TimeoutError(),reply]
+            self.assertEqual(list(f.statement(self.today,self.today)),[])
+            self.assertEqual(send.call_count,2)
+            self.assertTrue(all(x.args[0].method=="GET" for x in send.call_args_list))
+            send.reset_mock()
+            send.side_effect=HTTPError("offline",403,"denied",{},None)
+            with self.assertRaises(f.ReconciliationError):
+                list(f.statement(self.today,self.today))
+            self.assertEqual(send.call_count,1)
