@@ -65,7 +65,7 @@ class MP(TestCase):
             self.assertEqual(body["payer"]["email"],"buyer@example.invalid")
             self.pay["external_reference"]=body["external_reference"]
             return dict(self.pay,status="created",total_paid_amount="0.00",
-                        checkout_url="https://www.mercadopago.com.br/checkout/v1/redirect?order_id="+self.pid)
+                        checkout_url="https://www.mercadopago.com.br/checkout/v1/redirect?order_id="+self.pid+getattr(self,"extra",""))
         self.assertEqual(path,"/v1/orders/"+self.pid)
         return self.pay
 
@@ -176,3 +176,12 @@ class MP(TestCase):
             self.assertTrue(keys[0])
             self.assertEqual(keys[0],keys[1])
             with self.assertRaises(ValueError):send("/v1/orders/ORD123",None,"test")
+
+    def test_provider_preference(self):
+        self.extra="&pref_id=20-demo"
+        self.checkout()
+        self.assertTrue(self.notify())
+
+    def test_foreign_redirect(self):
+        self.extra="&pref_id=20-demo&next=https://example.invalid"
+        with self.assertRaises(ValueError):self.checkout()
