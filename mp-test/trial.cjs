@@ -36,11 +36,13 @@ function trial(env, request=fetch){
       external_reference:ref,expiration_time:'PT1H',payer:{email:'comprador.iveplay@example.com'},
       items:[{title:'IVEPLAY TESTE - 3 meses',quantity:1,unit_price:'5.00'}]});
     const dest=new URL(o.checkout_url||'https://missing.invalid');
-    console.log('Trial shape',JSON.stringify({testId:validId(o.id),prefix:String(o.id).slice(0,6),length:String(o.id).length,
-      seller:String(o.user_id)===seller,ref:o.external_reference===ref,online:o.type==='online',currency:o.currency==='BRL',
-      amount:exact(o.total_amount),live:o.live_mode===true,created:o.status==='created',host:dest.hostname,
-      path:dest.pathname.replace(/[A-Za-z0-9_-]{16,}/g,'*'),params:[...dest.searchParams.keys()],bound:dest.searchParams.get('order_id')===o.id}));
-    if(!matches(o)||o.status!=='created'||o.checkout_url!=='https://www.mercadopago.com.br/checkout/v1/redirect?order_id='+o.id)
+    const params=dest.searchParams;
+    const pref=params.getAll('pref_id');
+    if(!matches(o)||o.status!=='created'||dest.origin!=='https://www.mercadopago.com.br'||
+       dest.username||dest.password||dest.hash||dest.pathname!=='/checkout/v1/redirect'||
+       params.getAll('order_id').length!==1||params.get('order_id')!==o.id||
+       [...params.keys()].some(k=>!['order_id','pref_id'].includes(k))||
+       pref.length>1||(pref.length===1&&!/^[A-Za-z0-9_-]{1,180}$/.test(pref[0])))
       throw Error('order_unverified');
     orderId=o.id;
     checkout=o.checkout_url;
