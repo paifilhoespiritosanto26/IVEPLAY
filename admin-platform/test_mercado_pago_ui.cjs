@@ -35,11 +35,11 @@ vm.runInNewContext(part,context);
  FormData:class{get(){return "6"}},fetch:async(path,opts)=>{
   assert.equal(path,"/api/mp/checkout");
   assert.deepEqual(JSON.parse(opts.body),{ticket:"x".repeat(43),months:6});
-  return {ok:true,json:async()=>({url:"https://www.mercadopago.com.br/checkout/v1/redirect?order_id=ORDTST01KS5AJ6HTK2HRQ3XJ3C2JCKP9"})};
+  return {ok:true,json:async()=>({url:"https://www.mercadopago.com.br/checkout/v1/redirect?order_id=ORDTST01KS5AJ6HTK2HRQ3XJ3C2JCKP9&pref_id=20-demo"})};
  }};
  vm.runInNewContext(checkout,page);
  await form.onsubmit({preventDefault(){}});
- assert.equal(navigation[1],"https://www.mercadopago.com.br/checkout/v1/redirect?order_id=ORDTST01KS5AJ6HTK2HRQ3XJ3C2JCKP9");
+ assert.equal(navigation[1],"https://www.mercadopago.com.br/checkout/v1/redirect?order_id=ORDTST01KS5AJ6HTK2HRQ3XJ3C2JCKP9&pref_id=20-demo");
  submit.disabled=false;
  page.fetch=async()=>({ok:true,json:async()=>({url:navigation[1].replace("ORDTST","ORD")})});
  await form.onsubmit({preventDefault(){}});
