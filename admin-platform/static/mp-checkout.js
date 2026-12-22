@@ -17,7 +17,7 @@
    if(!response.ok)throw Error();
    const url=new URL((await response.json()).url);
    if(url.origin!=="https://www.mercadopago.com.br" || url.username || url.password || url.hash ||
-      url.pathname!=="/checkout/v1/redirect" || !/^[?]order_id=ORDTST[A-Z0-9]{26}$/.test(url.search))throw Error();
+      url.pathname!=="/checkout/v1/redirect" || !/^[?]order_id=ORDTST[A-Z0-9]{26}(?:&pref_id=[A-Za-z0-9_-]{1,180})?$/.test(url.search))throw Error();
    location.assign(url.href);
   }catch{note.textContent="Pagamento indisponível. Volte ao aplicativo e confira a licença antes de tentar novamente.";}
  };
