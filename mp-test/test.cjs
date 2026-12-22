@@ -35,7 +35,7 @@ const {once}=require('node:events');
  const trial=require('./trial.cjs');
  const env={MP_TRIAL_SELLER:'23',MP_TRIAL_RUN:Math.floor(Date.now()/1000)+'-1234567890abcdef',MP_TRIAL_TOKEN:'fake'};
  const id='ORDTST'+'A'.repeat(26);
- const url='https://www.mercadopago.com.br/checkout/v1/redirect?order_id='+id;
+ const url='https://www.mercadopago.com.br/checkout/v1/redirect?order_id='+id+'&pref_id=23-demo';
  let tags=[],created=0,order;
  const demo=trial(env,async(endpoint,options)=>{
    let result={id:23,tags};
