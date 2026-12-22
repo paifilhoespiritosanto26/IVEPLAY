@@ -35,6 +35,11 @@ function trial(env, request=fetch){
     const o=await api('/v1/orders',{type:'online',processing_mode:'manual',total_amount:'5.00',
       external_reference:ref,expiration_time:'PT1H',payer:{email:'comprador.iveplay@example.com'},
       items:[{title:'IVEPLAY TESTE - 3 meses',quantity:1,unit_price:'5.00'}]});
+    const dest=new URL(o.checkout_url||'https://missing.invalid');
+    console.log('Trial shape',JSON.stringify({testId:validId(o.id),prefix:String(o.id).slice(0,6),length:String(o.id).length,
+      seller:String(o.user_id)===seller,ref:o.external_reference===ref,online:o.type==='online',currency:o.currency==='BRL',
+      amount:exact(o.total_amount),live:o.live_mode===true,created:o.status==='created',host:dest.hostname,
+      path:dest.pathname.replace(/[A-Za-z0-9_-]{16,}/g,'*'),params:[...dest.searchParams.keys()],bound:dest.searchParams.get('order_id')===o.id}));
     if(!matches(o)||o.status!=='created'||o.checkout_url!=='https://www.mercadopago.com.br/checkout/v1/redirect?order_id='+o.id)
       throw Error('order_unverified');
     orderId=o.id;
