@@ -28,7 +28,7 @@ function server(secret, demo=null) {
       if (req.method==='GET' && url.pathname==='/healthz') return end(200,'ok');
       if(demo && req.method==='GET' && url.pathname===demo.path){
         res.writeHead(200,{'Content-Type':'text/html; charset=utf-8','Cache-Control':'no-store',
-          'Referrer-Policy':'no-referrer','Content-Security-Policy':"default-src 'none'; style-src 'unsafe-inline'; form-action 'self' https://www.mercadopago.com.br; frame-ancestors 'none'"});
+          'Referrer-Policy':'same-origin','Content-Security-Policy':"default-src 'none'; style-src 'unsafe-inline'; form-action 'self' https://www.mercadopago.com.br; frame-ancestors 'none'"});
         const state=demo.status();
         return res.end(`<!doctype html><html lang="pt-BR"><meta name="viewport" content="width=device-width,initial-scale=1"><title>IVEPLAY · Teste</title>
 <style>body{margin:12vh auto;max-width:420px;background:#100f10;color:#fafafa;padding:24px;font:18px/1.5 system-ui}h1,b{color:#ffd374}button{background:#ffd374;color:#161411;border:none;padding:16px;width:100%;font:inherit;border-radius:12px}</style>
