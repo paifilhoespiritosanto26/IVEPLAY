@@ -223,7 +223,8 @@ class Pilot:
               and created["external_reference"] == oid and created["currency"] == "BRL"
               and money(created["total_amount"]) == order["amount_cents"])
         url = created["checkout_url"]
-        check(url == "https://www.mercadopago.com.br/checkout/v1/redirect?order_id=" + pid)
+        check(re.fullmatch(r"https://www[.]mercadopago[.]com[.]br/checkout/v1/redirect[?]order_id="
+                           + pid + r"(?:&pref_id=[A-Za-z0-9_-]{1,180})?",url))
         self.ref("activation_checkout_orders",oid).update(dict(status="mp_pending", mp_order=pid))
         return url
 
