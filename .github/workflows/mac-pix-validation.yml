@@ -1,0 +1,41 @@
+name: MAC PIX payment validation
+on:
+  push:
+    branches:
+      - fix/mac-pix-fulfillment-issue-15
+  pull_request:
+    paths:
+      - 'admin-platform/mac_pix_payment_validation.py'
+      - 'admin-platform/test_mac_pix_payment_validation.py'
+      - 'admin-platform/mac_pix_fulfillment_preflight.py'
+      - 'admin-platform/test_mac_pix_fulfillment_preflight.py'
+      - 'admin-platform/mac_pix_transaction_plan.py'
+      - 'admin-platform/test_mac_pix_transaction_plan.py'
+      - 'admin-platform/mac_pix_committed_replay.py'
+      - 'admin-platform/test_mac_pix_committed_replay.py'
+      - 'admin-platform/mac_pix_firestore_inspection.py'
+      - 'admin-platform/test_mac_pix_firestore_inspection.py'
+      - 'admin-platform/test_mac_pix_inspection_inputs.py'
+      - 'admin-platform/mac_pix_asaas_production_lookup.py'
+      - 'admin-platform/test_mac_pix_asaas_production_lookup.py'
+      - 'admin-platform/mac_pix_readonly_reconciliation.py'
+      - 'admin-platform/test_mac_pix_readonly_reconciliation.py'
+      - 'admin-platform/mac_pix_emulator_atomic_fulfillment.py'
+      - 'admin-platform/test_mac_pix_emulator_atomic_fulfillment.py'
+      - 'admin-platform/test_mac_pix_atomic_execution.py'
+      - 'admin-platform/mac_pix_emulator_reconciliation.py'
+      - 'admin-platform/test_mac_pix_emulator_reconciliation.py'
+      - '.github/workflows/mac-pix-validation.yml'
+  workflow_dispatch:
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Unit tests (no credentials or network)
+        working-directory: admin-platform
+        run: python -m unittest -v test_mac_pix_payment_validation.py test_mac_pix_fulfillment_preflight.py test_mac_pix_transaction_plan.py test_mac_pix_committed_replay.py test_mac_pix_emulator_reconciliation.py test_mac_pix_atomic_execution.py
