@@ -156,6 +156,12 @@ def build_app():
         logger.warning("panel_startup stage=panel_ready")
         _attach_mac_portal(app, client)
         _attach_mac_visual(app)
+        # Optional commercial intake; guarded and disabled unless all prerequisites are met.
+        try:
+            from mac_commercial_hosting import attach_commercial_webhook
+            attach_commercial_webhook(app)
+        except Exception as exc:
+            logger.warning("Commercial webhook attachment skipped (%s)", type(exc).__name__)
         # Optional read-only commercial connection diagnostic. Never block the panel.
         if os.environ.get("IVEPLAY_COMMERCIAL_CONNECTION_CHECK_ENABLED") == "yes":
             try:
