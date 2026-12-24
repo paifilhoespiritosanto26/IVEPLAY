@@ -1,0 +1,23 @@
+name: Verificar ORIGINAL e portal MAC
+on:
+  push:
+    branches: [experiment/original-portal-mac-20261223]
+permissions:
+  contents: read
+jobs:
+  compile:
+    runs-on: ubuntu-latest
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+      - name: Compilar piloto sem publicar APK
+        run: gradle --no-daemon :app:compileDebugKotlin -PiveLicensePilotUrl=https://iveplay-painel-homologacao.onrender.com
