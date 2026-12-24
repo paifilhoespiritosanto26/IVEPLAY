@@ -1,8 +1,8 @@
-name: Verificar ORIGINAL e portal MAC
+name: IVEPLAY MAC paralelo
 on:
   push:
     paths: [.github/workflows/check-original-mac.yml]
-    branches: [experiment/original-portal-mac-20261223]
+    branches: [experiment/original-paralelo-20261224]
 permissions:
   contents: read
 jobs:
@@ -34,6 +34,8 @@ jobs:
         run: |
           set -eu
           sed -i -e 's/versionCode = 1$/versionCode = 2/' -e 's/versionName = "1.0"$/versionName = "1.0.1"/' app/build.gradle.kts
+          sed -i 's/applicationId = "com.ive.play"/applicationId = "com.ive.play.originalpilot"/' app/build.gradle.kts
+          sed -i 's/android:label="IVEPLAY"/android:label="IVEPLAY MAC TESTE" android:allowBackup="false"/' app/src/main/AndroidManifest.xml
           curl --fail --silent --show-error --max-time 90 https://iveplay-painel-homologacao.onrender.com/commercial-activation | grep -q 'commercial-activation.js'
       - name: Prepare permanent ORIGINAL signing key
         env:
@@ -63,23 +65,25 @@ jobs:
           EXPECTED_CERT: "94c4321f87cf493380f67344629792aafeb296bce585ab32a021a09db05b4d8f"
         run: |
           mkdir -p pilot-output
-          cp app/build/outputs/apk/debug/app-debug.apk pilot-output/IVEPLAY-ORIGINAL-1.0.1-MAC.apk
+          cp app/build/outputs/apk/debug/app-debug.apk pilot-output/IVEPLAY-MAC-TESTE-1.0.1.apk
           APK_SIGNER="$(find "$ANDROID_HOME/build-tools" -name apksigner -type f | sort -V | tail -1)"
           test -n "$APK_SIGNER"
-          "$APK_SIGNER" verify --print-certs pilot-output/IVEPLAY-ORIGINAL-1.0.1-MAC.apk > pilot-output/SIGNING.txt
+          "$APK_SIGNER" verify --print-certs pilot-output/IVEPLAY-MAC-TESTE-1.0.1.apk > pilot-output/SIGNING.txt
           [[ "$EXPECTED_CERT" =~ ^[A-Fa-f0-9]{64}$ ]] || { echo "Approved signing certificate not configured"; exit 1; }
           grep -i 'certificate SHA-256 digest:' pilot-output/SIGNING.txt
           grep -iE "^(Signer #1|V2 Signer):? certificate SHA-256 digest: ${EXPECTED_CERT,,}$" pilot-output/SIGNING.txt
-          "$(dirname "$APK_SIGNER")/aapt" dump badging pilot-output/IVEPLAY-ORIGINAL-1.0.1-MAC.apk > "$RUNNER_TEMP/metadata.txt"
-          grep -F "package: name='com.ive.play' versionCode='2' versionName='1.0.1'" "$RUNNER_TEMP/metadata.txt"
+          "$(dirname "$APK_SIGNER")/aapt" dump badging pilot-output/IVEPLAY-MAC-TESTE-1.0.1.apk > "$RUNNER_TEMP/metadata.txt"
+          grep -F "package: name='com.ive.play.originalpilot' versionCode='2' versionName='1.0.1'" "$RUNNER_TEMP/metadata.txt"
+          grep -F "application-label:'IVEPLAY MAC TESTE'" "$RUNNER_TEMP/metadata.txt"
+          grep -F "launchable-activity: name='com.ive.play.MainActivity'" "$RUNNER_TEMP/metadata.txt"
           cd pilot-output
-          sha256sum IVEPLAY-ORIGINAL-1.0.1-MAC.apk > SHA256SUMS.txt
+          sha256sum IVEPLAY-MAC-TESTE-1.0.1.apk > SHA256SUMS.txt
       - name: Limpar chave temporária
         if: always()
         run: rm -f "$RUNNER_TEMP/iveplay-original.jks"
       - uses: actions/upload-artifact@v4
         with:
-          name: IVEPLAY-ORIGINAL-1.0.1-MAC
+          name: IVEPLAY-MAC-TESTE-1.0.1
           path: pilot-output/
           if-no-files-found: error
           retention-days: 7
