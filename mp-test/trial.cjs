@@ -3,13 +3,16 @@
 const {createHash}=require('node:crypto');
 const device='02:00:00:00:00:01';
 const validId=id=>/^ORDTST[A-Z0-9]{26}$/.test(id);
-const exact=v=>typeof v==='string' && /^5(?:\.0{1,2})?$/.test(v);
 
-function trial(env, request=fetch){
+function trial(env, request=fetch, app='ORIGINAL', months=3){
+  if(!['ORIGINAL','PRO','PREMIUM','ULTRA HD'].includes(app)||![3,6,12].includes(months))return null;
+  const price=({3:5,6:10,12:20})[months];
+  const amount=price+'.00';
+  const exact=v=>typeof v==='string' && /^(5|10|20)(?:\.0{1,2})?$/.test(v) && Number(v)===price;
   const {MP_TRIAL_TOKEN:token,MP_TRIAL_SELLER:seller,MP_TRIAL_RUN:run}=env;
   if(!token||!/^\d{1,20}$/.test(seller)||!/^\d{10}-[a-f0-9]{16}$/.test(run))return null;
   const start=Number(run.slice(0,10))*1000;
-  const hash=createHash('sha256').update(run+device).digest('hex');
+  const hash=createHash('sha256').update([run,device,app,months].join('|')).digest('hex');
   const ref='iveplay-'+hash.slice(0,32);
   const key=[hash.slice(0,8),hash.slice(8,12),'4'+hash.slice(13,16),'a'+hash.slice(17,20),hash.slice(20,32)].join('-');
   const path='/teste/'+hash.slice(32);
@@ -32,9 +35,9 @@ function trial(env, request=fetch){
   async function create(){
     const me=await api('/users/me');
     if(String(me.id)!==seller||!Array.isArray(me.tags)||!me.tags.includes('test_user'))throw Error('seller_unverified');
-    const o=await api('/v1/orders',{type:'online',processing_mode:'manual',total_amount:'5.00',
+    const o=await api('/v1/orders',{type:'online',processing_mode:'manual',total_amount:amount,
       external_reference:ref,expiration_time:'PT1H',payer:{email:'comprador.iveplay@example.com'},
-      items:[{title:'IVEPLAY TESTE - 3 meses',quantity:1,unit_price:'5.00'}]});
+      items:[{title:'IVEPLAY '+app+' TESTE - '+months+' meses',quantity:1,unit_price:amount}]});
     const dest=new URL(o.checkout_url||'https://missing.invalid');
     const params=dest.searchParams;
     const pref=params.getAll('pref_id');
@@ -48,9 +51,9 @@ function trial(env, request=fetch){
     checkout=o.checkout_url;
     return checkout;
   }
-  async function confirm(id){
+  async function confirm(id,verifiedOrder){
     if(!validId(id)||orderId&&orderId!==id||state.licensed)return false;
-    const o=await api('/v1/orders/'+id);
+    const o=verifiedOrder||await api('/v1/orders/'+id);
     if(!matches(o)||o.id!==id||o.status!=='processed'||o.status_detail!=='accredited'||
        !exact(o.total_paid_amount)||o.refunds?.length||o.transactions?.refunds?.length||
        Number(o.refunded_amount??0)!==0||state.licensed)return false;
@@ -59,8 +62,9 @@ function trial(env, request=fetch){
     console.log('TEST ONLY: verified simulated order for disposable MAC');
     return true;
   }
-  return {path,confirm,async open(){
+  return {path,confirm,ref,lookup:id=>validId(id)?api('/v1/orders/'+id):null,owns:id=>id===orderId,async open(){
     if(Date.now()<start-60000||Date.now()>start+3600000)throw Error('expired');
+    if(state.licensed)throw Error('completed');
     if(!pending)pending=create().catch(e=>{pending=null;throw e});
     return pending;
   },status(){return {...state,ready:!!checkout}},seller};
