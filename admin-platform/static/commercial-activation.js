@@ -3,7 +3,9 @@
  const $=id=>document.getElementById(id), status=$("status");
  const ticket=location.hash.slice(1);
  history.replaceState(null,"",location.pathname);
- const catalog={3:579,6:1079,12:2079};
+ const base={3:500,6:1000,12:2000};
+ const catalog=Object.fromEntries(Object.entries(base).map(([m,c])=>[m,c+79]));
+ let previewOnly=false,ordering=false;
  const currency=c=>(c/100).toLocaleString("pt-BR",{style:"currency",currency:"BRL"});
  let session=null,oid=null,cents=0,months=0,timer=null,checking=false,finished=false,reserved=false;
  const post=async(action,data,authenticated=true)=>{
@@ -56,14 +58,15 @@
  $("readQr").onclick=showQr;$("check").onclick=check;
  $("copy").onclick=async()=>{try{await navigator.clipboard.writeText($("payload").value);status.textContent="Código PIX copiado.";}catch(_){$("payload").focus();$("payload").select();}};
  $("choose").onclick=async()=>{
+  if(previewOnly||$("choose").disabled)return;
   const selected=Number(document.querySelector('input[name="plan"]:checked')?.value);
   if(!Object.hasOwn(catalog,selected))return;
-  $("choose").disabled=true;
+  ordering=true;$("choose").disabled=true;
   try{
    const out=await post("order",{installation_id:session.installation_id,plan_months:selected});
    if(!/^[a-f0-9]{64}$/.test(out.order_id)||out.plan_months!==selected||![catalog[selected],catalog[selected]-79].includes(out.amount_cents)||!["draft","charge_reserved","payment_bound"].includes(out.status))throw Error();
    oid=out.order_id;months=selected;cents=out.amount_cents;$("price").textContent=currency(cents);$("term").textContent=months+" meses";
-   $("breakdown").textContent=cents===catalog[selected]?"Licença "+currency(cents-79)+" + processamento PIX "+currency(79):"Pedido anterior com preço preservado.";
+   $("breakdown").textContent=cents===catalog[selected]?"Licença "+currency(cents-79)+" + PIX via Asaas "+currency(79):"Pedido anterior com preço preservado.";
    $("plans").hidden=true;$("payment").hidden=false;
    if(out.status==="draft"){status.textContent="Pedido preparado. Confira o valor antes de gerar o PIX.";}
    else{
@@ -75,7 +78,7 @@
   }catch(_){status.textContent="Pedido indisponível. Não tente criar outro pedido se já houver uma cobrança; solicite suporte.";}
  };
  $("charge").onclick=async()=>{
-  if($("charge").disabled||!confirm("Gerar uma cobrança PIX de "+currency(cents)+"?"))return;
+  if(previewOnly||$("charge").disabled||!confirm("Gerar uma cobrança PIX de "+currency(cents)+"?"))return;
   $("charge").disabled=true;$("check").hidden=false;$("readQr").hidden=false;
   try{const out=await post("charge",args());if(out.order_id!==oid||out.status!=="payment_bound"||out.access_granted!==false)throw Error();await showQr();}
   catch(err){
@@ -93,35 +96,54 @@
   if(out.mp_preview===true){
    const button=document.createElement("button"), note=document.createElement("p");
    button.type="button";
-   button.textContent="Simular preço no Mercado Pago (sem cobrança)";
+   button.textContent="Simular PIX via Mercado Pago";
    note.setAttribute("role","status");
    const selectedPlan=()=>Number(document.querySelector('input[name="plan"]:checked')?.value);
-   $("plans").addEventListener("change",()=>{note.textContent="";});
+   const inputs=$("plans").querySelectorAll('input[name="plan"]');
+   const legend=$("plans").querySelector("legend"), fee=$("plans").querySelector("fieldset + p");
+   const sandbox=out.mp_test===true;
+   const normalLegend=legend.textContent,normalFee=fee.textContent;
+   let estimates=null;
+   const renderPrices=()=>{
+    previewOnly=!!estimates||sandbox;
+    $("choose").hidden=$("choose").disabled=previewOnly;
+    for(const input of inputs){
+     input.parentElement.querySelector("strong").textContent=currency(
+      estimates?estimates[input.value].total_cents:(sandbox?base:catalog)[input.value]);
+    }
+    legend.textContent=estimates?"PIX via Mercado Pago • Totais estimados":
+      sandbox?"Cartão de teste • Valores fictícios":normalLegend;
+    fee.textContent=estimates?"Estimativa de 0,99% sobre o total. Tarifa da conta ainda não confirmada.":
+      sandbox?"Use somente cartão fictício como visitante.":normalFee;
+    button.textContent=estimates?(sandbox?"Voltar ao cartão de teste":"Voltar ao PIX via Asaas"):"Simular PIX via Mercado Pago";
+    const m=selectedPlan();
+    note.textContent=estimates&&Object.hasOwn(base,m)?
+     "Licença "+currency(base[m])+" + tarifa estimada "+currency(estimates[m].fee_cents)+". Simulação sem cobrança.":"";
+   };
+   $("plans").addEventListener("change",()=>{if(estimates&&!ordering)renderPrices();});
    button.onclick=async()=>{
+    if(estimates){estimates=null;renderPrices();return;}
     const plan=selectedPlan();
-    if(!Object.hasOwn(catalog,plan)){note.textContent="Escolha um período.";return;}
-    button.disabled=true;
+    if(!Object.hasOwn(base,plan)||(!sandbox&&$("choose").disabled))return;
+    button.disabled=true;$("choose").disabled=true;
     try{
      const q=await post("mp-preview",{installation_id:session.installation_id,plan_months:plan});
      if(q.mode!=="preview"||q.provider!=="mercadopago"||q.currency!=="BRL"||
         q.plan_months!==plan||q.charge_created!==false||q.access_granted!==false||
-        !Number.isSafeInteger(q.amount_cents)||q.amount_cents<=0)throw Error();
-     if(selectedPlan()===plan)note.textContent=q.title+" • "+currency(q.amount_cents)+
-       " de licença, sem cálculo de tarifas. Simulação sem pagamento ou ativação.";
+        q.amount_cents!==base[plan])throw Error();
+     for(const m of Object.keys(base)){
+      const row=q.pix_estimates[m];
+      if(!Number.isSafeInteger(row.total_cents)||!Number.isSafeInteger(row.fee_cents)||
+         row.total_cents!==base[m]+row.fee_cents||row.fee_cents!==Math.round(row.total_cents*99/10000))throw Error();
+     }
+     estimates=q.pix_estimates;
+     renderPrices();
     }catch(_){note.textContent="Simulação indisponível.";}
-    finally{button.disabled=false;}
+    finally{button.disabled=false;$("choose").disabled=previewOnly;}
    };
    $("plans").append(button,note);
-   if(out.mp_test===true){
-    const fee=$("plans").querySelector("fieldset + p");
-    if(fee)fee.textContent="Simulação com cartão fictício. Não use sua conta ou seu cartão pessoal.";
-    $("choose").hidden=true;
-    $("choose").disabled=true;
-    $("plans").querySelector("legend").textContent="Valores fictícios para teste do Mercado Pago";
-    for(const input of $("plans").querySelectorAll('input[name="plan"]')){
-     const price=input.parentElement.querySelector("strong");
-     if(price)price.textContent=currency({3:500,6:1000,12:2000}[input.value]);
-    }
+   renderPrices();
+   if(sandbox){
     const prepare=document.createElement("button"), link=document.createElement("a");
     const verify=document.createElement("button"), info=document.createElement("p");
     prepare.type=verify.type="button";
@@ -136,6 +158,7 @@
      revision++;link.hidden=true;verify.hidden=false;info.textContent="";
     });
     const run=async(check)=>{
+     if(estimates)return;
      const plan=selectedPlan(), current=++revision;
      if(!Object.hasOwn(catalog,plan))return;
      prepare.disabled=verify.disabled=true;link.hidden=true;
@@ -162,7 +185,11 @@
      finally{prepare.disabled=verify.disabled=false;}
     };
     prepare.onclick=()=>run(false);verify.onclick=()=>run(true);
-    $("plans").append(prepare,info,link,verify);
+    const group=document.createElement("div");
+    group.append(prepare,info,link,verify);
+    $("plans").append(group);
+    const toggle=button.onclick;
+    button.onclick=async()=>{await toggle();group.hidden=!!estimates;};
    }
   }
   session=out;$("plans").hidden=false;status.textContent="Escolha o período da licença.";
