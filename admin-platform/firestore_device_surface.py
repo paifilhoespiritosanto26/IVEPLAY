@@ -67,8 +67,11 @@ def create_private_device_app(client):
             raise RuntimeError("Invalid multi-app registration mode")
         extra_verifiers = {product: firebase_enrollment_verifier(firebase_app, app_id)
                            for product, app_id in app_ids.items() if product != "pro"} if multi_app == "yes" else {}
+        pilot_verifier = None
+        if "original" in extra_verifiers and os.environ.get("IVEPLAY_ORIGINAL_PILOT_REGISTRATION") == "yes":
+            pilot_verifier = firebase_enrollment_verifier(firebase_app, "1:370715519704:android:14a887e99d71d8955e05ad")
         return _build_device_app(client, persistent=True, enrollment_hash=None, private=True,
-                                 app_check_verifier=verifier, extra_app_verifiers=extra_verifiers, original_trial_mac=original_trial_mac, registration_only=True, scoped_trial_mac=trial_mac, clean_install_pilot=clean_trial == 'yes', repeat_clean_pilot=repeat_trial == 'yes', customer_trial_preview=customer_preview == 'yes', customer_trial_all_apps=customer_all == 'yes')
+                                 app_check_verifier=verifier, extra_app_verifiers=extra_verifiers, original_pilot_verifier=pilot_verifier, original_trial_mac=original_trial_mac, registration_only=True, scoped_trial_mac=trial_mac, clean_install_pilot=clean_trial == 'yes', repeat_clean_pilot=repeat_trial == 'yes', customer_trial_preview=customer_preview == 'yes', customer_trial_all_apps=customer_all == 'yes')
     if recovery_anchor is not None:
         devices.verify_private_recovery_anchor(client, recovery_anchor, enrollment_hash)
         # Explicit single-installation pilot; no new registration or public enrollment.
@@ -88,7 +91,7 @@ def create_private_device_app(client):
     return _build_device_app(client, persistent=True, enrollment_hash=enrollment_hash, private=True, second_enrollment_hash=second_hash)
 
 
-def _build_device_app(client, *, persistent, enrollment_hash, private=False, recovery_installation_id=None, second_enrollment_hash=None, app_check_verifier=None, automatic_trial=False, registration_only=False, scoped_trial_mac=None, clean_install_pilot=False, repeat_clean_pilot=False, extra_app_verifiers=None, original_trial_mac=None, customer_trial_preview=False, customer_trial_all_apps=False):
+def _build_device_app(client, *, persistent, enrollment_hash, private=False, recovery_installation_id=None, second_enrollment_hash=None, app_check_verifier=None, automatic_trial=False, registration_only=False, scoped_trial_mac=None, clean_install_pilot=False, repeat_clean_pilot=False, extra_app_verifiers=None, original_pilot_verifier=None, original_trial_mac=None, customer_trial_preview=False, customer_trial_all_apps=False):
     # Private scoped recovery requires persistent quota; real startup remains gated.
     if recovery_installation_id is not None:
         import re
@@ -207,11 +210,19 @@ def _build_device_app(client, *, persistent, enrollment_hash, private=False, rec
         expected = {"app", "device_key", "device_hint"} if registration_only else {"app", "device_key"}
         if not isinstance(data, dict) or set(data) != expected:
             raise ValueError("Invalid registration")
+        pilot = request.headers.get("X-IVEPLAY-Pilot")
+        if pilot is not None and not (
+            registration_only and pilot == "originalpilot" and data["app"] == "original"
+            and callable(original_pilot_verifier) and callable(app_check_verifier)
+        ):
+            return jsonify(error="App verification required"), 403
         if app_check_verifier is not None:
             # Validate the application before creating a device or reserving a database mutation.
             from firestore_app_check import AppCheckDenied
             product = data["app"]
             verifier = app_check_verifier if product == "pro" else (extra_app_verifiers or {}).get(product) if isinstance(product, str) else None
+            if pilot is not None:
+                verifier = original_pilot_verifier
             if verifier is None:
                 return jsonify(error="App verification required"), 403
             devices.validate_key(data["device_key"])
@@ -229,6 +240,9 @@ def _build_device_app(client, *, persistent, enrollment_hash, private=False, rec
             return jsonify(devices.private_recovery_registration(client, recovery_installation_id, data["device_key"])), 201
         if registration_only:
             options = {"registration_hint": data["device_hint"]}
+            if pilot is not None:
+                # Enrollment only. Never start a trial for the parallel APK.
+                return jsonify(devices.register(client, data["app"], data["device_key"], **options)), 201
             if customer_trial_preview and (data["app"] == "original" or customer_trial_all_apps):
                 options["customer_trial_preview"] = True
             elif clean_install_pilot and (data["app"] == "pro" or data["app"] in (extra_app_verifiers or {})):
