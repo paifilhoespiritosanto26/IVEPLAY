@@ -51,6 +51,8 @@ def database():
     db.execute("""CREATE TABLE IF NOT EXISTS mp_test_orders (
         ref TEXT PRIMARY KEY, oid TEXT UNIQUE NOT NULL, seller TEXT NOT NULL,
         amount TEXT NOT NULL, url TEXT NOT NULL, confirmed INTEGER NOT NULL DEFAULT 0)""")
+    db.execute("""CREATE TABLE IF NOT EXISTS mp_simulated_receipts (
+        oid TEXT PRIMARY KEY, confirmed_at INTEGER NOT NULL)""")
     return db
 
 
@@ -148,6 +150,7 @@ def receive(now):
                 or str(data.get("refunded_amount", 0)) not in ("0","0.0","0.00")):
             return "", 409
         with db:
+            db.execute("INSERT OR IGNORE INTO mp_simulated_receipts VALUES(?,?)", (oid, now))
             db.execute("UPDATE mp_test_orders SET confirmed=1 WHERE oid=? AND confirmed=0", (oid,))
     return "", 204
 
@@ -173,17 +176,23 @@ def register(app, repository, body, ident, bearer, clock):
             return "", 403
         key = bearer(r"[A-Za-z0-9_-]{43}")
         months = data["plan_months"]
-        quote = catalog.preview(repository,device_id,key,months,int(clock()))
+        from mp_mac_binding import snapshot
+        now = int(clock())
         seller = os.environ["MP_TRIAL_SELLER"]
-        seed = "|".join((seller, device_id, key, quote["title"], str(quote["amount_cents"])))
-        ref = "iveplay-" + hashlib.sha256(seed.encode()).hexdigest()[:32]
+        ref, product, expiry, days, operation = snapshot(repository, device_id, key, months, now, seller)
         result = dict(mode="test", access_granted=False, plan_months=months)
         try:
             if request.path.endswith("-status"):
                 with closing(database()) as db:
-                    row = db.execute("SELECT confirmed FROM mp_test_orders WHERE ref=?", (ref,)).fetchone()
-                return jsonify(**result, simulated_active=bool(row and row["confirmed"]))
-            draft = catalog.build_draft(quote["app"], months)
+                    row = db.execute("""SELECT r.confirmed_at FROM mp_test_orders o
+                        JOIN mp_simulated_receipts r ON o.oid=r.oid
+                        WHERE o.ref=? AND o.seller=? AND o.confirmed=1""", (ref, seller)).fetchone()
+                if not row:
+                    return jsonify(**result, simulated_active=False)
+                until = max(row["confirmed_at"], expiry) + days * 86400
+                return jsonify(**result, simulated_active=until>now, simulated_expires_at=until,
+                               simulated_operation=operation, duration_days=days, app=product)
+            draft = catalog.build_draft(product, months)
             url = start(ref, seller, draft)
             if url:
                 return jsonify(**result, checkout_url=url)
