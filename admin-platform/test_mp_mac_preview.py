@@ -4,11 +4,11 @@ import unittest
 from unittest.mock import patch, Mock
 from types import SimpleNamespace
 from pathlib import Path
+import mac_license_transition_preflight as rules
 import runpy
 
 
-class Invalid(Exception):
-    pass
+Invalid = rules.MacTransitionError
 
 
 class PreviewTests(unittest.TestCase):
@@ -27,8 +27,6 @@ class PreviewTests(unittest.TestCase):
         }))
         scoped(patch.dict("sys.modules", {
             "firestore_devices":SimpleNamespace(DeviceError=Invalid),
-            "mac_license_transition_preflight":SimpleNamespace(
-                MacTransitionError=Invalid, PixCostBlocked=type("Cost",(Exception,),{})),
             "asaas_payment_reconciliation":SimpleNamespace(ReconciliationError=RuntimeError),
             "mac_commercial_checkout":SimpleNamespace(CommercialPixCheckout=None),
         }))
