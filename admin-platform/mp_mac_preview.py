@@ -32,7 +32,7 @@ def preview(repo, ident, key, months, now):
         if not isinstance(app, str) or app not in APPS:
             raise MacTransitionError("Unknown app")
         item = build_draft(app, months)["items"][0]
-        return dict(provider="mercadopago", mode="preview", title=item["title"],
+        return dict(app=app, provider="mercadopago", mode="preview", title=item["title"],
                     plan_months=months, amount_cents=PLANS[months], currency="BRL",
                     access_granted=False, charge_created=False)
 
