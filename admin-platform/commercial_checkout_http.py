@@ -118,6 +118,9 @@ def create_commercial_checkout_app(repository,*,ready,checkout=None,clock=time.t
         from mp_mac_preview import enabled as preview_enabled
         if preview_enabled():
             result=dict(result,mp_preview=True)
+            from mp_mac_sandbox import enabled as sandbox_enabled
+            if sandbox_enabled(result["installation_id"]):
+                result["mp_test"]=True
         return jsonify(result)
 
     @app.post(PREFIX+"/mp-preview")
@@ -189,4 +192,6 @@ def create_commercial_checkout_app(repository,*,ready,checkout=None,clock=time.t
             return "",404
         return send_from_directory(static,files[name],mimetype="image/png")
 
+    from mp_mac_sandbox import register
+    register(app,repository,body,ident,bearer,clock)
     return app
