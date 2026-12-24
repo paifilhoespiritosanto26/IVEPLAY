@@ -10,6 +10,9 @@ GETS={"/commercial-activation","/commercial-activation.js",
       "/commercial-activation/assets/logo.png","/commercial-activation/assets/background.png"}
 
 def allowed(method,path):
+    if method=="POST" and path.startswith(PREFIX+"/mp-test"):
+        from mp_mac_sandbox import PATHS, enabled as sandbox_enabled
+        return path in PATHS and sandbox_enabled()
     if method=="POST" and path==PREFIX+"/mp-preview":
         from mp_mac_preview import enabled as preview_enabled
         return preview_enabled()
