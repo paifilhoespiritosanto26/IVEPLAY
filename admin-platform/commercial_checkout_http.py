@@ -114,7 +114,20 @@ def create_commercial_checkout_app(repository,*,ready,checkout=None,clock=time.t
         token=body(("ticket",))["ticket"]
         if not isinstance(token,str) or not re.fullmatch(r"[A-Za-z0-9_-]{43}",token):
             raise MacTransitionError("Invalid ticket")
-        return jsonify(repository.redeem_ticket(token))
+        result=repository.redeem_ticket(token)
+        from mp_mac_preview import enabled as preview_enabled
+        if preview_enabled():
+            result=dict(result,mp_preview=True)
+        return jsonify(result)
+
+    @app.post(PREFIX+"/mp-preview")
+    def mp_preview():
+        from mp_mac_preview import enabled as preview_enabled, preview
+        if not preview_enabled():
+            return jsonify(error="unavailable"),404
+        data=body(("installation_id","plan_months"))
+        return jsonify(preview(repository,ident(data["installation_id"]),
+            bearer(r"[A-Za-z0-9_-]{43}"),data["plan_months"],int(clock())))
 
     @app.post(PREFIX+"/order")
     def stage():
@@ -177,4 +190,3 @@ def create_commercial_checkout_app(repository,*,ready,checkout=None,clock=time.t
         return send_from_directory(static,files[name],mimetype="image/png")
 
     return app
-
