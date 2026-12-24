@@ -90,6 +90,29 @@
  if(!/^[A-Za-z0-9_-]{43}$/.test(ticket)){status.textContent="Abra a ativação dentro do aplicativo.";return;}
  post("redeem",{ticket},false).then(out=>{
   if(!/^[a-f0-9]{32}$/.test(out.installation_id)||!/^[A-Za-z0-9_-]{43}$/.test(out.checkout_token)||!Number.isSafeInteger(out.expires_at)||out.expires_at*1000<=Date.now())throw Error();
+  if(out.mp_preview===true){
+   const button=document.createElement("button"), note=document.createElement("p");
+   button.type="button";
+   button.textContent="Simular preço no Mercado Pago (sem cobrança)";
+   note.setAttribute("role","status");
+   const selectedPlan=()=>Number(document.querySelector('input[name="plan"]:checked')?.value);
+   $("plans").addEventListener("change",()=>{note.textContent="";});
+   button.onclick=async()=>{
+    const plan=selectedPlan();
+    if(!Object.hasOwn(catalog,plan)){note.textContent="Escolha um período.";return;}
+    button.disabled=true;
+    try{
+     const q=await post("mp-preview",{installation_id:session.installation_id,plan_months:plan});
+     if(q.mode!=="preview"||q.provider!=="mercadopago"||q.currency!=="BRL"||
+        q.plan_months!==plan||q.charge_created!==false||q.access_granted!==false||
+        !Number.isSafeInteger(q.amount_cents)||q.amount_cents<=0)throw Error();
+     if(selectedPlan()===plan)note.textContent=q.title+" • "+currency(q.amount_cents)+
+       " de licença, sem cálculo de tarifas. Simulação sem pagamento ou ativação.";
+    }catch(_){note.textContent="Simulação indisponível.";}
+    finally{button.disabled=false;}
+   };
+   $("plans").append(button,note);
+  }
   session=out;$("plans").hidden=false;status.textContent="Escolha o período da licença.";
  }).catch(()=>{status.textContent="Link inválido ou expirado. Abra a ativação novamente no aplicativo.";});
 })();
