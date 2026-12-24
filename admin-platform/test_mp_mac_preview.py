@@ -60,6 +60,17 @@ class PreviewTests(unittest.TestCase):
                     self.repo._device.assert_called_with("tx","a"*32,"b"*43)
                     self.repo._seller.assert_called_with("tx",{"app":app},1800000000)
 
+    def test_pix_estimates_are_not_charges(self):
+        import mp_mac_preview
+        result = self.post().get_json()
+        for months, net, fee in [(3, 500, 5), (6, 1000, 10), (12, 2000, 20)]:
+            price = result["pix_estimates"][str(months)]
+            self.assertEqual(price, dict(total_cents=net+fee, fee_cents=fee))
+            self.assertEqual(rules.PIX_PLANS[months][1], net+79)
+            self.assertEqual(mp_mac_preview.build_draft("original", months)["total_amount"],
+                             f"{net//100}.00")
+        self.assertFalse(result["charge_created"])
+
     def test_disabled(self):
         os.environ.pop("IVEPLAY_MP_MAC_PREVIEW")
         self.assertEqual(self.post().status_code,404)
