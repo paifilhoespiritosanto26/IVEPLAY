@@ -79,6 +79,11 @@ def create_commercial_checkout_app(repository,*,ready,checkout=None,clock=time.t
             raise MacTransitionError("Invalid order")
         return value
 
+    @app.post(PREFIX+"/mp-webhook")
+    def mp_webhook():
+        from mp_order_notice import receive
+        return receive(repository,request,os.environ,int(clock()))
+
     @app.post(PREFIX+"/device-status")
     def device_status():
         data=body(("installation_id",))
