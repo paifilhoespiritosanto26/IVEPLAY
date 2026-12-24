@@ -1,95 +1,25 @@
 "use strict";
-(()=>{
- const $=id=>document.getElementById(id), status=$("status");
- const ticket=location.hash.slice(1);
- history.replaceState(null,"",location.pathname);
- const catalog={3:579,6:1079,12:2079};
- const currency=c=>(c/100).toLocaleString("pt-BR",{style:"currency",currency:"BRL"});
- let session=null,oid=null,cents=0,months=0,timer=null,checking=false,finished=false,reserved=false;
- const post=async(action,data,authenticated=true)=>{
-  if(authenticated&&(!session||Date.now()>=session.expires_at*1000))throw Error("session");
-  const headers={"Content-Type":"application/json"};
-  if(authenticated)headers.Authorization="Bearer "+session.checkout_token;
-  const res=await fetch("/api/commercial/mac/"+action,{method:"POST",credentials:"omit",cache:"no-store",headers,body:JSON.stringify(data)});
-  if(!res.ok){
-   if(action==="charge"&&res.status===503&&(await res.json()).error==="pix_cost_blocked")throw Error("cost");
-   throw Error("request");
-  }
-  return res.json();
- };
- const args=()=>({installation_id:session.installation_id,order_id:oid});
- const hideQr=()=>{$("qr").hidden=true;$("qr").removeAttribute("src");$("payload").value="";$("payload").hidden=true;$("copy").hidden=true;};
- const stop=()=>{if(timer!==null){clearInterval(timer);timer=null;}};
- const showQr=async()=>{
-  $("readQr").disabled=true;
-  try{
-   if(reserved){
-    const recovered=await post("resume",args());
-    if(recovered.order_id!==oid||recovered.status!=="payment_bound"||recovered.access_granted!==false)throw Error();
-    reserved=false;
-   }
-   const out=await post("qr",args());
-   if(out.environment!=="production"||out.order_id!==oid||out.amount_cents!==cents||out.status!=="pending"||out.access_granted!==false||typeof out.encodedImage!=="string"||out.encodedImage.length>500000||!/^iVBORw0KGgo[A-Za-z0-9+/=]+$/.test(out.encodedImage)||typeof out.payload!=="string"||!out.payload.startsWith("000201")||out.payload.length>2048)throw Error();
-   if(finished)return;
-   $("qr").src="data:image/png;base64,"+out.encodedImage;$("qr").hidden=false;$("payload").value=out.payload;$("payload").hidden=false;$("copy").hidden=false;
-   status.textContent="PIX disponível. Aguardando confirmação.";
-  }catch(_){if(!finished){hideQr();status.textContent="QR indisponível. Consulte o pagamento do mesmo pedido.";}}
-  finally{$("readQr").disabled=false;}
- };
- const check=async()=>{
-  if(checking||finished)return;
-  checking=true;
-  try{
-   const out=await post("status",args());
-   if(out.order_id!==oid)throw Error();
-   if(out.status==="fulfilled"&&out.access_granted===true&&Number.isSafeInteger(out.expires_at)&&out.expires_at*1000>Date.now()){
-    finished=true;stop();hideQr();$("readQr").hidden=true;$("check").hidden=true;
-    status.textContent="Pagamento confirmado! Licença liberada. Volte ao aplicativo.";
-   }else if(["draft","charge_reserved","payment_bound"].includes(out.status)&&out.access_granted===false){
-    reserved=out.status==="charge_reserved";
-    if(out.status==="payment_bound"||reserved)$("readQr").hidden=false;
-    status.textContent="Aguardando confirmação e liberação da licença.";
-   }else{throw Error();}
-  }catch(_){if(session&&Date.now()>=session.expires_at*1000){stop();hideQr();}status.textContent="Consulta indisponível. Não gere outro PIX; solicite suporte ou volte ao aplicativo.";}
-  finally{checking=false;}
- };
- $("readQr").onclick=showQr;$("check").onclick=check;
- $("copy").onclick=async()=>{try{await navigator.clipboard.writeText($("payload").value);status.textContent="Código PIX copiado.";}catch(_){$("payload").focus();$("payload").select();}};
- $("choose").onclick=async()=>{
-  const selected=Number(document.querySelector('input[name="plan"]:checked')?.value);
-  if(!Object.hasOwn(catalog,selected))return;
-  $("choose").disabled=true;
-  try{
-   const out=await post("order",{installation_id:session.installation_id,plan_months:selected});
-   if(!/^[a-f0-9]{64}$/.test(out.order_id)||out.plan_months!==selected||![catalog[selected],catalog[selected]-79].includes(out.amount_cents)||!["draft","charge_reserved","payment_bound"].includes(out.status))throw Error();
-   oid=out.order_id;months=selected;cents=out.amount_cents;$("price").textContent=currency(cents);$("term").textContent=months+" meses";
-   $("breakdown").textContent=cents===catalog[selected]?"Licença "+currency(cents-79)+" + processamento PIX "+currency(79):"Pedido anterior com preço preservado.";
-   $("plans").hidden=true;$("payment").hidden=false;
-   if(out.status==="draft"){status.textContent="Pedido preparado. Confira o valor antes de gerar o PIX.";}
-   else{
-    $("charge").disabled=true;$("check").hidden=false;reserved=out.status==="charge_reserved";$("readQr").hidden=false;
-    status.textContent="Pedido anterior recuperado. Nenhum novo PIX será criado.";
-    if(out.status==="payment_bound")await showQr();
-    if(timer===null)timer=setInterval(check,30000);
-   }
-  }catch(_){status.textContent="Pedido indisponível. Não tente criar outro pedido se já houver uma cobrança; solicite suporte.";}
- };
- $("charge").onclick=async()=>{
-  if($("charge").disabled||!confirm("Gerar uma cobrança PIX de "+currency(cents)+"?"))return;
-  $("charge").disabled=true;$("check").hidden=false;$("readQr").hidden=false;
-  try{const out=await post("charge",args());if(out.order_id!==oid||out.status!=="payment_bound"||out.access_granted!==false)throw Error();await showQr();}
-  catch(err){
-   if(err.message==="cost"){
-    $("check").hidden=true;$("readQr").hidden=true;
-    status.textContent="PIX indisponível na verificação de custos. Nenhuma cobrança foi criada nesta tentativa. Entre em contato com o suporte.";
+(async () => {
+  const status = document.getElementById("status");
+  const ticket = location.hash.slice(1);
+  history.replaceState(null, "", location.pathname);
+  if (!/^[A-Za-z0-9_-]{43}$/.test(ticket)) {
+    status.textContent = "Abra a ativação dentro do aplicativo.";
     return;
-   }
-   reserved=true;status.textContent="Cobrança não confirmada. Não gere outro PIX. Consulte o mesmo pedido.";await check();}
-  if(timer===null)timer=setInterval(check,30000);
- };
- if(!/^[A-Za-z0-9_-]{43}$/.test(ticket)){status.textContent="Abra a ativação dentro do aplicativo.";return;}
- post("redeem",{ticket},false).then(out=>{
-  if(!/^[a-f0-9]{32}$/.test(out.installation_id)||!/^[A-Za-z0-9_-]{43}$/.test(out.checkout_token)||!Number.isSafeInteger(out.expires_at)||out.expires_at*1000<=Date.now())throw Error();
-  session=out;$("plans").hidden=false;status.textContent="Escolha o período da licença.";
- }).catch(()=>{status.textContent="Link inválido ou expirado. Abra a ativação novamente no aplicativo.";});
+  }
+  try {
+    const response = await fetch("/api/commercial/mac/redeem", {
+      method: "POST", credentials: "omit", cache: "no-store",
+      headers: {"Content-Type":"application/json"}, body: JSON.stringify({ticket})
+    });
+    if (!response.ok) throw Error();
+    const data = await response.json();
+    if (data.provider !== "mercadopago" || !/^[a-f0-9]{32}$/.test(data.installation_id)
+        || !/^[A-Za-z0-9_-]{43}$/.test(data.checkout_token)
+        || !Number.isSafeInteger(data.expires_at) || data.expires_at*1000 <= Date.now()) throw Error();
+    document.getElementById("plans").hidden = false;
+    status.textContent = "Pagamento pelo Mercado Pago em preparação.";
+  } catch {
+    status.textContent = "Não foi possível validar o link. Abra a ativação novamente no aplicativo.";
+  }
 })();
