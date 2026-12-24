@@ -9,6 +9,15 @@ def enabled():
     return os.environ.get("IVEPLAY_MP_MAC_PREVIEW") == "yes"
 
 
+def estimate_pix(net):
+    """Reference rate only. Round provider fee to the nearest cent, half up."""
+    gross = (net * 10000 + 4950) // 9901
+    fee = (gross * 99 + 5000) // 10000
+    if gross - fee != net:
+        raise ValueError("Invalid fee estimate")
+    return {"total_cents": gross, "fee_cents": fee}
+
+
 def build_draft(app, months):
     if not isinstance(app, str) or app not in APPS or type(months) is not int or months not in PLANS:
         raise ValueError("Invalid preview")
@@ -34,6 +43,7 @@ def preview(repo, ident, key, months, now):
         item = build_draft(app, months)["items"][0]
         return dict(app=app, provider="mercadopago", mode="preview", title=item["title"],
                     plan_months=months, amount_cents=PLANS[months], currency="BRL",
+                    pix_estimates={str(m): estimate_pix(c) for m, c in PLANS.items()},
                     access_granted=False, charge_created=False)
 
     return repo._run(read)
