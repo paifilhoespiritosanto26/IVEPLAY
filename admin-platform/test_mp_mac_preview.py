@@ -38,7 +38,7 @@ class PreviewTests(unittest.TestCase):
         self.repo._device.return_value={"app":"original"}
         self.repo.redeem_ticket.return_value={"installation_id":"a"*32}
         self.client=http["create_commercial_checkout_app"](
-            self.repo,ready=lambda:False,checkout=object(),clock=lambda:42).test_client()
+            self.repo,ready=lambda:False,checkout=object(),clock=lambda:1800000000).test_client()
         self.path="/api/commercial/mac/mp-preview"
         self.headers={"Authorization":"Bearer "+"b"*43}
         self.data={"installation_id":"a"*32,"plan_months":3}
@@ -60,7 +60,7 @@ class PreviewTests(unittest.TestCase):
                     self.assertIs(result["access_granted"],False)
                     self.assertNotIn("installation_id",result)
                     self.repo._device.assert_called_with("tx","a"*32,"b"*43)
-                    self.repo._seller.assert_called_with("tx",{"app":app},42)
+                    self.repo._seller.assert_called_with("tx",{"app":app},1800000000)
 
     def test_disabled(self):
         os.environ.pop("IVEPLAY_MP_MAC_PREVIEW")
