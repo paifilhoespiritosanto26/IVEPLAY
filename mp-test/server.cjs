@@ -26,25 +26,7 @@ function server(secret, demo=null) {
     try {
       const url = new URL(req.url,'http://localhost');
       if (req.method==='GET' && url.pathname==='/healthz') return end(200,'ok');
-      if(demo && req.method==='GET' && url.pathname===demo.path){
-        res.writeHead(200,{'Content-Type':'text/html; charset=utf-8','Cache-Control':'no-store',
-          'Referrer-Policy':'same-origin','Content-Security-Policy':"default-src 'none'; style-src 'unsafe-inline'; form-action 'self' https://www.mercadopago.com.br; frame-ancestors 'none'"});
-        const state=demo.status();
-        return res.end(`<!doctype html><html lang="pt-BR"><meta name="viewport" content="width=device-width,initial-scale=1"><title>IVEPLAY · Teste</title>
-<style>body{margin:12vh auto;max-width:420px;background:#100f10;color:#fafafa;padding:24px;font:18px/1.5 system-ui}h1,b{color:#ffd374}button{background:#ffd374;color:#161411;border:none;padding:16px;width:100%;font:inherit;border-radius:12px}</style>
-<b>IVEPLAY · AMBIENTE DE TESTE</b><h1>${state.licensed?'Licença simulada ativa':'Simular licença'}</h1>
-<p>MAC fictício · ${state.mac}</p><p>3 meses · R$ 5,00 fictícios</p>
-<p>Use somente cartão e dados de teste do Mercado Pago. Nenhum aparelho real será alterado.</p>
-${state.licensed?'':'<form method="post"><button>Iniciar compra de teste</button></form><p>Após a simulação, volte aqui e atualize a página.</p>'}</html>`);
-      }
-      if(demo && req.method==='POST' && url.pathname===demo.path){
-        if(req.headers.origin!=='https://iveplay-mp-webhook-teste.onrender.com'||demo.status().licensed)return end(403,'blocked');
-        try{
-          const location=await demo.open();
-          res.writeHead(303,{Location:location,'Cache-Control':'no-store','Referrer-Policy':'no-referrer'});
-          return res.end();
-        }catch(e){return end(409,/^(expired|seller_unverified|order_unverified|provider_[0-9]{3})$/.test(e.message)?e.message:'unavailable');}
-      }
+      if(demo && await demo.serve(req,res,url,end))return;
       if (url.pathname !== route) return end(404,'unknown');
       if (req.method==='GET') return end(200,secret?.length>=16?'test_receiver':'awaiting_secret');
       if (req.method!=='POST') return end(405,'post_only');
@@ -71,5 +53,5 @@ ${state.licensed?'':'<form method="post"><button>Iniciar compra de teste</button
   });
 }
 module.exports=server;
-if(require.main===module) server(process.env.IVEPLAY_MP_WEBHOOK_SECRET,require('./trial.cjs')(process.env))
+if(require.main===module) server(process.env.IVEPLAY_MP_WEBHOOK_SECRET,require('./portal.cjs')(process.env))
   .listen(Number(process.env.PORT || 10000),'0.0.0.0',()=>console.log('IVEPLAY test receiver online'));
