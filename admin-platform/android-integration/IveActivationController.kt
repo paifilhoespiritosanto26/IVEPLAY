@@ -18,6 +18,13 @@ class IveActivationController(
     private val worker = Executors.newSingleThreadExecutor()
     private var closed = false
     private var busy = false
+    private var waitingForPortal = false
+
+    fun resumeFromPortal() {
+        if (!waitingForPortal || busy || closed) return
+        waitingForPortal = false
+        refresh()
+    }
     private var mac: String? = null
     private var address: String? = null
     private var pairingAllowed = false
@@ -26,7 +33,10 @@ class IveActivationController(
         onTrial = { submit(true) },
         onPair = { requestPairing() },
         onPortal = { url ->
-            try { activity.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
+            try {
+                activity.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+                waitingForPortal = true
+            }
             catch (_: Exception) { Toast.makeText(activity, "Abra o endereço exibido em outro aparelho.", Toast.LENGTH_LONG).show() }
         })
 
@@ -81,12 +91,13 @@ class IveActivationController(
             var canPair = false
             var message = "Não foi possível verificar a ativação. Consulte novamente."
             try {
-                try { foundAddress = client.portalConfig().optString("portal_url").takeIf { it.isNotBlank() } }
-                catch (_: Exception) { /* Portal discovery is independent of license verification. */ }
                 val state = if (trial) client.startTrial() else client.status()
                 foundMac = state.getString("mac").takeIf { it.matches(Regex("02(?::[0-9A-F]{2}){5}")) }
                 val blocked = state.getBoolean("blocked")
-                canPair = foundMac != null && !blocked
+                canPair = foundMac != null && !blocked && !state.optBoolean("recovery_pending", false)
+                if (canPair) try {
+                    foundAddress = client.checkoutAddress()
+                } catch (_: Exception) { /* A ticket failure must not override a verified license. */ }
                 deadline = IveLicensePolicy.deadline(foundMac, state.getBoolean("active"), blocked,
                     if (state.isNull("expires_at")) 0L else state.getLong("expires_at"),
                     state.getLong("server_time"), started)
