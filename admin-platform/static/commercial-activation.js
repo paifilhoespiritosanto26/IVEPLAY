@@ -113,6 +113,8 @@
    };
    $("plans").append(button,note);
    if(out.mp_test===true){
+    const fee=$("plans").querySelector("fieldset + p");
+    if(fee)fee.textContent="Simulação com cartão fictício. Não use sua conta ou seu cartão pessoal.";
     $("choose").hidden=true;
     $("choose").disabled=true;
     $("plans").querySelector("legend").textContent="Valores fictícios para teste do Mercado Pago";
@@ -124,14 +126,14 @@
     const verify=document.createElement("button"), info=document.createElement("p");
     prepare.type=verify.type="button";
     prepare.textContent="Preparar pedido fictício no Mercado Pago";
-    link.target="_blank";link.rel="noopener noreferrer";link.hidden=verify.hidden=true;
+    link.target="_blank";link.rel="noopener noreferrer";link.hidden=true;verify.hidden=false;
     link.textContent="Abrir teste em outra aba";
     link.style.color="#ffd374";
     verify.textContent="Consultar simulação";
     info.setAttribute("role","status");
     let revision=0;
     $("plans").addEventListener("change",()=>{
-     revision++;link.hidden=verify.hidden=true;info.textContent="";
+     revision++;link.hidden=true;verify.hidden=false;info.textContent="";
     });
     const run=async(check)=>{
      const plan=selectedPlan(), current=++revision;
@@ -144,7 +146,11 @@
       if(r.mode!=="test"||r.access_granted!==false||r.plan_months!==plan)throw Error();
       verify.hidden=false;
       if(check){
-       info.textContent=r.simulated_active===true?"Simulação confirmada. A licença real permanece igual.":"Aguardando confirmação do teste.";
+       if(r.simulated_active===true&&Number.isSafeInteger(r.simulated_expires_at)){
+        const until=new Date(r.simulated_expires_at*1000).toLocaleDateString("pt-BR",{timeZone:"America/Sao_Paulo"});
+        const action=r.simulated_operation==="renewal"?"Renovação":"Ativação";
+        info.textContent=action+" simulada até "+until+". A licença real permanece igual.";
+       }else info.textContent="Nenhuma simulação ativa para este plano.";
       }else{
        const url=new URL(r.checkout_url);
        if(url.origin!=="https://www.mercadopago.com.br"||url.username||url.password||
