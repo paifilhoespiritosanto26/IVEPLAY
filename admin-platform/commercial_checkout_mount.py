@@ -10,6 +10,9 @@ GETS={"/commercial-activation","/commercial-activation.js",
       "/commercial-activation/assets/logo.png","/commercial-activation/assets/background.png"}
 
 def allowed(method,path):
+    if method=="POST" and path==PREFIX+"/mp-preview":
+        from mp_mac_preview import enabled as preview_enabled
+        return preview_enabled()
     return (method=="POST" and path in POSTS) or (method in ("GET","HEAD") and path in GETS)
 
 def attach_commercial_checkout(app):
