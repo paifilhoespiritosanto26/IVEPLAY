@@ -158,7 +158,42 @@ class IveLicenseClient(context: Context, private val base: String, private val p
         }
         return result
     }
-    fun status(): JSONObject = verifiedState(call("/api/device/" + id()))
+    private val commercialOriginal: Boolean
+        get() = product == "original" && base.trimEnd('/') == "https://iveplay-painel-homologacao.onrender.com"
+
+    fun status(): JSONObject {
+        val installation = id()
+        val current = verifiedState(call("/api/device/" + installation))
+        if (!commercialOriginal || current.getBoolean("active") || current.getBoolean("blocked") ||
+            current.optBoolean("recovery_pending", false)) return current
+        val commercial = try {
+            verifiedState(call("/api/commercial/mac/device-status", "POST",
+                JSONObject().put("installation_id", installation)))
+        } catch (e: LicenseHttpException) {
+            if (e.status == 409 || e.status == 404) return current
+            throw e
+        }
+        if (commercial.getBoolean("blocked") || commercial.optBoolean("recovery_pending", false))
+            return commercial.put("active", false).put("trial_available", false)
+        if (!commercial.getBoolean("active")) return current
+        check(commercial.getString("license_kind") == "paid" &&
+            commercial.getLong("expires_at") > commercial.getLong("server_time"))
+        return commercial
+    }
+
+    fun checkoutAddress(): String? {
+        if (product != "original") return portalConfig().optString("portal_url").takeIf { it.isNotBlank() }
+        if (!commercialOriginal) return null
+        val installation = prefs.getString("id", null)?.takeIf { it.matches(Regex("[a-f0-9]{32}")) }
+            ?: return null
+        val response = call("/api/commercial/mac/ticket", "POST",
+            JSONObject().put("installation_id", installation))
+        val ticket = response.getString("ticket")
+        check(ticket.matches(Regex("[A-Za-z0-9_-]{43}")))
+        val path = "/commercial-activation#" + ticket
+        check(response.getString("portal_path") == path)
+        return base.trimEnd('/') + path
+    }
     fun startTrial(): JSONObject = verifiedState(call("/api/device/" + id() + "/trial","POST"))
     fun claimCode(): JSONObject = call("/api/device/" + id() + "/claim-code","POST")
     fun portalConfig(): JSONObject = call("/api/device/portal-config",authenticated=false)
