@@ -1,4 +1,4 @@
-"""Isolated commercial HTTP checkout; intentionally not mounted on the panel."""
+"""MAC portal. Legacy routes only recover or consult previously issued payments."""
 import os
 import re
 import time
@@ -15,7 +15,6 @@ FLAGS=("IVEPLAY_COMMERCIAL_MAC_ENABLED","IVEPLAY_COMMERCIAL_CHECKOUT_ENABLED",
 
 def enabled():
     return (not os.environ.get("FIRESTORE_EMULATOR_HOST")
-        and os.environ.get("IVEPLAY_COMMERCIAL_ASAAS_ENVIRONMENT")=="production"
         and all(os.environ.get(k)=="yes" for k in FLAGS))
 
 def create_commercial_checkout_app(repository,*,ready,checkout=None,clock=time.time):
@@ -114,32 +113,17 @@ def create_commercial_checkout_app(repository,*,ready,checkout=None,clock=time.t
         token=body(("ticket",))["ticket"]
         if not isinstance(token,str) or not re.fullmatch(r"[A-Za-z0-9_-]{43}",token):
             raise MacTransitionError("Invalid ticket")
-        return jsonify(repository.redeem_ticket(token))
+        return jsonify(**repository.redeem_ticket(token),provider="mercadopago",sales_open=False)
 
     @app.post(PREFIX+"/order")
-    def stage():
-        data=body(("installation_id","plan_months"))
-        months=data["plan_months"]
-        if type(months) is not int or months not in (3,6,12):
-            raise MacTransitionError("Invalid plan")
-        return jsonify(repository.stage(ident(data["installation_id"]),bearer(r"[A-Za-z0-9_-]{43}"),
-                                        months,now=int(clock()))),201
+    @app.post(PREFIX+"/charge")
+    def retired_checkout():
+        # Reject stale pages as well as direct submissions, before any side effects.
+        return jsonify(error="checkout_retired",provider="mercadopago"),410
 
     def checkout_args():
         data=body(("order_id","installation_id"))
         return order(data["order_id"]),ident(data["installation_id"]),bearer(r"[A-Za-z0-9_-]{43}")
-
-    @app.post(PREFIX+"/charge")
-    def charge():
-        if (not ready() or os.environ.get("IVEPLAY_COMMERCIAL_PIX_CHARGE_ENABLED")!="yes"
-                or os.environ.get("IVEPLAY_COMMERCIAL_PIX_TRANSPORT_ENABLED")!="yes"):
-            return jsonify(error="payment_unavailable"),503
-        args=checkout_args()
-        from mac_commercial_pix_transport import _key
-        _key(write=True)
-        _key()
-        result=checkout.charge(*args)
-        return jsonify(order_id=result["order_id"],status=result["status"],access_granted=False)
 
     @app.post(PREFIX+"/resume")
     def resume():
