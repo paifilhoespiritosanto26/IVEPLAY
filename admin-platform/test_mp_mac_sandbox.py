@@ -22,6 +22,9 @@ class SandboxTests(unittest.TestCase):
         self.addCleanup(self.fixture.doCleanups)
         self.fixture.setUp()
         self.client=self.fixture.client
+        self.device=dict(app="original",owner_id="chef",mac="02:00:00:00:00:01",
+                         key_hash="e"*64,blocked=False)
+        self.fixture.repo._device.return_value=self.device
         self.now=1800000000
         self.oid="ORDTST"+"A"*26
         self.url="https://www.mercadopago.com.br/checkout/v1/redirect?order_id="+self.oid
@@ -80,6 +83,24 @@ class SandboxTests(unittest.TestCase):
         with closing(mp.database()) as db:
             self.assertEqual(db.execute("SELECT SUM(confirmed) FROM mp_test_orders").fetchone()[0],1)
 
+    def test_receipt_survives_session_not_transfer(self):
+        self.device.update(license_kind="paid",expires_at=self.now+12345)
+        self.assertEqual(self.post().status_code,200)
+        self.assertEqual(self.notify(),204)
+        self.fixture.headers={"Authorization":"Bearer "+"z"*43}
+        result=self.post("-status").get_json()
+        self.assertEqual(result["simulated_operation"],"renewal")
+        self.assertEqual(result["simulated_expires_at"],self.now+12345+90*86400)
+        self.assertFalse(result["access_granted"])
+        self.assertEqual(self.device["expires_at"],self.now+12345)
+        for key,value in [("app","premium"),("owner_id","other"),("mac","02:00:00:00:00:02"),
+                          ("key_hash","c"*64),("expires_at",self.now+23456)]:
+            with patch.dict(self.device,{key:value}):
+                self.assertFalse(self.post("-status").get_json()["simulated_active"])
+        for key in ("blocked","retired","recovery_pending"):
+            with patch.dict(self.device,{key:True}):
+                self.assertEqual(self.post("-status").status_code,409)
+
     def test_gate(self):
         self.assertEqual(self.post(installation_id="d"*32).status_code,403)
         self.assertEqual(self.post(amount_cents=1).status_code,409)
@@ -120,11 +141,14 @@ class SandboxTests(unittest.TestCase):
 
     def test_apps_and_terms(self):
         for i,app in enumerate(mp.catalog.APPS):
-            self.fixture.repo._device.return_value={"app":app}
+            self.device["app"]=app
             for months,amount in [(3,"5.00"),(6,"10.00"),(12,"20.00")]:
                 self.oid="ORDTST"+str(100*i+months).zfill(26)
                 self.url="https://www.mercadopago.com.br/checkout/v1/redirect?order_id="+self.oid
                 self.assertEqual(self.post(plan_months=months).status_code,200)
                 self.assertEqual(self.orders[-1]["total_amount"],amount)
                 self.assertEqual(self.notify(),204)
-                self.assertTrue(self.post("-status",plan_months=months).get_json()["simulated_active"])
+                result=self.post("-status",plan_months=months).get_json()
+                self.assertTrue(result["simulated_active"])
+                self.assertEqual(result["app"],app)
+                self.assertEqual(result["simulated_expires_at"],self.now+{3:90,6:180,12:365}[months]*86400)
