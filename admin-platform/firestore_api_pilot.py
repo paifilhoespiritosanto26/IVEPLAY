@@ -1197,10 +1197,10 @@ def create_app(client):
 
     @app.get("/api/apps")
     def catalog():
-        return jsonify(list_apps(client,token()))
+        return jsonify(list_apps(client,token(),releases=app.config.get("IVEPLAY_CATALOG_RELEASES",False)))
     @app.get("/api/admin/apps")
     def admin_catalog():
-        return jsonify(list_apps(client,token(),admin=True))
+        return jsonify(list_apps(client,token(),admin=True,releases=app.config.get("IVEPLAY_CATALOG_RELEASES",False)))
     @app.put("/api/admin/apps/<ident>")
     def catalog_save(ident):
         return jsonify(save_app(client,token(),ident,body()))

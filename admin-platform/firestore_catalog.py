@@ -27,7 +27,9 @@ def save_app(client,token,ident,data):
         u=urlsplit(url)
         if u.scheme!="https" or not u.hostname or u.username or u.password or u.fragment:
             raise ValueError("HTTPS URL required")
-    if published and (not url or not code):
+    from app_downloads import DEFAULTS
+    builtin = DEFAULTS.get(ident, {})
+    if published and (not url or (not code and url != builtin.get("download_url"))):
         raise ValueError("Published app requires URL and official Downloader code")
     t=int(time.time())
     @firestore.transactional
@@ -43,7 +45,7 @@ def save_app(client,token,ident,data):
         return row
     return apply(client.transaction())
 
-def list_apps(client,token,admin=False):
+def list_apps(client,token,admin=False,*,releases=False):
     t=int(time.time())
     @firestore.transactional
     def read(tx):
@@ -53,9 +55,12 @@ def list_apps(client,token,admin=False):
         rows=[]
         for doc in client.collection("app_catalog").limit(501).stream(transaction=tx):
             row=doc.to_dict()
-            if admin or row.get("published") is True:
+            if releases or admin or row.get("published") is True:
                 rows.append({k:row.get(k) for k in ("id","name","version","download_url","downloader_code","published","gallery")})
         if len(rows)>500:
             raise ValueError("Catalog limit exceeded")
+        if releases:
+            from app_downloads import catalog_defaults
+            rows = catalog_defaults(rows,admin)
         return sorted(rows,key=lambda r:r["name"].casefold())
     return read(client.transaction())

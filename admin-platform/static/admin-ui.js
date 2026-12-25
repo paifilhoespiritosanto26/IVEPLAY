@@ -89,7 +89,7 @@ async function api(path,method="GET",data){
 }
 function previewTheme(){const hint=new URLSearchParams(location.search).get("panel");const previewRole=Object.hasOwn(titles,hint)?hint:"super_admin";$("roleTitle").textContent=titles[previewRole];document.title=titles[previewRole]+" • IVEPLAY";$("founderSetupLink").hidden=previewRole!=="super_admin";document.body.classList.toggle("master",hint==="master_revenda");document.body.classList.toggle("ultra",hint==="ultra_master");const logo=$("panelLogo");const file=({chef_master:"super-admin.png",ultra_master:"ultra-master.png",master_revenda:"master-revenda.png"})[hint]||"chef-fundador.png";logo.onload=()=>{if(!role)logo.hidden=false;};logo.onerror=()=>{logo.hidden=true;};logo.hidden=true;logo.src="/static/logos/"+file;}
 previewTheme();
-function reset(){setPanelMenu(false);for(const d of document.querySelectorAll("dialog[data-payout]"))d.close();linkedPanel=false;$("financeMetrics").replaceChildren();$("storeLink").replaceChildren();for(const id of ["activationChart","revenueChart","marginChart","clientChart","resellerChart"])$(id)?.remove();reloadFinance=null;financeVersion++;reloadMacs=null;clearNotificationInbox();$("mobileNotificationSettings")?.remove();closePanelHelp();window.clearPanelMessages?.();$("clients").replaceChildren();panelCustomerRows=[];panelCustomerActorId="";$("panels").replaceChildren();$("panelCustomerSearch").value="";for(const d of document.querySelectorAll("dialog.panel-customer-detail"))d.close();clearIptvOffer();clearPanelSale();clearWallet();operationalRows=[];if($("operationsForm"))$("operationsForm").reset();if($("revokeForm"))$("revokeForm").reset();if($("pixForm"))$("pixForm").reset();if($("pixStatus"))$("pixStatus").textContent="Consulte sua configuração de recebimento.";$("panelLogo").hidden=true;$("panelLogo").removeAttribute("src");generation++;token="";role="";delete document.body.dataset.authenticatedRole;$("operationsSection").hidden=true;$("dashboard").hidden=true;$("login").hidden=false;$("roleTitle").textContent="ADMIN";previewTheme();$("roleSubtitle").textContent="Central administrativa";}
+function reset(){$("apps").replaceChildren();$("appForm").reset();setPanelMenu(false);for(const d of document.querySelectorAll("dialog[data-payout]"))d.close();linkedPanel=false;$("financeMetrics").replaceChildren();$("storeLink").replaceChildren();for(const id of ["activationChart","revenueChart","marginChart","clientChart","resellerChart"])$(id)?.remove();reloadFinance=null;financeVersion++;reloadMacs=null;clearNotificationInbox();$("mobileNotificationSettings")?.remove();closePanelHelp();window.clearPanelMessages?.();$("clients").replaceChildren();panelCustomerRows=[];panelCustomerActorId="";$("panels").replaceChildren();$("panelCustomerSearch").value="";for(const d of document.querySelectorAll("dialog.panel-customer-detail"))d.close();clearIptvOffer();clearPanelSale();clearWallet();operationalRows=[];if($("operationsForm"))$("operationsForm").reset();if($("revokeForm"))$("revokeForm").reset();if($("pixForm"))$("pixForm").reset();if($("pixStatus"))$("pixStatus").textContent="Consulte sua configuração de recebimento.";$("panelLogo").hidden=true;$("panelLogo").removeAttribute("src");generation++;token="";role="";delete document.body.dataset.authenticatedRole;$("operationsSection").hidden=true;$("dashboard").hidden=true;$("login").hidden=false;$("roleTitle").textContent="ADMIN";previewTheme();$("roleSubtitle").textContent="Central administrativa";}
 function element(tag,text,cls){const el=document.createElement(tag);if(text!==undefined)el.textContent=text;if(cls)el.className=cls;return el;}
 function action(label,fn){const b=element("button",label);b.type="button";b.addEventListener("click",()=>run(fn));return b;}
 async function run(fn){if(busy)return;busy=true;$("notice").textContent="";try{await fn();}catch(e){$("notice").textContent=e.message;}finally{busy=false;}}
@@ -292,15 +292,64 @@ function options(id,items){const el=$(id),prev=el.value;el.replaceChildren();for
 function metric(label,value,symbol="◈",view){const m=element(view?"button":"div",undefined,"metric");if(view){m.type="button";m.onclick=()=>openPanelView(view);m.setAttribute("aria-label",label+" — abrir detalhes");}m.append(element("span",symbol,"metric-icon"),element("small",label),element("strong",value));return m;}
 function whatsappSaleLink(url,message){const a=element("a","Enviar por WhatsApp");a.href="https://wa.me/?text="+encodeURIComponent(message+" "+url);a.target="_blank";a.rel="noopener noreferrer";a.className="whatsapp-sale-link";a.style.cssText="display:inline-flex;align-items:center;justify-content:center;gap:8px;background:#25D366;color:#102d1b;font-weight:700;padding:12px;border-radius:10px;text-decoration:none;margin:4px 0";return a;}
 async function copy(value){await navigator.clipboard.writeText(value);$("notice").textContent="Copiado.";}
+const editions=[
+ ["original","Original","1.0.2","ive","Ativação por MAC e QR Code.","com.ive.play.originalpilot"],
+ ["pro","PRO","1.0.4","pro","Tema verde para suas listas.","com.ive.play.pro"],
+ ["premium","Premium","1.0.2","premium","Tema vermelho e acesso por MAC.","com.ive.play.premium"],
+ ["ultra_hd","Ultra HD","1.0.2","ultra","Interface dourada com tema de fé.","com.ive.play.ultrahd"]
+];
+function renderCatalog(records){
+ const founder=role==="super_admin", remaining=records.slice(), apps=[];
+ for(const [id,title,version,art,description,pkg] of editions){
+  const index=remaining.findIndex(r=>r.id===id);
+  const saved=index>=0?remaining.splice(index,1)[0]:null;
+  if(!saved)continue;
+  apps.push({id,name:"IVEPLAY "+title,version,...saved,art,description,pkg,proposed:!saved});
+ }
+ apps.push(...remaining);
+ rows("apps",apps,(row,a)=>{
+  row.classList.add("catalog-card");
+  const cover=element("div",undefined,"cover "+(a.art||"")),body=element("div",undefined,"catalog-body");
+  row.append(cover,body);
+  if(a.art){
+   for(const [suffix,cls] of [["-bg","cover-bg"],["","cover-icon"]]){
+    const img=element("img",undefined,cls);img.alt="";img.loading="lazy";img.src="/static/catalog/"+a.art+suffix+".webp";cover.append(img);
+   }
+  }else cover.append(element("span","IVEPLAY"));
+  const info=element("div");
+  info.append(element("span","Android"+(a.version?" · v"+a.version:""),"platform"),element("h3",a.name));
+  body.append(info,element("p",a.description||"Aplicativo para Android."));
+  const code=element("div",undefined,"codebox");code.append(element("small","Código Downloader"));
+  if(a.downloader_code){
+   const button=action(a.downloader_code+"  ⧉",()=>copy(a.downloader_code));
+   button.setAttribute("aria-label","Copiar código "+a.downloader_code);code.append(button);
+  }else code.append(element("small","Ainda sem código"));
+  body.append(code);
+  if(a.download_url&&/^https:\/\//i.test(a.download_url)&&(a.published||founder)){
+   const link=element("a","↓  Baixar aplicativo","download");link.href=a.download_url;link.target="_blank";link.rel="noopener noreferrer";
+   const share=element("div",undefined,"share-links");body.append(link,share);share.append(action("Copiar link",()=>copy(a.download_url)),action("Enviar",()=>navigator.share?navigator.share({title:a.name,url:a.download_url}):copy(a.download_url)));
+  }else body.append(element("small","Download pendente"));
+  const details=element("details");details.append(element("summary","Detalhes e instalação"));
+  if(a.id==="original")details.append(element("p","No Android, esta versão aparece como IVEPLAY MAC TESTE."));
+  if(a.pkg)details.append(element("p","Pacote de referência · "+a.pkg));
+  details.append(element("p","Abra o APK em Downloads. Para atualizar, mantenha o app instalado. Se houver conflito, procure o suporte antes de desinstalar."));
+  if(a.gallery?.length)details.append(window.iveGallery(a.gallery));
+  body.append(details);
+  if(founder){
+   const tools=element("div",undefined,"management");
+   tools.append(element("small",a.published?"Publicado":"Rascunho · Só fundador"));
+   tools.append(action("Editar",()=>{
+    const f=$("appForm");for(const k of ["id","name","version","download_url","downloader_code"])f.elements[k].value=a[k]||"";
+    f.elements.published.checked=!!a.published;f.scrollIntoView({behavior:"smooth"});f.elements.name.focus({preventScroll:true});
+   }));
+   if(!a.art||a.gallery?.length)tools.append(action("Editar galeria",()=>openGalleryEditor(a)));
+   body.append(tools);
+  }
+ });
+}
 async function catalog(){
  const g=generation;const apps=await api(role==="super_admin"?"/api/admin/apps":"/api/apps");if(g!==generation)return;
- rows("apps",apps,(row,a)=>{
- row.classList.add("app-entry");const icon=element("div",a.id==="ultra_hd"?"4K":"▷","app-icon"),details=element("div",undefined,"app-details"),actions=element("div",undefined,"app-actions");details.append(element("strong",a.name),element("p",(a.version||"Versão não cadastrada")+" • "+(a.published?"Publicado":"Rascunho")),element("small","Código Downloader"),element("span",a.downloader_code||"A gerar","app-code"));row.append(icon,details,actions,window.iveGallery(a.gallery));
- if(a.download_url&&a.published){const link=element("a","Baixar APK");link.href=a.download_url;link.target="_blank";link.rel="noopener noreferrer";link.className="download";actions.append(link,action("Copiar link",()=>copy(a.download_url)),action("Enviar",()=>navigator.share?navigator.share({title:a.name,text:a.downloader_code?"Downloader: "+a.downloader_code:"",url:a.download_url}):copy(a.download_url)));}
- if(a.downloader_code&&a.published)actions.append(action("Copiar código",()=>copy(a.downloader_code)));
- if(role==="super_admin")actions.append(action("Editar galeria",()=>openGalleryEditor(a)));
- if(role==="super_admin")actions.append(action("Editar",()=>{const f=$("appForm");for(const k of ["id","name","version","download_url","downloader_code"])f.elements[k].value=a[k];f.elements.published.checked=!!a.published;f.scrollIntoView({behavior:"smooth"});}));
- });
+ renderCatalog(apps);
 }
 // Public URL only. Never copy an installation ticket or an authenticated checkout URL.
 const founderPortal="https://iveplay-painel-homologacao.onrender.com/commercial-activation";

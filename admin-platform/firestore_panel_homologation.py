@@ -32,8 +32,10 @@ PANEL_RULES = {
     "/api/clients/<ident>": {"DELETE"},
     "/api/clients/<ident>/reactivation-preview": {"POST"},
     "/api/clients/<client_id>/contact": {"GET", "PUT"},
+    "/apps/<filename>": {"GET"},
     "/api/apps": {"GET"},
     "/api/admin/apps": {"GET"},
+    "/api/admin/apps/<ident>": {"PUT"},
     "/api/credits": {"GET"},
     "/api/credits/history": {"GET"},
     "/api/credits/returns/<ident>": {"GET"},
@@ -90,6 +92,8 @@ def create_panel_homologation_app(client):
         raise RuntimeError("Real homologation requires real isolated database")
     verify_private_database(client,panel_only=True)
     app = create_app(client)
+    from app_downloads import register as register_downloads
+    register_downloads(app)
     from mp_wallet import register as register_mp_wallet
     register_mp_wallet(app,client)
     from founder_email_recovery import register as register_email_recovery
