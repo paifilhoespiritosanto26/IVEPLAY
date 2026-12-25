@@ -35,7 +35,7 @@ def private_recovery_anchor_configuration():
         raise RuntimeError("Invalid private recovery scope")
     return ident
 
-def verify_private_database(client):
+def verify_private_database(client, *, panel_only=False):
     if client.project != "iveplay" or getattr(client, "_database_string", None) != "projects/iveplay/databases/(default)":
         raise RuntimeError("Unexpected client database")
     import logging
@@ -55,6 +55,10 @@ def verify_private_database(client):
     if type(budget.get("remaining")) is not int:
         logger.warning("private_guard rejected=remaining_type")
         raise RuntimeError("Pilot budget remaining type invalid")
+    # The device quota is prepaid by reserve_block. It is not panel or wallet credit.
+    if panel_only is True and budget["remaining"] == 0:
+        logger.warning("private_guard stage=verified panel_only device_budget_exhausted")
+        return
     if not 1 <= budget["remaining"] <= 2000:
         logger.warning("private_guard rejected=remaining_range project=%s database=default collection=system document=private_pilot_budget_v1 remaining=%d", client.project, budget["remaining"])
         raise RuntimeError("Pilot budget remaining outside allowed range")

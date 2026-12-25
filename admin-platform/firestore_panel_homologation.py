@@ -88,7 +88,7 @@ def create_panel_homologation_app(client):
         raise RuntimeError("Panel preview disabled")
     if os.environ.get("FIRESTORE_EMULATOR_HOST"):
         raise RuntimeError("Real homologation requires real isolated database")
-    verify_private_database(client)
+    verify_private_database(client,panel_only=True)
     app = create_app(client)
     from mp_wallet import register as register_mp_wallet
     register_mp_wallet(app,client)

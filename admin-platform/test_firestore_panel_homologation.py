@@ -18,11 +18,30 @@ class PanelHomologationTests(unittest.TestCase):
             with self.assertRaises(RuntimeError):
                 create_panel_homologation_app(Mock())
 
+    def test_exhausted_device_quota_preserves_panel_and_wallet_auth(self):
+        db=Mock(project="iveplay",_database_string="projects/iveplay/databases/(default)")
+        docs={"homologation_guard":dict(purpose="iveplay-homologation",project="iveplay",
+              database="(default)",synthetic_data_only=True),"private_pilot_budget_v1":dict(enabled=True,remaining=0)}
+        db.collection.return_value.document.side_effect=lambda name: Mock(get=Mock(return_value=Mock(to_dict=Mock(return_value=docs[name]))))
+        with patch.dict("os.environ",{"IVEPLAY_PRIVATE_PANEL_PREVIEW":"yes"},clear=True):
+            http=create_panel_homologation_app(db).test_client()
+            self.assertEqual(http.get("/health").status_code,200)
+            self.assertEqual(http.get("/admin").status_code,200)
+            self.assertEqual(http.get("/api/wallet/mercadopago").status_code,403)
+            self.assertEqual(docs["private_pilot_budget_v1"]["remaining"],0)
+            from firestore_private_preflight import verify_private_database
+            self.assertRaises(RuntimeError,verify_private_database,db)
+            for bad in (-1,False,None,2001):
+                docs["private_pilot_budget_v1"]["remaining"]=bad
+                self.assertRaises(RuntimeError,create_panel_homologation_app,db)
+            docs["private_pilot_budget_v1"]=dict(enabled=False,remaining=0)
+            self.assertRaises(RuntimeError,create_panel_homologation_app,db)
+
     def test_route_scope_and_authentication(self):
         db=Mock()
         with patch.dict("os.environ",{"IVEPLAY_PRIVATE_PANEL_PREVIEW":"yes"},clear=True), patch("firestore_panel_homologation.verify_private_database") as guard:
             http=create_panel_homologation_app(db).test_client()
-            guard.assert_called_once_with(db)
+            guard.assert_called_once_with(db,panel_only=True)
             self.assertEqual(http.get("/health").json["mode"],"panel-homologation")
             self.assertEqual(http.get("/admin").status_code,200)
             self.assertEqual(http.post("/api/credits/transfer",json={}).status_code,403)
