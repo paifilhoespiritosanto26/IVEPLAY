@@ -113,3 +113,91 @@ class CatalogTest(unittest.TestCase):
             self.assertEqual(panel.offer(dict(pkg,is_adult=False))["credits"],pkg["credits"])
         with patch.object(panel.time,"sleep"), patch.object(panel,"package_page",side_effect=[([MONTH],2,{}),([TRIAL],2,{})]):
             self.assertEqual(panel.catalog(),[MONTH,TRIAL])
+
+class SigmaOrderTest(unittest.TestCase):
+    def setUp(self):
+        from test_streaming_center import Memory
+        import streaming_center
+        import sigma_issue
+        from sigma_panel import offer
+        self.db=Memory({})
+        self.db.transaction=lambda:self.db
+        self.module=sigma_issue
+        self.offer=offer
+        self.pkg=dict(MONTH,is_adult=False)
+        self.data=dict(id="a"*32,confirmed=True,paid=True,package="month",server="server",cost=1)
+        self.orders=streaming_center.orders(self.db,"owner")
+        self.ref=self.orders.document(self.data["id"])
+        self.db.create(self.ref,dict(app="Pro",mac="test",state="pending",kind="monthly",cents=2500))
+
+    def issue(self):
+        with patch.object(self.module.firestore,"transactional",lambda f:f),patch.object(
+                self.module,"require_drive_founder",return_value="owner"),patch.object(
+                self.module.time,"sleep"):
+            return self.module.issue(self.db,"session","owner",self.data,lambda:[self.pkg],self.offer)
+
+    @patch("sigma_issue.create_customer")
+    def test_paid(self,create):
+        from datetime import datetime,timezone
+        end=datetime.fromtimestamp(s.time.time()+2592000,timezone.utc)
+        create.return_value=dict(id="demo",server_id="server",package_id="month",status="ACTIVE",
+            connections=1,is_trial="NO",expires_at=end.isoformat(),m3u_url="https://example.test/get.php?username=demo&password=private")
+        for bad in [dict(paid=False),dict(cost=0),dict(confirmed=False),dict(server="other")]:
+            with patch.dict(self.data,bad):
+                self.assertRaises(ValueError,self.issue)
+        create.assert_not_called()
+        self.assertEqual(self.issue()["status"],"issued")
+        self.assertNotIn("private",str(self.db.rows))
+        self.assertRaises(ValueError,self.issue)
+        self.data["id"]="b"*32
+        self.db.create(self.orders.document(self.data["id"]),dict(app="Pro",mac="test",state="pending",kind="monthly",cents=2500))
+        self.assertRaises(ValueError,self.issue)
+        create.assert_called_once()
+
+    @patch("sigma_issue.create_customer",side_effect=s.SigmaError("network"))
+    def test_timeout(self,create):
+        self.assertEqual(self.issue()["status"],"review")
+        self.assertRaises(ValueError,self.issue)
+        create.assert_called_once()
+
+    @patch("sigma_issue.create_customer",side_effect=s.SigmaError("refused",403))
+    def test_refused(self,create):
+        self.assertEqual(self.issue()["status"],"refused")
+        self.assertFalse(self.ref.to_dict()["sigma_state"])
+
+    @patch("sigma_fsplay.http.client.HTTPSConnection")
+    def test_single_post(self,https):
+        import json
+        res=https.return_value.getresponse.return_value
+        res.status=201
+        res.read.return_value=b'{"data":{"id":"demo"}}'
+        with patch.dict(s.os.environ,SIGMA_API_TOKEN="dummy"),patch.object(s,"_next",0):
+            self.assertEqual(s.create_customer(TRIAL,True)["id"],"demo")
+            req=https.return_value.request
+            req.assert_called_once()
+            self.assertEqual(req.call_args.args,("POST","/api/reseller-api/v1/customers"))
+            self.assertEqual(json.loads(req.call_args.kwargs["body"])["trial_hours"],4)
+
+    @patch("sigma_issue.create_customer")
+    def test_trial_and_incomplete_response(self,create):
+        self.data.update(package="demo",paid=False,cost=0)
+        self.pkg=dict(TRIAL,is_adult=False)
+        self.ref.to_dict().update(kind="trial",cents=0)
+        create.return_value={"password":"private"}
+        self.assertEqual(self.issue()["status"],"review")
+        create.assert_called_once_with(self.pkg,True)
+        self.assertNotIn("private",str(self.db.rows))
+        self.assertRaises(ValueError,self.issue)
+
+    def test_no_anonymous_or_reseller_issue(self):
+        from flask import Flask
+        from sigma_panel import register,AuthError
+        app=Flask(__name__)
+        register(app,self.db)
+        with app.test_request_context("/api/founder/sigma/issue", method="POST",json=self.data):
+            self.assertRaises(AuthError,app.view_functions["sigma_issue"])
+        with app.test_request_context("/api/founder/sigma/issue", method="POST",json=self.data,
+                headers={"Authorization":"Bearer other"}),patch("sigma_panel.authorize_drive_session",
+                side_effect=AuthError("denied")),patch("sigma_panel.catalog") as catalog:
+            self.assertRaises(AuthError,app.view_functions["sigma_issue"])
+            catalog.assert_not_called()

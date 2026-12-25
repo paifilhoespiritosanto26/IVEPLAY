@@ -1,4 +1,4 @@
-"""Founder-only, read-only FSPLAY balance. No provider responses in logs."""
+"""Founder-only FSPLAY dashboard and explicit issuance. No provider responses in logs."""
 import logging
 import os
 import threading
@@ -43,12 +43,18 @@ def snapshot():
 
 def probe():
     # Startup runs outside requests. Never log the token, balance, or account details.
-    logger.warning("sigma_balance status=%s", snapshot()["status"])
-    if snapshot()["status"] != "connected": return
+    status = snapshot()["status"]
+    logger.warning("sigma_balance status=%s", status)
+    if status != "connected":
+        return
     try:
         rows = catalog()
         good = [v for row in rows if (v := offer(row))]
-        logger.warning("sigma_packages total=%d active=%d single=%d normal=%d safe=%d demo=%d free=%d days=%d month=%d trial_ok=%d monthly_ok=%d", len(rows),sum(x.get("status")=="ACTIVE" for x in rows),sum(x.get("connections")==1 for x in rows),sum(x.get("is_mag")=="NO" for x in rows),sum(x.get("is_adult") is False for x in rows),sum(x.get("is_trial")=="YES" for x in rows),sum(x.get("credits")==0 for x in rows),sum(x.get("duration")==30 for x in rows),sum(x.get("duration")==1 for x in rows),sum(x["kind"]=="trial" for x in good),sum(x["kind"]=="monthly" for x in good))
+        logger.warning("sigma_packages total=%d trial_ok=%d monthly_ok=%d month_units=%d",
+                       len(rows), sum(x["kind"]=="trial" for x in good),
+                       sum(x["kind"]=="monthly" for x in good),
+                       sum(x.get("duration")==1 and str(x.get("duration_in")).lower()
+                           in ("month","months") for x in rows))
     except SigmaError as exc:
         logger.warning("sigma_packages status=%s",error_code(exc))
 
@@ -61,11 +67,18 @@ def start_probe():
 def register(app, client):
     @app.get("/api/founder/sigma/balance")
     def sigma_balance():
-        header = request.headers.get("Authorization", "")
-        if not header.startswith("Bearer ") or len(header)>300:
-            raise AuthError("Invalid session")
-        authorize_drive_session(client, header[7:])
+        bearer(client)
         response = jsonify(snapshot())
+        response.headers["Cache-Control"] = "private, no-store"
+        return response
+
+    @app.post("/api/founder/sigma/issue")
+    def sigma_issue():
+        from sigma_issue import issue
+        from streaming_center import payload
+        owner = bearer(client)
+        result = issue(client,request.headers["Authorization"][7:],owner,payload(),catalog,offer)
+        response = jsonify(result)
         response.headers["Cache-Control"] = "private, no-store"
         return response
 

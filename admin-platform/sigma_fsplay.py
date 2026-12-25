@@ -1,8 +1,4 @@
-"""FSPLAY Sigma v1. Server-only diagnostics and offline order previews.
-
-No web routes. Never pass a customer-supplied URL or token to this module.
-Only GET requests can leave this module. Plans have no execution method.
-"""
+"""FSPLAY Sigma v1. Fixed endpoints, no redirects or automatic retries."""
 import http.client
 import json
 import math
@@ -28,9 +24,23 @@ class SigmaError(Exception):
 
 
 def _get(path):
-    global _next
+
     if not re.fullmatch(r"/me|/packages\?page=[1-9][0-9]?&per_page=100", path):
         raise ValueError("unsupported diagnostic")
+    return _send(path)
+
+
+def create_customer(package, trial):
+    plan = preview(package, trial=trial)
+    obj, _ = _send("/customers", plan.body)
+    return obj.get("data")
+
+
+def _send(path, payload=None):
+    global _next
+
+    if payload is not None and path != "/customers":
+        raise ValueError("unsupported mutation")
     token = os.environ.get("SIGMA_API_TOKEN", "")
     if not re.fullmatch(r"[!-~]{1,4096}", token):
         raise SigmaError("missing or invalid configuration")
@@ -40,8 +50,13 @@ def _get(path):
         _next = time.monotonic() + .6
         conn = http.client.HTTPSConnection(_HOST, timeout=8)
         try:
-            conn.request("GET", _BASE + path, headers={
-                "Authorization": "Bearer " + token, "Accept": "application/json"})
+            headers = {
+                "Authorization": "Bearer " + token, "Accept": "application/json"}
+            if payload is None:
+                conn.request("GET", _BASE + path, headers=headers)
+            else:
+                headers["Content-Type"] = "application/json"
+                conn.request("POST", _BASE + path, headers=headers, body=json.dumps(payload))
             res = conn.getresponse()
             headers = {k.lower(): v for k, v in res.getheaders()
                        if k.lower() in {"retry-after", "x-ratelimit-limit",
@@ -50,7 +65,7 @@ def _get(path):
                 wait = headers.get("retry-after", "")
                 delay = int(wait) if re.fullmatch("[0-9]{1,10}", wait) else 60 + secrets.randbelow(10)
                 _next = time.monotonic() + max(1, delay)
-            if res.status != 200:
+            if res.status != (200 if payload is None else 201):
                 raise SigmaError("request refused", res.status, headers)
             body = res.read(1048577)
             if len(body) > 1048576:

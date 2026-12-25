@@ -83,6 +83,13 @@ def manage(db, tx, owner, data, now):
     ref = col.document(key)
     row = ref.get(transaction=tx).to_dict() or {}
     valid(row.get("state") == "pending")
+    if row.get("sigma_state")=="issuing":
+        valid(now >= row["sigma_started"]+600 and data.get("reconciled") is True)
+    if row.get("sigma_state")=="review":
+        valid(data.get("reconciled") is True)
+    if row.get("sigma_state")=="issued":
+        valid(action=="done" or now >= row["sigma_expiry"])
+        data["expiry"]=row["sigma_expiry"]
     changes = dict(state=action, closed_at=now)
     if action == "done":
         expiry = data.get("expiry")

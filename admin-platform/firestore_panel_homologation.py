@@ -9,6 +9,7 @@ from firestore_api_pilot import create_app
 PANEL_RULES = {
     "/api/founder/sigma/balance": {"GET"},
     "/api/founder/sigma/packages": {"GET"},
+    "/api/founder/sigma/issue": {"POST"},
     "/streaming": {"GET"},
     "/api/streaming/request": {"POST"},
     "/api/streaming/desk": {"POST"},

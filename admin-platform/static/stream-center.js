@@ -83,7 +83,7 @@
     return;
    }
    const items=data.items.filter(x=>!kind||kind===x.kind);
-   box.replaceChildren(el("p",items.length?"1 conexão · Validade a partir da geração.":"Nenhum pacote compatível disponível."));
+   box.replaceChildren(el("p",items.length?"1 conexão · Validade a partir da geração.":"Nenhum pacote compatível. Você ainda pode atender manualmente pelo fornecedor."));
    for(const item of items){
     const title=(item.kind==="trial"?"Teste de 4h":"30 dias")+" · "+item.name+" · "+item.server+" · "+item.credits+" crédito(s)";
     box.append(select?button(title,()=>select(item,title)):el("p",title));
@@ -172,12 +172,14 @@
   }catch{info.textContent="Não foi possível consultar os pedidos. Reabra a categoria ou entre novamente.";}
  }
  function fulfill(card,row){
+  if(row.sigma_state==="issuing"&&Date.now()/1000<row.sigma_started+600){card.append(el("p","Emissão em andamento. Atualize os pendentes. Se persistir, confira o Sigma antes de continuar."));return;}
   const status=el("p");status.setAttribute("role","status");
   function field(label,type){
    const l=el("label",label),i=el("input");i.type=type;l.prepend(i);card.append(l);return i;
   }
+  const verify=["issuing","review"].includes(row.sigma_state)?field(" Conferi este pedido diretamente no Sigma","checkbox"):null;
   const paid=row.cents?field(" Conferi o pagamento de R$ 25,00","checkbox"):null;
-  card.append(el("p","Gere o acesso no fornecedor somente na hora da entrega. Cole a mensagem com a lista M3U aqui. Ela fica apenas nesta tela."));
+  card.append(el("p","O acesso fica apenas nesta tela. Na entrega manual, cole a lista M3U abaixo."));
   const raw=el("textarea");raw.placeholder="Mensagem ou link M3U";raw.autocomplete="off";raw.spellcheck=false;
   card.append(raw,el("small","Vencimento informado pelo fornecedor, no horário local"));
   const expiry=field("","datetime-local");
@@ -199,17 +201,56 @@
   card.append(copy);
   const delivered=field(" Já entreguei o acesso","checkbox");
   async function finish(action){
+   if(verify&&!verify.checked){status.textContent="Confira primeiro se houve emissão no Sigma.";return;}
    const end=Date.parse(expiry.value);
    if(action==="done"&&(!delivered.checked||(paid&&!paid.checked)||!(end>Date.now()))){status.textContent="Confira o vencimento e marque as confirmações.";return;}
    if(action==="cancelled"&&!confirm("Cancelar este pedido?"))return;
    done.disabled=cancel.disabled=true;
    try{
-    await request({action,id:row.id,paid:!!paid?.checked,delivered:delivered.checked,expiry:Math.floor(end/1000)});
+    await request({action,id:row.id,reconciled:!!verify?.checked,paid:!!paid?.checked,delivered:delivered.checked,expiry:Math.floor(end/1000)});
     card.replaceWith(el("p",action==="done"?"Entrega registrada.":"Pedido cancelado."));
    }catch{status.textContent="Confira o vencimento e atualize a lista para verificar o pedido.";done.disabled=cancel.disabled=false;}
   }
   const done=button("Concluir entrega",()=>finish("done")),cancel=button("Cancelar pedido",()=>finish("cancelled"));
   done.className="primary";card.append(done,cancel,status);
+  function issued(end){
+   const d=new Date(end*1000);
+   expiry.value=new Date(d.getTime()-d.getTimezoneOffset()*60000).toISOString().slice(0,16);
+   expiry.readOnly=true;raw.readOnly=true;raw.oninput=null;
+   cancel.hidden=end>Date.now()/1000;
+   if(paid){paid.checked=true;paid.disabled=true;}
+  }
+  if(row.sigma_state==="issued"){
+   issued(row.sigma_expiry);
+   status.textContent="Acesso já gerado. Recupere os dados no Sigma antes de confirmar a entrega.";
+  }else if(verify){
+   status.textContent="Confira o pedido no Sigma. Não gere outra lista. Registre a entrega apenas após localizar o acesso.";
+  }else if(role==="super_admin"&&row.kind!=="renew"){
+   const picker=el("div"),g=generation;
+   let busy=false;
+   const choose=button("Gerar pelo Sigma",()=>packages(picker,row.kind,async(item,title)=>{
+    if(busy||!card.isConnected||g!==generation)return;
+    if(paid&&!paid.checked){status.textContent="Confira o pagamento de R$ 25,00 primeiro.";return;}
+    if(!confirm(title+"\nIVEPLAY "+row.app+" · "+row.mac+"\nGerar agora? A validade começa imediatamente."))return;
+    busy=true;done.disabled=cancel.disabled=choose.disabled=true;
+    status.textContent="Gerando… Aguarde nesta tela.";
+    try{
+     const data=await api("/api/founder/sigma/issue","POST",{id:row.id,package:item.id,server:item.server_id,cost:item.credits,confirmed:true,paid:!!paid?.checked});
+     if(!card.isConnected||generation!==g)return;
+     if(data.status==="issued"){
+      choose.remove();picker.remove();issued(data.expiry);raw.value=data.url;
+      status.textContent="Acesso gerado! Copie e envie em conversa privada. Ao fechar, recupere os dados pelo Sigma.";
+      done.disabled=false;
+     }else if(["catalog","refused"].includes(data.status)){
+      status.textContent=data.code===403?"Confira a permissão customers.create no Sigma.":"Emissão recusada. Confira o pacote, saldo e permissões antes de tentar de novo.";
+      picker.replaceChildren();busy=false;done.disabled=cancel.disabled=choose.disabled=false;
+     }else throw Error();
+    }catch{
+     status.textContent="Atualize os pendentes e confira o Sigma antes de qualquer nova ação. Não repita a emissão.";
+    }
+   }));
+   raw.before(choose,picker);
+  }
   card.addEventListener("toggle",()=>{if(!card.open)raw.value="";});
  }
  window.ivePending=()=>{if(!token){location.hash="streaming";return;}openPanelView("streamingSection");desk.querySelector("button")?.click();};
