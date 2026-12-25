@@ -7,9 +7,6 @@ import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.drawable.BitmapDrawable
-import android.widget.ImageView
-import com.google.zxing.BarcodeFormat
-import com.google.zxing.qrcode.QRCodeWriter
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.StateListDrawable
 import android.graphics.drawable.LayerDrawable
@@ -123,32 +120,7 @@ class IveActivationPanel(context: Context, private val accent: Int,
     private val stateLabel = label("Aguardando servidor de ativação", 13f)
     private val urlLabel = label("Endereço ainda indisponível", 12f)
     private var portalUrl: String? = null
-    private var qrAddress: String? = null
-    private val qrRow = LinearLayout(context).apply { visibility=View.GONE }
-    private val qrView = ImageView(context).apply {
-        contentDescription = "QR Code do portal de ativação"
-        scaleType = ImageView.ScaleType.FIT_CENTER
-        visibility = View.GONE
-    }
-    private fun updateQr(address: String?) {
-        if (address == qrAddress && (address == null || qrView.drawable != null)) return
-        qrAddress = address
-        qrView.setImageDrawable(null)
-        qrView.visibility = View.GONE
-        if (address == null) return
-        try {
-            val matrix = QRCodeWriter().encode(address, BarcodeFormat.QR_CODE, 512, 512)
-            val pixels = IntArray(matrix.width * matrix.height) { i ->
-                if (matrix[i % matrix.width, i / matrix.width]) Color.BLACK else Color.WHITE
-            }
-            val bitmap = Bitmap.createBitmap(pixels, matrix.width, matrix.height, Bitmap.Config.ARGB_8888)
-            qrView.setImageBitmap(bitmap)
-            qrView.visibility = View.VISIBLE
-        } catch (_: Exception) {
-            // The validated text address and portal button remain available.
-        }
-    }
-    private val portalButton = action("Acessar") { portalUrl?.let(onPortal) }
+    private val portalButton = action("Ativar MAC / Gerar QR") { portalUrl?.let(onPortal) }
     private var trialAlreadyUsed = false
     private val trialButton = action("Teste gratuito por 3 dias") {
         if (trialAlreadyUsed) showTrialEnded()
@@ -232,7 +204,7 @@ class IveActivationPanel(context: Context, private val accent: Int,
     }
     private val gridTop = LinearLayout(context).apply { orientation=HORIZONTAL }
     private val gridBottom = LinearLayout(context).apply { orientation=HORIZONTAL }
-    private val supportButton = square("Suporte WhatsApp","whatsapp") {}.apply { isEnabled=false; alpha=0.88f }
+    private val supportButton = square("Suporte WhatsApp","whatsapp") { IveMacLinks.support(context) }
     private fun gridCell(row: LinearLayout, child: View) {
         row.addView(child, LayoutParams(0,dp(96),1f).apply { setMargins(dp(3),dp(3),dp(3),dp(3)) })
     }
@@ -256,10 +228,6 @@ class IveActivationPanel(context: Context, private val accent: Int,
         tile(left,label("Ativação do aplicativo",17f).apply { setTextColor(accent) })
         tile(left,label("Identificação do cliente",13f))
         tile(left,macLabel)
-        qrRow.orientation=HORIZONTAL; qrRow.gravity=android.view.Gravity.CENTER_VERTICAL
-        qrRow.addView(qrView, LayoutParams(dp(64),dp(64)))
-        qrRow.addView(label("Escaneie o QR Code para ativar",12f), LayoutParams(0,-2,1f).apply { leftMargin=dp(8) })
-        tile(left,qrRow)
         tile(left,label("Portal de ativação",13f))
         tile(left,urlLabel)
         urlLabel.setOnClickListener { if(portalButton.isEnabled) portalUrl?.let(onPortal) }
@@ -295,10 +263,8 @@ class IveActivationPanel(context: Context, private val accent: Int,
         })
         recoveryText.addView(label("Se você reinstalou o aplicativo e já possui uma ativação, entre em contato com seu fornecedor pelo WhatsApp para recuperar o acesso e continuar utilizando seu plano.",11f))
         recoveryNotice.addView(recoveryText,LayoutParams(0,-2,1f).apply { leftMargin=dp(4); rightMargin=dp(4) })
-        val recoverySupport = action("Suporte WhatsApp") { supportButton.performClick() }.apply {
+        val recoverySupport = action("Suporte WhatsApp") { IveMacLinks.support(context, recovery = true) }.apply {
             textSize=11f
-            isEnabled=supportButton.isEnabled
-            alpha=0.88f
             setCompoundDrawables(null,tileIcon("whatsapp"),null,null)
         }
         recoveryNotice.addView(recoverySupport,LayoutParams(dp(88),-2))
@@ -316,27 +282,14 @@ class IveActivationPanel(context: Context, private val accent: Int,
         val validMac = mac?.takeIf { it.matches(Regex("02(?::[0-9A-F]{2}){5}")) }
         macLabel.text = "MAC: " + (validMac ?: "aguardando identificação")
         stateLabel.text = state
-        val base = "https://iveplay-painel-homologacao.onrender.com/commercial-activation"
-        val ticket = address?.substringAfter('#', "")
-        val validTicket = ticket != null && ticket.matches(Regex("[A-Za-z0-9_-]{43}")) &&
-            address == base + "#" + ticket
-        portalUrl = if (validMac != null && (address == base || validTicket)) address else null
-        urlLabel.text = if (portalUrl == null) "Aguardando identificação" else base
-        updateQr(if (validTicket && !busy) portalUrl else null)
-        qrRow.visibility = qrView.visibility
-        if (validTicket && !busy) {
-            val issued = portalUrl
-            postDelayed({
-                if (issued != null && portalUrl == issued) {
-                    portalUrl = base
-                    updateQr(null)
-                    qrRow.visibility = View.GONE
-                    portalButton.text = "Acessar e gerar QR"
-                }
-            }, 295000L)
+        portalUrl = address?.takeIf { !busy && validMac != null && it == IveMacLinks.PORTAL }
+        urlLabel.text = when {
+            busy -> "Consultando o servidor…"
+            portalUrl != null -> "Gere um QR ou abra a ativação neste aparelho."
+            else -> "Consulte o MAC ou fale com o suporte."
         }
-        portalButton.text = if (validTicket) "Acessar novamente" else "Acessar e gerar QR"
-        portalButton.isEnabled = !busy && portalUrl != null
+        portalButton.isEnabled = portalUrl != null
+        urlLabel.isFocusable = portalButton.isEnabled
         trialAlreadyUsed = trialExpired
         // Legacy manual trial is visible only for a verified eligible installation.
         // Automatic-trial servers already activate eligible installations before rendering.

@@ -1,8 +1,6 @@
 package com.ive.play
 
 import android.app.Activity
-import android.content.Intent
-import android.net.Uri
 import android.widget.Toast
 import java.util.concurrent.Executors
 
@@ -19,7 +17,6 @@ class IveActivationController(
     private var closed = false
     private var busy = false
     private var mac: String? = null
-    private val portalBase = "https://iveplay-painel-homologacao.onrender.com/commercial-activation"
     private var address: String? = null
     private var returning = false
     fun onHostResume() {
@@ -40,41 +37,21 @@ class IveActivationController(
 
     fun refresh() = submit(false)
 
-    /** Request a short-lived commercial ticket only after an explicit portal tap. */
     private fun requestCommercialPortal() {
-        if (closed || busy || mac == null) return
+        if (closed || busy || mac == null || address != IveMacLinks.PORTAL) return
         busy = true
-        address = portalBase
-        panel.render(mac, "Preparando ativação comercial...", address, false, true)
+        Toast.makeText(activity, "Gerando acesso para ativar o MAC…", Toast.LENGTH_SHORT).show()
         worker.execute {
-            var url: String? = null
-            var message = "Portal comercial indisponível. Consulte seu revendedor."
-            try {
-                val ticket = client.commercialTicket()
-                val path = ticket.getString("portal_path")
-                val candidate = "https://iveplay-painel-homologacao.onrender.com" + path
-                val uri = Uri.parse(candidate)
-                if (uri.scheme == "https" && uri.host == "iveplay-painel-homologacao.onrender.com" &&
-                    uri.path == "/commercial-activation" && uri.fragment == ticket.getString("ticket")) {
-                    url = candidate
-                    message = "QR comercial temporário. Conclua a ativação no portal."
-                }
-            } catch (e: LicenseHttpException) {
-                message = "Portal comercial recusado (HTTP " + e.status + "). Consulte seu revendedor."
-            } catch (_: Exception) { /* Never display unverified ticket or unlock playback. */ }
+            val started = android.os.SystemClock.elapsedRealtime()
+            val link = try { IveMacLinks.PORTAL + "#" + client.commercialTicket().getString("ticket") } catch (_: Exception) { null }
             activity.runOnUiThread {
-                if (closed || activity.isFinishing || activity.isDestroyed) return@runOnUiThread
                 busy = false
-                if (url != null) {
-                    address = url
-                    panel.render(mac, message, url, false, false)
-                    try { activity.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))); returning = true }
-                    catch (_: Exception) { Toast.makeText(activity, "Escaneie o QR exibido no aplicativo.", Toast.LENGTH_LONG).show() }
-                } else panel.render(mac, message, address, false, false)
+                if (closed || activity.isFinishing || activity.isDestroyed) return@runOnUiThread
+                if (link == null) IveMacLinks.unavailable(activity)
+                else IveMacLinks.show(activity, link, started, { returning = true }, { refresh() })
             }
         }
     }
-
 
     private fun requestPairing() {
         if (closed || busy || !pairingAllowed) return
@@ -126,7 +103,7 @@ class IveActivationController(
                 val state = if (trial) client.startTrial() else client.activationStatus()
                 foundMac = state.getString("mac").takeIf { it.matches(Regex("02(?::[0-9A-F]{2}){5}")) }
                 val blocked = state.getBoolean("blocked")
-                canPair = foundMac != null && !blocked
+                canPair = foundMac != null && !blocked && !state.optBoolean("recovery_pending", false)
                 deadline = IveLicensePolicy.deadline(foundMac, state.getBoolean("active"), blocked,
                     if (state.isNull("expires_at")) 0L else state.getLong("expires_at"),
                     state.getLong("server_time"), started)
@@ -170,7 +147,7 @@ class IveActivationController(
                     message = "Validação expirada. Consulte a ativação novamente."
                 }
                 mac = foundMac ?: mac
-                address = if (mac != null) portalBase else null
+                address = if (canPair) IveMacLinks.PORTAL else null
                 panel.render(mac, message, address, trialAvailable, false)
                 streamOrders.enable(allowed && foundMac != null)
                 pairingAllowed = canPair
