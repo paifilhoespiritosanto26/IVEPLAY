@@ -21,12 +21,23 @@ def financials(payment, provider_id, seller, reference, gross):
                 provider_payment_id=provider_id)
 
 
-def resolve(evidence, call, seller, reference, gross):
+def resolve(evidence, call, seller, reference, gross, *, pix=False):
     payment_id = evidence.get("provider_payment_id")
+    # Orders may return an alphanumeric Pix reference instead of a Payments ID.
+    # Search only locates a candidate. Verify it independently via Payments.
+    if pix and isinstance(payment_id, str) and not payment_id.isdecimal():
+        require(re.fullmatch("iveplay-[0-9a-f]{32}", reference))
+        page = call("/v1/payments/search?external_reference="+reference+"&limit=2")
+        rows = page.get("results")
+        require(page.get("paging", {}).get("total") == 1 and isinstance(rows, list)
+                and len(rows) == 1 and rows[0].get("external_reference") == reference)
+        payment_id = str(rows[0].get("id"))
     if not isinstance(payment_id, str) or not re.fullmatch("[1-9][0-9]{0,23}", payment_id):
         return {"settlement":"pending_reconciliation"}
     try:
         payment = call("/v1/payments/"+payment_id)
+        if pix:
+            require(payment.get("payment_method_id") == "pix")
     except (OSError, TimeoutError, ValueError):
         return {"settlement":"pending_reconciliation"}
     try:

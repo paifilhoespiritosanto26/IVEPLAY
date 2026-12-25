@@ -144,7 +144,7 @@ def reconcile(repo, oid, seller, now, call=mp.api, event=None, *, details=None):
     require(mp.PLANS[months] == cents)
 
     from mp_finance import resolve
-    amounts = resolve(evidence, call, seller, ref, cents) if evidence["status"] == "paid" else {}
+    amounts = resolve(evidence, call, seller, ref, cents, pix=pix) if evidence["status"] == "paid" else {}
     if pix and evidence["status"] == "paid" and amounts.get("settlement") != "verified":
         raise mp.Unavailable("Pix payment requires independent verification")
     if amounts.get("settlement") == "review" and row["status"] != "fulfilled":

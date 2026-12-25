@@ -23,8 +23,11 @@ class DirectPix(unittest.TestCase):
             self.calls.append((data,key))
             self.order = dict(data,id=fx.OID,status="action_required",status_detail="waiting_transfer",
                 country_code="BRA",transactions={"payments":[self.payment]})
+        if path == "/v1/payments/search?external_reference="+self.order["external_reference"]+"&limit=2":
+            return self.page
         if path == "/v1/payments/456":
             return dict(id=456,collector_id=123,live_mode=True,status="approved",status_detail="accredited",
+                payment_method_id=getattr(self,"method","pix"),
                 external_reference=self.order["external_reference"],currency_id="BRL",transaction_amount=5,
                 transaction_amount_refunded=0,transaction_details=dict(net_received_amount=4.95))
         return self.order
@@ -51,6 +54,26 @@ class DirectPix(unittest.TestCase):
         self.assertEqual(self.status()["status"],"fulfilled")
         self.assertEqual(self.status()["status"],"fulfilled")
         self.assertEqual(self.case.device["expires_at"],fx.NOW+90*86400)
+
+    def test_alphanumeric_pix_reference(self):
+        oid,_ = self.start()
+        self.order.update(status="processed",status_detail="accredited",total_paid_amount="5.00")
+        self.payment.update(status="processed",status_detail="accredited",paid_amount="5.00",
+                            reference_id="123ABCD45Z")
+        candidate = dict(id=456, external_reference=self.order["external_reference"])
+        for rows,total in [([],0),([candidate],2),([candidate,candidate],2),
+                           ([dict(candidate,external_reference="other")],1)]:
+            self.page = dict(results=rows,paging=dict(total=total))
+            self.assertRaises(mp.Unavailable,self.status)
+        self.page = dict(results=[candidate],paging=dict(total=1))
+        self.method = "other"
+        self.assertRaises(mp.Unavailable,self.status)
+        self.assertNotIn("expires_at",self.case.device)
+        self.method = "pix"
+        for now in (fx.NOW,fx.NOW+60):
+            self.assertEqual(service.reconcile(self.case.repo,oid,"123",now,self.api),"fulfilled")
+        self.assertEqual(self.case.device["expires_at"],fx.NOW+90*86400)
+        self.assertEqual(len(self.calls),1)
 
     def test_invalid_and_async(self):
         self.start()

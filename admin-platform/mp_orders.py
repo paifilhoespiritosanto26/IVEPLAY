@@ -26,7 +26,9 @@ def api(path,payload=None,key=None,*,token_key="MP_PRODUCTION_ACCESS_TOKEN",dele
         headers.update({"X-Idempotency-Key":key,"Content-Type":"application/json"})
         data=json.dumps(payload).encode()
     else:
-        require(path=="/users/me" or re.fullmatch("/v1/payments/[1-9][0-9]{0,23}",path) or re.fullmatch("/v1/orders/ORD[A-Z0-9]{20,48}",path))
+        require(path=="/users/me" or re.fullmatch("/v1/payments/[1-9][0-9]{0,23}",path)
+                or re.fullmatch(r"/v1/payments/search\?external_reference=iveplay-[0-9a-f]{32}&limit=2",path)
+                or re.fullmatch("/v1/orders/ORD[A-Z0-9]{20,48}",path))
     req=Request("https://api.mercadopago.com"+path,data=data,headers=headers)
     with build_opener(ProxyHandler({}),NoRedirect()).open(req,timeout=8) as res:
         require(res.status in (200,201) and res.headers.get_content_type()=="application/json")
