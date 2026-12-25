@@ -1,4 +1,4 @@
-name: IVEPLAY PREMIUM streaming 1.0.3
+name: IVEPLAY PREMIUM streaming 1.0.4
 on:
   push:
     branches: [streaming/premium-sigma]
@@ -64,7 +64,7 @@ jobs:
           sha256sum IVEPLAY-PREMIUM-HOMOLOGACAO.apk > SHA256SUMS.txt
       - uses: actions/upload-artifact@v4
         with:
-          name: IVEPLAY-PREMIUM-INFO-1.0.3
+          name: IVEPLAY-PREMIUM-INFO-1.0.4
           path: pilot-output/
           if-no-files-found: error
           retention-days: 30
