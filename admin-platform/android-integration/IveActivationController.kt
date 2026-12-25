@@ -1,8 +1,6 @@
 package com.ive.play
 
 import android.app.Activity
-import android.content.Intent
-import android.net.Uri
 import android.widget.Toast
 import java.util.concurrent.Executors
 
@@ -26,15 +24,7 @@ class IveActivationController(
         onRefresh = { refresh() },
         onTrial = { submit(true) },
         onPair = { requestPairing() },
-        onPortal = { url ->
-            try {
-                activity.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
-                awaitingPortalReturn = true
-            } catch (_: Exception) {
-                awaitingPortalReturn = false
-                Toast.makeText(activity, "Abra o endereço exibido em outro aparelho.", Toast.LENGTH_LONG).show()
-            }
-        }, onRecovery = { promptRecovery() }, onSaveRecovery = { saveRecoveryCode() })
+        onPortal = { requestCommercialPortal() }, onRecovery = { promptRecovery() }, onSaveRecovery = { saveRecoveryCode() })
 
     private var appCheckProbeAttempted = false
     private var expiryNoticeShown = false
@@ -151,6 +141,22 @@ class IveActivationController(
         }
     }
 
+    private fun requestCommercialPortal() {
+        if (closed || busy || mac == null || address != IveMacLinks.PORTAL) return
+        busy = true
+        Toast.makeText(activity, "Gerando acesso para ativar o MAC…", Toast.LENGTH_SHORT).show()
+        worker.execute {
+            val started = android.os.SystemClock.elapsedRealtime()
+            val link = try { client.activationCheckoutUrl(commercialOnly = true) } catch (_: Exception) { null }
+            activity.runOnUiThread {
+                busy = false
+                if (closed || activity.isFinishing || activity.isDestroyed) return@runOnUiThread
+                if (link == null) IveMacLinks.unavailable(activity)
+                else IveMacLinks.show(activity, link, started, { awaitingPortalReturn = true }, { refresh() })
+            }
+        }
+    }
+
     private fun requestPairing() {
         if (closed || busy || !pairingAllowed) return
         busy = true
@@ -214,7 +220,6 @@ class IveActivationController(
             if (BuildConfig.DEBUG) try { fingerprint = client.enrollmentFingerprint() } catch (_: Exception) { }
             var foundMac: String? = null
             var foundAddress: String? = null
-            var foundInformationalAddress: String? = null
             var deadline = 0L
             var allowed = false
             var activeTrial = false
@@ -303,20 +308,10 @@ class IveActivationController(
                     }
                 }
                 catch (_: Exception) { /* Status remains authoritative; portal may be unavailable. */ }
-                // A temporary configuration outage must not suppress an authenticated
-                // activation ticket. Never substitute the visual preview for checkout.
-                if (foundMac != null && !blocked && !recoveryPending) {
-                    if (ProLicenseRoute.offerCheckout(allowed, sandbox,
-                            state.optBoolean("commercial_checkout_ready", false), entryRequested)) {
-                        foundAddress = try { client.activationCheckoutUrl(commercialOnly = sandbox) }
-                            catch (_: Exception) { null }
-                        if (sandbox && foundAddress == null) message = "Acesso de teste ativo. Portal indisponível, consulte novamente."
-                    } else if (!entryRequested && !sandbox) {
-                        // Active licenses may consult a public preview, never request a payment ticket.
-                        foundInformationalAddress = try {
-                            IveActivationContract.informationalPortal(configForRefresh().optString("portal_url"))
-                        } catch (_: Exception) { null }
-                    }
+                // Never exchange a preview URL or request a ticket while refreshing status.
+                if (canPair && kind != "founder_permanent" && !(allowed && entryRequested) &&
+                    (!sandbox || state.optBoolean("commercial_checkout_ready", false))) {
+                    foundAddress = IveMacLinks.PORTAL
                 }
             } catch (_: LicenseUnavailableException) {
                 allowed = false
@@ -347,8 +342,7 @@ class IveActivationController(
                 }
                 mac = foundMac ?: mac
                 address = foundAddress
-                panel.render(mac, message, address, trialAvailable, false, trialExpired,
-                    informationalAddress = if (allowed) foundInformationalAddress else null)
+                panel.render(mac, message, address, trialAvailable, false, trialExpired)
                 streamOrders.enable(allowed && foundMac != null)
                 pairingAllowed = false
                 panel.enablePairing(false)
