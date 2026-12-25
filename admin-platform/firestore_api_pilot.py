@@ -571,7 +571,7 @@ def create_app(client):
                         view if view in ("balance","receipts") else "statement",type(exc).__name__,
                         type(cause).__name__,getattr(cause,"code",None) if type(getattr(cause,"code",None)) is int else "-")
                     return jsonify(error="Reconciliation pending"),503
-            if view in ("balance","sync","mercadopago"):
+            if view in ("balance","sync"):
                 from founder_sale_inbox import binding, pinned
                 return scoped_read(lambda tx,ident,actor:binding(ident,actor) if pinned(client,ident,tx) else None,finish)
             return scoped_read(lambda tx,ident,actor:panel_binding(client,tx,ident,actor),finish)

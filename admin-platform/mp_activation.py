@@ -93,7 +93,7 @@ def begin(repo, ident, token, months, email, seller, now, call=mp.api, *, pix=Fa
     ref, row = repo._run(reserve)
     if row["status"] == "bound":
         return row["oid"], {} if pix or row.get("pix") else mp.checkout_link(row["oid"])
-    call = authorized_api(row["binding"]["seller_id"], seller, call)
+    call = authorized_api(row["binding"]["seller_id"], seller, call, repo.client)
     oid, url = (mp_pix.create if pix else mp.create)(seller, row["binding"]["app"], months, email, ref, call)
 
     def bind(tx):
@@ -131,7 +131,7 @@ def reconcile(repo, oid, seller, now, call=mp.api, event=None, *, details=None):
     if not ref:
         return "unbound"
     months = row["months"]
-    call = authorized_api(row["binding"]["seller_id"], seller, call)
+    call = authorized_api(row["binding"]["seller_id"], seller, call, repo.client)
     pix = row.get("pix") is True
     evidence = mp.inspect_order(oid, seller, ref, months, call, pix=pix)
     if pix and details is not None and evidence["status"] == "pending" and now < row["created"] + 3600:

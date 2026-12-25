@@ -43,23 +43,29 @@ def receive(repo,request,env,now):
     if len(secret)<16 or not re.fullmatch("[1-9][0-9]{0,19}",seller):
         return "",503
     body=request.get_json(silent=True)
+    primary=seller
     if isinstance(body,dict) and env.get("IVEPLAY_MP_RESELLER_CHECKOUT") == "yes":
-        candidate = str(body.get("user_id"))
-        if candidate != seller:
-            from mp_merchants import merchant
-            owners = [k[len("MP_AUTHORIZED_SELLER_"):].lower() for k,v in env.items()
-                      if k.startswith("MP_AUTHORIZED_SELLER_") and v == candidate]
-            if len(owners) != 1:
-                return "",401
-            try:
-                seller = merchant(owners[0], env)
-            except ValueError:
-                return "",401
+        seller=str(body.get("user_id"))
     rid=request.headers.get("x-request-id")
     resource=resource_notice(request.args.getlist("data.id"),rid,
         request.headers.get("x-signature"),body,seller=seller,secret=secret,now=now)
     if not resource:
         return "",401
+    if seller!=primary:
+        from mp_merchants import merchant
+        owners=[k[len("MP_AUTHORIZED_SELLER_"):].lower() for k,v in env.items()
+                if k.startswith("MP_AUTHORIZED_SELLER_") and v==seller]
+        try:
+            if not owners:
+                from mp_wallet import read,reverse
+                owners=[read(reverse(repo.client,seller)).get("owner")]
+            if (len(owners)!=1 or not owners[0] or
+                    merchant(owners[0],env,repo.client)!=seller):
+                return "",401
+        except ValueError:
+            return "",401
+        except Exception:
+            return "",503
     topic=body["type"]
     event=hashlib.sha256(f"{seller}:{topic}:{resource}:{rid}".encode()).hexdigest()
     def enqueue(tx):

@@ -887,13 +887,73 @@ function displayCommercial(data){
  }
  $("walletStatus").textContent="Extrato das vendas de aplicativos. O saldo disponível para saque depende das demais movimentações da conta Asaas.";
 }
-function mpFounderStatement(g,financeData,clients,panels){
+async function mpConnection(active){
+ const panel=element("div",undefined,"entry");
+ panel.id="walletDestinations";
+ $("walletTitle").after(panel);
+ const path="/api/wallet/mercadopago";
+ const current=()=>active()&&panel.isConnected;
+ async function refreshLink(){
+  if(!current())return;
+  panel.replaceChildren(element("p","Consultando vínculo…"));
+  try{
+   const info=await api(path);
+   if(!current())return;
+   const founder=info.kind==="founder";
+   const mutate=async name=>{
+    if(!current())return;
+    try{
+     await api(path,"POST",{action:name});
+     await refreshLink();
+    }catch{
+     if(current())panel.append(element("p","Não foi possível alterar o vínculo. Confira os pedidos pendentes e atualize a carteira."));
+    }
+   };
+   panel.replaceChildren(element("h3",info.connected?"Conta vinculada":info.suffix?"Autorização vencida":"Conta não vinculada"));
+   if(info.suffix)panel.append(element("p","Conta Mercado Pago • final "+info.suffix));
+   panel.append(element("p",info.sales?"Recebimento de vendas habilitado.":"Vendas pelo painel desativadas."));
+   if(founder){
+    panel.append(element("small","Conta principal do Chef Fundador. O vínculo é gerenciado no servidor."));
+    return;
+   }
+   if(info.pending){
+    panel.append(element("p","Confirme somente se a conta Mercado Pago com final "+info.pending+" for sua."),
+     action("Confirmar vínculo",()=>mutate("confirm")));
+   }else if(!info.connected){
+    const connect=action("Conectar Mercado Pago",async()=>{
+     if(!current())return;
+     const child=window.open("about:blank","_blank");
+     if(!child){panel.append(element("p","Permita abrir uma nova aba e tente novamente."));return;}
+     child.opener=null;
+     try{
+      const data=await api(path,"POST",{action:"connect"});
+      const url=new URL(data.url);
+      if(!current()||url.origin!=="https://auth.mercadopago.com"||url.pathname!=="/authorization")throw Error();
+      child.location.replace(url.href);
+      panel.replaceChildren(element("p","Autorize no Mercado Pago. Depois volte aqui e atualize o vínculo."),action("Atualizar vínculo",refreshLink));
+     }catch{child.close();if(current())panel.append(element("p","Conexão indisponível. Atualize a carteira."));}
+    });
+    connect.disabled=!info.available;
+    panel.append(connect,element("p",info.available?"Autorize sua própria conta em uma nova aba.":"O administrador ainda precisa configurar a autorização do Mercado Pago."));
+   }
+   if(info.suffix)panel.append(action("Desvincular conta",async()=>{
+    if(confirm("Desvincular a conta final "+info.suffix+" do IVEPLAY? O histórico será mantido. Para revogar a permissão também no Mercado Pago, acesse sua conta."))await mutate("disconnect");
+   }));
+   panel.append(action("Atualizar vínculo",refreshLink));
+  }catch{
+   if(current())panel.replaceChildren(element("p","Vínculo indisponível. Verifique se o painel possui cadastro comercial ativo."),action("Atualizar vínculo",refreshLink));
+  }
+ }
+ await refreshLink();
+}
+function mpStatement(g,financeData,clients,panels){
  const version=++financeVersion;
  clearWallet();
  $("walletTitle").textContent="Minha carteira • Mercado Pago";
  $("walletSection").hidden=false;
  const box=$("walletMetrics"),status=$("walletStatus"),finance=$("financeMetrics");
- const active=()=>g===generation&&version===financeVersion&&role==="super_admin";
+ const active=()=>g===generation&&version===financeVersion&&(role==="super_admin"||linkedPanel);
+ void mpConnection(active);
  let reading=false,last=0;
  const history=action("Consultar comprovantes anteriores",async()=>{
   if(!active())return;
@@ -918,6 +978,17 @@ function mpFounderStatement(g,financeData,clients,panels){
    const cards=()=>[metric("Ativações",activations,"↗"),metric("Vendas brutas",money(gross),"▥"),
      metric("Descontos confirmados",money(deductions),"◇"),metric("Líquido confirmado",money(net),"◇")];
    box.replaceChildren(...cards(),element("p","Aguardando conciliação • "+pending+" | Em revisão • "+review),update,history,legacy);
+   const credit=data.commercial_credits;
+   if(credit)box.append(element("p","Créditos comerciais • "+(credit.unlimited?"Ilimitados":credit.balance+" no saldo • "+credit.reserved+" reservados")));
+   const list=element("div");
+   list.append(element("h3","Recebimentos recentes"));
+   const entries=data.receipts||[];
+   if(!entries.length)list.append(element("p","Nenhuma venda registrada pelo Mercado Pago."));
+   for(const row of entries){
+    const label=({verified:"Conciliado",review:"Em revisão",pending_reconciliation:"Aguardando conciliação"})[row.state];
+    list.append(element("p",date(row.time)+" • "+row.months+" meses • "+money(row.gross)+" • "+label));
+   }
+   box.append(list);
    finance.replaceChildren(...cards(),action("Abrir carteira",()=>openPanelView("walletSection")));
    finance.nextElementSibling.textContent="Mercado Pago • O líquido inclui apenas vendas conciliadas.";
    status.textContent="Este extrato registra vendas de licenças. Consulte o saldo disponível e faça saques no aplicativo Mercado Pago.";
@@ -935,113 +1006,7 @@ function mpFounderStatement(g,financeData,clients,panels){
  return reloadFinance();
 }
 function startFinance(finance,clients,panels,g){
- if(role==="super_admin")return mpFounderStatement(g,finance,clients,panels);
- const version=++financeVersion;
- // The statement is optional. Destination and withdrawal endpoints independently
- // verify the session, founder binding and Asaas account before any action.
- clearWallet();
- $("walletTitle").textContent="Minha carteira";
- $("walletSection").hidden=false;
- const destinations=element("div");destinations.id="walletDestinations";
- $("walletTitle").after(destinations);
- const summary=element("div",undefined,"grid");
- const available=element("div",undefined,"wallet-balance");
- const pendingSummary=label=>summary.replaceChildren(metric("Ativações Pix",label,"↗"),metric("Vendas brutas",label,"▥"));
- pendingSummary("Consultando…");
- destinations.append(element("h3","Resumo de ativações"),summary);
- if(role==="super_admin")destinations.append(available);
- payoutBox(destinations);
- const active=()=>g===generation&&version===financeVersion;
- async function syncedStatement(){
-  if(role!=="super_admin")return api("/api/finance?commercial=1");
-  const values=element("div"),amount=element("strong","Consultando…"),note=element("small");
-  values.append(element("small","Saldo disponível no Asaas"),amount,note);
-  available.replaceChildren(values);
-  let seen=false,statement;
-  try{
-   for(let n=0;n<17&&active();n++){
-    const out=await api("/api/finance?commercial=1&view=sync");
-    if(!active())return;
-    const b=out.balance;
-    if(b&&Number.isSafeInteger(b.balance_cents)&&Number.isSafeInteger(b.checked_at)){
-     amount.textContent=money(b.balance_cents);
-     note.textContent="Consultado em "+new Date(b.checked_at*1000).toLocaleString("pt-BR");
-     seen=true;
-    }else if(b?.error){
-     amount.textContent="Não confirmado";
-     note.textContent=({timeout:"Tempo de espera esgotado.",access:"Acesso recusado pelo Asaas.",not_found:"Consulta indisponível (404).",limited:"Limite de consultas atingido."})[b.error]||"Consulta indisponível.";
-     seen=true;
-    }
-    if(out.statement)statement=out.statement;
-    if(seen&&statement)break;
-    await new Promise(resolve=>setTimeout(resolve,2500));
-   }
-   if(!statement||statement.error)throw Error("Extrato indisponível");
-   return statement;
-  }finally{
-   if(active()&&!seen){amount.textContent="Não confirmado";note.textContent="Consulta indisponível.";}
-  }
- }
- function showReceipts(data){
-  if(data.receipts_only!==true||![data.activations,data.gross,data.pix].every(Number.isSafeInteger)||
-     data.gross<data.pix||data.pix<0||data.activations<0||!Array.isArray(data.activation_days))throw Error();
-  const cards=()=>[metric("Ativações Pix",data.activations,"↗"),metric("Vendas brutas",money(data.gross),"▥"),
-                    metric("Antes de mensageria e ajustes",money(data.gross-data.pix),"◇")];
-  summary.replaceChildren(...cards());
-  $("financeMetrics").replaceChildren(...cards(),action("Abrir carteira",()=>openPanelView("walletSection")));
-  $("financeMetrics").nextElementSibling.textContent="Comprovantes de ativação. Mensageria e outros ajustes aguardam conciliação.";
-  finance.activation_days=data.activation_days;
-  renderOverviewCharts(finance,clients,panels);
- }
- let busy=false,last=0,hasReceipts=false;
- let refreshAfterPix=false;
- reloadFinance=async(force=false)=>{
-  if(!active())return;
-  if(busy){if(force===true)refreshAfterPix=true;return;}
-  if(force!==true&&Date.now()-last<15000)return;
-  busy=true;
-  const markUnavailable=msg=>{
-   $("walletMetrics").replaceChildren();$("walletStatus").textContent=msg;
-   $("financeMetrics").replaceChildren(element("p",msg));$("financeMetrics").nextElementSibling.textContent="";
-   finance.activation_days=null;renderOverviewCharts(finance,clients,panels);
-  };
-  try{
-   if(!hasReceipts)markUnavailable("Carregando as ativações…");
-   else $("walletStatus").textContent="Atualizando vendas…";
-   try{
-    const data=await api("/api/finance?commercial=1&view=receipts");
-    if(!active())return;
-    showReceipts(data);hasReceipts=true;
-   }catch(error){
-    if(!active())return;
-    if([401,403].includes(error.httpStatus))throw error;
-    if(!hasReceipts)pendingSummary("Indisponível");
-   }
-   $("walletStatus").textContent="Conferindo o extrato no Asaas…";
-   const data=await syncedStatement();
-   if(!active())return;
-   displayCommercial(data);
-   summary.replaceChildren(metric("Ativações Pix",data.activations,"↗"),metric("Vendas brutas",money(data.totals.gross),"▥"),metric("Mensageria",money(data.totals.messages),"◇"),metric("Líquido das vendas",money(data.totals.net),"◇"));
-   Object.assign(finance,data);renderOverviewCharts(finance,clients,panels);last=Date.now();
-  }catch(error){
-   if(!active())return;
-   if([401,403].includes(error.httpStatus)){
-    destinations.remove();hasReceipts=false;
-    markUnavailable("Acesso à carteira indisponível. Entre novamente no painel.");
-    return;
-   }
-   if(hasReceipts){
-    $("walletMetrics").replaceChildren();
-    $("walletStatus").textContent="Extrato indisponível. Valores dos últimos comprovantes carregados, antes de mensageria e outros ajustes.";
-   }else{
-    pendingSummary("Indisponível");
-    markUnavailable("Extrato de vendas indisponível. Use Atualizar painel para consultar novamente.");
-    $("financeMetrics").append(action("Abrir carteira",()=>openPanelView("walletSection")));
-   }
-
-  }finally{busy=false;if(active()&&refreshAfterPix){refreshAfterPix=false;void reloadFinance(true);}}
- };
- return reloadFinance();
+ return mpStatement(g,finance,clients,panels);
 }
 async function loadWallet(){
  const section=$("walletSection");if(!section||!token)return;
@@ -1052,7 +1017,7 @@ async function loadWallet(){
  values.append(element("small","Saldo disponível"),element("strong","Indisponível"));
  balance.append(window.walletIcon("wallet"),values);
  box.replaceChildren(balance,walletTile("coins","Total recebido","Não apurado"),walletTile("cash","Saques realizados","Não apurado"));
- $("walletStatus").textContent="Carteira real ainda não integrada. Nenhum saldo foi consultado.";
+ $("walletStatus").textContent="Para conectar o Mercado Pago, é necessário um painel comercial vinculado.";
  section.hidden=false;
 }
 function overviewChart(id,title,entries,format=String){

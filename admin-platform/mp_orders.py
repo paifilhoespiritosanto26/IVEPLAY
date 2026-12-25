@@ -16,8 +16,8 @@ class NoRedirect(HTTPRedirectHandler):
     def redirect_request(self,*args):
         return None
 
-def api(path,payload=None,key=None,*,token_key="MP_PRODUCTION_ACCESS_TOKEN"):
-    token=os.environ.get(token_key,"")
+def api(path,payload=None,key=None,*,token_key="MP_PRODUCTION_ACCESS_TOKEN",delegated=None):
+    token=os.environ.get(token_key,"") if delegated is None else delegated
     require(token.startswith("APP_USR-") and not any(c.isspace() for c in token))
     headers={"Authorization":"Bearer "+token,"Accept":"application/json"}
     data=None

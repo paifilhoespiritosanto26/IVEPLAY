@@ -77,9 +77,20 @@ def summary(rows, seller):
 def report(seller):
     from commercial_resellers import owner_valid
     from mac_commercial_client import create_commercial_client
-    from billing_owner import is_founder_checkout
     with closing(create_commercial_client()) as db:
-        lock = db.collection("system").document("super_admin").get(timeout=3,retry=None).to_dict()
-        require(is_founder_checkout(seller, lock) and owner_valid(db, seller))
+        from commercial_resellers import roots
+        require(all(roots()) and owner_valid(db,seller))
         query = db.collection("mp_mac_receipts").where("seller_id","==",seller).limit(5001)
-        return summary(((d.id,d.to_dict()) for d in query.stream(timeout=5,retry=None)), seller)
+        rows=[(d.id,d.to_dict()) for d in query.stream(timeout=5,retry=None)]
+        result=summary(rows,seller)
+        result["receipts"]=[dict(time=r["verified_at"],gross=r["gross_cents"],months=r["plan_months"],
+                                 state=r["settlement"]) for _,r in
+                            sorted(rows,key=lambda item:item[1]["verified_at"],reverse=True)[:20]]
+        if seller!=roots()[1]:
+            import time
+            credits=db.collection("credit_wallets").document(seller).get(timeout=3,retry=None).to_dict() or {}
+            actor=db.collection("accounts").document(seller).get(timeout=3,retry=None).to_dict() or {}
+            require(credits.get("account_id")==seller and type(credits.get("balance")) is int)
+            result["commercial_credits"]=dict(balance=credits["balance"],reserved=credits.get("mp_reserved",0),
+                unlimited=actor.get("role")=="chef_master" or (credits.get("unlimited_until") or 0)>time.time())
+        return result
