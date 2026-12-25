@@ -1,0 +1,200 @@
+"""Authenticated player requests. Only a founder can issue an order in Sigma."""
+import base64
+import hashlib
+import hmac
+import re
+import os
+import secrets
+import time
+from cryptography.hazmat.primitives import serialization, hashes
+from cryptography.hazmat.primitives.asymmetric import rsa, padding
+from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+from flask import jsonify, request
+from google.cloud import firestore
+import firestore_auth as auth
+import firestore_devices as devices
+from streaming_center import orders, payload, valid
+
+APPS = {"original": "Original", "pro": "Pro", "premium": "Premium", "ultra_hd": "Ultra HD"}
+PRICES = {"trial": 0, "calendar": 2500}
+
+
+def device_public_key(encoded):
+    valid(isinstance(encoded, str) and 320 <= len(encoded) <= 460)
+    from cryptography.exceptions import UnsupportedAlgorithm
+    try:
+        key = serialization.load_der_public_key(base64.b64decode(encoded, validate=True))
+    except UnsupportedAlgorithm as exc:
+        raise ValueError("Invalid key") from exc
+    valid(isinstance(key, rsa.RSAPublicKey) and key.key_size == 2048 and key.public_numbers().e == 65537)
+    return key
+
+
+def envelope(public, order, url):
+    # Android Keystore OAEP uses SHA-1 for MGF1 on API 23+.
+    aes = AESGCM.generate_key(bit_length=256)
+    nonce = os.urandom(12)
+    wrapped = public.encrypt(aes, padding.OAEP(mgf=padding.MGF1(hashes.SHA1()),
+                                                algorithm=hashes.SHA256(), label=None))
+    encrypted = AESGCM(aes).encrypt(nonce, url.encode(), order.encode("ascii"))
+    return base64.b64encode(wrapped + nonce + encrypted).decode("ascii")
+
+
+def commercial_device(owner, actor, ident, binding, now):
+    """Commercial fallback is read only and limited to the existing pinned founder pair."""
+    from commercial_browser_handoff import CommercialBrowserRepository
+    from commercial_checkout_http import enabled
+    from founder_sale_inbox import binding as seller_for
+    from flask import current_app
+    from mac_license_transition_preflight import MacTransitionError
+    seller = seller_for(owner, actor)
+    worker = current_app.extensions.get("iveplay_commercial_scheduler")
+    valid(seller and worker and enabled() and "iveplay_commercial_checkout" in current_app.extensions)
+    valid(os.environ.get("IVEPLAY_COMMERCIAL_BROWSER_MOUNT_ENABLED") == "yes")
+    client = worker.client
+
+    def read(tx):
+        row = auth.ref(client, "installations", ident).get(transaction=tx).to_dict() or {}
+        valid(hmac.compare_digest(row.get("key_hash", ""), binding))
+        valid(row.get("owner_id") == seller and row.get("license_kind") == "paid")
+        valid(row.get("blocked") is False and not any(row.get(k) for k in
+              ("retired", "archived_at", "recovery_pending")))
+        valid(row.get("app") in APPS and devices.state(row, now)["active"])
+        root = auth.ref(client, "system", "super_admin").get(transaction=tx).to_dict() or {}
+        valid(root.get("account_id") == seller)
+        valid(auth.account_chain(client, tx, seller, now)[seller].get("source") == "commercial_bootstrap_v1")
+        return {field: row[field] for field in ("app", "mac", "key_hash")}
+
+    try:
+        return CommercialBrowserRepository(client)._run(read)
+    except MacTransitionError as exc:
+        raise ValueError("Unavailable") from exc
+
+
+def eligible(db, tx, ident, binding, now):
+    # A missing seller on a direct catalog registration means the founder.
+    # Never redirect another seller's customer or grant an app license here.
+    valid(isinstance(ident, str) and re.fullmatch("[0-9a-f]{32}", ident))
+    valid(isinstance(binding, str) and re.fullmatch("[0-9a-f]{64}", binding))
+    local = auth.ref(db, "installations", ident).get(transaction=tx).to_dict()
+    if local:
+        valid(hmac.compare_digest(local.get("key_hash", ""), binding))
+        valid(local.get("blocked") is False and not any(local.get(k) for k in
+              ("retired", "archived_at", "recovery_pending")))
+        valid(local.get("app") in APPS)
+    root = auth.ref(db, "system", "super_admin").get(transaction=tx).to_dict() or {}
+    owner = root.get("account_id")
+    valid(owner and (not local or local.get("owner_id") in (None, owner)))
+    actor = auth.account_chain(db, tx, owner, now)[owner]
+    if local and devices.state(local, now)["active"]:
+        return owner, local
+    paid = commercial_device(owner, actor, ident, binding, now)
+    valid(not local or (local["app"], local["mac"]) == (paid["app"], paid["mac"]))
+    return owner, paid
+
+
+def mailbox(db, ident, kind):
+    return db.collection("stream_mailboxes").document(ident + "_" + kind)
+
+
+def before_issue(db, tx, owner, row, key, now):
+    if not row.get("mobile"):
+        return None
+    ident = row["installation"]
+    box = mailbox(db, ident, row["kind"])
+    msg = box.get(transaction=tx).to_dict() or {}
+    valid(msg.get("order") == key and msg.get("owner") == owner)
+    founder, device = eligible(db, tx, ident, msg["binding"], now)
+    valid(founder == owner and row["mac"] == device["mac"])
+    valid(row["app"] == APPS[device["app"]])
+    return box, device_public_key(msg["public"])
+
+
+def process(db, tx, data, secret, now, order_id):
+    ident, kind = data["id"], data["kind"]
+    devices.validate_key(secret)
+    owner, device = eligible(db, tx, ident, devices.digest(secret), now)
+    valid(device["app"] == data["app"] and device["mac"] == data["mac"])
+    box = mailbox(db, ident, kind)
+    msg = box.get(transaction=tx).to_dict() or {}
+    queue = orders(db, owner)
+    reply = dict(app=device["app"], mac=device["mac"], kind=kind, cents=PRICES[kind])
+    if msg:
+        valid(msg["owner"] == owner and msg["binding"] == device["key_hash"])
+        current = queue.document(msg["order"]).get(transaction=tx).to_dict() or {}
+        valid(current.get("installation") == ident and current.get("mac") == device["mac"]
+              and current.get("kind") == kind and current.get("app") == APPS[device["app"]])
+        if current["state"] == "pending":
+            return dict(reply, status="pending"), None
+        if current["state"] == "done" and current["expires_at"] > now:
+            if "sealed" in msg:
+                return dict(reply, status="ready", order=msg["order"], sealed=msg["sealed"],
+                            expires=current["expires_at"]), None
+            return dict(reply, status="manual"), None
+        if current["state"] == "done" and kind == "trial":
+            return dict(reply, status="used"), None
+    if data["action"] == "status":
+        return dict(reply, status="available" if not msg else
+                    ("cancelled" if current["state"] == "cancelled" else "expired")), None
+    target = "|".join([APPS[device["app"]], device["mac"], "trial" if kind == "trial" else "subscription"])
+    guard = db.collection("stream_desks").document(owner).collection("sigma_claims").document(
+        hashlib.sha256(target.encode()).hexdigest())
+    claim = guard.get(transaction=tx).to_dict()
+    if claim and (kind == "trial" or not 0 < claim.get("expires_at", 0) <= now):
+        return dict(reply, status="used" if kind == "trial" else "existing"), None
+    valid(os.environ.get("SIGMA_API_TOKEN"))
+    device_public_key(data["public"])
+    tx.set(box, dict(order=order_id, owner=owner, public=data["public"], binding=device["key_hash"]))
+    tx.create(queue.document(order_id), dict(name="Pedido pelo app", app=APPS[device["app"]],
+              mac=device["mac"], kind=kind, state="pending", cents=PRICES[kind],
+              installation=ident, mobile=True, created_at=now))
+    inbox = db.collection("notification_inboxes").document(owner).collection("items")
+    tx.create(inbox.document("stream_" + order_id), dict(
+        title="Pedido pelo aplicativo", body="Abra Streaming → Pendentes para atender.",
+        category="sales", created_at=now, read=False, push_pending=False))
+    return dict(reply, status="pending"), owner
+
+
+def register(app, db):
+    from collections import OrderedDict
+    from threading import Lock
+    attempts = OrderedDict()
+    lock = Lock()
+
+    def admit(source):
+        # Bound request floods before any database access. No forwarded IP trust.
+        slot = int(time.monotonic() // 60)
+        with lock:
+            previous, count = attempts.pop(source, (slot, 0))
+            count = count + 1 if previous == slot else 1
+            attempts[source] = (slot, count)
+            if len(attempts) > 2048:
+                attempts.popitem(last=False)
+            return count <= 120
+
+    @app.post("/api/streaming/mobile")
+    def stream_mobile():
+        data = payload()
+        header = request.headers.get("Authorization", "")
+        if not header.startswith("Bearer "):
+            raise auth.AuthError("Missing proof")
+        valid(data.get("action") in ("request", "status") and data.get("kind") in ("trial", "calendar"))
+        fields = {"id", "app", "mac", "kind", "action"}
+        valid(set(data) == (fields | {"public"} if data["action"] == "request" else fields))
+        valid(all(isinstance(value, str) for value in data.values()))
+        if not admit(request.remote_addr):
+            return jsonify(error="Aguarde antes de consultar."), 429
+        order = f"{time.time_ns():016x}" + secrets.token_hex(8)
+
+        @firestore.transactional
+        def run(tx):
+            return process(db, tx, data, header[7:], int(time.time()), order)
+
+        result, notify = run(db.transaction())
+        if notify:
+            try:
+                from notification_fcm import send_notice
+                send_notice(db, notify, "sales", notice_kind="stream_request")
+            except Exception:
+                app.logger.warning("stream_mobile_notice_failed")
+        return jsonify(result)

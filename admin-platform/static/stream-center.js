@@ -164,6 +164,7 @@
    for(const row of items){
     const card=el("details");
     card.append(el("summary",row.name+" · "+labels[row.kind]),el("p","IVEPLAY "+row.app+" · "+row.mac),el("p",when(row.created_at)+(row.cents?" · R$ 25,00":" · Grátis")));
+    if(row.mobile&&row.sigma_state==="issued")card.append(el("p","Entrega pelo aplicativo."));
     if(row.expires_at)card.append(el("p",(row.expires_at<Date.now()/1000?"Venceu em ":"Vence em ")+when(row.expires_at)));
     if(state==="pending")fulfill(card,row);
     box.append(card);
@@ -179,7 +180,7 @@
   }
   const verify=["issuing","review"].includes(row.sigma_state)?field(" Conferi este pedido diretamente no Sigma","checkbox"):null;
   const paid=row.cents?field(" Conferi o pagamento de R$ 25,00","checkbox"):null;
-  card.append(el("p","O acesso fica apenas nesta tela. Na entrega manual, cole a lista M3U abaixo."));
+  card.append(el("p",row.mobile?"Use Gerar pelo Sigma para enviar ao aplicativo. Os campos abaixo são apenas para entrega manual.":"O acesso fica apenas nesta tela. Na entrega manual, cole a lista M3U abaixo."));
   const raw=el("textarea");raw.placeholder="Mensagem ou link M3U";raw.autocomplete="off";raw.spellcheck=false;
   card.append(raw,el("small","Vencimento informado pelo fornecedor, no horário local"));
   const expiry=field("","datetime-local");
@@ -237,6 +238,10 @@
     try{
      const data=await api("/api/founder/sigma/issue","POST",{id:row.id,package:item.id,server:item.server_id,cost:item.credits,confirmed:true,paid:!!paid?.checked});
      if(!card.isConnected||generation!==g)return;
+     if(data.status==="issued" && data.mobile){
+      card.replaceWith(el("p","Lista liberada no aplicativo. Vence em "+when(data.expiry)+"."));
+      return;
+     }
      if(data.status==="issued"){
       choose.remove();picker.remove();issued(data.expiry);raw.value=data.url;
       status.textContent="Acesso gerado! Copie e envie em conversa privada. Ao fechar, recupere os dados pelo Sigma.";

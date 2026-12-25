@@ -27,13 +27,15 @@ def reserve(db, tx, owner, data, choice, now):
         hashlib.sha256(target.encode()).hexdigest())
     claim = guard.get(transaction=tx).to_dict()
     valid(not claim or (not trial and 0 < claim.get("expires_at",0) <= now))
+    from stream_mobile import before_issue
+    target_device = before_issue(db, tx, owner, row, key, now)
     if claim:
         tx.update(guard,dict(order=key,expires_at=0))
     else:
         tx.create(guard,dict(order=key,expires_at=0))
     tx.update(ref,dict(sigma_state="issuing",sigma_started=now, sigma_package=choice["id"],
                        sigma_cost=choice["credits"], paid=not trial))
-    return ref,guard
+    return ref,guard,target_device
 
 
 def delivery(row, choice, now):
@@ -79,13 +81,16 @@ def issue(db, session, owner, data, catalog, offer):
         valid(require_drive_founder(db,tx,session,now)==owner)
         return reserve(db,tx,owner,data,choice,now)
 
-    ref,guard = begin(db.transaction())
+    ref,guard,target_device = begin(db.transaction())
     result = dict(status="review")
     changes = dict(sigma_state="review")
     try:
         time.sleep(.65)
         customer = create_customer(matches[0],choice["kind"]=="trial")
         ident,end,link = delivery(customer,choice,int(time.time()))
+        if target_device:
+            from stream_mobile import envelope
+            sealed = envelope(target_device[1], data["id"], link)
         result = dict(status="issued",url=link,expiry=end)
         changes = dict(sigma_state="issued",sigma_customer=ident,sigma_expiry=end)
     except SigmaError as exc:
@@ -98,10 +103,17 @@ def issue(db, session, owner, data, catalog, offer):
     @firestore.transactional
     def finish(tx):
         valid(ref.get(transaction=tx).to_dict()["sigma_state"]=="issuing")
+        if target_device and result["status"] == "issued":
+            box = target_device[0]
+            valid(box.get(transaction=tx).to_dict()["order"] == data["id"])
+            tx.update(box, dict(sealed=sealed))
+            changes.update(state="done", expires_at=end, closed_at=int(time.time()))
         if result["status"]=="refused":
             tx.delete(guard)
         elif result["status"]=="issued":
             tx.update(guard,dict(expires_at=end))
         tx.update(ref,changes)
     finish(db.transaction())
+    if target_device and result["status"] == "issued":
+        return dict(status="issued", mobile=True, expiry=end)
     return result

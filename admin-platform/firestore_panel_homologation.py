@@ -12,6 +12,7 @@ PANEL_RULES = {
     "/api/founder/sigma/issue": {"POST"},
     "/streaming": {"GET"},
     "/api/streaming/request": {"POST"},
+    "/api/streaming/mobile": {"POST"},
     "/api/streaming/desk": {"POST"},
     "/api/wallet/mercadopago": {"GET","POST"},
     "/oauth/mercadopago/callback": {"GET"},
@@ -110,6 +111,8 @@ def create_panel_homologation_app(client):
     register_panel_codes(app, client)
     from streaming_center import register as register_streaming
     register_streaming(app, client)
+    from stream_mobile import register as register_mobile_streaming
+    register_mobile_streaming(app, client)
     from sigma_panel import register as register_sigma
     register_sigma(app, client)
     from founder_email_recovery import register as register_email_recovery

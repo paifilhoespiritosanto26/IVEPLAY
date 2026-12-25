@@ -361,10 +361,10 @@ function metric(label,value,symbol="◈",view){const m=element(view?"button":"di
 function whatsappSaleLink(url,message){const a=element("a","Enviar por WhatsApp");a.href="https://wa.me/?text="+encodeURIComponent(message+" "+url);a.target="_blank";a.rel="noopener noreferrer";a.className="whatsapp-sale-link";a.style.cssText="display:inline-flex;align-items:center;justify-content:center;gap:8px;background:#25D366;color:#102d1b;font-weight:700;padding:12px;border-radius:10px;text-decoration:none;margin:4px 0";return a;}
 async function copy(value){await navigator.clipboard.writeText(value);$("notice").textContent="Copiado.";}
 const editions=[
- ["original","Original","1.0.2","ive","Ativação por MAC e QR Code.","com.ive.play.originalpilot"],
- ["pro","PRO","1.0.4","pro","Tema verde para suas listas.","com.ive.play.pro"],
- ["premium","Premium","1.0.2","premium","Tema vermelho e acesso por MAC.","com.ive.play.premium"],
- ["ultra_hd","Ultra HD","1.0.2","ultra","Interface dourada com tema de fé.","com.ive.play.ultrahd"]
+ ["original","Original","1.0.3","ive","Ativação por MAC e QR Code.","com.ive.play.originalpilot"],
+ ["pro","PRO","1.0.5","pro","Tema verde para suas listas.","com.ive.play.pro"],
+ ["premium","Premium","1.0.3","premium","Tema vermelho e acesso por MAC.","com.ive.play.premium"],
+ ["ultra_hd","Ultra HD","1.0.3","ultra","Interface dourada com tema de fé.","com.ive.play.ultrahd"]
 ];
 function renderCatalog(records){
  const founder=role==="super_admin", remaining=records.slice(), apps=[];
