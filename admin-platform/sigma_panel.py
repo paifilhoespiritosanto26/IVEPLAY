@@ -7,7 +7,7 @@ import time
 from flask import jsonify, request
 from drive_founder_access import authorize_drive_session
 from firestore_auth import AuthError
-from sigma_fsplay import balance, SigmaError
+from sigma_fsplay import balance, SigmaError, package_page, preview
 
 logger = logging.getLogger(__name__)
 _lock = threading.Lock()
@@ -44,6 +44,13 @@ def snapshot():
 def probe():
     # Startup runs outside requests. Never log the token, balance, or account details.
     logger.warning("sigma_balance status=%s", snapshot()["status"])
+    if snapshot()["status"] != "connected": return
+    try:
+        rows = catalog()
+        good = [v for row in rows if (v := offer(row))]
+        logger.warning("sigma_packages total=%d active=%d single=%d normal=%d safe=%d demo=%d free=%d days=%d month=%d trial_ok=%d monthly_ok=%d", len(rows),sum(x.get("status")=="ACTIVE" for x in rows),sum(x.get("connections")==1 for x in rows),sum(x.get("is_mag")=="NO" for x in rows),sum(x.get("is_adult") is False for x in rows),sum(x.get("is_trial")=="YES" for x in rows),sum(x.get("credits")==0 for x in rows),sum(x.get("duration")==30 for x in rows),sum(x.get("duration")==1 for x in rows),sum(x["kind"]=="trial" for x in good),sum(x["kind"]=="monthly" for x in good))
+    except SigmaError as exc:
+        logger.warning("sigma_packages status=%s",error_code(exc))
 
 
 def start_probe():
@@ -61,3 +68,51 @@ def register(app, client):
         response = jsonify(snapshot())
         response.headers["Cache-Control"] = "private, no-store"
         return response
+
+    @app.get("/api/founder/sigma/packages")
+    def sigma_packages():
+        bearer(client)
+        try:
+            rows = catalog()
+            result = dict(status="ok", items=[item for row in rows if (item := offer(row))])
+        except SigmaError as exc:
+            result = dict(status=error_code(exc))
+        response = jsonify(result)
+        response.headers["Cache-Control"] = "private, no-store"
+        return response
+
+
+def bearer(client):
+    header = request.headers.get("Authorization", "")
+    if not header.startswith("Bearer ") or len(header)>300:
+        raise AuthError("Invalid session")
+    return authorize_drive_session(client, header[7:])
+
+
+def error_code(exc):
+    return {401:"token",402:"subscription",403:"access",429:"limit"}.get(
+        exc.status, "limit" if exc.reason=="cooldown" else "unavailable")
+
+
+def catalog():
+    rows = []
+    for page in range(1, 11):
+        time.sleep(.65)
+        batch, last, _ = package_page(page)
+        rows.extend(batch)
+        if last == page:
+            return rows
+    raise SigmaError("incomplete catalog")
+
+
+def offer(row):
+    if row.get("is_adult") is not False or row.get("is_restreamer") not in (None,"NO"):
+        return None
+    trial = row.get("is_trial") == "YES"
+    try:
+        plan = preview(row, trial=trial)
+    except ValueError:
+        return None
+    return dict(id=row["id"], server_id=row["server_id"], name=str(row.get("name") or row["id"])[:100],
+                server=str(row.get("server") or row["server_id"])[:80],
+                kind="trial" if trial else "monthly", credits=plan.package_credits)

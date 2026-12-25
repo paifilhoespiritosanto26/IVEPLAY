@@ -104,3 +104,12 @@ class FounderBalanceTest(unittest.TestCase):
         self.assertNotIn("secret",str(logs.output))
         self.assertEqual(self.panel.snapshot(),{"status":"access"})
         read.assert_called_once()
+
+class CatalogTest(unittest.TestCase):
+    def test_packages(self):
+        import sigma_panel as panel
+        for pkg in (MONTH,TRIAL):
+            self.assertIsNone(panel.offer(dict(pkg,is_adult=True)))
+            self.assertEqual(panel.offer(dict(pkg,is_adult=False))["credits"],pkg["credits"])
+        with patch.object(panel.time,"sleep"), patch.object(panel,"package_page",side_effect=[([MONTH],2,{}),([TRIAL],2,{})]):
+            self.assertEqual(panel.catalog(),[MONTH,TRIAL])

@@ -72,11 +72,29 @@
  const request=body=>api("/api/streaming/desk","POST",body);
  const when=t=>new Date(t*1000).toLocaleString("pt-BR",{dateStyle:"short",timeStyle:"short"});
  const labels={trial:"Teste de 4h",monthly:"Assinatura",renew:"Renovação"};
+ async function packages(box,kind,select){
+  const g=generation;
+  box.replaceChildren(el("p","Consultando pacotes…"));
+  try{
+   const data=await api("/api/founder/sigma/packages");
+   if(!box.isConnected||generation!==g)return;
+   if(data.status!=="ok"){
+    box.replaceChildren(el("p",({access:"Confira packages.read e os IPs permitidos no Sigma.",limit:"Aguarde antes de consultar novamente.",subscription:"Confira sua assinatura da API.",token:"Token recusado."})[data.status]||"Catálogo indisponível."));
+    return;
+   }
+   const items=data.items.filter(x=>!kind||kind===x.kind);
+   box.replaceChildren(el("p",items.length?"1 conexão · Validade a partir da geração.":"Nenhum pacote compatível disponível."));
+   for(const item of items){
+    const title=(item.kind==="trial"?"Teste de 4h":"30 dias")+" · "+item.name+" · "+item.server+" · "+item.credits+" crédito(s)";
+    box.append(select?button(title,()=>select(item,title)):el("p",title));
+   }
+  }catch{box.replaceChildren(el("p","Não foi possível consultar os pacotes."));}
+ }
  function stream(){
   const bar=el("div",undefined,"short-menu"),content=el("div");
   desk.replaceChildren(bar,content);
   const actions={pending:"Pendentes",invite:"Novo pedido",done:"Entregues",cancelled:"Cancelados"};
-  if(role==="super_admin")actions.sigma="Saldo Sigma";
+  if(role==="super_admin"){actions.sigma="Saldo Sigma";actions.packages="Pacotes Sigma";}
   for(const [key,title] of Object.entries(actions)){
    const b=button(title,()=>{
     const open=b.getAttribute("aria-expanded")!=="true";
@@ -86,6 +104,7 @@
     b.setAttribute("aria-expanded","true");
     const box=el("div");content.append(box);
     if(key==="sigma")showSigma(box);
+    else if(key==="packages")packages(box);
     else if(key==="invite")invite(box);else list(box,key);
    });
    b.setAttribute("aria-expanded","false");bar.append(b);

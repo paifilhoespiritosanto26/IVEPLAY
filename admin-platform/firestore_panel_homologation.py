@@ -8,6 +8,7 @@ from firestore_api_pilot import create_app
 # supplier credentials, public sales or unrestricted activation routes.
 PANEL_RULES = {
     "/api/founder/sigma/balance": {"GET"},
+    "/api/founder/sigma/packages": {"GET"},
     "/streaming": {"GET"},
     "/api/streaming/request": {"POST"},
     "/api/streaming/desk": {"POST"},
