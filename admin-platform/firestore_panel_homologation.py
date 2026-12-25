@@ -26,6 +26,8 @@ PANEL_RULES = {
     "/api/panel-invites": {"POST"},
     "/api/panels/<ident>": {"PATCH", "DELETE"},
     "/api/panels/<ident>/reset-password": {"POST"},
+    "/api/panels/<ident>/access-code": {"POST"},
+    "/api/session/recover-panel": {"POST"},
     "/api/panels/<ident>/contact": {"PUT"},
     "/api/panels/<ident>/expiry-notice": {"POST"},
     "/api/clients": {"GET"},
@@ -96,6 +98,8 @@ def create_panel_homologation_app(client):
     register_downloads(app)
     from mp_wallet import register as register_mp_wallet
     register_mp_wallet(app,client)
+    from panel_access_code import register as register_panel_codes
+    register_panel_codes(app, client)
     from founder_email_recovery import register as register_email_recovery
     register_email_recovery(app, client)
     from seller_destinations import register as register_destinations

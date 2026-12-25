@@ -153,6 +153,67 @@ function panelCustomerStatus(p){
  return "Ativo";
 }
 let panelCustomerActorId="";
+function panelRecovery(p=null){
+ const g=generation,d=element("dialog"),f=element("form"),note=element("p","");
+ d.className="panel-customer-detail";
+ note.setAttribute("role","status");
+ const close=element("button","Fechar"),send=element("button",p?"Gerar código":"Salvar nova senha");
+ close.type="button";close.onclick=()=>d.close();send.type="submit";
+ function field(name,title,type,autocomplete,min=1){
+  const label=element("label",title),input=element("input");
+  input.name=name;input.type=type;input.autocomplete=autocomplete;
+  input.minLength=min;input.maxLength=512;input.required=true;
+  input.autocapitalize="none";input.spellcheck=false;
+  label.append(input);f.append(label);
+ }
+ if(p){
+  f.append(element("h2","Recuperar acesso"),element("p",p.username),
+   element("p","Confirme a identidade do cliente antes de repassar o código. Um novo código substitui o anterior. A senha atual continua válida até a troca."));
+  field("current_password","Sua senha de administrador","password","current-password");
+ }else{
+  f.append(element("h2","Recuperar acesso à revenda"),element("p","Solicite o código ao responsável pelo seu painel. Ao trocar a senha, as sessões anteriores serão encerradas."));
+  field("username","Usuário","text","username");
+  field("code","Código de uso único","text","one-time-code");
+  field("password","Nova senha (mínimo de 16 caracteres)","password","new-password",16);
+  field("confirm_password","Repita a nova senha","password","new-password",16);
+ }
+ f.append(note,send,close);d.append(f);document.body.append(d);
+ let timer;
+ d.onclose=()=>{clearTimeout(timer);f.reset();d.replaceChildren();d.remove();};
+ f.onsubmit=async event=>{
+  event.preventDefault();
+  if(send.disabled||g!==generation)return;
+  const data=Object.fromEntries(new FormData(f));
+  if(!p){
+   data.username=data.username.trim();data.code=data.code.trim();
+   if(data.password!==data.confirm_password){note.textContent="As senhas não conferem.";return;}
+   if(data.password===data.code){note.textContent="Escolha uma senha diferente do código.";return;}
+  }
+  send.disabled=true;
+  try{
+   const result=await api(p?"/api/panels/"+encodeURIComponent(p.id)+"/access-code":"/api/session/recover-panel","POST",data);
+   if(g!==generation||!d.open)return;
+   f.reset();
+   if(!p){
+    $("loginForm").elements.username.value=data.username;
+    $("loginForm").elements.password.value="";
+    f.replaceChildren(element("p","Senha atualizada. Entre com a nova senha."),close);return;
+   }
+   const code=element("input"),label=element("label","Código de uso único • 15 minutos");
+   code.value=result.code;code.readOnly=true;code.onclick=()=>code.select();label.append(code);
+   const url=new URL("/admin",location.origin);url.searchParams.set("panel",p.role);
+   const message="Para recuperar o painel IVEPLAY, abra "+url.href+" e toque em “Tenho um código de recuperação”.\nUsuário: "+result.username+"\nCódigo: "+result.code+"\nVálido por 15 minutos. Crie sua própria senha e não compartilhe o código.";
+   const copy=element("button","Copiar instruções e código");copy.type="button";
+   copy.onclick=async()=>{try{await navigator.clipboard.writeText(message);note.textContent="Copiado. Envie somente ao cliente confirmado.";}catch{code.select();note.textContent="Copie o código selecionado.";}};
+   note.textContent="Envie somente ao cliente confirmado. Ao fechar, o código não poderá ser consultado novamente.";
+   f.replaceChildren(element("h2",result.username),label,note,copy,close);
+   timer=setTimeout(()=>{f.replaceChildren(element("p","Código expirado."),close);},900000);
+  }catch(err){
+   note.textContent=err.httpStatus===429?"Aguarde cinco minutos antes de tentar novamente.":p?"Não foi possível gerar o código. Confira sua senha e a situação do cliente.":"Confira o usuário, o código e a validade. Se necessário, solicite outro código.";
+  }finally{send.disabled=false;}
+ };
+ d.showModal();
+}
 function resetPanelCustomerPassword(p){
  const g=generation,d=element("dialog"),f=element("form"),status=element("p","");
  d.classList.add("panel-customer-detail");
@@ -252,6 +313,7 @@ function showPanelCustomer(p){
  if(p.parent_id===panelCustomerActorId){const share=whatsappSaleLink(url.href,"Olá! Segue seu acesso ao painel "+(titles[p.role]||"IVEPLAY")+". Usuário: "+p.username+". Use sua senha cadastrada. Link:");share.textContent="Enviar login ao cliente cadastrado pelo WhatsApp";d.append(share);}
  if(p.parent_id===panelCustomerActorId){d.append(action("Editar informações",()=>{if(g===generation){d.close();editPanelCustomerContact(p);}}));}
  if(p.parent_id===panelCustomerActorId&&p.email_verified!==false&&(p.status==="active"||p.status==="blocked")){
+  if(p.status==="active")d.append(action("Gerar código de recuperação",()=>{if(g===generation)panelRecovery(p);}));
   d.append(action("Redefinir senha",()=>{if(g===generation)resetPanelCustomerPassword(p);}));
  }
  if(p.parent_id===panelCustomerActorId&&p.mode==="monthly"&&p.status==="active"&&p.email_verified!==false){
@@ -1315,6 +1377,8 @@ function founderEmail(purpose){
 }
 const forgotFounder=element("button","Esqueci minha senha • Chef Fundador");
 forgotFounder.type="button";forgotFounder.onclick=()=>founderEmail("reset");$("loginForm").after(forgotFounder);
+const recoverPanel=element("button","Tenho um código de recuperação");
+recoverPanel.type="button";recoverPanel.onclick=()=>panelRecovery();$("loginForm").after(recoverPanel);
 const confirmFounder=element("button","Confirmar e-mail para recuperação");
 confirmFounder.type="button";confirmFounder.hidden=true;confirmFounder.onclick=()=>founderEmail("verify");$("revokeForm").before(confirmFounder);
 form("loginForm",async(d,f)=>{
