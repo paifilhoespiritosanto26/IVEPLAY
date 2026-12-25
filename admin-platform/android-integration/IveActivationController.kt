@@ -52,6 +52,9 @@ class IveActivationController(
         pendingEntry = onAllowed
         if (!busy) submit(false)
     }
+    private val streamOrders = IveStreamOrders(activity, client, panel)
+    fun onStreamReady(callback: (Array<String>) -> Unit) { streamOrders.receive = callback }
+
     fun refresh() = submit(false)
 
     private fun promptRecovery() {
@@ -204,7 +207,7 @@ class IveActivationController(
         // Do not reuse a cached preview or expired checkout ticket during refresh.
         address = null
         panel.render(mac, "Consultando ativação...", null, false, true)
-        panel.renderListOffer(null)
+        streamOrders.enable(false)
         val entryRequested = pendingEntry != null
         worker.execute {
             var fingerprint: String? = null
@@ -212,8 +215,6 @@ class IveActivationController(
             var foundMac: String? = null
             var foundAddress: String? = null
             var foundInformationalAddress: String? = null
-            var priceCents: Int? = null
-            var listTrialState: String? = null
             var deadline = 0L
             var allowed = false
             var activeTrial = false
@@ -282,15 +283,6 @@ class IveActivationController(
                     else -> "Ativação necessária"
                 }
                 // An authorized entry must not wait on optional commercial information.
-                if (!blocked && !recoveryPending && !(allowed && entryRequested)) try {
-                    if (!configForRefresh().optBoolean("registration_only_enabled", false)) {
-                    val offer = client.streamingOffer()
-                    if (offer.optBoolean("enabled",false) && offer.optInt("duration_days",0)==30) {
-                        priceCents = offer.optInt("monthly_price_cents",0).takeIf { it in 1..10000000 }
-                        listTrialState = offer.optJSONObject("trial")?.optString("state")
-                    }
-                    }
-                } catch (_: Exception) { /* Hide unverified commercial information. */ }
                 if (!(allowed && entryRequested)) try {
                     val config = configForRefresh()
                     if (BuildConfig.DEBUG && !trial && !blocked && foundMac != null &&
@@ -357,7 +349,7 @@ class IveActivationController(
                 address = foundAddress
                 panel.render(mac, message, address, trialAvailable, false, trialExpired,
                     informationalAddress = if (allowed) foundInformationalAddress else null)
-                panel.renderListOffer(priceCents, listTrialState)
+                streamOrders.enable(allowed && foundMac != null)
                 pairingAllowed = false
                 panel.enablePairing(false)
                 recoveryAllowed = false
@@ -383,6 +375,7 @@ class IveActivationController(
     }
 
     override fun close() {
+        streamOrders.close()
         closed = true
         worker.shutdownNow()
     }

@@ -684,7 +684,7 @@ class MainActivity : Activity() {
         }
     } catch (_: Exception) { forgetLogin(); null }
 
-    private fun xtreamLogin(auto: Boolean = false, m3u: Boolean = false, showEntry: Boolean = true) {
+    private fun xtreamLogin(auto: Boolean = false, m3u: Boolean = false, showEntry: Boolean = true, delivered: Array<String>? = null) {
         val saved = if (licenseValid()) savedLogin() else null
         if (auto && !showEntry && !m3u && saved?.optString(1) == "__M3U__") { xtreamLogin(true,true,showEntry=false); return }
         begin("Login", false)
@@ -746,6 +746,24 @@ class MainActivity : Activity() {
                     xtreamLogin(auto = auto, showEntry = false)
                 }
                 if (licenseValid()) enter() else controller.openAfterVerification(enter)
+            }
+            controller.onStreamReady { access ->
+                if (activationController === controller && licenseValid()) {
+                    val hasList = savedLogin() != null
+                    val warning = if (hasList) " Ao entrar, a lista atual será substituída." else ""
+                    val transport = if (access[0].startsWith("http://")) " O fornecedor usa conexão sem criptografia (HTTP)." else ""
+                    android.app.AlertDialog.Builder(this)
+                        .setTitle("Lista de canais liberada")
+                        .setMessage("Abrir a lista em " + access[0] + "?" + warning + transport)
+                        .setNegativeButton("Agora não", null)
+                        .setPositiveButton("Abrir lista") { _, _ ->
+                            if (activationController === controller && licenseValid()) {
+                                licenseHandler.removeCallbacks(licenseWatch)
+                                licenseHandler.postDelayed(licenseWatch, 1000L)
+                                xtreamLogin(showEntry=false, delivered=access)
+                            }
+                        }.show()
+                }
             }
             controller.refresh()
             initialVerification = false
@@ -863,6 +881,12 @@ class MainActivity : Activity() {
             }
         }
         val enter = root.getChildAt(root.childCount - 1)
+        if (delivered != null && licenseValid()) {
+            server.setText(delivered[0])
+            user.setText(delivered[1])
+            pass.setText(delivered[2])
+            enter.post { if (enter.isAttachedToWindow && licenseValid()) enter.performClick() }
+        }
         if (licenseValid() && activeAppTrial) {
             root.addView(text("Teste grátis por 3 dias",12f,false,orange).apply { gravity = Gravity.CENTER })
             root.addView(text("Período de teste ativo",11f,false,muted).apply { gravity = Gravity.CENTER })
