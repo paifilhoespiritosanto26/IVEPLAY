@@ -137,6 +137,9 @@ def create_commercial_checkout_app(repository,*,ready,checkout=None,clock=time.t
         session=bearer(r"[A-Za-z0-9_-]{43}")
         seller=os.environ["MP_PRODUCTION_SELLER_ID"]
         try:
+            if os.getenv("IVEPLAY_MP_RESELLER_CHECKOUT") == "yes":
+                from mp_merchants import resolve_session
+                seller = resolve_session(repository, device_id, session)
             if create:
                 _,url=begin(repository,device_id,session,data["months"],data["email"],seller,int(clock()))
                 return jsonify(checkout_url=url)

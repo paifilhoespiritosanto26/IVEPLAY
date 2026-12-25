@@ -37,6 +37,8 @@ class Repo:
         self.client = self
         self.db = {("installations", IDENT): dict(owner_id="founder", app="original",
                    mac="02:00:01:02:03:04", key_hash="b"*64, blocked=False)}
+        self.db["accounts", "founder"] = dict(id="founder",role="super_admin",status="active")
+        self.db["credit_wallets", "founder"] = dict(account_id="founder",balance=0)
         self.writing = False
 
     def _run(self, action):

@@ -1,10 +1,12 @@
-"""Founder checkout. Never authorize an installation from browser or webhook fields."""
+"""Commercial checkout. Never authorize an installation from browser or webhook fields."""
 import hashlib
 import os
 import re
 import secrets
 
 import mp_orders as mp
+import mp_credits
+from mp_merchants import check_owner, authorized_api
 from mp_orders import require
 
 
@@ -23,9 +25,9 @@ def read(ref, tx):
     return ref.get(transaction=tx).to_dict() or {}
 
 
-def snapshot(repo, tx, ident, device, now):
-    seller = repo._seller(tx, device, now)
-    repo._check_billing_owner(tx, seller)
+def snapshot(repo, tx, ident, device, now, merchant_id, *, receipt=False):
+    seller = device["owner_id"] if receipt else repo._seller(tx, device, now)
+    check_owner(repo, tx, seller, merchant_id)
     require(device.get("owner_id") == seller and device.get("blocked") is False
             and not any(device.get(f) for f in ("archived_at", "retired", "recovery_pending"))
             and device.get("app") in mp.APPS
@@ -56,7 +58,7 @@ def begin(repo, ident, token, months, email, seller, now, call=mp.api):
 
     def reserve(tx):
         device = repo._device(tx, ident, token)
-        binding = snapshot(repo, tx, ident, device, now)
+        binding = snapshot(repo, tx, ident, device, now, seller)
         session = session_ref(repo, token)
         previous_session = read(session, tx)
         previous = read(pending, tx)
@@ -71,6 +73,8 @@ def begin(repo, ident, token, months, email, seller, now, call=mp.api):
                     and row["status"] in ("reserved", "bound") and now < row["created"] + 3600)
             tx.set(session, previous)
             return ref, row
+        _, balance, holds, cost = mp_credits.wallet(repo, tx, binding["seller_id"], now)
+        require(balance - holds >= cost)
         row = dict(binding=binding, seller=seller, months=months, email_hash=signature,
                    created=now, status="reserved")
         tx.create(doc(repo, "mp_mac_orders", reference), row)
@@ -81,21 +85,23 @@ def begin(repo, ident, token, months, email, seller, now, call=mp.api):
     ref, row = repo._run(reserve)
     if row["status"] == "bound":
         return row["oid"], mp.checkout_link(row["oid"])
+    call = authorized_api(row["binding"]["seller_id"], seller, call)
     oid, url = mp.create(seller, row["binding"]["app"], months, email, ref, call)
 
     def bind(tx):
         device = repo._device(tx, ident, token)
-        require(snapshot(repo, tx, ident, device, now) == row["binding"])
+        require(snapshot(repo, tx, ident, device, now, seller) == row["binding"])
         order = doc(repo, "mp_mac_orders", ref)
         index = doc(repo, "mp_mac_index", oid)
         current = read(order, tx)
         require(read(pending, tx) == {"reference": ref})
-        if current == dict(row, status="bound", oid=oid):
+        if current == dict(row, status="bound", oid=oid, held_credits=current.get("held_credits")):
             require(read(index, tx) == {"reference": ref})
             return
         require(current == row)
+        held = mp_credits.hold(repo, tx, row["binding"], now)
         tx.create(index, {"reference": ref})
-        tx.update(order, dict(status="bound", oid=oid))
+        tx.update(order, dict(status="bound", oid=oid, held_credits=held))
     repo._run(bind)
     return oid, url
 
@@ -117,6 +123,7 @@ def reconcile(repo, oid, seller, now, call=mp.api, event=None):
     if not ref:
         return "unbound"
     months = row["months"]
+    call = authorized_api(row["binding"]["seller_id"], seller, call)
     evidence = mp.inspect_order(oid, seller, ref, months, call)
     binding = row["binding"]
     ident = binding["installation_id"]
@@ -164,9 +171,10 @@ def reconcile(repo, oid, seller, now, call=mp.api, event=None):
             require(current["status"] == "bound" and read(pending, tx) == {"reference": ref})
             if status == "paid":
                 device = read(device_ref, tx)
-                require(snapshot(repo, tx, ident, device, now) == binding)
+                require(snapshot(repo, tx, ident, device, now, seller) == binding)
                 payment = evidence["payment"]
                 expiry = max(now, binding["expiry"] or 0) + days * 86400
+                debit = mp_credits.commit(repo, tx, current, payment, now, expiry, days, cents)
                 # A sale is recorded gross. Never assume zero fees or create a second payout.
                 if amounts["settlement"] == "verified":
                     tx.create(doc(repo,"mp_payment_index",amounts["provider_payment_id"]), {"order_id":oid})
@@ -175,16 +183,17 @@ def reconcile(repo, oid, seller, now, call=mp.api, event=None):
                                order_id=oid, external_reference=ref, payment_id=payment,
                                seller_id=binding["seller_id"], installation_id=ident,
                                plan_months=months, gross_cents=cents, currency="BRL",
-                               verified_at=now, expires_at=expiry, **amounts))
+                               verified_at=now, expires_at=expiry, **debit, **amounts))
                 tx.update(device_ref, dict(license_kind="paid", expires_at=expiry,
                                            trial_started_at=binding["start"] or now,
                                            last_plan_months=months))
                 tx.update(order, dict(status="fulfilled", payment=payment, fulfilled_at=now,
-                                      expires_at=expiry))
+                                      expires_at=expiry, held_credits=0, **debit))
                 tx.delete(pending)
                 status = "fulfilled"
             elif status == "closed":
-                tx.update(order, {"status": "closed"})
+                mp_credits.release(repo, tx, current)
+                tx.update(order, {"status": "closed", "held_credits":0})
                 tx.delete(pending)
         if event:
             tx.update(notice, dict(status=status, checked_at=now))
@@ -195,21 +204,21 @@ def reconcile(repo, oid, seller, now, call=mp.api, event=None):
 def portal(repo, ident, token, seller, now, call=mp.api):
     def lookup(tx):
         device = repo._device(tx, ident, token)
-        binding = snapshot(repo, tx, ident, device, now)
+        prior = read(session_ref(repo, token), tx)
+        old = read(doc(repo, "mp_mac_orders", prior["reference"]), tx) if prior else {}
+        fulfilled = old.get("status") == "fulfilled"
+        binding = snapshot(repo, tx, ident, device, now, seller, receipt=fulfilled)
         pending = read(doc(repo, "mp_mac_pending", ident), tx)
         info = dict(app=mp.APPS[binding["app"]], mac=binding["mac"])
-        prior = read(session_ref(repo, token), tx)
-        if prior:
-            old = read(doc(repo, "mp_mac_orders", prior["reference"]), tx)
-            if old.get("status") == "fulfilled":
-                require(old["seller"] == seller and old["binding"]["installation_id"] == ident
-                        and old["binding"]["key_hash"] == binding["key_hash"]
-                        and old["binding"]["seller_id"] == binding["seller_id"]
-                        and old["binding"]["mac"] == binding["mac"]
-                        and old["binding"]["app"] == binding["app"]
-                        and binding["kind"] == "paid" and binding["expiry"] == old["expires_at"]
-                        and not old.get("review_required"))
-                return info, old
+        if fulfilled:
+            require(old["seller"] == seller and old["binding"]["installation_id"] == ident
+                    and old["binding"]["key_hash"] == binding["key_hash"]
+                    and old["binding"]["seller_id"] == binding["seller_id"]
+                    and old["binding"]["mac"] == binding["mac"]
+                    and old["binding"]["app"] == binding["app"]
+                    and binding["kind"] == "paid" and binding["expiry"] == old["expires_at"]
+                    and not old.get("review_required"))
+            return info, old
         if not pending:
             return info, None
         row = read(doc(repo, "mp_mac_orders", pending["reference"]), tx)

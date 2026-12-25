@@ -43,6 +43,18 @@ def receive(repo,request,env,now):
     if len(secret)<16 or not re.fullmatch("[1-9][0-9]{0,19}",seller):
         return "",503
     body=request.get_json(silent=True)
+    if isinstance(body,dict) and env.get("IVEPLAY_MP_RESELLER_CHECKOUT") == "yes":
+        candidate = str(body.get("user_id"))
+        if candidate != seller:
+            from mp_merchants import merchant
+            owners = [k[len("MP_AUTHORIZED_SELLER_"):].lower() for k,v in env.items()
+                      if k.startswith("MP_AUTHORIZED_SELLER_") and v == candidate]
+            if len(owners) != 1:
+                return "",401
+            try:
+                seller = merchant(owners[0], env)
+            except ValueError:
+                return "",401
     rid=request.headers.get("x-request-id")
     resource=resource_notice(request.args.getlist("data.id"),rid,
         request.headers.get("x-signature"),body,seller=seller,secret=secret,now=now)

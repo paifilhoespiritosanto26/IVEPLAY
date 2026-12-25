@@ -16,8 +16,8 @@ class NoRedirect(HTTPRedirectHandler):
     def redirect_request(self,*args):
         return None
 
-def api(path,payload=None,key=None):
-    token=os.environ.get("MP_PRODUCTION_ACCESS_TOKEN","")
+def api(path,payload=None,key=None,*,token_key="MP_PRODUCTION_ACCESS_TOKEN"):
+    token=os.environ.get(token_key,"")
     require(token.startswith("APP_USR-") and not any(c.isspace() for c in token))
     headers={"Authorization":"Bearer "+token,"Accept":"application/json"}
     data=None
@@ -95,7 +95,9 @@ def inspect_order(oid,seller,reference,months,call=api):
             and not tx.get("chargebacks") and money(data.get("refunded_amount",0))==0)
     payments=tx.get("payments") or []
     require(isinstance(payments,list))
-    if data.get("status") in ("expired","canceled","cancelled") and not payments and money(data["total_paid_amount"])==0:
+    if (data.get("status") in ("expired","canceled","cancelled") and money(data["total_paid_amount"])==0
+            and all(p.get("status") in ("failed","rejected","canceled","cancelled","expired")
+                    and money(p.get("paid_amount",0))==0 for p in payments)):
         return {"status":"closed"}
     if data.get("status")!="processed":
         return {"status":"pending"}
