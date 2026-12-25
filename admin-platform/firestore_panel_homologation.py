@@ -997,8 +997,7 @@ def create_panel_homologation_app(client):
         if method not in PANEL_RULES.get(rule.rule, set()):
             return jsonify(error="Unavailable in panel homologation"), 404
 
-    from founder_wallet_sync import warm_on_render
-    warm_on_render(client)
+    # The Mercado Pago view reads local receipts. Never warm the legacy account on startup.
 
     # Health must not misrepresent the real Firestore preview as an emulator.
     app.view_functions["health"] = lambda: jsonify(ok=True, mode="panel-homologation")

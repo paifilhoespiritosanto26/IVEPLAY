@@ -550,7 +550,10 @@ def create_app(client):
                 if not seller:
                     return jsonify(error="Unavailable"),403
                 try:
-                    if view=="sync":
+                    if view=="mercadopago":
+                        from mp_finance import report as mp_report
+                        result=mp_report(seller)
+                    elif view=="sync":
                         from founder_wallet_sync import snapshot
                         result=snapshot(seller)
                     elif view=="balance":
@@ -568,7 +571,7 @@ def create_app(client):
                         view if view in ("balance","receipts") else "statement",type(exc).__name__,
                         type(cause).__name__,getattr(cause,"code",None) if type(getattr(cause,"code",None)) is int else "-")
                     return jsonify(error="Reconciliation pending"),503
-            if view in ("balance","sync"):
+            if view in ("balance","sync","mercadopago"):
                 from founder_sale_inbox import binding, pinned
                 return scoped_read(lambda tx,ident,actor:binding(ident,actor) if pinned(client,ident,tx) else None,finish)
             return scoped_read(lambda tx,ident,actor:panel_binding(client,tx,ident,actor),finish)

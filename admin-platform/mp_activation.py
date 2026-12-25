@@ -125,6 +125,11 @@ def reconcile(repo, oid, seller, now, call=mp.api, event=None):
     days, cents = BASE_PLANS[months]
     require(mp.PLANS[months] == cents)
 
+    from mp_finance import resolve
+    amounts = resolve(evidence, call, seller, ref, cents) if evidence["status"] == "paid" else {}
+    if amounts.get("settlement") == "review" and row["status"] != "fulfilled":
+        raise mp.Unavailable("Payment requires review")
+
     def settle(tx):
         current_ref, current = lookup(tx)
         require(current_ref == ref and current["binding"] == binding and current["months"] == months)
@@ -136,12 +141,25 @@ def reconcile(repo, oid, seller, now, call=mp.api, event=None):
             msg = read(notice, tx)
             require(msg["seller"] == seller and msg["resource"] == oid and msg["topic"] == "order")
         status = evidence["status"]
+        if current["status"] == "closed" and status == "closed":
+            return "closed"
         if current["status"] == "fulfilled":
             # A later refund or dispute requires separate financial reconciliation.
             status = ("fulfilled" if status == "paid" and
                       current["payment"] == evidence["payment"] else "review")
+            receipt = doc(repo, "mp_mac_receipts", current["payment"])
+            prior = read(receipt, tx)
+            require(prior.get("order_id") == oid and prior.get("external_reference") == ref)
+            if current.get("review_required") or amounts.get("settlement") == "review":
+                status = "review"
             if status == "review":
                 tx.update(order, {"review_required": True})
+                tx.update(receipt, {"settlement":"review"})
+            elif prior["settlement"] == "pending_reconciliation" and amounts["settlement"] == "verified":
+                tx.create(doc(repo,"mp_payment_index",amounts["provider_payment_id"]), {"order_id":oid})
+                tx.update(receipt, amounts)
+            elif prior["settlement"] == amounts["settlement"] == "verified":
+                require(all(prior[k] == v for k,v in amounts.items()))
         else:
             require(current["status"] == "bound" and read(pending, tx) == {"reference": ref})
             if status == "paid":
@@ -150,12 +168,14 @@ def reconcile(repo, oid, seller, now, call=mp.api, event=None):
                 payment = evidence["payment"]
                 expiry = max(now, binding["expiry"] or 0) + days * 86400
                 # A sale is recorded gross. Never assume zero fees or create a second payout.
+                if amounts["settlement"] == "verified":
+                    tx.create(doc(repo,"mp_payment_index",amounts["provider_payment_id"]), {"order_id":oid})
                 tx.create(doc(repo, "mp_mac_receipts", payment),
                           dict(provider="mercadopago", environment="production",
                                order_id=oid, external_reference=ref, payment_id=payment,
                                seller_id=binding["seller_id"], installation_id=ident,
                                plan_months=months, gross_cents=cents, currency="BRL",
-                               settlement="pending_reconciliation", verified_at=now, expires_at=expiry))
+                               verified_at=now, expires_at=expiry, **amounts))
                 tx.update(device_ref, dict(license_kind="paid", expires_at=expiry,
                                            trial_started_at=binding["start"] or now,
                                            last_plan_months=months))

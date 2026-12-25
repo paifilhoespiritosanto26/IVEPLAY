@@ -233,3 +233,23 @@ class Activation(unittest.TestCase):
             for _ in range(2):
                 self.assertEqual(receive(self.repo,request,env,NOW)[1],200)
             self.assertEqual(self.device["expires_at"],NOW+90*86400)
+
+    def test_financial_replay_and_refund(self):
+        self.begin()
+        self.pay()
+        self.payment["reference"]={"id":"777"}
+        def provider(path):
+            if path=="/v1/payments/777":
+                return dict(id=777, collector_id=123, live_mode=True, status="approved",
+                            status_detail="accredited", external_reference=self.remote["external_reference"],
+                            currency_id="BRL", transaction_amount=5, transaction_amount_refunded=0,
+                            transaction_details={"net_received_amount":"4.88"})
+            return self.api(path)
+        for _ in range(2):
+            self.assertEqual(service.reconcile(self.repo,OID,"123",NOW,provider),"fulfilled")
+        receipt=self.repo.db["mp_mac_receipts",PID]
+        self.assertEqual((receipt["net_cents"],receipt["deductions_cents"]),(488,12))
+        self.remote.update(status="refunded")
+        self.assertEqual(service.reconcile(self.repo,OID,"123",NOW,provider),"review")
+        self.assertEqual(receipt["settlement"],"review")
+        self.assertEqual(self.device["expires_at"],NOW+90*86400)

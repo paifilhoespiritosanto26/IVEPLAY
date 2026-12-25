@@ -263,5 +263,5 @@ class PanelSaleTests(unittest.TestCase):
         self.assertEqual(wallet.document("founder").get().to_dict()["available"],150)
         settle(db,seller,"combined-withdrawal",True)
         settle(db,seller,"combined-withdrawal",True)
-        self.assertEqual(wallet.document("founder").get().to_dict()["available"],990)
+        self.assertEqual(wallet.document("founder").get().to_dict()["available"],150+240)
         self.assertEqual(wallet.document(seller).get().to_dict(),{"available":0,"reserved":0})

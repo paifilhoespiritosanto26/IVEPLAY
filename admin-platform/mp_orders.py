@@ -26,7 +26,7 @@ def api(path,payload=None,key=None):
         headers.update({"X-Idempotency-Key":key,"Content-Type":"application/json"})
         data=json.dumps(payload).encode()
     else:
-        require(path=="/users/me" or re.fullmatch("/v1/orders/ORD[A-Z0-9]{20,48}",path))
+        require(path=="/users/me" or re.fullmatch("/v1/payments/[1-9][0-9]{0,23}",path) or re.fullmatch("/v1/orders/ORD[A-Z0-9]{20,48}",path))
     req=Request("https://api.mercadopago.com"+path,data=data,headers=headers)
     with build_opener(ProxyHandler({}),NoRedirect()).open(req,timeout=8) as res:
         require(res.status in (200,201) and res.headers.get_content_type()=="application/json")
@@ -89,6 +89,8 @@ def inspect_order(oid,seller,reference,months,call=api):
     data=call("/v1/orders/"+oid)
     require(check(data,seller,reference,months)==oid)
     tx=data.get("transactions") or {}
+    if data.get("status") in ("refunded","charged_back","partially_refunded","in_mediation"):
+        return {"status":"review"}
     require(not data.get("refunds") and not tx.get("refunds") and not data.get("chargebacks")
             and not tx.get("chargebacks") and money(data.get("refunded_amount",0))==0)
     payments=tx.get("payments") or []
@@ -104,4 +106,5 @@ def inspect_order(oid,seller,reference,months,call=api):
             and re.fullmatch(r"PAY[A-Z0-9]{20,48}",p.get("id","")) and not p["id"].startswith("PAYTST")
             and money(p["amount"])==money(p["paid_amount"])==PLANS[months]
             and not p.get("refunds") and not p.get("chargebacks") and money(p.get("refunded_amount",0))==0)
-    return {"status":"paid","payment":p["id"]}
+    return {"status":"paid","payment":p["id"],
+            "provider_payment_id":str((p.get("reference") or {}).get("id",""))}

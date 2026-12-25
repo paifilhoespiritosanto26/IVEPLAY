@@ -887,7 +887,55 @@ function displayCommercial(data){
  }
  $("walletStatus").textContent="Extrato das vendas de aplicativos. O saldo disponível para saque depende das demais movimentações da conta Asaas.";
 }
+function mpFounderStatement(g,financeData,clients,panels){
+ const version=++financeVersion;
+ clearWallet();
+ $("walletTitle").textContent="Minha carteira • Mercado Pago";
+ $("walletSection").hidden=false;
+ const box=$("walletMetrics"),status=$("walletStatus"),finance=$("financeMetrics");
+ const active=()=>g===generation&&version===financeVersion&&role==="super_admin";
+ let reading=false,last=0;
+ const history=action("Consultar comprovantes anteriores",async()=>{
+  if(!active())return;
+  const old=await api("/api/finance?commercial=1&view=receipts");
+  if(!active()||old.receipts_only!==true||!Number.isSafeInteger(old.gross)||!Number.isSafeInteger(old.activations))return;
+  legacy.textContent="Histórico anterior ao Mercado Pago • "+old.activations+" ativações • Bruto "+money(old.gross)+". Valores separados do extrato atual.";
+ });
+ const legacy=element("p");
+ const update=action("Atualizar extrato",()=>reloadFinance?.(true));
+ reloadFinance=async(force=false)=>{
+  if(!active()||reading||(!force&&Date.now()-last<15000))return;
+  reading=true;
+  status.textContent="Consultando vendas do Mercado Pago…";
+  try{
+   const data=await api("/api/finance?commercial=1&view=mercadopago");
+   if(!active())return;
+   const {activations,gross,net,deductions,pending,review}=data;
+   if(data.provider!=="mercadopago"||![activations,gross,net,deductions,pending,review].every(n=>Number.isSafeInteger(n)&&n>=0)
+      ||pending+review>activations||deductions+net>gross)throw Error();
+   financeData.activation_days=data.activation_days;
+   renderOverviewCharts(financeData,clients,panels);
+   const cards=()=>[metric("Ativações",activations,"↗"),metric("Vendas brutas",money(gross),"▥"),
+     metric("Descontos confirmados",money(deductions),"◇"),metric("Líquido confirmado",money(net),"◇")];
+   box.replaceChildren(...cards(),element("p","Aguardando conciliação • "+pending+" | Em revisão • "+review),update,history,legacy);
+   finance.replaceChildren(...cards(),action("Abrir carteira",()=>openPanelView("walletSection")));
+   finance.nextElementSibling.textContent="Mercado Pago • O líquido inclui apenas vendas conciliadas.";
+   status.textContent="Este extrato registra vendas de licenças. Consulte o saldo disponível e faça saques no aplicativo Mercado Pago.";
+   last=Date.now();
+  }catch{
+   if(!active())return;
+   financeData.activation_days=null;
+   renderOverviewCharts(financeData,clients,panels);
+   box.replaceChildren(update,history,legacy);
+   status.textContent="Extrato do Mercado Pago indisponível. Tente atualizar.";
+   finance.replaceChildren(element("p","Vendas do Mercado Pago indisponíveis."));
+   finance.nextElementSibling.textContent="";
+  }finally{reading=false;}
+ };
+ return reloadFinance();
+}
 function startFinance(finance,clients,panels,g){
+ if(role==="super_admin")return mpFounderStatement(g,finance,clients,panels);
  const version=++financeVersion;
  // The statement is optional. Destination and withdrawal endpoints independently
  // verify the session, founder binding and Asaas account before any action.
