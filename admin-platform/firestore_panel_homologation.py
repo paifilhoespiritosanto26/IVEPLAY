@@ -7,6 +7,7 @@ from firestore_api_pilot import create_app
 # Exact rule and method pairs. No device enrollment, payment, withdrawal,
 # supplier credentials, public sales or unrestricted activation routes.
 PANEL_RULES = {
+    "/api/founder/sigma/balance": {"GET"},
     "/streaming": {"GET"},
     "/api/streaming/request": {"POST"},
     "/api/streaming/desk": {"POST"},
@@ -107,6 +108,8 @@ def create_panel_homologation_app(client):
     register_panel_codes(app, client)
     from streaming_center import register as register_streaming
     register_streaming(app, client)
+    from sigma_panel import register as register_sigma
+    register_sigma(app, client)
     from founder_email_recovery import register as register_email_recovery
     register_email_recovery(app, client)
     from seller_destinations import register as register_destinations

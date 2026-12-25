@@ -156,6 +156,11 @@ def build_app():
         logger.warning("panel_startup stage=private_database_guard")
         app = create_panel_homologation_app(client)
         logger.warning("panel_startup stage=panel_ready")
+        try:
+            from sigma_panel import start_probe
+            start_probe()
+        except Exception:
+            logger.warning("sigma_balance status=probe_unavailable")
         _attach_mac_portal(app, client)
         _attach_mac_visual(app)
         # Optional read-only commercial connection diagnostic. Never block the panel.

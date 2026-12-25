@@ -75,7 +75,9 @@
  function stream(){
   const bar=el("div",undefined,"short-menu"),content=el("div");
   desk.replaceChildren(bar,content);
-  for(const [key,title] of Object.entries({pending:"Pendentes",invite:"Novo pedido",done:"Entregues",cancelled:"Cancelados"})){
+  const actions={pending:"Pendentes",invite:"Novo pedido",done:"Entregues",cancelled:"Cancelados"};
+  if(role==="super_admin")actions.sigma="Saldo Sigma";
+  for(const [key,title] of Object.entries(actions)){
    const b=button(title,()=>{
     const open=b.getAttribute("aria-expanded")!=="true";
     for(const item of bar.children)item.setAttribute("aria-expanded","false");
@@ -83,10 +85,35 @@
     if(!open)return;
     b.setAttribute("aria-expanded","true");
     const box=el("div");content.append(box);
-    if(key==="invite")invite(box);else list(box,key);
+    if(key==="sigma")showSigma(box);
+    else if(key==="invite")invite(box);else list(box,key);
    });
    b.setAttribute("aria-expanded","false");bar.append(b);
   }
+ }
+ async function showSigma(box){
+  const g=generation,status=el("p","Consultando saldo…");
+  status.setAttribute("role","status");
+  const refresh=button("Atualizar saldo",()=>showSigma(box));
+  refresh.disabled=true;
+  box.replaceChildren(el("h3","FSPLAY · Sigma"),status,refresh);
+  const errors={
+   token:"O Sigma recusou o token. Confira o cadastro no Render.",
+   access:"O Sigma negou acesso. Confira a permissão de consulta do perfil e os IPs autorizados.",
+   subscription:"Confira a assinatura da API de Revenda no Sigma.",
+   limit:"Limite de consultas atingido. Aguarde antes de atualizar.",
+   configuration:"Confira a configuração do token no Render.",
+   format:"O Sigma respondeu sem um saldo reconhecido."
+  };
+  try{
+   const data=await api("/api/founder/sigma/balance");
+   if(!box.isConnected||generation!==g)return;
+   if(data.status==="connected"&&Number.isSafeInteger(data.credits)){
+    status.textContent=data.credits.toLocaleString("pt-BR")+(data.credits===1?" crédito":" créditos");
+    box.append(el("small","Consulta em "+when(data.checked_at)+". O saldo pode levar 30 segundos para atualizar. Créditos de listas, separados dos créditos MAC."));
+   }else status.textContent=errors[data.status]||"Sigma indisponível. Tente novamente mais tarde.";
+  }catch(e){status.textContent=e.httpStatus===403?"Entre novamente como Chef Fundador.":"Não foi possível consultar o saldo.";}
+  finally{refresh.disabled=false;}
  }
  function invite(box){
   const status=el("p");status.setAttribute("role","status");
