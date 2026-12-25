@@ -211,7 +211,16 @@ def reconcile(repo, oid, seller, now, call=mp.api, event=None, *, details=None):
         if event:
             tx.update(notice, dict(status=status, checked_at=now))
         return status
-    return repo._run(settle)
+    result = repo._run(settle)
+    # Outside transaction retries. The private inbox key also deduplicates concurrent confirmations.
+    if result == "fulfilled" and row["status"] != "fulfilled":
+        try:
+            from mp_sale_notice import deliver
+            deliver(repo.client, binding["seller_id"], oid, now)
+        except Exception as exc:
+            import logging
+            logging.warning("mp_sale_notice_failed type=%s", type(exc).__name__)
+    return result
 
 
 def portal(repo, ident, token, seller, now, call=mp.api):

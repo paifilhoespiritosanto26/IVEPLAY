@@ -40,9 +40,14 @@ def register_device_routes(app, client):
             pref = client.collection("notification_preferences").document(ident).get(transaction=tx).to_dict() or {}
             if pref.get("enabled") is not True:
                 return False
-            # A token cannot be silently reassigned between accounts while leased.
+            # Do not strand a shared browser for 24h after a logout or session expiry.
             if existing and existing.get("account_id") != ident and existing.get("expires_at", 0) > now:
-                return False
+                previous = existing.get("session_key", "")
+                if not isinstance(previous, str) or not re.fullmatch("[a-f0-9]{64}", previous):
+                    return False
+                prior = auth.ref(client, "sessions", previous).get(transaction=tx).to_dict() or {}
+                if prior.get("expires_at", 0) > now:
+                    return False
             tx.set(doc, {"account_id": ident, "session_key": session_key,
                          "session_epoch": actor.get("session_epoch", 0),
                          "token": token, "updated_at": now,
@@ -54,3 +59,4 @@ def register_device_routes(app, client):
         response = jsonify(ok=True)
         response.headers["Cache-Control"] = "no-store"
         return response
+

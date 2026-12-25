@@ -1,0 +1,20 @@
+.stream-page{background:radial-gradient(ellipse at top,#392b13,#090c10 68%);min-height:100vh;margin:0;color:#f8f7f1;font:16px/1.5 system-ui}
+.stream-page main{max-width:440px;margin:auto;padding:clamp(18px,6vw,38px)}
+.stream-page strong{color:#ffbf54;letter-spacing:.15em}
+.stream-page h1{margin:.35em 0}
+.stream-page p,#streamDesk p{color:#d3d4d6;font-size:.94rem;line-height:1.5}
+.stream-page label,#streamDesk label{display:block;margin:14px 0}
+.stream-page :is(input,select,button),#streamDesk :is(input:not([type=checkbox]),textarea){display:block;width:100%;box-sizing:border-box;font:inherit;color:inherit;background:#161c23;padding:13px;border:1px solid #756039;border-radius:12px;margin-top:6px}
+.stream-page button,#streamDesk button.primary{background:#ffbf54;color:#231804;font-weight:bold;cursor:pointer}
+body .compact-off{display:none!important}
+#dashboard .short-menu{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(135px,45%),1fr));gap:9px;margin:14px 0 18px}
+#dashboard .short-menu button{display:flex;align-items:center;justify-content:space-between;gap:5px;width:100%;min-height:46px;min-width:0;height:auto;margin:0;padding:10px 12px;border:1px solid #84622e;border-radius:12px;background:#191916;color:#ffd37a;font:600 14px/1.28 system-ui;text-align:left;overflow-wrap:anywhere}
+#dashboard .short-menu button:after{content:"+";font-size:18px}
+#dashboard .short-menu button[aria-expanded=true]{background:#ffbf54;color:#1c1406}
+#dashboard .short-menu button[aria-expanded=true]:after{content:"−"}
+#streamDesk details{border:1px solid #745626;background:#101418;padding:14px;margin:10px 0;border-radius:14px;overflow-wrap:anywhere}
+#streamDesk summary{cursor:pointer;font-weight:bold;color:#ffcf71}
+#streamDesk button{margin:5px 5px 5px 0;min-height:44px}
+#streamDesk input[type=checkbox]{width:19px;vertical-align:middle}
+#streamDesk textarea{min-height:92px}
+#streamDesk [role=status]{color:#ffcf71}

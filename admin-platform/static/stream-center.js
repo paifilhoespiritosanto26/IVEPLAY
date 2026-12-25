@@ -1,0 +1,172 @@
+"use strict";
+(()=>{
+ const el=element;
+ const button=(title,fn)=>{
+  const b=el("button",title);b.type="button";b.onclick=fn;return b;
+ };
+ let view=null,selection=null;
+ const desk=$("streamDesk");
+ const visible=(...nodes)=>nodes.filter(x=>x&&!x.hidden);
+ function menu(current,keep=false){
+  document.querySelectorAll("#dashboard .compact-off").forEach(n=>n.classList.remove("compact-off"));
+  document.querySelectorAll("#dashboard .short-menu").forEach(n=>n.remove());
+  if(!keep){desk.replaceChildren();selection=null;}
+  view=current;window.iveReveal=null;
+  if(!view)return;
+  if(view==="streamingSection"){stream();return;}
+  const section=$(view==="top"?"overview":view);
+  if(!section)return;
+  const children=[...section.children].filter(n=>n.tagName!=="H2");
+  const groups=[];
+  function group(title,...nodes){
+   const parts=visible(...nodes);
+   if(parts.length)groups.push({title,parts});
+  }
+  switch(view){
+   case "settingsSection":
+    group("Notificações",$("mobileNotificationSettings"));
+    group("Segurança",$("sessionSection"));
+    group("Listas",$("iptvOfferSection"));
+    group("Operações",$("operationsSection"));break;
+   case "applications":
+    for(const row of $("apps").children)group((row.dataset.short||"Catálogo").replace(/^IVEPLAY /i,""),row);
+    group("Cadastrar app",$("appForm"));break;
+   case "clientSection":group("Meus clientes",$("clients"));group("Vincular MAC",$("claimForm"));break;
+   case "transfers":group("Movimentar",$("creditForm"));group("Histórico",$("creditHistory"));break;
+   case "subscriptions":group("Plano mensal",...children);break;
+   case "panelCustomers":group("Revendedores",...children);break;
+   case "portalSection":group("Acessar portal",...children);break;
+   case "resellers":group("Nova revenda",$("resaleTerms"),$("panelForm"));group("Convite",$("panelCustomerInviteShortcut"));break;
+   case "salesSection":
+    if($("walletDestinations"))group("Mercado Pago",$("salesMercadoPago"));
+    group("Ativações MAC",section.querySelector(":scope > h3"),$("storeForm"),$("storeLink"));
+    group("Vender painel",$("panelSalesSection"));break;
+   case "financeSection":
+    group("Resumo",...children);group("Carteira",$("walletSection"));break;
+   case "walletSection":
+    group("Mercado Pago",$("walletDestinations"));group("Saldo e extrato",$("walletMetrics"),$("walletStatus"));break;
+   case "top":
+    group("Ativações",$("activationChart"));group("Receitas",$("revenueChart"));group("Margem",$("marginChart"));
+    group("Clientes",$("clientChart"));group("Revendas",$("resellerChart"));break;
+  }
+  if(!groups.length)return;
+  const bar=el("div",undefined,"short-menu");
+  const display=title=>{
+   selection=title;
+   groups.forEach(g=>{
+    const open=g.title===title;
+    g.b.setAttribute("aria-expanded",String(open));
+    g.parts.forEach(n=>n.classList.toggle("compact-off",!open));
+   });
+  };
+  for(const g of groups){
+   g.b=button(g.title,()=>display(selection===g.title?null:g.title));bar.append(g.b);
+  }
+  (view==="top"?$("metrics"):section.querySelector("h2")).after(bar);
+  display(selection);
+  window.iveReveal=id=>{
+   const g=groups.find(x=>x.parts.some(p=>p.id===id));if(g)display(g.title);
+  };
+ }
+ window.iveCompact=menu;
+ window.iveRefreshMenu=()=>{if(view&&view!=="streamingSection")menu(view,true);};
+ const request=body=>api("/api/streaming/desk","POST",body);
+ const when=t=>new Date(t*1000).toLocaleString("pt-BR",{dateStyle:"short",timeStyle:"short"});
+ const labels={trial:"Teste de 4h",monthly:"Assinatura",renew:"Renovação"};
+ function stream(){
+  const bar=el("div",undefined,"short-menu"),content=el("div");
+  desk.replaceChildren(bar,content);
+  for(const [key,title] of Object.entries({pending:"Pendentes",invite:"Novo pedido",done:"Entregues",cancelled:"Cancelados"})){
+   const b=button(title,()=>{
+    const open=b.getAttribute("aria-expanded")!=="true";
+    for(const item of bar.children)item.setAttribute("aria-expanded","false");
+    content.replaceChildren();
+    if(!open)return;
+    b.setAttribute("aria-expanded","true");
+    const box=el("div");content.append(box);
+    if(key==="invite")invite(box);else list(box,key);
+   });
+   b.setAttribute("aria-expanded","false");bar.append(b);
+  }
+ }
+ function invite(box){
+  const status=el("p");status.setAttribute("role","status");
+  const create=button("Gerar link individual",async()=>{
+   create.disabled=true;
+   try{
+    const {code}=await request({action:"invite"});
+    if(!box.isConnected)return;
+    const url=location.origin+"/streaming#pedido="+code;
+    const field=el("input");field.readOnly=true;field.value=url;field.onclick=()=>field.select();
+    const link=el("a","Abrir pedido");link.href=url;link.target="_blank";link.rel="noopener noreferrer";
+    box.append(field,button("Copiar link",async()=>{
+     try{await navigator.clipboard.writeText(url);status.textContent="Link copiado.";}
+     catch{field.select();status.textContent="Copie o endereço selecionado.";}
+    }),link);
+    if(navigator.share)box.append(button("Compartilhar",()=>navigator.share({title:"IVEPLAY",url}).catch(()=>{})));
+    create.remove();
+   }catch{status.textContent="Não foi possível gerar o link.";create.disabled=false;}
+  });
+  box.append(el("p","Teste de 4h ou assinatura e renovação de 30 dias por R$ 25,00. O link vale 24h e recebe um único pedido. Envie ao cliente ou abra para preencher aqui."),create,status);
+ }
+ async function list(box,state,after){
+  const info=el("p","Consultando…");box.append(info);
+  try{
+   const {items,more}=await request({action:"list",state,after});
+   if(!box.isConnected)return;
+   info.textContent=items.length?"":"Nenhum pedido nesta categoria.";
+   if(!after)box.prepend(button("Atualizar",()=>{const next=el("div");box.replaceWith(next);list(next,state);}));
+   for(const row of items){
+    const card=el("details");
+    card.append(el("summary",row.name+" · "+labels[row.kind]),el("p","IVEPLAY "+row.app+" · "+row.mac),el("p",when(row.created_at)+(row.cents?" · R$ 25,00":" · Grátis")));
+    if(row.expires_at)card.append(el("p",(row.expires_at<Date.now()/1000?"Venceu em ":"Vence em ")+when(row.expires_at)));
+    if(state==="pending")fulfill(card,row);
+    box.append(card);
+   }
+   if(more){const next=button("Mais pedidos",()=>{next.remove();list(box,state,items.at(-1).id);});box.append(next);}
+  }catch{info.textContent="Não foi possível consultar os pedidos. Reabra a categoria ou entre novamente.";}
+ }
+ function fulfill(card,row){
+  const status=el("p");status.setAttribute("role","status");
+  function field(label,type){
+   const l=el("label",label),i=el("input");i.type=type;l.prepend(i);card.append(l);return i;
+  }
+  const paid=row.cents?field(" Conferi o pagamento de R$ 25,00","checkbox"):null;
+  card.append(el("p","Gere o acesso no fornecedor somente na hora da entrega. Cole a mensagem com a lista M3U aqui. Ela fica apenas nesta tela."));
+  const raw=el("textarea");raw.placeholder="Mensagem ou link M3U";raw.autocomplete="off";raw.spellcheck=false;
+  card.append(raw,el("small","Vencimento informado pelo fornecedor, no horário local"));
+  const expiry=field("","datetime-local");
+  raw.oninput=()=>{
+   const m=raw.value.match(/vence em\s*:?\s*(\d\d)\/(\d\d)\/(\d{4})\s+(\d\d:\d\d)/i);
+   expiry.value=m?m[3]+"-"+m[2]+"-"+m[1]+"T"+m[4]:"";
+  };
+  const copy=button("Copiar acesso",async()=>{
+   if(paid&&!paid.checked){status.textContent="Confira o pagamento primeiro.";return;}
+   try{
+    const u=new URL(raw.value.match(/https?:\/\/[^\s]+\/get\.php\?[^\s]+/i)?.[0]);
+    const user=u.searchParams.get("username"),pass=u.searchParams.get("password");
+    if(!user||!pass||u.username||u.password||/[\r\n]/.test(user+pass))throw Error();
+    if(!(Date.parse(expiry.value)>Date.now())){status.textContent="Informe o vencimento correto.";return;}
+    await navigator.clipboard.writeText(["IVEPLAY "+row.app,"Servidor "+u.origin,"Usuário "+user,"Senha "+pass,"Vence em "+when(Date.parse(expiry.value)/1000)].join("\n"));
+    raw.value="";status.textContent="Acesso copiado. Envie em conversa privada ao cliente e confirme a entrega.";
+   }catch{status.textContent="Confira o link M3U e a permissão de cópia. Você também pode entregar diretamente pelo fornecedor.";}
+  });
+  card.append(copy);
+  const delivered=field(" Já entreguei o acesso","checkbox");
+  async function finish(action){
+   const end=Date.parse(expiry.value);
+   if(action==="done"&&(!delivered.checked||(paid&&!paid.checked)||!(end>Date.now()))){status.textContent="Confira o vencimento e marque as confirmações.";return;}
+   if(action==="cancelled"&&!confirm("Cancelar este pedido?"))return;
+   done.disabled=cancel.disabled=true;
+   try{
+    await request({action,id:row.id,paid:!!paid?.checked,delivered:delivered.checked,expiry:Math.floor(end/1000)});
+    card.replaceWith(el("p",action==="done"?"Entrega registrada.":"Pedido cancelado."));
+   }catch{status.textContent="Confira o vencimento e atualize a lista para verificar o pedido.";done.disabled=cancel.disabled=false;}
+  }
+  const done=button("Concluir entrega",()=>finish("done")),cancel=button("Cancelar pedido",()=>finish("cancelled"));
+  done.className="primary";card.append(done,cancel,status);
+  card.addEventListener("toggle",()=>{if(!card.open)raw.value="";});
+ }
+ window.ivePending=()=>{if(!token){location.hash="streaming";return;}openPanelView("streamingSection");desk.querySelector("button")?.click();};
+ navigator.serviceWorker?.addEventListener("message",e=>{if(e.data?.kind==="iveplay_stream")window.ivePending();});
+})();

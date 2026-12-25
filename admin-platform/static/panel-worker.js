@@ -11,6 +11,8 @@ self.addEventListener("push",event=>{
  const kind=payload?.data?.kind??payload?.kind;
  if(kind!=="iveplay_inbox_v1")return;
  const messages={
+  stream_request:["Pedido de streaming","Abra a central para atender o pedido."],
+  expiry_manual:["Aviso de vencimento","Consulte sua assinatura no painel."],
   messages:["Nova mensagem","Você recebeu uma mensagem. Abra seu painel para conversar."],
   pix:["PIX recebido","Você recebeu um PIX. Consulte seu painel."],
   sales:["Nova venda","Você tem uma nova venda. Consulte seu painel."],
@@ -43,7 +45,8 @@ self.addEventListener("notificationclick",event=>{
   const windows=await self.clients.matchAll({type:"window",includeUncontrolled:true});
   const panel=windows.find(w=>{const u=new URL(w.url);return u.origin===self.location.origin&&u.pathname==="/admin";});
   const chat=event.notification.data?.notice_kind==="messages";
-  if(panel){await panel.focus();if(chat)panel.postMessage({kind:"iveplay_open_chat"});return;}
-  await self.clients.openWindow(chat?"/admin#messages":"/admin");
+  const stream=event.notification.data?.notice_kind==="stream_request";
+  if(panel){await panel.focus();if(stream)panel.postMessage({kind:"iveplay_stream"});if(chat)panel.postMessage({kind:"iveplay_open_chat"});return;}
+  await self.clients.openWindow(stream?"/admin#streaming":chat?"/admin#messages":"/admin");
  })());
 });

@@ -9,6 +9,7 @@ import firestore_auth as auth
 CATEGORIES = frozenset(("pix", "sales", "customers", "renewals", "withdrawals", "activations", "messages", "credits"))
 
 NOTICE_TEXT = {
+    "stream_request": ("Pedido de streaming", "Abra a central para atender o pedido."),
     "messages": ("Nova mensagem", "Você recebeu uma mensagem. Abra seu painel para conversar."),
     "pix": ("PIX recebido", "Você recebeu um PIX. Consulte seu painel."),
     "sales": ("Nova venda", "Você tem uma nova venda. Consulte seu painel."),
@@ -30,7 +31,7 @@ NOTICE_TEXT = {
 def send_notice(client, account_id, category, *, notice_kind=None):
     """Send a fixed event label without personal or financial details."""
     notice_kind = category if notice_kind is None else notice_kind
-    if notice_kind != category and not ((category == "sales" and notice_kind in ("sandbox_payment", "test")) or (category == "renewals" and notice_kind in ("subscription_renewed", "expiry_manual", "expiry_7", "expiry_3", "expiry_1", "expiry_0"))):
+    if notice_kind != category and not ((category == "sales" and notice_kind in ("sandbox_payment", "test", "stream_request")) or (category == "renewals" and notice_kind in ("subscription_renewed", "expiry_manual", "expiry_7", "expiry_3", "expiry_1", "expiry_0"))):
         raise ValueError("Invalid notification kind")
     if notice_kind not in NOTICE_TEXT:
         raise ValueError("Invalid notification kind")
@@ -122,3 +123,4 @@ def _deliver_registered_notice(client, account_id, category, notice_kind, app):
     if candidates == 0:
         count("no_registered_devices")
     return {"enabled": True, "sent": sent, "failed": failed, "diagnostics": diagnostics}
+

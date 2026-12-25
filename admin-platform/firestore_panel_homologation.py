@@ -7,6 +7,9 @@ from firestore_api_pilot import create_app
 # Exact rule and method pairs. No device enrollment, payment, withdrawal,
 # supplier credentials, public sales or unrestricted activation routes.
 PANEL_RULES = {
+    "/streaming": {"GET"},
+    "/api/streaming/request": {"POST"},
+    "/api/streaming/desk": {"POST"},
     "/api/wallet/mercadopago": {"GET","POST"},
     "/oauth/mercadopago/callback": {"GET"},
     "/health": {"GET"},
@@ -100,6 +103,8 @@ def create_panel_homologation_app(client):
     register_mp_wallet(app,client)
     from panel_access_code import register as register_panel_codes
     register_panel_codes(app, client)
+    from streaming_center import register as register_streaming
+    register_streaming(app, client)
     from founder_email_recovery import register as register_email_recovery
     register_email_recovery(app, client)
     from seller_destinations import register as register_destinations
