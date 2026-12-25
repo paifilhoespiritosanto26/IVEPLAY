@@ -29,7 +29,9 @@ class FirestoreTests(unittest.TestCase):
                 doc.delete()
         self.c.close()
     def test_master_plan_from_chef(self):
-        args=(self.c,"chef","master","plan-chef-00000001",15000)
+        args=(self.c,"chef","master","plan-chef-00000001",5000)
+        with self.assertRaises(ActivationError):
+            grant_monthly_plan(*args[:-1],15000,timestamp=self.t)
         r=grant_monthly_plan(*args,timestamp=self.t)
         self.assertEqual(r["unlimited_until"],self.t+30*self.day)
         self.assertTrue(grant_monthly_plan(*args,timestamp=self.t)["replayed"])
@@ -37,12 +39,12 @@ class FirestoreTests(unittest.TestCase):
         activate_annual(self.c,"master","device","activate-000000001",timestamp=self.t)
         self.assertEqual(self.get("credit_wallets","master")["balance"],2)
     def test_master_plan_from_ultra(self):
-        grant_monthly_plan(self.c,"ultra","master","plan-ultra-0000001",10000,timestamp=self.t)
+        grant_monthly_plan(self.c,"ultra","master","plan-ultra-0000001",5000,timestamp=self.t)
         self.assertEqual(self.get("reseller_subscriptions","master")["seller_id"],"ultra")
         with self.assertRaises(ActivationError):
-            grant_monthly_plan(self.c,"ultra","other","plan-other-0000001",10000,timestamp=self.t)
+            grant_monthly_plan(self.c,"ultra","other","plan-other-0000001",5000,timestamp=self.t)
         with self.assertRaises(ActivationError):
-            grant_monthly_plan(self.c,"master","other","plan-other-0000002",10000,timestamp=self.t)
+            grant_monthly_plan(self.c,"master","other","plan-other-0000002",5000,timestamp=self.t)
     def test_credit_transfer_and_replay(self):
         args=(self.c,"chef","master",3,"transfer-000000001")
         transfer_credits(*args,timestamp=self.t)

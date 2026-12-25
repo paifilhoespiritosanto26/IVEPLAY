@@ -20,24 +20,25 @@ class PanelSaleTests(unittest.TestCase):
         api=create_app(db).test_client()
         def headers(t): return {"Authorization":"Bearer "+t}
         offers="/api/panel-sale/offers"
-        payload={"role":"master_revenda","mode":"monthly","days":30,"price_cents":15000}
+        payload={"role":"master_revenda","mode":"monthly","days":30,"price_cents":5000}
         self.assertEqual(api.post(offers,json=payload).status_code,403)
         self.assertEqual(api.post(offers,json=payload,headers=headers(mt)).status_code,403)
         self.assertEqual(api.post(offers,json={**payload,"role":"chef_master"},headers=headers(st)).status_code,403)
+        self.assertEqual(api.post(offers,json={**payload,"price_cents":15000},headers=headers(st)).status_code,400)
         out=api.post(offers,json=payload,headers=headers(st))
         self.assertEqual(out.status_code,201)
         oid=out.json["offer_id"]
         self.assertEqual(api.get("/panel-sale/"+oid).status_code,200)
         public=api.get(offers+"/"+oid)
         self.assertEqual(public.status_code,200)
-        self.assertEqual(public.json["price_cents"],15000)
+        self.assertEqual(public.json["price_cents"],5000)
         self.assertNotIn("seller_id",public.json)
         order_url="/api/panel-sale/orders"
         request={"offer_id":oid,"request_id":uuid.uuid4().hex}
         self.assertEqual(api.post(order_url,json={**request,"price_cents":1}).status_code,400)
         order=api.post(order_url,json=request)
         self.assertEqual(order.status_code,201)
-        self.assertEqual(order.json["price_cents"],15000)
+        self.assertEqual(order.json["price_cents"],5000)
         self.assertEqual(api.post(order_url,json=request).json,order.json)
         order_id=order.json["order_id"]
         row=db.collection("sim_panel_sale_orders").document(order_id).get().to_dict()
@@ -77,7 +78,7 @@ class PanelSaleTests(unittest.TestCase):
         registration_ref.update({"order_id":order_id})
         charge=api.post(charge_url,json=request)
         self.assertEqual(charge.status_code,201)
-        self.assertEqual(charge.json["amount_cents"],15000)
+        self.assertEqual(charge.json["amount_cents"],5000)
         self.assertEqual(charge.json["status"],"unpaid_simulation")
         self.assertFalse(charge.json["payment_enabled"])
         self.assertEqual(api.post(charge_url,json=request).json,charge.json)
@@ -97,15 +98,15 @@ class PanelSaleTests(unittest.TestCase):
         with self.assertRaises(AuthError):
             credit_fixture_sale(db,order_id,event)
         with self.assertRaises(AuthError):
-            confirm_fixture_payment(db,charge_id,14999,"BRL",event)
+            confirm_fixture_payment(db,charge_id,4999,"BRL",event)
         registration_ref.update({"order_id":"f"*64})
         with self.assertRaises(AuthError):
-            confirm_fixture_payment(db,charge_id,15000,"BRL",event)
+            confirm_fixture_payment(db,charge_id,5000,"BRL",event)
         registration_ref.update({"order_id":order_id})
-        confirmed=confirm_fixture_payment(db,charge_id,15000,"BRL",event)
-        self.assertEqual(confirmed,confirm_fixture_payment(db,charge_id,15000,"BRL",event))
+        confirmed=confirm_fixture_payment(db,charge_id,5000,"BRL",event)
+        self.assertEqual(confirmed,confirm_fixture_payment(db,charge_id,5000,"BRL",event))
         with self.assertRaises(AuthError):
-            confirm_fixture_payment(db,charge_id,15000,"BRL","fixture_duplicate")
+            confirm_fixture_payment(db,charge_id,5000,"BRL","fixture_duplicate")
         with self.assertRaises(AuthError):
             credit_fixture_sale(db,order_id,event)
         registration_ref.update({"order_id":"f"*64})
@@ -134,23 +135,23 @@ class PanelSaleTests(unittest.TestCase):
         credited=credit_fixture_sale(db,order_id,event)
         self.assertEqual(credited,credit_fixture_sale(db,order_id,event))
         wallet=db.collection("sim_wallets")
-        self.assertEqual(wallet.document(seller).get().to_dict(),{"available":15000,"reserved":0})
+        self.assertEqual(wallet.document(seller).get().to_dict(),{"available":5000,"reserved":0})
         self.assertFalse(wallet.document("founder").get().exists)
         history=api.get("/api/wallet/history",headers=headers(st)).json["entries"]
-        self.assertEqual([(x["kind"],x["amount_cents"]) for x in history],[("panel_sale",15000)])
+        self.assertEqual([(x["kind"],x["amount_cents"]) for x in history],[("panel_sale",5000)])
         self.assertEqual(api.get("/api/wallet/history",headers=headers(mt)).json["entries"],[])
-        withdrawal=api.post("/api/wallet/withdrawals",json={"request_id":"sale-withdrawal","amount_cents":15000},headers=headers(st))
+        withdrawal=api.post("/api/wallet/withdrawals",json={"request_id":"sale-withdrawal","amount_cents":5000},headers=headers(st))
         self.assertEqual(withdrawal.status_code,200)
-        self.assertEqual((withdrawal.json["gross"],withdrawal.json["net"],withdrawal.json["fee"]),(15000,14550,450))
+        self.assertEqual((withdrawal.json["gross"],withdrawal.json["net"],withdrawal.json["fee"]),(5000,4850,150))
         self.assertFalse(wallet.document("founder").get().exists)
         settle(db,seller,"sale-withdrawal",True)
         settle(db,seller,"sale-withdrawal",True)
         self.assertEqual(wallet.document(seller).get().to_dict(),{"available":0,"reserved":0})
-        self.assertEqual(wallet.document("founder").get().to_dict()["available"],450)
+        self.assertEqual(wallet.document("founder").get().to_dict()["available"],150)
         self.assertEqual(len(list(wallet.document("founder").collection("fee_entries").stream())),1)
         self.assertEqual(len(list(wallet.document(seller).collection("sale_entries").stream())),1)
         self.assertEqual({x["kind"] for x in api.get("/api/wallet/history",headers=headers(st)).json["entries"]},{"panel_sale","withdrawal"})
-        self.assertEqual(api.get("/api/wallet/history",headers=headers(root)).json["entries"][0]["amount_cents"],450)
+        self.assertEqual(api.get("/api/wallet/history",headers=headers(root)).json["entries"][0]["amount_cents"],150)
 
         from firestore_panel_sale_email import issue_fixture_verification, verify_fixture_email
         import time
@@ -198,7 +199,7 @@ class PanelSaleTests(unittest.TestCase):
         self.assertEqual(sold["order_id"],order_id)
         self.assertEqual(sold["status"],"active_simulation")
         self.assertTrue(sold["wallet_credited"])
-        self.assertEqual(sold["amount_cents"],15000)
+        self.assertEqual(sold["amount_cents"],5000)
         self.assertNotIn("seller_id",sold)
         self.assertNotIn("email",sold)
         self.assertNotIn("password_hash",sold)
@@ -248,18 +249,18 @@ class PanelSaleTests(unittest.TestCase):
         third_order=api.post(order_url,json=purchase).json["order_id"]
         self.assertEqual(api.post(url,json={**registration,**purchase,"username":"thirdbuyer","email":"third@example.invalid"}).status_code,201)
         third_charge=api.post(charge_url,json=purchase).json["charge_id"]
-        confirm_fixture_payment(db,third_charge,15000,"BRL","fixture_third")
+        confirm_fixture_payment(db,third_charge,5000,"BRL","fixture_third")
         fulfill_fixture_order(db,third_order,"fixture_third")
         credit_fixture_sale(db,third_order,"fixture_third")
-        self.assertEqual(api.get("/api/wallet",headers=headers(st)).json["available_cents"],18000)
+        self.assertEqual(api.get("/api/wallet",headers=headers(st)).json["available_cents"],8000)
         entries=api.get("/api/wallet/history",headers=headers(st)).json["entries"]
         self.assertEqual(sum(x["amount_cents"] for x in entries if x["kind"]=="mac_sale"),3000)
-        self.assertEqual(sum(x["amount_cents"] for x in entries if x["kind"]=="panel_sale"),30000)
+        self.assertEqual(sum(x["amount_cents"] for x in entries if x["kind"]=="panel_sale"),10000)
         self.assertEqual(api.get("/api/wallet/history",headers=headers(mt)).json["entries"],[])
-        combined=api.post("/api/wallet/withdrawals",json={"request_id":"combined-withdrawal","amount_cents":18000},headers=headers(st))
+        combined=api.post("/api/wallet/withdrawals",json={"request_id":"combined-withdrawal","amount_cents":8000},headers=headers(st))
         self.assertEqual(combined.status_code,200)
-        self.assertEqual((combined.json["gross"],combined.json["net"],combined.json["fee"]),(18000,17460,540))
-        self.assertEqual(wallet.document("founder").get().to_dict()["available"],450)
+        self.assertEqual((combined.json["gross"],combined.json["net"],combined.json["fee"]),(8000,7760,240))
+        self.assertEqual(wallet.document("founder").get().to_dict()["available"],150)
         settle(db,seller,"combined-withdrawal",True)
         settle(db,seller,"combined-withdrawal",True)
         self.assertEqual(wallet.document("founder").get().to_dict()["available"],990)

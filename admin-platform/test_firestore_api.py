@@ -344,8 +344,9 @@ class ApiTests(unittest.TestCase):
         account=self.db.collection("accounts").document(seller)
         wallet=self.db.collection("credit_wallets").document(seller)
         expiry=account.get().to_dict()["expires_at"]
-        request={"request_id":uuid.uuid4().hex,"monthly_price_cents":10000}
+        request={"request_id":uuid.uuid4().hex,"monthly_price_cents":5000}
         url=f"/api/subscriptions/{seller}"
+        self.assertEqual(self.call("POST",url,self.chef,{**request,"monthly_price_cents":10000}).status_code,409)
         self.assertEqual(self.call("POST",url,self.chef,request).status_code,200)
         self.assertEqual(account.get().to_dict()["expires_at"],expiry+30*86400)
         self.assertEqual(self.call("POST",url,self.chef,request).status_code,200)

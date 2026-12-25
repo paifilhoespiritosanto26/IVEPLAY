@@ -44,8 +44,10 @@ class AdminStructureTests(unittest.TestCase):
         wallet=next(a for a in self.markup.nav if a["href"]=="#walletSection")
         self.assertNotIn("data-roles",wallet)
         self.assertIn('walletSection:["walletSection"]',self.js)
-        self.assertIn("Saldo simulado. Nenhuma movimentação representa dinheiro real.", self.js)
-        self.assertIn("confirmButton.disabled=true", self.js)
+        self.assertIn("Carteira real ainda não integrada. Nenhum saldo foi consultado.", self.js)
+        self.assertIn('if(role!=="super_admin"||!token)return;', self.js)
+        self.assertIn('if(!active()||submitting||!check.checked||!password.value)return;', self.js)
+        self.assertIn("submitting=true;send.disabled=close.disabled=true", self.js)
         self.assertNotIn("#panelSalesSection",targets)
         self.assertIn("#financeSection",targets)
         self.assertIn("#salesSection",targets)
@@ -67,7 +69,7 @@ class AdminStructureTests(unittest.TestCase):
         self.assertEqual([k for k,v in Counter(names).items() if v>1],[])
     def test_literal_dom_references_exist(self):
         refs=set(re.findall(r'\$\("([^"]+)"\)',self.js))
-        dynamic_ids = {"mobileNotificationSettings", "notificationBell", "panelCustomerInviteShortcut"}
+        dynamic_ids = {"mobileNotificationSettings", "notificationBell", "panelCustomerInviteShortcut", "walletDestinations"}
         for ident in dynamic_ids:
             self.assertRegex(self.js, r'\.id\s*=\s*"' + re.escape(ident) + r'"')
             self.assertIn('$("' + ident + '")?.remove()', self.js)

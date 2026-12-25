@@ -39,7 +39,7 @@ class PanelSandboxCheckoutTests(unittest.TestCase):
         offer = api.post("/api/panel-sale/offers",
                          headers={"Authorization": "Bearer " + token},
                          json={"role": "master_revenda", "mode": "monthly",
-                               "days": 30, "price_cents": 15000})
+                               "days": 30, "price_cents": 5000})
         self.assertEqual(offer.status_code, 201)
         self.proof = {"offer_id": offer.json["offer_id"], "request_id": uuid.uuid4().hex}
         order = api.post("/api/panel-sale/orders", json=self.proof)
@@ -56,7 +56,7 @@ class PanelSandboxCheckoutTests(unittest.TestCase):
             "id": "pay_fixture", "status": "PENDING", "deleted": False,
             "billingType": "PIX", "customer": "cus_fixture",
             "externalReference": "iveplay-panel-" + self.order_id,
-            "value": Decimal("150.00"),
+            "value": Decimal("50.00"),
         }
 
     def assert_no_access_or_wallet(self):
@@ -70,7 +70,7 @@ class PanelSandboxCheckoutTests(unittest.TestCase):
             response.status = 201
             response.read.return_value = b'{"id":"pay_fixture"}'
             result = create_panel_sandbox_charge(self.db, **self.proof)
-            self.assertEqual(result["amount_cents"], 15000)
+            self.assertEqual(result["amount_cents"], 5000)
             self.assertFalse(result["access_granted"])
             self.assertFalse(result["wallet_credited"])
             req = opener.return_value.open.call_args.args[0]
@@ -84,16 +84,16 @@ class PanelSandboxCheckoutTests(unittest.TestCase):
                 "expirationDate": "fixture",
             }) as qr:
                 pending = read_panel_sandbox_payment(self.db, **self.proof, qr=True)
-                qr.assert_called_once_with(self.env["ASAAS_API_KEY"], "pay_fixture", 15000)
+                qr.assert_called_once_with(self.env["ASAAS_API_KEY"], "pay_fixture", 5000)
                 self.assertEqual(pending["status"], "pending_sandbox")
                 self.assertNotIn("payment_id", pending)
-            retrieve.return_value = {**self.payment, "value": Decimal("149.99")}
+            retrieve.return_value = {**self.payment, "value": Decimal("49.99")}
             with self.assertRaises(ReconciliationError):
                 read_panel_sandbox_payment(self.db, **self.proof)
-            retrieve.return_value = {**self.payment, "status": "RECEIVED", "netValue": Decimal("149.00")}
+            retrieve.return_value = {**self.payment, "status": "RECEIVED", "netValue": Decimal("49.00")}
             paid = read_panel_sandbox_payment(self.db, **self.proof)
             self.assertEqual((paid["gross_cents"], paid["net_cents"], paid["provider_fee_cents"]),
-                             (15000, 14900, 100))
+                             (5000, 4900, 100))
             self.assertFalse(paid["access_granted"])
             self.assertFalse(paid["wallet_credited"])
             with self.assertRaises(ReconciliationError):
