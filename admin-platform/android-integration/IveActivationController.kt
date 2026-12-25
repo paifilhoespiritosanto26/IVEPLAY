@@ -227,7 +227,6 @@ class IveActivationController(
             var trialExpired = false
             var paidExpired = false
             var otherExpired = false
-            var canPair = false
             var canRecover = false
             var enrollmentDenied = false
             var message = "Não foi possível verificar a ativação. Consulte novamente."
@@ -260,7 +259,6 @@ class IveActivationController(
                 foundMac = state.getString("mac").takeIf { it.matches(Regex("02(?::[0-9A-F]{2}){5}")) }
                 val blocked = state.getBoolean("blocked")
                 val recoveryPending = state.optBoolean("recovery_pending", false)
-                canPair = foundMac != null && !blocked && !recoveryPending
                 deadline = IveLicensePolicy.deadline(foundMac, state.getBoolean("active"), blocked,
                     if (state.isNull("expires_at")) 0L else state.getLong("expires_at"),
                     state.getLong("server_time"), started,
@@ -303,14 +301,14 @@ class IveActivationController(
                     canRecover = !blocked && config.optBoolean("customer_recovery_enabled", false)
                     if (config.optBoolean("registration_only_enabled", false)) {
                         trialAvailable = false
-                        canPair = false
                         canRecover = false
                     }
                 }
                 catch (_: Exception) { /* Status remains authoritative; portal may be unavailable. */ }
                 // Never exchange a preview URL or request a ticket while refreshing status.
-                if (canPair && kind != "founder_permanent" && !(allowed && entryRequested) &&
-                    (!sandbox || state.optBoolean("commercial_checkout_ready", false))) {
+                // Registration-only disables pairing and local trials, not the separate commercial route.
+                if (foundMac != null && ProLicenseRoute.allowPortalTap(blocked, recoveryPending, kind,
+                        allowed && entryRequested, sandbox, state.optBoolean("commercial_checkout_ready", false))) {
                     foundAddress = IveMacLinks.PORTAL
                 }
             } catch (_: LicenseUnavailableException) {

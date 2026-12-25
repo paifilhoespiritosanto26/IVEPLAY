@@ -4,6 +4,10 @@ internal object ProLicenseRoute {
     fun needsCommercial(active: Boolean, blocked: Boolean, pending: Boolean, kind: String, sandbox: Boolean = false) =
         (!active || sandbox) && !blocked && !pending && kind != "founder_permanent"
 
+    fun allowPortalTap(blocked: Boolean, pending: Boolean, kind: String, entering: Boolean,
+                       sandbox: Boolean, ready: Boolean) =
+        !blocked && !pending && kind != "founder_permanent" && !entering && (!sandbox || ready)
+
     fun offerCheckout(active: Boolean, sandbox: Boolean, ready: Boolean, entering: Boolean) =
         if (sandbox) ready && !entering else !active
 

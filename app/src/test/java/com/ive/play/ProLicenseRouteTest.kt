@@ -13,6 +13,16 @@ class ProLicenseRouteTest {
         assertFalse(ProLicenseRoute.needsCommercial(false,false,true,"trial"))
         assertFalse(ProLicenseRoute.needsCommercial(false,false,false,"founder_permanent"))
     }
+    @Test fun commercialTapIsIndependentOfPairingAndNeverAutomatic() {
+        assertTrue(ProLicenseRoute.allowPortalTap(false,false,"unknown",false,false,false))
+        assertTrue(ProLicenseRoute.allowPortalTap(false,false,"paid",false,false,false))
+        assertTrue(ProLicenseRoute.allowPortalTap(false,false,"trial",false,true,true))
+        assertFalse(ProLicenseRoute.allowPortalTap(false,false,"trial",false,true,false))
+        assertFalse(ProLicenseRoute.allowPortalTap(false,false,"paid",true,false,false))
+        assertFalse(ProLicenseRoute.allowPortalTap(true,false,"unknown",false,false,false))
+        assertFalse(ProLicenseRoute.allowPortalTap(false,true,"paid",false,false,false))
+        assertFalse(ProLicenseRoute.allowPortalTap(false,false,"founder_permanent",false,false,false))
+    }
     @Test fun noRegistrationOnFallback() {
         for (code in listOf(400,409)) {
             assertTrue(ProLicenseRoute.retryCommercial(code,true))
