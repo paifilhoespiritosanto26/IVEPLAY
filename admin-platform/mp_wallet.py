@@ -183,7 +183,7 @@ def mp_enabled():
 
 def register(app,private):
     @app.route(BASE,methods=["GET","POST"])
-    def wallet():
+    def mp_seller_wallet_api():
         header=request.headers.get("Authorization","")
         if not header.startswith("Bearer "):
             raise auth.AuthError("Session required")
@@ -214,7 +214,7 @@ def register(app,private):
             return jsonify(error="connection_unavailable"),409
 
     @app.get("/oauth/mercadopago/callback")
-    def complete():
+    def mp_seller_oauth_callback():
         try:
             require(configured() and len(request.args.getlist("state"))==len(request.args.getlist("code"))==1)
             with closing(commercial()) as db:

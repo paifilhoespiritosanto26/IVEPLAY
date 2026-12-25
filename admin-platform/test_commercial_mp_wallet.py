@@ -97,6 +97,7 @@ class Wallet(unittest.TestCase):
     def test_authorization_required(self):
         from flask import Flask
         app=Flask(__name__)
+        app.add_url_rule("/legacy-wallet","wallet",lambda:"ok")
         w.register(app,MagicMock())
         app.register_error_handler(w.auth.AuthError,lambda e:("",403))
         http=app.test_client()
