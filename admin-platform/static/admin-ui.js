@@ -79,7 +79,7 @@ const date=n=>n?new Date(n*1000).toLocaleDateString("pt-BR"):"—";
 const requestId=()=>crypto.randomUUID();
 async function api(path,method="GET",data){
  const res=await fetch(path,{method,cache:"no-store",headers:{...(token?{Authorization:"Bearer "+token}:{}),...(data?{"Content-Type":"application/json"}:{})},...(data?{body:JSON.stringify(data)}:{})});
- if(!res.ok){if(res.status===401&&token) reset();const error=Error("Operação não concluída (HTTP "+res.status+").");if(res.status===429&&path==="/api/founder/foguetinho/chat"){const info=await res.json().catch(()=>null);if(["interval","personal_daily","platform_daily"].includes(info?.reason))error.quotaReason=info.reason;}if(method==="POST"&&path==="/api/panels"&&res.status===403){const info=await res.json().catch(()=>null);if(typeof info?.reason==="string")error.creationReason=info.reason;}error.httpStatus=res.status;throw error;}
+ if(!res.ok){if(res.status===409&&path==="/api/wallet/mercadopago"){const result=await res.json().catch(()=>null);if(result?.error==="registration_conflict")throw Object.assign(Error("Cadastro comercial incompleto ou divergente."),{httpStatus:409,registrationConflict:true});}if(res.status===401&&token) reset();const error=Error("Operação não concluída (HTTP "+res.status+").");if(res.status===429&&path==="/api/founder/foguetinho/chat"){const info=await res.json().catch(()=>null);if(["interval","personal_daily","platform_daily"].includes(info?.reason))error.quotaReason=info.reason;}if(method==="POST"&&path==="/api/panels"&&res.status===403){const info=await res.json().catch(()=>null);if(typeof info?.reason==="string")error.creationReason=info.reason;}error.httpStatus=res.status;throw error;}
  if(path==="/api/clients"&&res.headers?.get?.("X-Commercial-Macs")==="linked"){
   const data=await res.json();data.linked=true;return data;
  }
@@ -1017,6 +1017,7 @@ async function mpConnection(active){
     }
    };
    panel.replaceChildren(element("h3","Recebimento pelo Mercado Pago"),element("p",info.connected?"Conta vinculada":info.suffix?"Autorização vencida":"Conta não vinculada"));
+   if(info.needs_registration)panel.append(element("p","Ao conectar, o IVEPLAY prepara seu cadastro comercial sem cobrança. Depois, autorize sua conta no Mercado Pago."));
    if(info.suffix)panel.append(element("p","Conta Mercado Pago • final "+info.suffix));
    panel.append(element("p",info.sales?"Recebimento de vendas habilitado.":"Vendas pelo painel desativadas."));
    if(founder){
@@ -1049,7 +1050,7 @@ async function mpConnection(active){
    panel.append(action("Atualizar vínculo",refreshLink));
   }catch(e){
    if(!current())return;
-   const message=e.httpStatus===403?"Para conectar o Mercado Pago, é necessário um painel comercial vinculado. Solicite a verificação ao Chef Fundador.":e.httpStatus===409?"Não foi possível validar o cadastro comercial. Confira a situação do painel com o Chef Fundador.":"Não foi possível consultar o Mercado Pago. Tente atualizar o vínculo.";
+   const message=e.registrationConflict?"Há registros comerciais incompletos ou divergentes. Peça ao Chef Fundador para revisar o cadastro. Nenhum dado foi substituído.":e.httpStatus===403?"Para conectar o Mercado Pago, é necessário um painel comercial vinculado. Solicite a verificação ao Chef Fundador.":e.httpStatus===409?"Não foi possível verificar a carteira. Toque em Atualizar vínculo. Se persistir, informe o horário ao Chef Fundador.":"Não foi possível consultar o Mercado Pago. Tente atualizar o vínculo.";
    panel.replaceChildren(element("h3","Recebimento pelo Mercado Pago"),element("p",message));
    if(role!=="super_admin"){
     const unavailable=element("button","Conectar Mercado Pago");

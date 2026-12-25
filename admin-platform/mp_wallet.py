@@ -181,6 +181,46 @@ def mp_enabled():
     return enabled(os.environ)
 
 
+def prepare_missing(private,db,owner,session,commit):
+    """Only the signed-in direct seller may initialize an empty commercial identity."""
+    from commercial_resellers import plan
+    from founder_sale_inbox import pinned
+    from mac_commercial_preflight import verify_commercial_configuration
+    panel,root=roots()
+    require(panel and root and owner!=root and owner_valid(db,root))
+    project,database=verify_commercial_configuration(os.environ,db)
+    def source(tx):
+        now=int(time.time())
+        ident,actor=auth.session_actor(private,tx,session,now)
+        require(actor.get("email_verified") is not False
+                and panel_binding(private,tx,ident,actor)==owner)
+        credits=auth.ref(private,"credit_wallets",ident).get(transaction=tx).to_dict() or {}
+        key,records=plan(ident,actor,credits,now)
+        require(key==owner)
+        return records
+    records=run(private,source)
+    def apply(tx):
+        marker=auth.ref(db,"system","commercial_guard").get(transaction=tx).to_dict()
+        require(marker==dict(purpose="iveplay-commercial",project=project,database=database,
+                             synthetic_data_only=False)
+                and not auth.ref(db,"system","homologation_guard").get(transaction=tx).exists
+                and pinned(db,root,tx))
+        founder=read(auth.ref(db,"accounts",root),tx)
+        require(founder.get("id")==root and founder.get("role")=="super_admin"
+                and founder.get("source")=="commercial_bootstrap_v1"
+                and founder.get("status")=="active" and founder.get("parent_id") is None
+                and founder.get("expires_at") is None)
+        docs={name:auth.ref(db,name,owner) for name in records}
+        if any(doc.get(transaction=tx).exists for doc in [*docs.values(),ref(db,owner)]):
+            return False
+        if commit:
+            require(configured())
+            for name,doc in docs.items():
+                tx.create(doc,records[name])
+        return True
+    return run(db,apply)
+
+
 def register(app,private):
     @app.route(BASE,methods=["GET","POST"])
     def mp_seller_wallet_api():
@@ -195,14 +235,27 @@ def register(app,private):
         owner=run(private,who)
         if not owner:
             return jsonify(error="unlinked_panel"),403
+        stage="commercial"
         try:
+            payload=request.get_json(silent=True) if request.method=="POST" else None
+            if request.method=="POST":
+                require(isinstance(payload,dict) and set(payload)=={"action"})
+            action=payload["action"] if payload else None
             with closing(commercial()) as db:
-                require(owner_valid(db,owner))
+                stage="owner"
+                if not owner_valid(db,owner):
+                    require(owner!=roots()[1] and (request.method=="GET" or action=="connect"))
+                    stage="registration"
+                    if not prepare_missing(private,db,owner,session,request.method=="POST"):
+                        app.logger.warning("mp_wallet registration_conflict")
+                        return jsonify(error="registration_conflict"),409
+                    if request.method=="GET":
+                        return jsonify(kind="seller",available=configured(),connected=False,
+                                       pending="",suffix="",sales=False,needs_registration=True)
+                    require(owner_valid(db,owner))
+                stage="wallet"
                 if request.method=="GET":
                     return jsonify(status(db,owner,session,now))
-                payload=request.get_json(silent=True)
-                require(isinstance(payload,dict) and set(payload)=={"action"})
-                action=payload["action"]
                 if action=="connect":
                     url,proof=start(db,owner,session,now)
                     response=jsonify(url=url)
@@ -210,7 +263,8 @@ def register(app,private):
                     return response
                 change(db,owner,session,action,now)
                 return jsonify(ok=True)
-        except Exception:
+        except Exception as exc:
+            app.logger.warning("mp_wallet unavailable stage=%s type=%s",stage,type(exc).__name__)
             return jsonify(error="connection_unavailable"),409
 
     @app.get("/oauth/mercadopago/callback")

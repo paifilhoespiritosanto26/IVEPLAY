@@ -104,3 +104,71 @@ class Wallet(unittest.TestCase):
         self.assertEqual(http.get(w.BASE).status_code,403)
         self.assertEqual(http.post(w.BASE,json={"action":"disconnect"}).status_code,403)
         self.assertIn("Não foi possível",http.get("/oauth/mercadopago/callback").get_data(as_text=True))
+
+
+class SellerRegistration(unittest.TestCase):
+    def setUp(self):
+        from test_founder_sale_inbox import DB
+        from commercial_resellers import identity
+        from flask import Flask
+        class Store(DB):
+            def close(self):
+                pass
+            def create(self,doc,row):
+                if doc.path in self.data:
+                    raise AssertionError("overwrite")
+                self.data[doc.path]=row
+        self.ident="b"*32
+        expiry=int(time.time())+86400
+        self.actor=dict(id=self.ident,role="chef_master",mode="monthly",created_at=1234,
+                        parent_id="panel",expires_at=expiry,status="active")
+        self.private=Store({"/system/super_admin":dict(account_id="panel"),
+            "/credit_wallets/"+self.ident:dict(account_id=self.ident,balance=5,unlimited_until=expiry)})
+        self.db=Store({"/system/super_admin":dict(account_id="root"),
+            "/accounts/root":dict(id="root",source="commercial_bootstrap_v1",status="active",role="super_admin"),
+            "/system/commercial_guard":dict(purpose="iveplay-commercial",project="demo",database="db",synthetic_data_only=False)})
+        for mock in [
+            patch.dict(os.environ,dict(IVEPLAY_INBOX_PANEL_FOUNDER_ID="panel",
+                IVEPLAY_INBOX_COMMERCIAL_FOUNDER_ID="root",IVEPLAY_FOUNDER_SALE_INBOX="yes"),clear=True),
+            patch.object(w,"commercial",return_value=self.db),
+            patch.object(w,"configured",return_value=True),
+            patch.object(w.auth,"session_actor",return_value=(self.ident,self.actor)),
+            patch.object(w,"run",side_effect=lambda db,fn:fn(db)),
+            patch("mac_commercial_preflight.verify_commercial_configuration",return_value=("demo","db"))]:
+            mock.start()
+            self.addCleanup(mock.stop)
+        self.key=identity(self.ident,self.actor)
+        app=Flask(__name__)
+        w.register(app,self.private)
+        self.http=app.test_client()
+        self.headers={"Authorization":"Bearer offline"}
+
+    def test_explicit_connect_only(self):
+        before=dict(self.db.data)
+        result=self.http.get(w.BASE,headers=self.headers)
+        self.assertTrue(result.json["needs_registration"])
+        self.assertEqual(self.db.data,before)
+        with patch.object(w,"start",return_value=("https://example.invalid","dummy")):
+            for _ in range(2):
+                self.assertEqual(self.http.post(w.BASE,headers=self.headers,json={"action":"connect"}).status_code,200)
+        self.assertEqual(len(self.db.data),len(before)+3)
+        self.assertEqual(self.db.data["/credit_wallets/"+self.key]["balance"],0)
+        self.assertEqual(self.private.data["/credit_wallets/"+self.ident]["balance"],5)
+        self.assertNotIn("needs_registration",self.http.get(w.BASE,headers=self.headers).json)
+
+    def test_no_overwrite_or_orphan_reuse(self):
+        for name in ["accounts","credit_wallets","commercial_wallets","mp_seller_links"]:
+            with patch.dict(self.db.data,{"/"+name+"/"+self.key:dict(existing=True)}):
+                before=dict(self.db.data)
+                result=self.http.post(w.BASE,headers=self.headers,json={"action":"connect"})
+                self.assertEqual(result.json["error"],"registration_conflict")
+                self.assertEqual(self.db.data,before)
+
+    def test_no_provision_without_approval(self):
+        for payload in [dict(action="confirm"),dict(action="disconnect"),dict(action="connect",owner=self.key)]:
+            self.assertEqual(self.http.post(w.BASE,headers=self.headers,json=payload).status_code,409)
+        with patch.object(w,"configured",return_value=False):
+            self.assertEqual(self.http.post(w.BASE,headers=self.headers,json={"action":"connect"}).status_code,409)
+        with patch.dict(self.actor,status="blocked"):
+            self.assertEqual(self.http.post(w.BASE,headers=self.headers,json={"action":"connect"}).status_code,403)
+        self.assertNotIn("/accounts/"+self.key,self.db.data)
