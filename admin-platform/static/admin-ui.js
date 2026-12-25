@@ -17,6 +17,7 @@ function openPanelView(view,scroll=true){
  if(["financeSection","walletSection"].includes(view))reloadFinance?.();
  if(view==="clientSection"||view==="top")reloadMacs?.();
  const active=panelViews[view];
+ positionMercadoPago(view);
  for(const section of $("dashboard").querySelectorAll(":scope > section")){
   if(section.id==="helpWindow")continue;
   if(section.id==="overview"){section.style.display=view==="top"?"":"none";continue;}
@@ -89,7 +90,7 @@ async function api(path,method="GET",data){
 }
 function previewTheme(){const hint=new URLSearchParams(location.search).get("panel");const previewRole=Object.hasOwn(titles,hint)?hint:"super_admin";$("roleTitle").textContent=titles[previewRole];document.title=titles[previewRole]+" • IVEPLAY";$("founderSetupLink").hidden=previewRole!=="super_admin";document.body.classList.toggle("master",hint==="master_revenda");document.body.classList.toggle("ultra",hint==="ultra_master");const logo=$("panelLogo");const file=({chef_master:"super-admin.png",ultra_master:"ultra-master.png",master_revenda:"master-revenda.png"})[hint]||"chef-fundador.png";logo.onload=()=>{if(!role)logo.hidden=false;};logo.onerror=()=>{logo.hidden=true;};logo.hidden=true;logo.src="/static/logos/"+file;}
 previewTheme();
-function reset(){$("apps").replaceChildren();$("appForm").reset();setPanelMenu(false);for(const d of document.querySelectorAll("dialog[data-payout]"))d.close();linkedPanel=false;$("financeMetrics").replaceChildren();$("storeLink").replaceChildren();for(const id of ["activationChart","revenueChart","marginChart","clientChart","resellerChart"])$(id)?.remove();reloadFinance=null;financeVersion++;reloadMacs=null;clearNotificationInbox();$("mobileNotificationSettings")?.remove();closePanelHelp();window.clearPanelMessages?.();$("clients").replaceChildren();panelCustomerRows=[];panelCustomerActorId="";$("panels").replaceChildren();$("panelCustomerSearch").value="";for(const d of document.querySelectorAll("dialog.panel-customer-detail"))d.close();clearIptvOffer();clearPanelSale();clearWallet();operationalRows=[];if($("operationsForm"))$("operationsForm").reset();if($("revokeForm"))$("revokeForm").reset();if($("pixForm"))$("pixForm").reset();if($("pixStatus"))$("pixStatus").textContent="Consulte sua configuração de recebimento.";$("panelLogo").hidden=true;$("panelLogo").removeAttribute("src");generation++;token="";role="";delete document.body.dataset.authenticatedRole;$("operationsSection").hidden=true;$("dashboard").hidden=true;$("login").hidden=false;$("roleTitle").textContent="ADMIN";previewTheme();$("roleSubtitle").textContent="Central administrativa";}
+function reset(){$("apps").replaceChildren();$("appForm").reset();setPanelMenu(false);for(const d of document.querySelectorAll("dialog[data-payout]"))d.close();linkedPanel=false;$("financeMetrics").replaceChildren();$("storeLink").replaceChildren();for(const id of ["activationChart","revenueChart","marginChart","clientChart","resellerChart"])$(id)?.remove();reloadFinance=null;financeVersion++;reloadMacs=null;clearNotificationInbox();$("mobileNotificationSettings")?.remove();closePanelHelp();window.clearPanelMessages?.();$("clients").replaceChildren();panelCustomerRows=[];panelCustomerActorId="";$("panels").replaceChildren();$("panelCustomerSearch").value="";for(const d of document.querySelectorAll("dialog.panel-customer-detail"))d.close();clearIptvOffer();clearPanelSale();clearWallet();operationalRows=[];if($("operationsForm"))$("operationsForm").reset();if($("revokeForm"))$("revokeForm").reset();$("panelLogo").hidden=true;$("panelLogo").removeAttribute("src");generation++;token="";role="";delete document.body.dataset.authenticatedRole;$("operationsSection").hidden=true;$("dashboard").hidden=true;$("login").hidden=false;$("roleTitle").textContent="ADMIN";previewTheme();$("roleSubtitle").textContent="Central administrativa";}
 function element(tag,text,cls){const el=document.createElement(tag);if(text!==undefined)el.textContent=text;if(cls)el.className=cls;return el;}
 function action(label,fn){const b=element("button",label);b.type="button";b.addEventListener("click",()=>run(fn));return b;}
 async function run(fn){if(busy)return;busy=true;$("notice").textContent="";try{await fn();}catch(e){$("notice").textContent=e.message;}finally{busy=false;}}
@@ -457,27 +458,13 @@ async function setupNotificationPreferences(){
  try{const out=await api("/api/notifications/preferences");if(g!==generation)return;savedEnabled=out.enabled===true;enabled.checked=savedEnabled;for(const k of Object.keys(fields))fields[k].checked=out.categories?.[k]===true;save.disabled=false;sync();status.textContent="Preferências carregadas.";void renewDevice();}catch(e){if(g===generation)status.textContent=e.message;}
  f.onsubmit=async e=>{e.preventDefault();if(g!==generation||save.disabled)return;save.disabled=true;try{const out=await api("/api/notifications/preferences","PUT",{enabled:enabled.checked,categories:Object.fromEntries(Object.entries(fields).map(([k,i])=>[k,i.checked]))});if(g===generation){savedEnabled=out.enabled===true;lastRegistration=0;status.textContent="Preferências salvas.";void renewDevice();}}catch(e){if(g===generation)status.textContent=e.message;}finally{save.disabled=false;sync();}};
 }
-async function loadPixSettings(){
- const g=generation;
- const f=$("pixForm");
- if(!f)return;
- f.reset();
- try{
-  const p=await api("/api/storefront/pix-settings");
-  if(g!==generation)return;
-  if(p.key_type)f.elements.key_type.value=p.key_type;
-  f.elements.holder.value=p.holder||"";
-  f.elements.city.value=p.city||"";
-  $("pixStatus").textContent=p.configured?"Chave PIX de recebimento cadastrada.":"Nenhuma chave PIX de recebimento cadastrada.";
- }catch(e){if(g===generation)$("pixStatus").textContent="Configuração de recebimento indisponível: "+e.message;}
-}
 async function loadStore(){
  const g=generation,f=$("storeForm"),box=$("storeLink");
  f.hidden=linkedPanel;
  if(linkedPanel){
   const url=founderPortal,link=element("a",url);
   link.href=url;link.target="_blank";link.rel="noopener noreferrer";link.style.overflowWrap="anywhere";
-  box.replaceChildren(element("h3","Portal único de ativação MAC"),element("p","3 meses • R$ 5,79 | 6 meses • R$ 10,79 | 12 meses • R$ 20,79"),element("p","O aplicativo identifica o vendedor pelo MAC vinculado. Para iniciar o pedido, abra a ativação no aplicativo."),link,action("Copiar link",()=>copy(url)),action("Visualizar / salvar QR Code",showStoreQr),whatsappSaleLink(url,"Portal de ativação IVEPLAY. Inicie a ativação pelo aplicativo vinculado."));
+  box.replaceChildren(element("h3","Portal único de ativação MAC"),element("p","Consulte os valores atualizados no portal de ativação."),element("p","O aplicativo identifica o vendedor pelo MAC vinculado. Para iniciar o pedido, abra a ativação no aplicativo."),link,action("Copiar link",()=>copy(url)),action("Visualizar / salvar QR Code",showStoreQr),whatsappSaleLink(url,"Portal de ativação IVEPLAY. Inicie a ativação pelo aplicativo vinculado."));
   return;
  }
  const profile=await api("/api/storefront");
@@ -937,10 +924,18 @@ function displayCommercial(data){
  }
  $("walletStatus").textContent="Extrato das vendas de aplicativos. O saldo disponível para saque depende das demais movimentações da conta Asaas.";
 }
+// One live authorization control shared by Sales and Wallet.
+function positionMercadoPago(view){
+ const card=$("walletDestinations");
+ if(!card)return;
+ if(view==="salesSection")$("salesMercadoPago").append(card);
+ else if(view==="walletSection"||view==="financeSection")$("walletTitle").after(card);
+}
 async function mpConnection(active){
  const panel=element("div",undefined,"entry");
  panel.id="walletDestinations";
  $("walletTitle").after(panel);
+ positionMercadoPago($("salesSection").style.display==="none"?"walletSection":"salesSection");
  const path="/api/wallet/mercadopago";
  const current=()=>active()&&panel.isConnected;
  async function refreshLink(){
@@ -959,7 +954,7 @@ async function mpConnection(active){
      if(current())panel.append(element("p","Não foi possível alterar o vínculo. Confira os pedidos pendentes e atualize a carteira."));
     }
    };
-   panel.replaceChildren(element("h3",info.connected?"Conta vinculada":info.suffix?"Autorização vencida":"Conta não vinculada"));
+   panel.replaceChildren(element("h3","Recebimento pelo Mercado Pago"),element("p",info.connected?"Conta vinculada":info.suffix?"Autorização vencida":"Conta não vinculada"));
    if(info.suffix)panel.append(element("p","Conta Mercado Pago • final "+info.suffix));
    panel.append(element("p",info.sales?"Recebimento de vendas habilitado.":"Vendas pelo painel desativadas."));
    if(founder){
@@ -971,7 +966,7 @@ async function mpConnection(active){
      action("Confirmar vínculo",()=>mutate("confirm")));
    }else if(!info.connected){
     const connect=action("Conectar Mercado Pago",async()=>{
-     if(!current())return;
+     if(!current()||!info.available)return;
      const child=window.open("about:blank","_blank");
      if(!child){panel.append(element("p","Permita abrir uma nova aba e tente novamente."));return;}
      child.opener=null;
@@ -990,8 +985,15 @@ async function mpConnection(active){
     if(confirm("Desvincular a conta final "+info.suffix+" do IVEPLAY? O histórico será mantido. Para revogar a permissão também no Mercado Pago, acesse sua conta."))await mutate("disconnect");
    }));
    panel.append(action("Atualizar vínculo",refreshLink));
-  }catch{
-   if(current())panel.replaceChildren(element("p","Vínculo indisponível. Verifique se o painel possui cadastro comercial ativo."),action("Atualizar vínculo",refreshLink));
+  }catch(e){
+   if(!current())return;
+   const message=e.httpStatus===403?"Para conectar o Mercado Pago, é necessário um painel comercial vinculado. Solicite a verificação ao Chef Fundador.":e.httpStatus===409?"Não foi possível validar o cadastro comercial. Confira a situação do painel com o Chef Fundador.":"Não foi possível consultar o Mercado Pago. Tente atualizar o vínculo.";
+   panel.replaceChildren(element("h3","Recebimento pelo Mercado Pago"),element("p",message));
+   if(role!=="super_admin"){
+    const unavailable=element("button","Conectar Mercado Pago");
+    unavailable.type="button";unavailable.disabled=true;panel.append(unavailable);
+   }
+   panel.append(action("Atualizar vínculo",refreshLink));
   }
  }
  await refreshLink();
@@ -1067,7 +1069,10 @@ async function loadWallet(){
  values.append(element("small","Saldo disponível"),element("strong","Indisponível"));
  balance.append(window.walletIcon("wallet"),values);
  box.replaceChildren(balance,walletTile("coins","Total recebido","Não apurado"),walletTile("cash","Saques realizados","Não apurado"));
- $("walletStatus").textContent="Para conectar o Mercado Pago, é necessário um painel comercial vinculado.";
+ $("walletStatus").textContent="O extrato comercial está indisponível. Consulte o vínculo acima.";
+ const version=++financeVersion;
+ reloadFinance=null;
+ void mpConnection(()=>g===generation&&version===financeVersion);
  section.hidden=false;
 }
 function overviewChart(id,title,entries,format=String){
@@ -1171,7 +1176,7 @@ async function refresh(){
  const portalAddress=(role==="super_admin"||linkedPanel)?founderPortal:config.portal_url;
  $("portal").replaceChildren();if(typeof portalAddress==="string"&&portalAddress.startsWith("https://")){const link=element("a",portalAddress);link.href=portalAddress;link.rel="noopener noreferrer";link.target="_blank";$("portal").append(link,action("Copiar",()=>copy(portalAddress)));if(portalAddress===founderPortal)$("portal").append(element("small"," Inicie a ativação no aplicativo para identificar o MAC."));}else $("portal").textContent="Endereço ainda não configurado.";
  if(role==="super_admin"||linkedPanel)clearPanelSale();else setupPanelSale();
- const secondary=await Promise.allSettled([catalog(),loadStore(),loadPixSettings(),loadOperations(),loadIptvOffer(),loadIptvSupplier(),(role==="super_admin"||linkedPanel)?void startFinance(finance,clients,panels,g).catch(()=>{if(g===generation)$("walletStatus").textContent="Consulta interrompida. Atualize o painel.";}):loadWallet(),...((role==="super_admin"||linkedPanel)?[]:[loadPanelOrders(),loadPanelOffers()])]);
+ const secondary=await Promise.allSettled([catalog(),loadStore(),loadOperations(),loadIptvOffer(),loadIptvSupplier(),(role==="super_admin"||linkedPanel)?void startFinance(finance,clients,panels,g).catch(()=>{if(g===generation)$("walletStatus").textContent="Consulta interrompida. Atualize o painel.";}):loadWallet(),...((role==="super_admin"||linkedPanel)?[]:[loadPanelOrders(),loadPanelOffers()])]);
  if(g===generation&&secondary.some(result=>result.status==="rejected"))$("notice").textContent="Algumas áreas estão temporariamente indisponíveis. A visão geral permanece disponível.";
 }
 let operationalRows=[];
@@ -1317,12 +1322,6 @@ form("loginForm",async(d,f)=>{
  if(!checkAccountField(f.elements.username)||!checkAccountField(f.elements.password)){f.reportValidity();return;}
  try{const out=await api("/api/login","POST",{...d,username:d.username.trim(),remember:$("rememberLogin").checked});await enterPanel(out,await checkedAccount(out,d.username));}
  catch(e){$("notice").textContent=e.httpStatus===429?"Muitas tentativas. Tente novamente mais tarde.":e.httpStatus===403?"Não foi possível entrar. Confira usuário e senha ou consulte seu responsável.":"Não foi possível conectar. Tente novamente.";}
-});
-if($("pixForm"))form("pixForm",async(d,f)=>{
- await api("/api/storefront/pix-settings","PUT",{key_type:d.key_type,key:d.key.trim(),holder:d.holder.trim(),city:d.city.trim()});
- f.elements.key.value="";
- await loadPixSettings();
- $("notice").textContent="Chave PIX de recebimento salva.";
 });
 form("storeForm",async(d,f)=>{const cents=Math.round(Number(d.price)*100);if(!Number.isSafeInteger(cents)||cents<1)throw Error("Preço inválido.");await api("/api/storefront","PUT",{display_name:d.display_name,annual_price_cents:cents,enabled:f.elements.enabled.checked});await loadStore();$("notice").textContent="Configuração comercial salva.";});
 form("portalForm",async(d)=>{if(!confirm("Atualizar o endereço oficial de ativação para todos os painéis?"))return;await api("/api/admin/config","PUT",d);await refresh();$("notice").textContent="Endereço oficial atualizado.";});
@@ -1744,7 +1743,7 @@ const helpGuides=[
  {topic:"mac",label:"Vincular cliente / MAC",words:/mac|vincul|ativ|renov|venc|bloque/,answer:"Em Clientes / MAC, selecione o aplicativo, informe o MAC virtual e o código de vinculação do cliente e toque em Vincular cliente. Consulte os registros para verificar a validade e as ações disponíveis. Confirme o pagamento antes de ativar ou renovar."},
  {topic:"apps",label:"Baixar aplicativos",words:/baix|download|aplicativo|apk|instal/,answer:"Abra Central de aplicativos. Os aplicativos publicados pelo fundador exibem os links de download e os códigos Downloader quando cadastrados. Compartilhe somente esses links oficiais."},
  {topic:"creditos",label:"Créditos",words:/cr[eé]dit|saldo/,answer:"Veja seu saldo na Visão geral e os registros no Histórico de créditos. Para adquirir créditos, procure seu revendedor responsável. As operações disponíveis dependem do seu tipo de painel."},
- {label:"Vendas e PIX",words:/pix|pagamento|vend|pre[cç]o|assinatura/,answer:"Em Minha central de vendas, configure a oferta de ativação e a chave PIX de recebimento. A confirmação automática de pagamento ainda está indisponível; não trate registros simulados como dinheiro real."},
+ {label:"Vendas e PIX",words:/pix|pagamento|vend|pre[cç]o|assinatura/,answer:"Na Central de vendas ou na Carteira, confira o vínculo com o Mercado Pago. Para revendas, escolha Conectar Mercado Pago, autorize sua conta e confira o final da conta antes de confirmar o vínculo."},
  {label:"Listas de streaming",words:/lista|streaming|fornecedor|http|xtream/,answer:"Em Configurações, habilite a oferta de listas de streaming, informe o valor e cadastre o nome do fornecedor autorizado. A emissão automática ainda depende de integração validada. O cliente precisa de MAC ativo para usar as versões integradas."},
  {topic:"revendas",label:"Criar revendedores",words:/revend|painel|ultra|master/,roles:["super_admin","chef_master","ultra_master"],answer:"Abra Revendedores para cadastrar um painel do nível permitido pela sua conta. Selecione o tipo, informe os dados e a validade e confirme. Cada revendedor administra somente a rede permitida."},
  {topic:"seguranca",label:"Senha e segurança",words:/senha|seguran|sess[aã]o|acesso/,answer:"Em Configurações, procure Segurança da conta. Use Alterar senha ou Encerrar todas as sessões quando necessário. Não compartilhe senhas, códigos ou chaves com terceiros."}

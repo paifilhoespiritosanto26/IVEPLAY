@@ -45,7 +45,7 @@ PANEL_RULES = {
     "/api/finance/receipts": {"GET"},
     # Authenticated own-store settings only; no public checkout or payment routes.
     "/api/storefront": {"GET", "PUT"},
-    "/api/storefront/pix-settings": {"GET", "PUT"},
+    # Manual PIX settings are retired. Only the authenticated Mercado Pago wallet is exposed.
     # The underlying handler requires an authenticated super_admin.
     "/api/admin/config": {"PUT"},
     "/api/session/history": {"GET"},
