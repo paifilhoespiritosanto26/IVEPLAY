@@ -1,8 +1,6 @@
 package com.ive.play
 
 import android.app.Activity
-import android.content.Intent
-import android.net.Uri
 import android.widget.Toast
 import java.util.concurrent.Executors
 
@@ -32,18 +30,28 @@ class IveActivationController(
         onRefresh = { refresh() },
         onTrial = { submit(true) },
         onPair = { requestPairing() },
-        onPortal = { url ->
-            try {
-                activity.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
-                waitingForPortal = true
-            }
-            catch (_: Exception) { Toast.makeText(activity, "Abra o endereço exibido em outro aparelho.", Toast.LENGTH_LONG).show() }
-        })
+        onPortal = { requestCommercialPortal() })
 
     private val streamOrders = IveStreamOrders(activity, client, panel)
     fun onStreamReady(callback: (Array<String>) -> Unit) { streamOrders.receive = callback }
 
     fun refresh() = submit(false)
+
+    private fun requestCommercialPortal() {
+        if (closed || busy || mac == null || address != IveMacLinks.PORTAL) return
+        busy = true
+        Toast.makeText(activity, "Gerando acesso para ativar o MAC…", Toast.LENGTH_SHORT).show()
+        worker.execute {
+            val started = android.os.SystemClock.elapsedRealtime()
+            val link = try { client.checkoutAddress() } catch (_: Exception) { null }
+            activity.runOnUiThread {
+                busy = false
+                if (closed || activity.isFinishing || activity.isDestroyed) return@runOnUiThread
+                if (link == null) IveMacLinks.unavailable(activity)
+                else IveMacLinks.show(activity, link, started, { waitingForPortal = true }, { refresh() })
+            }
+        }
+    }
 
     private fun requestPairing() {
         if (closed || busy || !pairingAllowed) return
@@ -96,9 +104,7 @@ class IveActivationController(
                 foundMac = state.getString("mac").takeIf { it.matches(Regex("02(?::[0-9A-F]{2}){5}")) }
                 val blocked = state.getBoolean("blocked")
                 canPair = foundMac != null && !blocked && !state.optBoolean("recovery_pending", false)
-                if (canPair) try {
-                    foundAddress = client.checkoutAddress()
-                } catch (_: Exception) { /* A ticket failure must not override a verified license. */ }
+                if (canPair && state.optString("license_kind") != "founder_permanent") foundAddress = IveMacLinks.PORTAL
                 deadline = IveLicensePolicy.deadline(foundMac, state.getBoolean("active"), blocked,
                     if (state.isNull("expires_at")) 0L else state.getLong("expires_at"),
                     state.getLong("server_time"), started)
