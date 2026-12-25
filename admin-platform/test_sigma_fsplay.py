@@ -201,3 +201,16 @@ class SigmaOrderTest(unittest.TestCase):
                 side_effect=AuthError("denied")),patch("sigma_panel.catalog") as catalog:
             self.assertRaises(AuthError,app.view_functions["sigma_issue"])
             catalog.assert_not_called()
+
+    @patch("sigma_issue.create_customer")
+    def test_calendar_requires_new_terms(self,create):
+        from datetime import datetime,timezone
+        self.pkg.update(duration=1,duration_in="MONTHS")
+        self.assertRaises(ValueError,self.issue)
+        create.assert_not_called()
+        self.ref.to_dict().update(kind="calendar")
+        end=datetime.fromtimestamp(s.time.time()+28*86400,timezone.utc)
+        create.return_value=dict(id="demo",server_id="server",package_id="month",status="ACTIVE",
+            connections=1,is_trial="NO",expires_at=end.isoformat(),m3u_url="https://example.test/get.php?username=demo&password=private")
+        self.assertEqual(self.issue()["expiry"],int(end.timestamp()))
+        create.assert_called_once()

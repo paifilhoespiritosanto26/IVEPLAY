@@ -7,7 +7,7 @@ import time
 from flask import jsonify, request
 from drive_founder_access import authorize_drive_session
 from firestore_auth import AuthError
-from sigma_fsplay import balance, SigmaError, package_page, preview
+from sigma_fsplay import balance, SigmaError, package_page, preview, calendar_month
 
 logger = logging.getLogger(__name__)
 _lock = threading.Lock()
@@ -52,7 +52,7 @@ def probe():
         good = [v for row in rows if (v := offer(row))]
         logger.warning("sigma_packages total=%d trial_ok=%d monthly_ok=%d month_units=%d",
                        len(rows), sum(x["kind"]=="trial" for x in good),
-                       sum(x["kind"]=="monthly" for x in good),
+                       sum(x["kind"]=="calendar" for x in good),
                        sum(x.get("duration")==1 and str(x.get("duration_in")).lower()
                            in ("month","months") for x in rows))
     except SigmaError as exc:
@@ -128,4 +128,4 @@ def offer(row):
         return None
     return dict(id=row["id"], server_id=row["server_id"], name=str(row.get("name") or row["id"])[:100],
                 server=str(row.get("server") or row["server_id"])[:80],
-                kind="trial" if trial else "monthly", credits=plan.package_credits)
+                kind="trial" if trial else ("calendar" if calendar_month(row) else "monthly"), credits=plan.package_credits)

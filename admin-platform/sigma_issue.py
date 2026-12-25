@@ -18,11 +18,11 @@ def reserve(db, tx, owner, data, choice, now):
     row = ref.get(transaction=tx).to_dict() or {}
     valid(row.get("state")=="pending" and not row.get("sigma_state"))
     trial = choice["kind"]=="trial"
-    valid(row["kind"]==choice["kind"] and row["kind"] in ("trial","monthly"))
+    valid(row["kind"]==choice["kind"] and row["kind"] in ("trial","monthly","calendar"))
     valid(row["cents"]==(0 if trial else 2500))
     valid(trial or data.get("paid") is True)
     valid(data.get("confirmed") is True)
-    target = "|".join([row["app"],row["mac"],row["kind"]])
+    target = "|".join([row["app"],row["mac"],"trial" if trial else "subscription"])
     guard = db.collection("stream_desks").document(owner).collection("sigma_claims").document(
         hashlib.sha256(target.encode()).hexdigest())
     claim = guard.get(transaction=tx).to_dict()
@@ -46,7 +46,10 @@ def delivery(row, choice, now):
     expiry = datetime.fromisoformat(row["expires_at"].replace("Z","+00:00"))
     valid(expiry.tzinfo is not None)
     end = int(expiry.timestamp())
-    valid(abs(end-now-(14400 if trial else 2592000))<=300)
+    if choice["kind"]=="calendar":
+        valid(28*86400-3900 <= end-now <= 31*86400+3900)
+    else:
+        valid(abs(end-now-(14400 if trial else 2592000))<=300)
     link = row.get("m3u_url") or row.get("playlist")
     valid(isinstance(link,str) and len(link)<=4096 and not re.search(r"[\s\\]",link))
     url = urlsplit(link)

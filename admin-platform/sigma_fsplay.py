@@ -114,6 +114,11 @@ def _ident(value):
     return value
 
 
+def calendar_month(package):
+    return (package.get("duration")==1 and
+            str(package.get("duration_in")).strip().lower() in ("month","months"))
+
+
 def preview(package, *, trial, customer=None):
     """One connection. Inputs must come from the same seller's verified records.
     No payment, credit deduction, account creation or renewal is performed.
@@ -134,8 +139,9 @@ def preview(package, *, trial, customer=None):
         if customer is not None or cost != 0:
             raise ValueError("only new zero-credit trials")
         body["trial_hours"] = 4
-    elif package.get("duration") != 30 or str(package.get("duration_in")).lower() not in ("day","days"):
-        raise ValueError("expected 30 days")
+    elif not calendar_month(package) and (package.get("duration") != 30 or
+            str(package.get("duration_in")).lower() not in ("day","days")):
+        raise ValueError("expected 30 days or one month")
     if customer is None:
         body["server_id"] = server
     else:

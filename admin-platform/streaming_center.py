@@ -34,7 +34,7 @@ def orders(db, owner):
 def submit(db, tx, data, now, key):
     valid(set(data) == {"code", "app", "mac", "kind", "name"})
     valid(all(isinstance(v, str) for v in data.values()))
-    valid(data["kind"] in ("trial", "monthly", "renew"))
+    valid(data["kind"] in ("trial", "monthly", "calendar", "renew"))
     valid(data["app"] in ("Original", "Pro", "Premium", "Ultra HD"))
     name = data["name"].strip()
     valid(re.fullmatch(r"[\w .'-]{2,48}", name))
