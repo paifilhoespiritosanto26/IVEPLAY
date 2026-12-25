@@ -319,6 +319,8 @@ function renderCatalog(records){
   const info=element("div");
   info.append(element("span","Android"+(a.version?" · v"+a.version:""),"platform"),element("h3",a.name));
   body.append(info,element("p",a.description||"Aplicativo para Android."));
+  const screens=a.gallery?.length?a.gallery:a.art?["Início","TV ao vivo","Filmes","Séries"].map((label,i)=>({label,url:"/static/catalog/"+a.art+"-"+i+".webp"})):[];
+  if(screens.length)body.append(window.iveGallery(screens,a.name));
   const code=element("div",undefined,"codebox");code.append(element("small","Código Downloader"));
   if(a.downloader_code){
    const button=action(a.downloader_code+"  ⧉",()=>copy(a.downloader_code));
@@ -333,7 +335,6 @@ function renderCatalog(records){
   if(a.id==="original")details.append(element("p","No Android, esta versão aparece como IVEPLAY MAC TESTE."));
   if(a.pkg)details.append(element("p","Pacote de referência · "+a.pkg));
   details.append(element("p","Abra o APK em Downloads. Para atualizar, mantenha o app instalado. Se houver conflito, procure o suporte antes de desinstalar."));
-  if(a.gallery?.length)details.append(window.iveGallery(a.gallery));
   body.append(details);
   if(founder){
    const tools=element("div",undefined,"management");

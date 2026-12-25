@@ -31,3 +31,21 @@
 @media(max-width:520px){#apps .catalog-body{gap:8px}#apps .catalog-body :is(a,button,summary,p){font-size:12px}#apps .catalog-body h3{font-size:14px}#apps .catalog-body :is(small,.platform){font-size:11px}#apps .catalog-card{border-radius:11px}}
 @media(max-width:339px){#apps{grid-template-columns:1fr}}
 #apps .share-links{display:flex;gap:5px}#apps .share-links button{min-width:0;padding:5px 1px;font-size:12px}#apps .share-links button:first-child{flex:1.35}#apps .share-links button:last-child{flex:1}
+#apps{grid-template-columns:repeat(auto-fit,minmax(min(100%,420px),1fr));gap:20px}
+#apps .catalog-body h3{font-size:20px}
+#apps .catalog-body :is(p,a,summary,button){font-size:14px}
+#apps .cover{aspect-ratio:3.6}
+#apps .ive-gallery{display:grid;gap:9px;flex:0 0 auto;margin:0}
+#apps .ive-gallery .screen-view{position:relative;padding:0;overflow:hidden;background:#050609;cursor:zoom-in}
+#apps .screen-view img,#apps .screen-option img{display:block;width:100%;aspect-ratio:20/9;object-fit:contain;background:black}
+#apps .screen-view span{position:absolute;bottom:3px;right:3px;font-size:11px;background:#000c;color:white;border-radius:5px;padding:4px}
+#apps .screen-choices{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:5px}
+#apps .screen-choices .screen-option{flex-direction:column;overflow:hidden;padding:0;font-size:clamp(10px,3.2vw,13px)}
+#apps .screen-option span{padding:6px 0}
+#apps .screen-choices .screen-option[aria-pressed=true]{border-color:#56e0bf;background:#164239;color:#89ffe4}
+dialog.screen-dialog[open]{box-sizing:border-box;display:grid;grid-template-rows:minmax(0,1fr) auto;grid-template-columns:100%;width:100vw;height:100vh;height:100dvh;max-width:none;max-height:none;padding:0;margin:auto;background:#040609;border:0;border-radius:0;color:#fff;overflow:auto}
+.screen-dialog img{display:block;width:100%;height:100%;object-fit:contain;cursor:zoom-in}
+.screen-dialog img.zoom{width:max(100%,min(1600px,300vw));max-width:none;cursor:zoom-out}
+.screen-dialog .screen-controls{position:sticky;left:0;display:flex;align-items:center;justify-content:center;gap:8px;padding:4px 0 max(4px,env(safe-area-inset-bottom));background:#111b2a;font:600 13px system-ui}
+.screen-dialog .screen-controls button{min-width:44px;width:auto;min-height:44px;margin:0;padding:0 10px;background:#20344c;border:1px solid #48617b;color:white;border-radius:8px;font-size:14px}
+.screen-dialog .screen-controls button[aria-label]{font-size:26px}
