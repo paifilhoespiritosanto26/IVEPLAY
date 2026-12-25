@@ -13,8 +13,16 @@
 <form id="purchase" hidden>
 <label for="email">E-mail do comprador</label>
 <input id="email" type="email" maxlength="254" required autocomplete="email">
-<button id="buy">Continuar no Mercado Pago</button>
-</form><button id="resume" hidden>Retomar pagamento</button>
+<button id="buy">Gerar Pix pelo Mercado Pago</button>
+</form>
+<div id="pix" hidden>
+<strong id="price"></strong>
+<img id="qr" width="300" alt="QR Code para pagar com Pix" hidden>
+<label for="code">Pix Copia e Cola</label>
+<textarea id="code" readonly rows="3" spellcheck="false"></textarea>
+<button id="copy" type="button">Copiar código Pix</button>
+<p id="feedback" role="status"></p>
+</div><button id="resume" hidden>Retomar pagamento</button>
 <button id="check" hidden>Consultar pagamento</button></section>
 <footer>IVEPLAY • Imagem, Vídeo e Entretenimento • Utilize listas autorizadas.</footer></main></body></html>
 

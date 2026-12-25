@@ -34,17 +34,45 @@
       el("buy").disabled = el("check").disabled = el("resume").disabled = false;
     }
   }
+  function showPix(info) {
+    plans.disabled = true;
+    el("purchase").hidden = el("resume").hidden = true;
+    el("check").hidden = false;
+    el("pix").hidden = false;
+    el("price").textContent = document.querySelector('input[name="plan"][value="' + Number(info.months) + '"]').parentElement.querySelector("strong").textContent;
+    el("code").value = info.pix_code;
+    el("qr").hidden = !info.pix_image;
+    if (info.pix_image) el("qr").src = "data:image/" + (info.pix_image.startsWith("/9j/") ? "jpeg" : "png") + ";base64," + info.pix_image;
+    notice.textContent = "Pix de " + info.months + " meses. Escaneie o QR Code ou copie o código no aplicativo do banco. Depois de pagar, toque em Consultar pagamento.";
+  }
+  el("copy").onclick = async () => {
+    const code = el("code");
+    try {
+      await navigator.clipboard.writeText(code.value);
+      el("feedback").textContent = "Código Pix copiado.";
+    } catch {
+      code.focus();
+      code.select();
+      el("feedback").textContent = "Toque e segure o código selecionado para copiar.";
+    }
+  };
   async function refresh() {
     plans.disabled = true;
     el("purchase").hidden = el("resume").hidden = true;
+    el("pix").hidden = true;
+    el("code").value = el("feedback").textContent = "";
+    el("qr").removeAttribute("src");
     const info = await post("mp-status");
+    if (info.months) document.querySelector('input[name="plan"][value="' + Number(info.months) + '"]').checked = true;
     status.textContent = "IVEPLAY " + info.app + " • MAC " + info.mac;
     el("check").hidden = info.status !== "pending";
     if (info.status === "fulfilled") {
       notice.textContent = "Pagamento confirmado. Volte ao aplicativo e consulte a ativação.";
     } else if (info.status === "pending") {
       notice.textContent = "Aguardando confirmação do pedido de " + info.months + " meses. Se já pagou, apenas consulte o pagamento.";
+      if (info.pix_code) return showPix(info);
       resume = info.checkout_url;
+      if (!resume) notice.textContent = "Pedido em andamento. Toque em Consultar pagamento para verificar o Pix. Se já pagou, não pague novamente.";
       el("resume").hidden = !resume;
     } else if (["ready","reserved","closed"].includes(info.status)) {
       const retry = info.status === "reserved";
@@ -74,7 +102,8 @@
       if (!plan) { notice.textContent = "Selecione um plano."; return; }
       run(async () => {
         const data = await post("mp-checkout",{months:Number(plan.value),email:el("email").value.trim()});
-        openCheckout(data.checkout_url);
+        if (data.pix_code) showPix(data);
+        else await refresh();
       });
     };
     window.addEventListener("pageshow", e => { if (e.persisted) run(refresh); });

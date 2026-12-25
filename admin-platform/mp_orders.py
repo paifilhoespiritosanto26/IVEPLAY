@@ -83,11 +83,15 @@ def money(value):
     return int(Decimal(str(value))*100)
 
 
-def inspect_order(oid,seller,reference,months,call=api):
+def inspect_order(oid,seller,reference,months,call=api,*,pix=False):
     checkout_link(oid)
     verify_account(seller,call)
     data=call("/v1/orders/"+oid)
-    require(check(data,seller,reference,months)==oid)
+    if pix:
+        import mp_pix
+        require(mp_pix.validate(data,seller,reference,months)==oid)
+    else:
+        require(check(data,seller,reference,months)==oid)
     tx=data.get("transactions") or {}
     if data.get("status") in ("refunded","charged_back","partially_refunded","in_mediation"):
         return {"status":"review"}
@@ -95,18 +99,21 @@ def inspect_order(oid,seller,reference,months,call=api):
             and not tx.get("chargebacks") and money(data.get("refunded_amount",0))==0)
     payments=tx.get("payments") or []
     require(isinstance(payments,list))
-    if (data.get("status") in ("expired","canceled","cancelled") and money(data["total_paid_amount"])==0
+    if (data.get("status") in ("expired","canceled","cancelled") and money(data.get("total_paid_amount",0))==0
             and all(p.get("status") in ("failed","rejected","canceled","cancelled","expired")
                     and money(p.get("paid_amount",0))==0 for p in payments)):
         return {"status":"closed"}
     if data.get("status")!="processed":
-        return {"status":"pending"}
+        return {"status":"pending", **(mp_pix.display(data,months) if pix else {})}
     require(data.get("status_detail")=="accredited" and money(data["total_paid_amount"])==PLANS[months]
             and len(payments)==1)
     p=payments[0]
+    if pix:
+        method = p.get("payment_method") or {}
+        require(method.get("id")=="pix" and method.get("type")=="bank_transfer")
     require(p.get("status")=="processed" and p.get("status_detail")=="accredited"
             and re.fullmatch(r"PAY[A-Z0-9]{20,48}",p.get("id","")) and not p["id"].startswith("PAYTST")
             and money(p["amount"])==money(p["paid_amount"])==PLANS[months]
             and not p.get("refunds") and not p.get("chargebacks") and money(p.get("refunded_amount",0))==0)
     return {"status":"paid","payment":p["id"],
-            "provider_payment_id":str((p.get("reference") or {}).get("id",""))}
+            "provider_payment_id":str((p.get("reference") or {}).get("id") or p.get("reference_id") or "")}

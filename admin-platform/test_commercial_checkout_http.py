@@ -55,14 +55,14 @@ class CheckoutHTTPTests(unittest.TestCase):
         with patch.dict(os.environ,IVEPLAY_MP_FOUNDER_CHECKOUT="yes",
                         MP_PRODUCTION_ACCESS_TOKEN="APP_USR-local-fixture",
                         MP_PRODUCTION_SELLER_ID="123",MP_PRODUCTION_WEBHOOK_SECRET="local-fixture-only"), \
-             patch("mp_activation.begin",return_value=("id","url")) as start:
+             patch("mp_activation.begin",return_value=("id",{"pix_code":"fixture"})) as start:
             self.assertEqual(self.post("/mp-checkout",dict(data,amount_cents=1)).status_code,409)
             self.assertEqual(self.post("/mp-checkout",data,token="invalid").status_code,409)
             start.assert_not_called()
             result=self.post("/mp-checkout",data)
             self.assertEqual(result.status_code,200)
-            self.assertEqual(result.json,dict(checkout_url="url"))
-            start.assert_called_once_with(self.repo,self.ident,self.token,3,data["email"],"123",1000)
+            self.assertEqual(result.json,dict(status="pending",months=3,pix_code="fixture"))
+            start.assert_called_once_with(self.repo,self.ident,self.token,3,data["email"],"123",1000,pix=True)
     def test_qr_and_status_use_session(self):
         self.checkout.read_qr.return_value={"payload":"fixture"}
         self.repo.read_status.return_value={"access_granted":False}

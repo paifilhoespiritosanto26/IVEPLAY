@@ -6,6 +6,7 @@ import secrets
 
 import mp_orders as mp
 import mp_credits
+import mp_pix
 from mp_merchants import check_owner, authorized_api
 from mp_orders import require
 
@@ -50,7 +51,7 @@ def session_ref(repo, token):
     return doc(repo, "mp_mac_sessions", hashlib.sha256(token.encode()).hexdigest())
 
 
-def begin(repo, ident, token, months, email, seller, now, call=mp.api):
+def begin(repo, ident, token, months, email, seller, now, call=mp.api, *, pix=False):
     reference = "iveplay-" + secrets.token_hex(16)
     mp.draft("original", months, email, reference)
     signature = hashlib.sha256(email.encode()).hexdigest()
@@ -68,25 +69,32 @@ def begin(repo, ident, token, months, email, seller, now, call=mp.api):
         if previous:
             ref = previous["reference"]
             row = read(doc(repo, "mp_mac_orders", ref), tx)
-            require(row["binding"] == binding and row["seller"] == seller
-                    and row["months"] == months and row["email_hash"] == signature
-                    and row["status"] in ("reserved", "bound") and now < row["created"] + 3600)
-            tx.set(session, previous)
-            return ref, row
+            require(row["binding"] == binding and row["seller"] == seller)
+            # Old redirect attempts without an order binding never exposed a checkout link.
+            replace = (pix and row["status"] == "reserved" and not row.get("pix")
+                       and not row.get("oid") and not row.get("held_credits"))
+            if not replace:
+                require(row["months"] == months and row["email_hash"] == signature
+                        and row["status"] in ("reserved","bound") and now < row["created"] + 3600
+                        and (row["status"]=="bound" or bool(row.get("pix"))==pix))
+                tx.set(session, previous)
+                return ref, row
         _, balance, holds, cost = mp_credits.wallet(repo, tx, binding["seller_id"], now)
         require(balance - holds >= cost)
         row = dict(binding=binding, seller=seller, months=months, email_hash=signature,
-                   created=now, status="reserved")
+                   created=now, status="reserved", pix=pix)
         tx.create(doc(repo, "mp_mac_orders", reference), row)
-        tx.create(pending, {"reference": reference})
+        if previous:
+            tx.update(doc(repo,"mp_mac_orders",ref),{"status":"closed"})
+        tx.set(pending, {"reference": reference})
         tx.set(session, {"reference": reference})
         return reference, row
 
     ref, row = repo._run(reserve)
     if row["status"] == "bound":
-        return row["oid"], mp.checkout_link(row["oid"])
+        return row["oid"], {} if pix or row.get("pix") else mp.checkout_link(row["oid"])
     call = authorized_api(row["binding"]["seller_id"], seller, call)
-    oid, url = mp.create(seller, row["binding"]["app"], months, email, ref, call)
+    oid, url = (mp_pix.create if pix else mp.create)(seller, row["binding"]["app"], months, email, ref, call)
 
     def bind(tx):
         device = repo._device(tx, ident, token)
@@ -106,7 +114,7 @@ def begin(repo, ident, token, months, email, seller, now, call=mp.api):
     return oid, url
 
 
-def reconcile(repo, oid, seller, now, call=mp.api, event=None):
+def reconcile(repo, oid, seller, now, call=mp.api, event=None, *, details=None):
     """Read only server-bound orders. Provider calls stay outside transaction retries."""
     index = doc(repo, "mp_mac_index", oid)
 
@@ -124,7 +132,10 @@ def reconcile(repo, oid, seller, now, call=mp.api, event=None):
         return "unbound"
     months = row["months"]
     call = authorized_api(row["binding"]["seller_id"], seller, call)
-    evidence = mp.inspect_order(oid, seller, ref, months, call)
+    pix = row.get("pix") is True
+    evidence = mp.inspect_order(oid, seller, ref, months, call, pix=pix)
+    if pix and details is not None and evidence["status"] == "pending" and now < row["created"] + 3600:
+        details.update({k:evidence[k] for k in ("pix_code","pix_image") if k in evidence})
     binding = row["binding"]
     ident = binding["installation_id"]
     require(re.fullmatch("[0-9a-f]{32}", ident))
@@ -134,6 +145,8 @@ def reconcile(repo, oid, seller, now, call=mp.api, event=None):
 
     from mp_finance import resolve
     amounts = resolve(evidence, call, seller, ref, cents) if evidence["status"] == "paid" else {}
+    if pix and evidence["status"] == "paid" and amounts.get("settlement") != "verified":
+        raise mp.Unavailable("Pix payment requires independent verification")
     if amounts.get("settlement") == "review" and row["status"] != "fulfilled":
         raise mp.Unavailable("Payment requires review")
 
@@ -232,10 +245,12 @@ def portal(repo, ident, token, seller, now, call=mp.api):
     if row["status"] == "fulfilled":
         return dict(info, status="fulfilled", months=row["months"])
     if row["status"] == "reserved":
+        if not row.get("pix"):
+            return dict(info, status="ready")
         require(now < row["created"] + 3600)
         return dict(info, status="reserved", months=row["months"])
     require(row["status"] == "bound")
-    status = reconcile(repo, row["oid"], seller, now, call)
-    if status == "pending" and now < row["created"] + 3600:
+    status = reconcile(repo, row["oid"], seller, now, call, details=info)
+    if not row.get("pix") and status == "pending" and now < row["created"] + 3600:
         info["checkout_url"] = mp.checkout_link(row["oid"])
     return dict(info, status=status, months=row["months"])

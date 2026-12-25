@@ -141,8 +141,8 @@ def create_commercial_checkout_app(repository,*,ready,checkout=None,clock=time.t
                 from mp_merchants import resolve_session
                 seller = resolve_session(repository, device_id, session)
             if create:
-                _,url=begin(repository,device_id,session,data["months"],data["email"],seller,int(clock()))
-                return jsonify(checkout_url=url)
+                _,details=begin(repository,device_id,session,data["months"],data["email"],seller,int(clock()),pix=True)
+                return jsonify(status="pending",months=data["months"],**details)
             return jsonify(portal(repository,device_id,session,seller,int(clock())))
         except Unavailable:
             return jsonify(error="order_unavailable"),409
