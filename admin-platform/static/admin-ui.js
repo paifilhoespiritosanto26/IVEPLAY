@@ -521,7 +521,7 @@ async function setupNotificationPreferences(){
  const leaseTimer=setInterval(refreshDevice,30*60*1000);
  notificationRegistrationCleanup=()=>{controller.abort();clearInterval(leaseTimer);};
  section.append(element("h3","🔔 Notificações no celular"),element("p","Para receber avisos de vendas, marque Novas vendas, salve as preferências e autorize este aparelho."),f,device,deviceStatus,phoneHelp,status);
- section.append(element("small","Os avisos dependem de uma sessão válida no Chrome. A sessão padrão dura 8 horas. Entre novamente quando vencer."));
+ section.append(element("small","Os avisos dependem de uma sessão válida no Chrome. A sessão dura 8 horas ou até 30 dias com Manter conectado. Entre novamente quando vencer."));
  if(role==="super_admin"){
   const check=element("button","Testar envio ao celular");check.type="button";
   check.onclick=async()=>{
@@ -1337,7 +1337,7 @@ function manualLogin(){loginStarted=true;}
 for(const event of ["input","submit"])$("loginForm").addEventListener(event,manualLogin,true);
 function needsExplicitLogin(){
  const q=new URLSearchParams(location.search);
- return q.has("panel")&&!(q.get("panel")==="super_admin"&&q.get("authorize")==="phone");
+ return q.has("panel")&&!Object.hasOwn(titles,q.get("panel"));
 }
 async function checkedAccount(out,expected){
  if(!out?.token||!Object.hasOwn(titles,out.role))throw Error("Sessão inválida.");
@@ -1969,8 +1969,9 @@ async function resumeRememberedPanel(){
  const stale=()=>start!==generation||loginStarted||token||busy;
  let out,account;
  try{
-  out=await api("/api/session/resume","POST",{});
-  if(stale()||(new URLSearchParams(location.search).get("authorize")==="phone"&&out.role!=="super_admin"))return;
+  const panel=new URLSearchParams(location.search).get("panel");
+  out=await api("/api/session/resume","POST",panel?{panel}:{});
+  if(stale()||(panel&&out.role!==panel))return;
   account=await checkedAccount(out);
  }catch{return;}
  if(!stale())await run(()=>enterPanel(out,account));

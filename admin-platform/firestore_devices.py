@@ -56,8 +56,12 @@ def state(row,t):
             and start is None and (expiry or 0) <= t,
         trial_used=start is not None, server_time=t)
 
-def register(client,product,key,referral_code=None,*,automatic_trial=False,verified_device_subject=None,registration_hint=None, registration_trial_preview=False, clean_install_pilot=False, repeat_clean_pilot=False, customer_trial_preview=False):
-    # Opt-in until reinstall identity and admission are verified.
+def register(client,product,key,referral_code=None,*,automatic_trial=False,verified_device_subject=None,registration_hint=None, registration_trial_preview=False, clean_install_pilot=False, repeat_clean_pilot=False, customer_trial_preview=False, catalog_trial=False):
+    if type(catalog_trial) is not bool or (catalog_trial and (
+            registration_hint is None or referral_code is not None or automatic_trial
+            or registration_trial_preview or clean_install_pilot or customer_trial_preview
+            or verified_device_subject is not None)):
+        raise DeviceError("Invalid first registration policy")
     if type(automatic_trial) is not bool:
         raise DeviceError("Invalid trial policy")
     if product not in APPS:
@@ -152,10 +156,10 @@ def register(client,product,key,referral_code=None,*,automatic_trial=False,verif
         tx.create(mi,{"id":ident})
         record = dict(id=ident,app=product,mac=mac,key_hash=key_hash,owner_id=seller['seller_id'] if seller else None,referral_code=seller['code'] if seller else None,created_at=t,trial_started_at=None,expires_at=None,blocked=False)
         if registration_hint is not None:
-            # Registration-only pilot: no installation may start a trial yet.
+            # The hint can deny an additional trial, never recover an existing identity.
             # A repeated hint never grants access to another installation.
             record.update(trial_restricted=True, repeat_registration=hint_seen, registration_hint_index_id=hint_index.id)
-            if (registration_trial_preview and not hint_seen) or pilot_grant or customer_grant:
+            if ((registration_trial_preview or catalog_trial) and not hint_seen) or pilot_grant or customer_grant:
                 record.update(trial_started_at=t, expires_at=t+3*86400, license_kind='trial')
         if automatic_trial:
             record.update(trial_started_at=t,expires_at=t+3*86400,license_kind="trial")
@@ -170,7 +174,7 @@ def register(client,product,key,referral_code=None,*,automatic_trial=False,verif
                 tx.update(hint_index, {'trial_started_at':t,'trial_expires_at':t+3*86400})
         if hint_index is not None and not hint_seen:
             hint_data = {'app':product}
-            if registration_trial_preview or pilot_grant or customer_grant:
+            if registration_trial_preview or catalog_trial or pilot_grant or customer_grant:
                 hint_data.update(trial_started_at=t, trial_expires_at=t+3*86400)
             tx.create(hint_index,hint_data)
         if trial_index is not None:

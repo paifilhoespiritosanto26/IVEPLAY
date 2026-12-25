@@ -12,6 +12,7 @@ class AuthError(Exception):
 
 from firestore_permissions import ROLES, can_create_panel, valid_parent, FOUNDER, can_manage_panel
 SESSION_SECONDS = 8 * 3600
+REMEMBER_SECONDS = 30 * 86400
 
 def digest(value):
     return hashlib.sha256(value.encode("utf-8")).hexdigest()
@@ -99,7 +100,7 @@ def bootstrap(client, username, password, *, require_new=False, email=None):
         return ident
     return apply(client.transaction())
 
-def login(client, username, password):
+def login(client, username, password, *, remember=False):
     key=username_key(username.strip() if isinstance(username,str) else username)
     require_password(password,1)
     token=secrets.token_urlsafe(32)
@@ -113,9 +114,10 @@ def login(client, username, password):
         account=account_chain(client,tx,ident,t)[ident]
         if not check_password_hash(account["password_hash"],password):
             raise AuthError("Invalid credentials")
-        tx.create(ref(client,"sessions",digest(token)),{"account_id":ident,"expires_at":t+SESSION_SECONDS,"session_epoch":account.get("session_epoch",0)})
+        duration = REMEMBER_SECONDS if remember is True and account.get("source") != "hosted_panel_sandbox_login" else SESSION_SECONDS
+        tx.create(ref(client,"sessions",digest(token)),{"account_id":ident,"expires_at":t+duration,"session_epoch":account.get("session_epoch",0)})
         tx.create(ref(client,"audit_events",uuid.uuid4().hex),{"actor_id":ident,"action":"session.login","target_id":ident,"created_at":t})
-        return {"token":token,"role":account["role"],"expires_in":SESSION_SECONDS}
+        return {"token":token,"role":account["role"],"expires_in":duration}
     return apply(client.transaction())
 
 def session_actor(client,tx,token,t):

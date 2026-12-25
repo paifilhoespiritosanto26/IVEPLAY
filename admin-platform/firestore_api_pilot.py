@@ -66,7 +66,8 @@ def create_app(client):
             response.headers["Retry-After"]=str(retry)
             return response,429
         try:
-            result=auth.login(client,d.get("username"),d.get("password"))
+            remember = d.get("remember") is True and request.headers.get("Origin")==("https://"+request.host)
+            result=auth.login(client,d.get("username"),d.get("password"),remember=remember)
         except auth.AuthError as error:
             # Fixed diagnostic labels only: never log credentials or identifiers.
             reason={
@@ -82,8 +83,8 @@ def create_app(client):
             app.logger.warning("login_rejected reason=%s",reason)
             raise
         response=jsonify(result)
-        if d.get("remember") is True and request.headers.get("Origin")==("https://"+request.host):
-            response.set_cookie("iveplay_panel_session",result["token"],max_age=auth.SESSION_SECONDS,secure=True,httponly=True,samesite="Strict",path="/api/")
+        if remember:
+            response.set_cookie("iveplay_panel_session",result["token"],max_age=result["expires_in"],secure=True,httponly=True,samesite="Strict",path="/api/")
         elif d.get("remember") is False:
             response.delete_cookie("iveplay_panel_session",path="/api/",secure=True,httponly=True,samesite="Strict")
         return response
@@ -91,10 +92,15 @@ def create_app(client):
     def resume_session():
         if request.headers.get("Origin")!=("https://"+request.host):
             raise auth.AuthError("Invalid origin")
+        requested=(request.get_json(silent=True) or {})
+        if not isinstance(requested,dict):
+            raise ValueError("Invalid panel")
         session=request.cookies.get("iveplay_panel_session","")
         @firestore.transactional
         def resume(tx):
             ident,actor=auth.session_actor(client,tx,session,int(time.time()))
+            if requested.get("panel") is not None and requested["panel"] != actor["role"]:
+                raise auth.AuthError("Different panel")
             return {"token":session,"role":actor["role"]}
         return jsonify(resume(client.transaction()))
     @app.get("/api/messages")

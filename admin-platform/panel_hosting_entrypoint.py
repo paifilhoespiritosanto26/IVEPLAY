@@ -48,6 +48,8 @@ def _attach_mac_portal(app, client):
     try:
         from firestore_device_surface import create_private_device_app
         device_app = create_private_device_app(client)
+        if device_api_enabled and os.environ.get("IVEPLAY_PRIVATE_MULTI_APP_REGISTRATION") == "yes":
+            device_app.config["CATALOG_FIRST_TRIAL"] = True
         rules = {rule.rule for rule in device_app.url_map.iter_rules()}
         required = {"/activation-preview", "/activation-checkout",
                     "/api/activation-checkout/quote"}

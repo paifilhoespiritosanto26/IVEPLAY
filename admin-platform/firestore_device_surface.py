@@ -240,8 +240,15 @@ def _build_device_app(client, *, persistent, enrollment_hash, private=False, rec
             return jsonify(devices.private_recovery_registration(client, recovery_installation_id, data["device_key"])), 201
         if registration_only:
             options = {"registration_hint": data["device_hint"]}
+            # Only the mounted catalog, after product-specific App Check and quota checks.
+            # Dedicated recovery and limited previews keep their own admission rules.
+            if (app.config.get("CATALOG_FIRST_TRIAL") is True and private and persistent
+                    and app_check_verifier is not None and not customer_trial_preview
+                    and not clean_install_pilot and not scoped_trial_mac and not original_trial_mac):
+                return jsonify(devices.register(client, data["app"], data["device_key"],
+                                                catalog_trial=True, **options)), 201
             if pilot is not None:
-                # Enrollment only. Never start a trial for the parallel APK.
+                # Outside the catalog the parallel APK only enrolls.
                 return jsonify(devices.register(client, data["app"], data["device_key"], **options)), 201
             if customer_trial_preview and (data["app"] == "original" or customer_trial_all_apps):
                 options["customer_trial_preview"] = True
