@@ -1,8 +1,7 @@
-name: ULTRA-HD commercial info offline validation
+name: IVEPLAY ULTRA streaming 1.0.3
 on:
   push:
-    branches:
-      - fix/ultra-hd-commercial-status-20261220
+    branches: [streaming/ultra-sigma]
   workflow_dispatch:
 permissions:
   contents: read
@@ -65,7 +64,7 @@ jobs:
           sha256sum IVEPLAY-ULTRA-HD-HOMOLOGACAO.apk > SHA256SUMS.txt
       - uses: actions/upload-artifact@v4
         with:
-          name: IVEPLAY-ULTRA-HD-INFO-1.0.2
+          name: IVEPLAY-ULTRA-HD-INFO-1.0.3
           path: pilot-output/
           if-no-files-found: error
           retention-days: 30

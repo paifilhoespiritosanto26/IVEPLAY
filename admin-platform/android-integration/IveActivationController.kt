@@ -35,6 +35,9 @@ class IveActivationController(
         onPair = { requestPairing() },
         onPortal = { _ -> requestCommercialPortal() })
 
+    private val streamOrders = IveStreamOrders(activity, client, panel)
+    fun onStreamReady(callback: (Array<String>) -> Unit) { streamOrders.receive = callback }
+
     fun refresh() = submit(false)
 
     /** Request a short-lived commercial ticket only after an explicit portal tap. */
@@ -109,12 +112,10 @@ class IveActivationController(
         panel.enablePairing(false)
         onVerifiedAccess(false, 0L)
         panel.render(mac, "Consultando ativação...", address, false, true)
-        panel.renderListOffer(null)
+        streamOrders.enable(false)
         worker.execute {
             var foundMac: String? = client.cachedMac()
 
-            var priceCents: Int? = null
-            var listTrialState: String? = null
             val started = android.os.SystemClock.elapsedRealtime()
             var deadline = 0L
             var allowed = false
@@ -137,13 +138,6 @@ class IveActivationController(
                     allowed -> if (state.optString("license_kind") == "trial") "Período de teste ativo" else "Licença ativa"
                     else -> "Ativação necessária"
                 }
-                if (!blocked) try {
-                    val offer = client.streamingOffer()
-                    if (offer.optBoolean("enabled",false) && offer.optInt("duration_days",0)==30) {
-                        priceCents = offer.optInt("monthly_price_cents",0).takeIf { it in 1..10000000 }
-                        listTrialState = offer.optJSONObject("trial")?.optString("state")
-                    }
-                } catch (_: Exception) { /* Hide unverified commercial information. */ }
 
             } catch (e: EnrollmentDiagnosticException) {
                 allowed = false
@@ -178,7 +172,7 @@ class IveActivationController(
                 mac = foundMac ?: mac
                 address = if (mac != null) portalBase else null
                 panel.render(mac, message, address, trialAvailable, false)
-                panel.renderListOffer(priceCents, listTrialState)
+                streamOrders.enable(allowed && foundMac != null)
                 pairingAllowed = canPair
                 panel.enablePairing(pairingAllowed)
                 onVerifiedAccess(allowed, deadline)
@@ -187,6 +181,7 @@ class IveActivationController(
     }
 
     override fun close() {
+        streamOrders.close()
         closed = true
         worker.shutdownNow()
     }
