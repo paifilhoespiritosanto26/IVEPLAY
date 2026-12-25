@@ -390,7 +390,12 @@ def create_app(client):
     def subscription(ident):
         actor=account_id()
         d=body()
-        return jsonify(grant_monthly_plan(client,actor,identifier(ident),d.get("request_id"),d.get("monthly_price_cents",0)))
+        expiry=d.get("expected_expiry")
+        if app.config.get("REQUIRE_RENEWAL_EXPIRY") or "expected_expiry" in d:
+            if type(expiry) is not int or expiry <= 0:
+                raise ValueError("Reload the customer before renewing")
+        return jsonify(grant_monthly_plan(client,actor,identifier(ident),d.get("request_id"),
+                                          d.get("monthly_price_cents",0),expected_expiry=expiry))
     @app.post("/api/clients/<ident>/reactivation-preview")
     def reactivation_preview(ident):
         from firestore_reactivation_term import reactivation_term

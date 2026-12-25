@@ -6,7 +6,7 @@ window.walletIcon=function(name){
 };
 
 document.addEventListener("DOMContentLoaded",()=>{
- const icons={top:"home",resellers:"crown",subscriptions:"calendar",transfers:"coins",clientSection:"users",applications:"play",salesSection:"cash",financeSection:"chart",walletSection:"wallet",portalSection:"key",settingsSection:"settings",foguetinhoSection:"rocket"};
+ const icons={top:"home",resellers:"crown",transfers:"coins",clientSection:"users",applications:"play",salesSection:"cash",financeSection:"chart",walletSection:"wallet",portalSection:"key",settingsSection:"settings",foguetinhoSection:"rocket"};
  for(const link of document.querySelectorAll("#quickNav a,.bottom-nav a")){
   const name=icons[link.getAttribute("href")?.slice(1)];if(!name)continue;
   const label=link.textContent.trim().replace(/^[^\p{L}\p{N}]+/u,"");
@@ -16,3 +16,4 @@ document.addEventListener("DOMContentLoaded",()=>{
   const button=document.getElementById(id);if(button)button.replaceChildren(window.walletIcon(name),document.createTextNode(label));
  }
 });
+

@@ -33,7 +33,6 @@
     group("Cadastrar app",$("appForm"));break;
    case "clientSection":group("Meus clientes",$("clients"));group("Vincular MAC",$("claimForm"));break;
    case "transfers":group("Movimentar",$("creditForm"));group("Histórico",$("creditHistory"));break;
-   case "subscriptions":group("Plano mensal",...children);break;
    case "panelCustomers":group("Revendedores",...children);break;
    case "portalSection":group("Acessar portal",...children);break;
    case "resellers":group("Nova revenda",$("resaleTerms"),$("panelForm"));group("Convite",$("panelCustomerInviteShortcut"));break;

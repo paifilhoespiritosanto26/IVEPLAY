@@ -3,7 +3,7 @@ const $=id=>document.getElementById(id);
 let token="", role="", generation=0, busy=false;
 const panelViews={
  streamingSection:["streamingSection"],
- top:[],resellers:["resellers"],panelCustomers:["panelCustomers"],subscriptions:["subscriptions"],
+ top:[],resellers:["resellers"],panelCustomers:["panelCustomers"],
  transfers:["transfers","creditHistory"],clientSection:["clientSection"],
  applications:["applications"],salesSection:["salesSection"],
  financeSection:["financeSection","walletSection"],walletSection:["walletSection"],portalSection:["portalSection"],
@@ -247,7 +247,7 @@ function resetPanelCustomerPassword(p){
 function renewPanelCustomer(p){
  const g=generation,d=element("dialog"),f=element("form"),status=element("p","");
  d.classList.add("panel-customer-detail");
- f.append(element("h2","Renovar mensalidade"),element("p","Revendedor: "+p.username),element("p","Acrescenta 30 dias ao período válido. Registre somente pagamentos já recebidos."));
+ f.append(element("h2","Renovar mensalidade"),element("p","Revendedor: "+p.username),element("p","Vencimento atual • "+date(p.expires_at)),element("p","A renovação acrescenta 30 dias ao vencimento ou, se o plano venceu, a partir de hoje. Confirme somente após receber a mensalidade."));
  const l=element("label","Valor recebido (R$)"),price=element("input");price.type="number";price.min="0.01";price.max="1000000";price.step="0.01";price.required=true;price.readOnly=true;price.value=founderMonthlyPanelPrices[p.role].toFixed(2);l.append(price);
  const save=element("button","Confirmar renovação"),cancel=element("button","Cancelar");
  save.type="submit";cancel.type="button";cancel.onclick=()=>d.close();status.setAttribute("role","status");
@@ -256,12 +256,12 @@ function renewPanelCustomer(p){
  d.addEventListener("cancel",e=>{if(save.disabled)e.preventDefault();});
  let pending=null;
  f.onsubmit=async e=>{
-  e.preventDefault();if(g!==generation||save.disabled)return;
+  e.preventDefault();if(g!==generation||save.disabled||save.hidden)return;
   const cents=Math.round(Number(price.value)*100);
   if(!Number.isSafeInteger(cents)||cents<1||cents>100000000){status.textContent="Informe um valor válido.";return;}
   if(!pending){
    if(!confirm("Confirma que recebeu esta mensalidade?"))return;
-   pending={monthly_price_cents:cents,request_id:requestId()};
+   pending={monthly_price_cents:cents,request_id:requestId(),expected_expiry:p.expires_at};
    price.disabled=true;
   }
   save.disabled=true;cancel.disabled=true;
@@ -272,7 +272,10 @@ function renewPanelCustomer(p){
    save.hidden=true;cancel.textContent="Fechar";
    status.textContent="Renovação confirmada. Validade: "+date(result.unlimited_until);
    try{await refresh();}catch(_){status.textContent+=" Atualize a lista para consultar a nova validade.";}
-  }catch(e){if(g===generation&&d.open)status.textContent=e.message+" Confira a situação antes de iniciar outra operação. Você pode tentar novamente nesta janela.";}
+  }catch(e){if(g===generation&&d.open)if(e.httpStatus===409){
+    save.hidden=true;cancel.textContent="Fechar";
+    status.textContent="Renovação recusada. Atualize o painel e confira o vencimento do cliente e a validade do plano superior.";
+   }else status.textContent=e.message+" Confira a situação antes de iniciar outra operação. Você pode tentar novamente nesta janela.";}
   finally{save.disabled=false;cancel.disabled=false;}
  };
  d.showModal();
@@ -1200,7 +1203,7 @@ async function refresh(){
  $("financeMetrics").nextElementSibling.textContent="Registros manuais, sem confirmação PIX.";
  $("financeMetrics").replaceChildren(metric("Ativações",finance.activations,"↗"),metric("Faturamento registrado",money(finance.revenue_cents),"▥"),metric("Margem bruta registrada",money(finance.gross_margin_cents),"◇"));
  }
- options("targets",panels);syncCreditOperation();options("ultras",panels.filter(p=>p.role==="ultra_master"));
+ options("targets",panels);syncCreditOperation();
  panelCustomerActorId=me.id;
  try{
   $("panelCustomerSearch").disabled=!panelResult;
@@ -1536,7 +1539,6 @@ form("creditForm",async(d,f)=>{
  await api("/api/credits/transfer","POST",{target_id:d.target_id,quantity,unit_price_cents:unit,request_id:requestId()});
  f.reset();f.oninput();await refresh();
 });
-form("subscriptionForm",async(d,f)=>{if(!confirm("Confirma recebimento da mensalidade?"))return;await api("/api/subscriptions/"+d.target,"POST",{monthly_price_cents:founderMonthlyPanelPrices.ultra_master*100,request_id:requestId()});f.reset();await refresh();});
 form("appForm",async(d,f)=>{const {id,...payload}=d;await api("/api/admin/apps/"+encodeURIComponent(id),"PUT",{...payload,published:f.elements.published.checked});f.reset();await catalog();$("notice").textContent="Catálogo atualizado.";});
 $("newApp").onclick=()=>$("appForm").reset();
 $("refresh").onclick=()=>run(refresh);

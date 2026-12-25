@@ -346,12 +346,19 @@ class ApiTests(unittest.TestCase):
         expiry=account.get().to_dict()["expires_at"]
         request={"request_id":uuid.uuid4().hex,"monthly_price_cents":5000}
         url=f"/api/subscriptions/{seller}"
+        self.http.application.config["REQUIRE_RENEWAL_EXPIRY"]=True
+        self.assertEqual(self.call("POST",url,self.chef,request).status_code,400)
+        request["expected_expiry"]=expiry
         self.assertEqual(self.call("POST",url,self.chef,{**request,"monthly_price_cents":10000}).status_code,409)
         self.assertEqual(self.call("POST",url,self.chef,request).status_code,200)
         self.assertEqual(account.get().to_dict()["expires_at"],expiry+30*86400)
         self.assertEqual(self.call("POST",url,self.chef,request).status_code,200)
         self.assertEqual(account.get().to_dict()["expires_at"],expiry+30*86400)
+        stale={**request,"request_id":uuid.uuid4().hex}
+        self.assertEqual(self.call("POST",url,self.chef,stale).status_code,409)
+        self.assertEqual(account.get().to_dict()["expires_at"],expiry+30*86400)
         expired=int(time.time())-60
+        request["expected_expiry"]=expired
         account.update({"expires_at":expired})
         wallet.update({"unlimited_until":expired})
         self.assertEqual(self.call("POST",url,self.chef,{**request,"request_id":uuid.uuid4().hex}).status_code,200)

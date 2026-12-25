@@ -45,6 +45,7 @@ class PanelHomologationTests(unittest.TestCase):
             self.assertEqual(http.get("/health").json["mode"],"panel-homologation")
             self.assertEqual(http.get("/admin").status_code,200)
             self.assertEqual(http.post("/api/credits/transfer",json={}).status_code,403)
+            self.assertEqual(http.post("/api/subscriptions/"+"a"*32,json={}).status_code,403)
             self.assertEqual(http.get("/api/me").status_code,403)
             self.assertEqual(http.get("/api/clients").status_code,403)
             self.assertEqual(http.post("/api/clients/"+"a"*32+"/reactivation-preview", json={"months":6}).status_code,403)

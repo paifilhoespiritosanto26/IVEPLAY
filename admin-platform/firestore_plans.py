@@ -6,7 +6,7 @@ from firestore_activation import ActivationError
 from firestore_auth import account_chain, AuthError
 from firestore_permissions import can_manage_panel, has_intrinsic_unlimited_credits
 
-def grant_monthly_plan(client, seller_id, buyer_id, request_id, monthly_price_cents, timestamp=None):
+def grant_monthly_plan(client, seller_id, buyer_id, request_id, monthly_price_cents, timestamp=None, *, expected_expiry=None):
     if seller_id == buyer_id or not isinstance(request_id,str) or not re.fullmatch(r"[a-zA-Z0-9_-]{16,64}",request_id):
         raise ActivationError("Invalid request")
     if type(monthly_price_cents) is not int or not 0 <= monthly_price_cents <= 100000000:
@@ -23,6 +23,8 @@ def grant_monthly_plan(client, seller_id, buyer_id, request_id, monthly_price_ce
         if buyer.get("mode")=="credits":
             raise ActivationError("Credit account does not have a monthly plan")
         parent=buyer.get("parent_id")
+        if expected_expiry is not None and (parent != seller_id or buyer.get("mode") != "monthly"):
+            raise ActivationError("Only direct monthly customers can be renewed")
         if not parent:
             raise ActivationError("Forbidden plan")
         try:
@@ -48,6 +50,9 @@ def grant_monthly_plan(client, seller_id, buyer_id, request_id, monthly_price_ce
             if any(old.get(k)!=v for k,v in expected.items()):
                 raise ActivationError("Request ID conflict")
             return {"ok":True,"replayed":True,"unlimited_until":old["unlimited_until"]}
+        # A retry of the same payment was handled above. Reject a stale second form.
+        if expected_expiry is not None and buyer.get("expires_at") != expected_expiry:
+            raise ActivationError("Plan changed")
         sw=ref("credit_wallets",seller_id).get(transaction=tx).to_dict() or {}
         bwref=ref("credit_wallets",buyer_id)
         bw=bwref.get(transaction=tx).to_dict() or {}

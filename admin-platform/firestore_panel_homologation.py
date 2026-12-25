@@ -25,6 +25,7 @@ PANEL_RULES = {
     "/api/logout": {"POST"},
     "/api/session/resume": {"POST"},
     "/api/me": {"GET"},
+    "/api/subscriptions/<ident>": {"POST"},
     "/api/panels": {"GET", "POST"},
     "/api/panel-invites": {"POST"},
     "/api/panels/<ident>": {"PATCH", "DELETE"},
@@ -97,6 +98,7 @@ def create_panel_homologation_app(client):
         raise RuntimeError("Real homologation requires real isolated database")
     verify_private_database(client,panel_only=True)
     app = create_app(client)
+    app.config["REQUIRE_RENEWAL_EXPIRY"] = True
     from app_downloads import register as register_downloads
     register_downloads(app)
     from mp_wallet import register as register_mp_wallet

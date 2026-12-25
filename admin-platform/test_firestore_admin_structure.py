@@ -57,11 +57,17 @@ class AdminStructureTests(unittest.TestCase):
         self.assertIn("#settingsSection",targets)
     def test_menu_roles_match_sections(self):
         sellers={r for r in ROLES if CHILD_ROLES[r]}
-        for target,expected in (("resellers",sellers),("transfers",sellers),("subscriptions",{FOUNDER})):
+        for target,expected in (("resellers",sellers),("transfers",sellers),("panelCustomers",sellers)):
             nav=next(a for a in self.markup.nav if a["href"]=="#"+target)
             self.assertEqual(set(nav["data-roles"].split()),expected)
             self.assertEqual(set(self.markup.elements[target]["data-roles"].split()),expected)
         self.assertEqual(self.markup.elements["operationsSection"]["data-roles"],FOUNDER)
+    def test_renewal_only_in_customer_card(self):
+        self.assertNotIn("#subscriptions", [a["href"] for a in self.markup.nav])
+        for ident in ("subscriptions","subscriptionForm","ultras"):
+            self.assertNotIn(ident,self.markup.elements)
+        self.assertIn('action("Renovar mensalidade"',self.js)
+        self.assertIn('expected_expiry:p.expires_at',self.js)
     def test_creation_map_matches_server(self):
         match=re.search(r"const panelSaleRoles=\{([^}]+)\};",self.js)
         self.assertIsNotNone(match)
