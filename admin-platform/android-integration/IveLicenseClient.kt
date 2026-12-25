@@ -155,6 +155,18 @@ class IveLicenseClient(context: Context, private val base: String, private val p
         return result
     }
     private fun id(): String = prefs.getString("id",null)?.takeIf { it.matches(Regex("[a-f0-9]{32}")) } ?: register().getString("id")
+    fun mobileStream(kind: String, submit: Boolean): JSONObject {
+        val installation = checkNotNull(prefs.getString("id", null))
+        val mac = checkNotNull(prefs.getString("mac", null))
+        val data = JSONObject().put("id", installation).put("mac", mac).put("app", product)
+            .put("kind", kind).put("action", if (submit) "request" else "status")
+        if (submit) data.put("public", StreamMailbox.publicKey())
+        val result = call("/api/streaming/mobile", "POST", data)
+        check(result.getString("app") == product && result.getString("mac") == mac &&
+            result.getString("kind") == kind && result.getInt("cents") == (if (kind == "trial") 0 else 2500))
+        return result
+    }
+
     fun streamingOffer(): JSONObject {
         val path = "/api/device/" + id()
         return try { call(path + "/streaming-offer") }

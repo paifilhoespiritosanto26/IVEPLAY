@@ -994,7 +994,7 @@ class MainActivity : Activity() {
         }
     }
 
-    private fun xtreamLogin(auto: Boolean = false, m3u: Boolean = false, showEntry: Boolean = true) {
+    private fun xtreamLogin(auto: Boolean = false, m3u: Boolean = false, showEntry: Boolean = true, delivered: Array<String>? = null) {
         val saved = if (licenseValid()) savedLogin() else null
         if (auto && !m3u && saved?.optString(1) == "__M3U__") { xtreamLogin(true,true,showEntry=false); return }
         begin("Login", false)
@@ -1017,6 +1017,24 @@ class MainActivity : Activity() {
                     licenseHandler.postDelayed(licenseWatch,1000L)
                     if (auto && savedLogin()!=null && !addingList) restoreSession()
                     else xtreamLogin(auto=auto,showEntry=false)
+                }
+            }
+            controller.onStreamReady { access ->
+                if (activationController === controller && licenseValid()) {
+                    val hasList = savedLogin() != null
+                    val warning = if (hasList) " Ao entrar, a lista atual será substituída." else ""
+                    val transport = if (access[0].startsWith("http://")) " O fornecedor usa conexão sem criptografia (HTTP)." else ""
+                    android.app.AlertDialog.Builder(this)
+                        .setTitle("Lista de canais liberada")
+                        .setMessage("Abrir a lista em " + access[0] + "?" + warning + transport)
+                        .setNegativeButton("Agora não", null)
+                        .setPositiveButton("Abrir lista") { _, _ ->
+                            if (activationController === controller && licenseValid()) {
+                                licenseHandler.removeCallbacks(licenseWatch)
+                                licenseHandler.postDelayed(licenseWatch, 1000L)
+                                xtreamLogin(showEntry=false, delivered=access)
+                            }
+                        }.show()
                 }
             }
             controller.refresh()
@@ -1149,6 +1167,12 @@ class MainActivity : Activity() {
             }
         }
         val enter = root.getChildAt(root.childCount - 1)
+        if (delivered != null && licenseValid()) {
+            server.setText(delivered[0])
+            user.setText(delivered[1])
+            pass.setText(delivered[2])
+            enter.post { if (enter.isAttachedToWindow && licenseValid()) enter.performClick() }
+        }
         enter.background = GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT,intArrayOf(0xFFFF0616.toInt(),0xFFB9000C.toInt())).apply { cornerRadius=dp(28).toFloat() }
         if (items.isNotEmpty()) button("VOLTAR", panel) { settings() }
         root.addView(text("TV por aplicativo • Utilize somente listas autorizadas.",11f,false,muted).apply { gravity = Gravity.CENTER })

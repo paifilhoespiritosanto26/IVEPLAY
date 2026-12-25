@@ -213,23 +213,20 @@ class IveActivationPanel(context: Context, private val accent: Int,
     private val channelTrialButton = square("Teste de canais", "channels") {}.apply { isEnabled=false; alpha=0.88f }
     private val listPrice = label("", 14f)
     private val listAvailability = label("", 12f)
-    // No purchase or trial action until the corresponding backend is implemented.
-    fun renderListOffer(priceCents: Int?, trialState: String? = null) {
-        listOffer.visibility = if (priceCents != null && priceCents in 1..10000000) View.VISIBLE else View.GONE
-        if (listOffer.visibility == View.VISIBLE && priceCents != null) {
-            val currency = java.text.NumberFormat.getCurrencyInstance(java.util.Locale("pt","BR"))
-            listPrice.text = "Plano de 30 dias: " + currency.format(java.math.BigDecimal.valueOf(priceCents.toLong(),2))
-            listAvailability.text = when (trialState) {
-                "expired" -> "Seu teste venceu. Consulte seu revendedor para assinar."
-                "active" -> "Teste da lista de canais ativo."
-                "unavailable" -> "Não foi possível verificar o teste da lista."
-                else -> "Teste e assinatura ainda indisponíveis. Consulte seu revendedor."
-            }
-        } else {
-            listPrice.text = ""
-            listAvailability.text = ""
+    fun streamActions(enabled: Boolean, choose: (String) -> Unit) {
+        listOffer.visibility = View.VISIBLE
+        listPrice.text = "Teste grátis de 4h · 1 mês por R$ 25,00"
+        listAvailability.text = if (enabled) "Escolha uma opção para solicitar ou consultar a lista."
+            else "É preciso ter a licença do app ativa para pedir uma lista."
+        for ((button, kind) in listOf(subscribeButton to "calendar", channelTrialButton to "trial")) {
+            button.isEnabled = enabled
+            button.alpha = if (enabled) 1f else 0.55f
+            button.setOnClickListener { if (enabled) choose(kind) }
         }
     }
+
+    fun streamNote(message: String) { listAvailability.text = message }
+
     private val right = LinearLayout(context).apply {
         orientation=VERTICAL; background=surface(); setPadding(dp(10),dp(10),dp(10),dp(10))
     }
