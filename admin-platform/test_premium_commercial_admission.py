@@ -78,8 +78,10 @@ class Admission(unittest.TestCase):
         ticket=repo.issue_ticket(i,k)["ticket"]
         session=repo.redeem_ticket(ticket)
         self.assertRaises(MacTransitionError,repo.redeem_ticket,ticket)
-        order=repo.stage(i,session["checkout_token"],3,now=1800000000)
-        self.assertEqual((order["amount_cents"],order["status"]),(500,"draft"))
+        # Internal legacy draft fixture only. Public Asaas checkout is retired.
+        with patch.dict(os.environ,IVEPLAY_INBOX_COMMERCIAL_FOUNDER_ID=self.base.s):
+            order=repo.stage(i,session["checkout_token"],3,now=1800000000)
+        self.assertEqual((order["amount_cents"],order["status"]),(579,"draft"))
         row=self.db.rows["commercial_mac_orders",order["order_id"]]
         self.assertEqual((row["seller_id"],row["mac"],row["app"]),(self.base.s,self.case.m,"premium"))
         self.assertNotIn("payment_id",row)

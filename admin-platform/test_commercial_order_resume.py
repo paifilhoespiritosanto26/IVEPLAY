@@ -18,8 +18,12 @@ class ResumeTests(unittest.TestCase):
         self.repo._seller=Mock(return_value="seller")
         self.prior=draft_commercial_order(order_id=self.oid,installation_id=self.ident,
             device=self.device,seller_id="seller",customer_id="cus_test",plan_months=3,now=1000)
+        owner=patch.dict("os.environ",IVEPLAY_INBOX_COMMERCIAL_FOUNDER_ID="seller")
+        owner.start()
+        self.addCleanup(owner.stop)
         self.docs={}
         for col,key,row in (
+            ("system","super_admin",{"account_id":"seller"}),
             ("commercial_mac_customers",self.ident,dict(installation_id=self.ident,seller_id="seller",environment="production",customer_id="cus_test")),
             ("commercial_mac_pending",self.ident,{"order_id":self.oid}),
             ("commercial_mac_orders",self.oid,self.prior),
@@ -74,3 +78,8 @@ class ResumeTests(unittest.TestCase):
         self.prior["status"]="fulfilled"
         with self.assertRaises(MacTransitionError):
             self.resume()
+
+    def test_wrong_billing_owner_rejected(self):
+        with patch.dict("os.environ",IVEPLAY_INBOX_COMMERCIAL_FOUNDER_ID="different"):
+            self.assertRaises(MacTransitionError,self.resume)
+        self.tx.create.assert_not_called()

@@ -35,23 +35,34 @@ class CheckoutHTTPTests(unittest.TestCase):
         self.assertEqual(self.post("/redeem",{"ticket":"bad"}).status_code,409)
         self.assertEqual(self.post("/redeem",{"ticket":"d"*43}).status_code,200)
         self.repo.redeem_ticket.assert_called_once_with("d"*43)
-    def test_order_price_cannot_be_supplied(self):
-        self.repo.stage.return_value={"order_id":self.oid}
-        data={"installation_id":self.ident,"plan_months":3}
-        self.assertEqual(self.post("/order",dict(data,amount_cents=1)).status_code,409)
-        self.assertEqual(self.post("/order",dict(data,plan_months=True)).status_code,409)
-        self.assertEqual(self.post("/order",data).status_code,201)
-        self.repo.stage.assert_called_once_with(self.ident,self.token,3,now=1000)
-    def test_charge_blocked_until_worker_ready(self):
-        self.ready.return_value=False
-        self.assertEqual(self.post("/charge").status_code,503)
+    def test_retired_routes_never_create_a_charge(self):
+        for ready in (True,False):
+            self.ready.return_value=ready
+            for path in ("/order","/charge"):
+                for data in (self.data,dict(installation_id=self.ident,plan_months=3),dict(amount_cents=1)):
+                    result=self.post(path,data)
+                    self.assertEqual(result.status_code,410)
+                    self.assertEqual(result.json,dict(error="checkout_retired",provider="mercadopago"))
+        self.repo.stage.assert_not_called()
         self.checkout.charge.assert_not_called()
-    def test_charge_never_grants_access(self):
-        self.checkout.charge.return_value={"order_id":self.oid,"status":"payment_bound","access_granted":True}
-        result=self.post("/charge")
-        self.assertEqual(result.status_code,200)
-        self.assertFalse(result.json["access_granted"])
-        self.checkout.charge.assert_called_once_with(self.oid,self.ident,self.token)
+
+    def test_mp_default_closed(self):
+        for path in ("/mp-checkout","/mp-status"):
+            self.assertEqual(self.post(path).status_code,503)
+
+    def test_mp_order_price_cannot_be_supplied(self):
+        data=dict(installation_id=self.ident,months=3,email="test@example.org")
+        with patch.dict(os.environ,IVEPLAY_MP_FOUNDER_CHECKOUT="yes",
+                        MP_PRODUCTION_ACCESS_TOKEN="APP_USR-local-fixture",
+                        MP_PRODUCTION_SELLER_ID="123",MP_PRODUCTION_WEBHOOK_SECRET="local-fixture-only"), \
+             patch("mp_activation.begin",return_value=("id","url")) as start:
+            self.assertEqual(self.post("/mp-checkout",dict(data,amount_cents=1)).status_code,409)
+            self.assertEqual(self.post("/mp-checkout",data,token="invalid").status_code,409)
+            start.assert_not_called()
+            result=self.post("/mp-checkout",data)
+            self.assertEqual(result.status_code,200)
+            self.assertEqual(result.json,dict(checkout_url="url"))
+            start.assert_called_once_with(self.repo,self.ident,self.token,3,data["email"],"123",1000)
     def test_qr_and_status_use_session(self):
         self.checkout.read_qr.return_value={"payload":"fixture"}
         self.repo.read_status.return_value={"access_granted":False}
@@ -61,11 +72,11 @@ class CheckoutHTTPTests(unittest.TestCase):
         self.checkout.read_qr.assert_called_once_with(self.oid,self.ident,self.token)
         self.repo.read_status.assert_called_once_with(self.oid,self.ident,self.token)
     def test_uncertain_charge_sanitized(self):
-        self.checkout.charge.side_effect=ReconciliationError("private secret")
-        result=self.post("/charge")
+        self.checkout.recover_known_charge.side_effect=ReconciliationError("private secret")
+        result=self.post("/resume")
         self.assertEqual(result.status_code,409)
         self.assertNotIn(b"private",result.data)
-        self.checkout.charge.assert_called_once()
+        self.checkout.recover_known_charge.assert_called_once()
     def test_disabled_runtime_no_operations(self):
         with patch.dict(os.environ,{"IVEPLAY_COMMERCIAL_BROWSER_HTTP_ENABLED":"no"}):
             self.assertEqual(self.post("/charge").status_code,503)
