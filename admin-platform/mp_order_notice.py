@@ -57,6 +57,12 @@ def receive(repo,request,env,now):
                                status="pending_verification"))
     try:
         repo._run(enqueue)
+        if topic == "order" and env.get("IVEPLAY_MP_FOUNDER_CHECKOUT") == "yes":
+            from mp_activation import reconcile
+            status = reconcile(repo, resource, seller, now, event=event)
+            # An early notice can arrive before the order binding commits.
+            if status in ("unbound", "pending") and body.get("action") == "order.processed":
+                return "",503
     except Exception:
         return "",503
     return "",200

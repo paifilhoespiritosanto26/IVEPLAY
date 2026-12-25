@@ -118,7 +118,31 @@ def create_commercial_checkout_app(repository,*,ready,checkout=None,clock=time.t
         token=body(("ticket",))["ticket"]
         if not isinstance(token,str) or not re.fullmatch(r"[A-Za-z0-9_-]{43}",token):
             raise MacTransitionError("Invalid ticket")
-        return jsonify(**repository.redeem_ticket(token),provider="mercadopago",sales_open=False)
+        return jsonify(**repository.redeem_ticket(token),provider="mercadopago",sales_open=mp_enabled())
+
+    def mp_enabled():
+        from mp_activation import enabled as available
+        return available(os.environ)
+
+    @app.post(PREFIX+"/mp-checkout")
+    @app.post(PREFIX+"/mp-status")
+    def mp_purchase():
+        from mp_activation import begin, portal
+        from mp_orders import Unavailable
+        if not mp_enabled():
+            return jsonify(error="sales_closed"),503
+        create = request.path.endswith("/mp-checkout")
+        data=body(("installation_id","months","email") if create else ("installation_id",))
+        device_id=ident(data["installation_id"])
+        session=bearer(r"[A-Za-z0-9_-]{43}")
+        seller=os.environ["MP_PRODUCTION_SELLER_ID"]
+        try:
+            if create:
+                _,url=begin(repository,device_id,session,data["months"],data["email"],seller,int(clock()))
+                return jsonify(checkout_url=url)
+            return jsonify(portal(repository,device_id,session,seller,int(clock())))
+        except Unavailable:
+            return jsonify(error="order_unavailable"),409
 
     @app.post(PREFIX+"/order")
     @app.post(PREFIX+"/charge")
@@ -166,4 +190,3 @@ def create_commercial_checkout_app(repository,*,ready,checkout=None,clock=time.t
         return send_from_directory(static,files[name],mimetype="image/png")
 
     return app
-

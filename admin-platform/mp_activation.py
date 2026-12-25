@@ -1,0 +1,212 @@
+"""Founder checkout. Never authorize an installation from browser or webhook fields."""
+import hashlib
+import os
+import re
+import secrets
+
+import mp_orders as mp
+from mp_orders import require
+
+
+def enabled(env):
+    return (env.get("IVEPLAY_MP_FOUNDER_CHECKOUT") == "yes"
+            and env.get("MP_PRODUCTION_ACCESS_TOKEN", "").startswith("APP_USR-")
+            and len(env.get("MP_PRODUCTION_WEBHOOK_SECRET", "")) >= 16
+            and bool(re.fullmatch("[1-9][0-9]{0,19}", env.get("MP_PRODUCTION_SELLER_ID", ""))))
+
+
+def doc(repo, name, key):
+    return repo.client.collection(name).document(key)
+
+
+def read(ref, tx):
+    return ref.get(transaction=tx).to_dict() or {}
+
+
+def snapshot(repo, tx, ident, device, now):
+    seller = repo._seller(tx, device, now)
+    repo._check_billing_owner(tx, seller)
+    require(device.get("owner_id") == seller and device.get("blocked") is False
+            and not any(device.get(f) for f in ("archived_at", "retired", "recovery_pending"))
+            and device.get("app") in mp.APPS
+            and re.fullmatch("[0-9a-f]{64}", device.get("key_hash") or "")
+            and re.fullmatch("(?:[A-Fa-f0-9]{2}:){5}[A-Fa-f0-9]{2}", device.get("mac") or ""))
+    pilot = os.environ.get("IVEPLAY_MP_PILOT_MAC", "")
+    require(not pilot or pilot.upper() == device["mac"].upper())
+    kind, expiry, start = (device.get(k) for k in ("license_kind", "expires_at", "trial_started_at"))
+    require(kind in (None, "unknown", "trial", "paid")
+            and (expiry is None or type(expiry) is int and expiry >= 0)
+            and (start is None or type(start) is int and 0 < start <= now)
+            and (kind not in ("trial", "paid") or expiry is not None)
+            and (kind in ("trial", "paid") or expiry is None and start is None))
+    require(not read(doc(repo, "commercial_mac_pending", ident), tx))
+    return dict(installation_id=ident, seller_id=seller, app=device["app"], mac=device["mac"],
+                key_hash=device["key_hash"], kind=kind, expiry=expiry, start=start)
+
+
+def session_ref(repo, token):
+    return doc(repo, "mp_mac_sessions", hashlib.sha256(token.encode()).hexdigest())
+
+
+def begin(repo, ident, token, months, email, seller, now, call=mp.api):
+    reference = "iveplay-" + secrets.token_hex(16)
+    mp.draft("original", months, email, reference)
+    signature = hashlib.sha256(email.encode()).hexdigest()
+    pending = doc(repo, "mp_mac_pending", ident)
+
+    def reserve(tx):
+        device = repo._device(tx, ident, token)
+        binding = snapshot(repo, tx, ident, device, now)
+        session = session_ref(repo, token)
+        previous_session = read(session, tx)
+        previous = read(pending, tx)
+        if previous_session and previous_session != previous:
+            old = read(doc(repo, "mp_mac_orders", previous_session["reference"]), tx)
+            require(old.get("status") == "closed")
+        if previous:
+            ref = previous["reference"]
+            row = read(doc(repo, "mp_mac_orders", ref), tx)
+            require(row["binding"] == binding and row["seller"] == seller
+                    and row["months"] == months and row["email_hash"] == signature
+                    and row["status"] in ("reserved", "bound") and now < row["created"] + 3600)
+            tx.set(session, previous)
+            return ref, row
+        row = dict(binding=binding, seller=seller, months=months, email_hash=signature,
+                   created=now, status="reserved")
+        tx.create(doc(repo, "mp_mac_orders", reference), row)
+        tx.create(pending, {"reference": reference})
+        tx.set(session, {"reference": reference})
+        return reference, row
+
+    ref, row = repo._run(reserve)
+    if row["status"] == "bound":
+        return row["oid"], mp.checkout_link(row["oid"])
+    oid, url = mp.create(seller, row["binding"]["app"], months, email, ref, call)
+
+    def bind(tx):
+        device = repo._device(tx, ident, token)
+        require(snapshot(repo, tx, ident, device, now) == row["binding"])
+        order = doc(repo, "mp_mac_orders", ref)
+        index = doc(repo, "mp_mac_index", oid)
+        current = read(order, tx)
+        require(read(pending, tx) == {"reference": ref})
+        if current == dict(row, status="bound", oid=oid):
+            require(read(index, tx) == {"reference": ref})
+            return
+        require(current == row)
+        tx.create(index, {"reference": ref})
+        tx.update(order, dict(status="bound", oid=oid))
+    repo._run(bind)
+    return oid, url
+
+
+def reconcile(repo, oid, seller, now, call=mp.api, event=None):
+    """Read only server-bound orders. Provider calls stay outside transaction retries."""
+    index = doc(repo, "mp_mac_index", oid)
+
+    def lookup(tx):
+        ref = read(index, tx).get("reference")
+        if not ref:
+            return None, None
+        require(re.fullmatch("iveplay-[0-9a-f]{32}", ref))
+        row = read(doc(repo, "mp_mac_orders", ref), tx)
+        require(row["seller"] == seller and row["oid"] == oid)
+        return ref, row
+
+    ref, row = repo._run(lookup)
+    if not ref:
+        return "unbound"
+    months = row["months"]
+    evidence = mp.inspect_order(oid, seller, ref, months, call)
+    binding = row["binding"]
+    ident = binding["installation_id"]
+    require(re.fullmatch("[0-9a-f]{32}", ident))
+    from mac_license_transition_preflight import BASE_PLANS
+    days, cents = BASE_PLANS[months]
+    require(mp.PLANS[months] == cents)
+
+    def settle(tx):
+        current_ref, current = lookup(tx)
+        require(current_ref == ref and current["binding"] == binding and current["months"] == months)
+        order = doc(repo, "mp_mac_orders", ref)
+        pending = doc(repo, "mp_mac_pending", ident)
+        device_ref = doc(repo, "installations", ident)
+        if event:
+            notice = doc(repo, "mp_production_notifications", event)
+            msg = read(notice, tx)
+            require(msg["seller"] == seller and msg["resource"] == oid and msg["topic"] == "order")
+        status = evidence["status"]
+        if current["status"] == "fulfilled":
+            # A later refund or dispute requires separate financial reconciliation.
+            status = ("fulfilled" if status == "paid" and
+                      current["payment"] == evidence["payment"] else "review")
+            if status == "review":
+                tx.update(order, {"review_required": True})
+        else:
+            require(current["status"] == "bound" and read(pending, tx) == {"reference": ref})
+            if status == "paid":
+                device = read(device_ref, tx)
+                require(snapshot(repo, tx, ident, device, now) == binding)
+                payment = evidence["payment"]
+                expiry = max(now, binding["expiry"] or 0) + days * 86400
+                # A sale is recorded gross. Never assume zero fees or create a second payout.
+                tx.create(doc(repo, "mp_mac_receipts", payment),
+                          dict(provider="mercadopago", environment="production",
+                               order_id=oid, external_reference=ref, payment_id=payment,
+                               seller_id=binding["seller_id"], installation_id=ident,
+                               plan_months=months, gross_cents=cents, currency="BRL",
+                               settlement="pending_reconciliation", verified_at=now, expires_at=expiry))
+                tx.update(device_ref, dict(license_kind="paid", expires_at=expiry,
+                                           trial_started_at=binding["start"] or now,
+                                           last_plan_months=months))
+                tx.update(order, dict(status="fulfilled", payment=payment, fulfilled_at=now,
+                                      expires_at=expiry))
+                tx.delete(pending)
+                status = "fulfilled"
+            elif status == "closed":
+                tx.update(order, {"status": "closed"})
+                tx.delete(pending)
+        if event:
+            tx.update(notice, dict(status=status, checked_at=now))
+        return status
+    return repo._run(settle)
+
+
+def portal(repo, ident, token, seller, now, call=mp.api):
+    def lookup(tx):
+        device = repo._device(tx, ident, token)
+        binding = snapshot(repo, tx, ident, device, now)
+        pending = read(doc(repo, "mp_mac_pending", ident), tx)
+        info = dict(app=mp.APPS[binding["app"]], mac=binding["mac"])
+        prior = read(session_ref(repo, token), tx)
+        if prior:
+            old = read(doc(repo, "mp_mac_orders", prior["reference"]), tx)
+            if old.get("status") == "fulfilled":
+                require(old["seller"] == seller and old["binding"]["installation_id"] == ident
+                        and old["binding"]["key_hash"] == binding["key_hash"]
+                        and old["binding"]["seller_id"] == binding["seller_id"]
+                        and old["binding"]["mac"] == binding["mac"]
+                        and old["binding"]["app"] == binding["app"]
+                        and binding["kind"] == "paid" and binding["expiry"] == old["expires_at"]
+                        and not old.get("review_required"))
+                return info, old
+        if not pending:
+            return info, None
+        row = read(doc(repo, "mp_mac_orders", pending["reference"]), tx)
+        require(row["binding"] == binding and row["seller"] == seller)
+        tx.set(session_ref(repo, token), pending)
+        return info, row
+
+    info, row = repo._run(lookup)
+    if not row:
+        return dict(info, status="ready")
+    if row["status"] == "fulfilled":
+        return dict(info, status="fulfilled", months=row["months"])
+    if row["status"] == "reserved":
+        require(now < row["created"] + 3600)
+        return dict(info, status="reserved", months=row["months"])
+    require(row["status"] == "bound")
+    status = reconcile(repo, row["oid"], seller, now, call)
+    if status == "pending" and now < row["created"] + 3600:
+        info["checkout_url"] = mp.checkout_link(row["oid"])
+    return dict(info, status=status, months=row["months"])
