@@ -33,7 +33,12 @@ class IveActivationController(
         onPortal = { requestCommercialPortal() })
 
     private val streamOrders = IveStreamOrders(activity, client, panel)
-    fun onStreamReady(callback: (Array<String>) -> Unit) { streamOrders.receive = callback }
+    fun onStreamReady(hasList: () -> Boolean, callback: (Array<String>, Long, Boolean) -> Unit) {
+        streamOrders.hasList = hasList
+        streamOrders.receive = callback
+    }
+    fun onStreamFocus() = streamOrders.onFocus()
+    fun resumeStream() = streamOrders.resume()
 
     fun refresh() = submit(false)
 

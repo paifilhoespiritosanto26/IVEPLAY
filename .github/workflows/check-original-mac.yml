@@ -1,4 +1,4 @@
-name: IVEPLAY ORIGINAL streaming 1.0.5
+name: IVEPLAY ORIGINAL streaming 1.0.6
 on:
   push:
     branches: [streaming/originalpilot-sigma]
@@ -66,25 +66,25 @@ jobs:
           EXPECTED_CERT: "94c4321f87cf493380f67344629792aafeb296bce585ab32a021a09db05b4d8f"
         run: |
           mkdir -p pilot-output
-          cp app/build/outputs/apk/debug/app-debug.apk pilot-output/IVEPLAY-MAC-TESTE-1.0.5.apk
+          cp app/build/outputs/apk/debug/app-debug.apk pilot-output/IVEPLAY-MAC-TESTE-1.0.6.apk
           APK_SIGNER="$(find "$ANDROID_HOME/build-tools" -name apksigner -type f | sort -V | tail -1)"
           test -n "$APK_SIGNER"
-          "$APK_SIGNER" verify --print-certs pilot-output/IVEPLAY-MAC-TESTE-1.0.5.apk > pilot-output/SIGNING.txt
+          "$APK_SIGNER" verify --print-certs pilot-output/IVEPLAY-MAC-TESTE-1.0.6.apk > pilot-output/SIGNING.txt
           [[ "$EXPECTED_CERT" =~ ^[A-Fa-f0-9]{64}$ ]] || { echo "Approved signing certificate not configured"; exit 1; }
           grep -i 'certificate SHA-256 digest:' pilot-output/SIGNING.txt
           grep -iE "^(Signer #1|V2 Signer):? certificate SHA-256 digest: ${EXPECTED_CERT,,}$" pilot-output/SIGNING.txt
-          "$(dirname "$APK_SIGNER")/aapt" dump badging pilot-output/IVEPLAY-MAC-TESTE-1.0.5.apk > "$RUNNER_TEMP/metadata.txt"
-          grep -F "package: name='com.ive.play.originalpilot' versionCode='6' versionName='1.0.5'" "$RUNNER_TEMP/metadata.txt"
+          "$(dirname "$APK_SIGNER")/aapt" dump badging pilot-output/IVEPLAY-MAC-TESTE-1.0.6.apk > "$RUNNER_TEMP/metadata.txt"
+          grep -F "package: name='com.ive.play.originalpilot' versionCode='7' versionName='1.0.6'" "$RUNNER_TEMP/metadata.txt"
           grep -F "application-label:'IVEPLAY MAC TESTE'" "$RUNNER_TEMP/metadata.txt"
           grep -F "launchable-activity: name='com.ive.play.MainActivity'" "$RUNNER_TEMP/metadata.txt"
           cd pilot-output
-          sha256sum IVEPLAY-MAC-TESTE-1.0.5.apk > SHA256SUMS.txt
+          sha256sum IVEPLAY-MAC-TESTE-1.0.6.apk > SHA256SUMS.txt
       - name: Limpar chave temporária
         if: always()
         run: rm -f "$RUNNER_TEMP/iveplay-original.jks"
       - uses: actions/upload-artifact@v4
         with:
-          name: IVEPLAY-MAC-TESTE-1.0.5
+          name: IVEPLAY-MAC-TESTE-1.0.6
           path: pilot-output/
           if-no-files-found: error
           retention-days: 7

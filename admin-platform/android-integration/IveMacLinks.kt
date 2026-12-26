@@ -51,14 +51,14 @@ internal object IveMacLinks {
             Configuration.UI_MODE_TYPE_TELEVISION
         if (!tv && (open(context, link, "com.whatsapp") || open(context, link, "com.whatsapp.w4b") ||
                 open(context, link))) return
-        AlertDialog.Builder(context).setTitle("Suporte pelo WhatsApp")
+        AlertDialog.Builder(context, android.R.style.Theme_Material_Dialog_Alert).setTitle("Suporte pelo WhatsApp")
             .setMessage("+55 27 98102-3984\nEscaneie com o celular para abrir a conversa.")
             .setView(qr(context, link, "WhatsApp do suporte"))
             .setPositiveButton("Fechar", null).show()
     }
 
     fun unavailable(activity: Activity) {
-        AlertDialog.Builder(activity).setTitle("Ativação por MAC")
+        AlertDialog.Builder(activity, android.R.style.Theme_Material_Dialog_Alert).setTitle("Ativação por MAC")
             .setMessage("Não foi possível gerar o acesso. Confira sua conexão e consulte novamente. Se continuar, peça ao suporte que confira o vínculo do aparelho.")
             .setPositiveButton("WhatsApp") { _, _ -> support(activity) }
             .setNegativeButton("Voltar", null).show()
@@ -69,7 +69,7 @@ internal object IveMacLinks {
         val expires = started + 295_000L
         if (!valid(link) || SystemClock.elapsedRealtime() >= expires) return unavailable(activity)
         val image = qr(activity, link, "Ativação por MAC")
-        val dialog = AlertDialog.Builder(activity).setTitle("Ativar MAC")
+        val dialog = AlertDialog.Builder(activity, android.R.style.Theme_Material_Dialog_Alert).setTitle("Ativar MAC")
             .setMessage("Escaneie com o celular ou abra aqui. Uso único, válido por até 5 minutos. Depois da ativação, toque em Consultar.")
             .setView(image)
             .setNegativeButton("Voltar", null)
