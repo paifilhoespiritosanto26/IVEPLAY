@@ -747,22 +747,13 @@ class MainActivity : Activity() {
                 }
                 if (licenseValid()) enter() else controller.openAfterVerification(enter)
             }
-            controller.onStreamReady { access ->
-                if (activationController === controller && licenseValid()) {
-                    val hasList = savedLogin() != null
-                    val warning = if (hasList) " Ao entrar, a lista atual será substituída." else ""
-                    val transport = if (access[0].startsWith("http://")) " O fornecedor usa conexão sem criptografia (HTTP)." else ""
-                    android.app.AlertDialog.Builder(this)
-                        .setTitle("Lista de canais liberada")
-                        .setMessage("Abrir a lista em " + access[0] + "?" + warning + transport)
-                        .setNegativeButton("Agora não", null)
-                        .setPositiveButton("Abrir lista") { _, _ ->
-                            if (activationController === controller && licenseValid()) {
-                                licenseHandler.removeCallbacks(licenseWatch)
-                                licenseHandler.postDelayed(licenseWatch, 1000L)
-                                xtreamLogin(showEntry=false, delivered=access)
-                            }
-                        }.show()
+            controller.onStreamReady({ savedLogin() != null }) { access, deadline, trial ->
+                if (activationController === controller && deadline > android.os.SystemClock.elapsedRealtime()) {
+                    licenseUntil = deadline
+                    activeAppTrial = trial
+                    licenseHandler.removeCallbacks(licenseWatch)
+                    licenseHandler.postDelayed(licenseWatch, 1000L)
+                    xtreamLogin(showEntry=false, delivered=access)
                 }
             }
             controller.refresh()
@@ -1816,6 +1807,7 @@ class MainActivity : Activity() {
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
+        if (hasFocus) activationController?.onStreamFocus()
         if (hasFocus && fullScreenPlayback) immersivePlayback(true)
     }
 
@@ -1886,6 +1878,7 @@ class MainActivity : Activity() {
         if (isFinishing || isDestroyed) return
         if (activationController != null) {
             activationController?.refreshAfterPortalReturn()
+            activationController?.resumeStream()
             return
         }
         if (!licenseValid()) {
