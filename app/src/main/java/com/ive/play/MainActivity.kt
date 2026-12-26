@@ -1019,22 +1019,12 @@ class MainActivity : Activity() {
                     else xtreamLogin(auto=auto,showEntry=false)
                 }
             }
-            controller.onStreamReady { access ->
-                if (activationController === controller && licenseValid()) {
-                    val hasList = savedLogin() != null
-                    val warning = if (hasList) " Ao entrar, a lista atual será substituída." else ""
-                    val transport = if (access[0].startsWith("http://")) " O fornecedor usa conexão sem criptografia (HTTP)." else ""
-                    android.app.AlertDialog.Builder(this)
-                        .setTitle("Lista de canais liberada")
-                        .setMessage("Abrir a lista em " + access[0] + "?" + warning + transport)
-                        .setNegativeButton("Agora não", null)
-                        .setPositiveButton("Abrir lista") { _, _ ->
-                            if (activationController === controller && licenseValid()) {
-                                licenseHandler.removeCallbacks(licenseWatch)
-                                licenseHandler.postDelayed(licenseWatch, 1000L)
-                                xtreamLogin(showEntry=false, delivered=access)
-                            }
-                        }.show()
+            controller.onStreamReady({ savedLogin() != null }) { access, deadline, _ ->
+                if (activationController === controller && deadline > android.os.SystemClock.elapsedRealtime()) {
+                    licenseUntil = deadline
+                    licenseHandler.removeCallbacks(licenseWatch)
+                    licenseHandler.postDelayed(licenseWatch, 1000L)
+                    xtreamLogin(showEntry=false, delivered=access)
                 }
             }
             controller.refresh()
@@ -2203,6 +2193,7 @@ class MainActivity : Activity() {
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
+        if (hasFocus) activationController?.onStreamFocus()
         if (hasFocus && fullScreenPlayback) immersivePlayback(true)
     }
 
@@ -2324,7 +2315,7 @@ class MainActivity : Activity() {
     override fun onResume() {
         super.onResume()
         if (isFinishing || isDestroyed) return
-        activationController?.let { it.onHostResume(); return }
+        activationController?.let { it.onHostResume(); it.resumeStream(); return }
         if (!licenseValid()) {
             revokeLicense()
             return
