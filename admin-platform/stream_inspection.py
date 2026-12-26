@@ -92,11 +92,19 @@ def inspect_recent(order):
         logger.warning("stream_inspect listing_format=unknown")
         return
     matches = []
+    local_times = []
     for row in rows:
         when = stamp(row.get("created_at"))
         expires = stamp(row.get("expires_at"))
         if min(abs(when-order["sigma_started"]),abs(expires-order["sigma_started"]-14400)) <= 45:
             matches.append(row)
+        elif (row.get("package_id")==order.get("sigma_package")
+              and min(abs(when+10800-order["sigma_started"]),
+                      abs(expires+10800-order["sigma_started"]-14400)) <= 45):
+            local_times.append(row)
+    if not matches and len(local_times)==1:
+        logger.warning("stream_inspect timestamp_offset=brasilia")
+        matches=local_times
     logger.warning("stream_inspect listing=%s timestamps=%s near=%s",
                    "present" if rows else "empty", any(stamp(r.get("created_at")) for r in rows),
                    min(2, len(matches)))

@@ -335,3 +335,45 @@ class CatalogCheckout(unittest.TestCase):
             stream_inspection.inspect_active_trial(self.a,self.owner,local,int(time.time()))
             self.assertEqual(inspect.call_count,1)
         self.assertEqual(self.local.get().to_dict(),local)
+
+    def test_operator_scoped_resume_only_moves_remaining_app_time(self):
+        from catalog_trial_check import run
+        self.register()
+        first=auth.ref(self.a,"device_keys",devices.digest("premium:"+devices.digest("d"*64))).get().to_dict()["id"]
+        source=auth.ref(self.a,"installations",first)
+        original=source.get().to_dict()
+        unchanged=self.local.get().to_dict()
+        oldbox=stream_mobile.mailbox(self.a,first,"trial")
+        oldbox.set({"order":"8"*32, "sealed":"unrelated-old-data"})
+        approved=devices.digest(":".join([first,self.ident,"premium",self.mac]))
+        now=int(time.time())
+        for config in ("", str(now-1)+":"+approved,str(now+300)+":"+"0"*64):
+            with patch.dict(os.environ,IVEPLAY_CATALOG_TRIAL_RESUME=config):
+                self.assertFalse(self.status()["active"])
+        repo=self.panel.extensions["iveplay_commercial_checkout"].extensions["iveplay_catalog_status"].__self__
+        with patch.dict(os.environ,IVEPLAY_CATALOG_TRIAL_RESUME=str(now+600)+":"+approved,
+                        IVEPLAY_CATALOG_TRIAL_CHECK=str(now+300)+":"+devices.digest("premium:"+self.mac)):
+            with self.assertLogs("catalog_trial_check",level="WARNING") as log:
+                run(repo)
+            self.assertIn("resume_eligible=True",str(log.output))
+            self.assertEqual(self.local.get().to_dict(),unchanged)
+            self.assertEqual(source.get().to_dict(),original)
+            path="/api/device/"+self.ident
+            self.assertEqual(self.http.get(path,headers={"Authorization":"Bearer "+"3"*64}).status_code,400)
+            self.assertEqual(self.http.head(path,headers={"Authorization":"Bearer "+self.key}).status_code,200)
+            self.assertEqual(self.local.get().to_dict(),unchanged)
+            for fields in (dict(license_kind="paid"),dict(blocked=True),dict(recovery_pending=True),
+                           dict(owner_id="other"),dict(transferred_to="other"),dict(retired=True)):
+                source.update(fields)
+                self.assertFalse(self.status()["active"])
+                source.set(original)
+            status=self.status()
+            self.assertTrue(status["active"])
+            self.assertEqual((status["mac"],status["expires_at"]),(self.mac,original["expires_at"]))
+            self.assertEqual(self.status()["expires_at"],original["expires_at"])
+            self.assertEqual(self.local.get().to_dict()["trial_started_at"],original["trial_started_at"])
+            self.assertFalse(devices.state(source.get().to_dict(),int(time.time()))["active"])
+            self.assertEqual(oldbox.get().to_dict(),{"order":"8"*32,"sealed":"unrelated-old-data"})
+            self.assertFalse(stream_mobile.mailbox(self.a,self.ident,"trial").get().exists)
+            self.assertTrue(auth.ref(self.a,"audit_events","app_trial_"+self.ident).get().exists)
+            self.assertFalse(self.pix.calls)

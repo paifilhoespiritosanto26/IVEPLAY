@@ -181,7 +181,7 @@
    card.append(el("p","Entrega automática no app. "+(line||"Verificando o pedido.")));
    return;
   }
-  if(row.automatic)card.append(el("p",row.paid?"Pix confirmado. Confira a emissão no Sigma antes de concluir.":"Confira o pedido no Sigma e no Mercado Pago. Não emita outra lista nem solicite outro pagamento."));
+  if(row.automatic)card.append(el("p",row.kind==="trial"?"Teste grátis em verificação. Confira a emissão no Sigma antes de tentar novamente. O cliente não precisa pagar.":row.paid?"Pix confirmado. Confira a emissão no Sigma antes de concluir.":"Confira o pedido no Sigma e no Mercado Pago. Não emita outra lista nem solicite outro pagamento."));
   if(row.sigma_state==="issuing"&&Date.now()/1000<row.sigma_started+600){card.append(el("p","Emissão em andamento. Atualize os pendentes. Se persistir, confira o Sigma antes de continuar."));return;}
   const status=el("p");status.setAttribute("role","status");
   function field(label,type){

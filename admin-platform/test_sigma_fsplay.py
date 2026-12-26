@@ -225,3 +225,50 @@ class SigmaOrderTest(unittest.TestCase):
             connections=1,is_trial="NO",expires_at=end.isoformat(),m3u_url="https://example.test/get.php?username=demo&password=private")
         self.assertEqual(self.issue()["expiry"],int(end.timestamp()))
         create.assert_called_once()
+
+class SecureTrialResponse(unittest.TestCase):
+    def setUp(self):
+        self.enterContext(patch.dict(s.os.environ,SIGMA_API_TOKEN="fixture"))
+        self.enterContext(patch.object(s,"_next",0))
+        self.conn=self.enterContext(patch.object(s.http.client,"HTTPSConnection")).return_value
+        self.response=self.conn.getresponse.return_value
+        self.response.getheaders.return_value=[]
+        self.now=1800000000
+        from datetime import datetime,timezone
+        self.row=dict(id="fixture",server_id="server",package_id="demo",is_trial="YES",
+                      connections="1",status="ACTIVE",is_mag="NO",package_is_adult=False,
+                      expires_at=datetime.fromtimestamp(self.now+14400,timezone.utc).isoformat())
+        self.link="https://example.test/get.php?username=fixture&password=private"
+        self.choice=dict(id="demo",server_id="server",kind="trial")
+
+    def test_direct_and_nested_response(self):
+        import json,sigma_issue
+        for status,data in ((201,dict(self.row,m3u_url=self.link)),(200,dict(customer=self.row,playlist=self.link))):
+            self.response.status=status
+            self.response.read.return_value=json.dumps(dict(data=data)).encode()
+            customer=s.create_customer(TRIAL,True)
+            self.assertEqual(customer.http_status,status)
+            self.assertEqual(sigma_issue.delivery(customer,self.choice,self.now),
+                             ("fixture",self.now+14400,self.link))
+        self.assertEqual(self.conn.request.call_count,2)
+
+    def test_malformed_or_ambiguous_customer_never_delivers(self):
+        import sigma_issue
+        for changed in (dict(id=None),dict(status="DISABLED"),dict(is_mag=True),dict(connections=True),
+                        dict(is_trial="NO"),dict(package_is_adult=True),dict(password="other"),
+                        dict(expires_at="2026-01-01 12:00:00"),dict(package_id="foreign"),
+                        dict(server_id="foreign"),dict(m3u_url=self.link+"&password=another")):
+            with self.assertRaises(sigma_issue.DeliveryError):
+                sigma_issue.delivery({**self.row,"m3u_url":self.link,**changed},self.choice,self.now)
+        with self.assertRaises(sigma_issue.DeliveryError):
+            sigma_issue.delivery(dict(customer=dict(self.row,playlist=self.link),m3u_url=self.link+"x"),
+                                 self.choice,self.now)
+
+    def test_validation_error_carries_only_known_field(self):
+        self.response.status=422
+        self.response.read.return_value=b'{"errors":{"token":"private","trial_hours":["private"]}}'
+        with self.assertRaises(s.SigmaError) as info:
+            s.create_customer(TRIAL,True)
+        self.assertEqual(info.exception.field,"trial_hours")
+        self.assertNotIn("private",str(vars(info.exception)))
+        self.conn.request.assert_called_once()

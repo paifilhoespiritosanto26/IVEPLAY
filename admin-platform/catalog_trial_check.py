@@ -8,7 +8,7 @@ from google.cloud import firestore
 from catalog_checkout import founder, require
 from firestore_auth import ref
 from firestore_devices import APPS, digest
-from catalog_trials import FIELDS, candidate, trial_history
+from catalog_trials import FIELDS, authorized_resume, candidate, trial_history
 
 logger = logging.getLogger(__name__)
 
@@ -27,6 +27,10 @@ def inspect(repo, index, now):
         require(row.get("app") in APPS and row.get("owner_id") in (None, root)
                 and digest(row["app"]+":"+row["mac"]) == index, "device_match")
         history = trial_history(client, tx, row, now)
+        if history == "trial_running" and os.getenv("IVEPLAY_CATALOG_TRIAL_RESUME"):
+            target = ref(client, "installations", ident).get(transaction=tx).to_dict()
+            ready = authorized_resume(client, tx, target, now) is not None
+            logger.warning("catalog_trial resume_eligible=%s", ready)
         activity = []
         for kind in ("trial", "calendar"):
             activity.append(ref(client, "stream_mailboxes", ident+"_"+kind).get(

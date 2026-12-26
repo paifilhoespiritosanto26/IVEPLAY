@@ -16,11 +16,59 @@ _next = 0.0
 
 
 class SigmaError(Exception):
-    def __init__(self, reason, status=None, headers=None):
+    def __init__(self, reason, status=None, headers=None, *, field=None):
         super().__init__(reason)
         self.reason = reason
         self.status = status
         self.headers = headers or {}
+        self.field = field if field in _CREATE_FIELDS else None
+
+
+_CREATE_FIELDS = ("package_id", "server_id", "connections", "trial_hours")
+
+
+def _validation_field(response):
+    """Extract only a known input field. Never keep provider messages or values."""
+    try:
+        raw = response.read(65537)
+        if len(raw) <= 65536:
+            errors = json.loads(raw).get("errors")
+            if isinstance(errors, dict):
+                return next((field for field in _CREATE_FIELDS if field in errors), None)
+    except (AttributeError, OSError, http.client.HTTPException, ValueError, RecursionError):
+        pass
+    return None
+
+
+class CustomerRecord(dict):
+    """Transport status belongs to the HTTP response, never to a field in the JSON."""
+    def __init__(self, fields, status):
+        super().__init__(fields)
+        self.http_status = status
+
+
+def customer_data(data):
+    """Accept a direct record or one nested customer with its own playlist."""
+    if not isinstance(data, dict):
+        raise ValueError("invalid customer")
+    if "customer" not in data:
+        return data
+    inner = data["customer"]
+    if not isinstance(inner, dict):
+        raise ValueError("invalid customer")
+    row = inner.copy()
+    # Never splice an identity, server, subscription or credential from another row.
+    for key in ("id", "server_id", "package_id", "connections", "status", "is_trial",
+                "expires_at", "is_mag", "package_is_adult", "username", "password"):
+        if key in data and (type(data[key]) is not type(inner.get(key)) or data[key] != inner.get(key)):
+            raise ValueError("conflicting customer")
+    for key in ("m3u_url", "playlist"):
+        link = data.get(key)
+        if link is not None:
+            if any(row.get(k) not in (None, link) for k in ("m3u_url", "playlist")):
+                raise ValueError("conflicting playlist")
+            row[key] = link
+    return row
 
 
 def _get(path):
@@ -32,8 +80,14 @@ def _get(path):
 
 def create_customer(package, trial):
     plan = preview(package, trial=trial)
-    obj, _ = _send("/customers", plan.body)
-    return obj.get("data")
+    obj, meta = _send("/customers", plan.body)
+    status = meta.get("http_status")
+    try:
+        if obj.get("errors") or obj.get("error") or obj.get("success") is False:
+            raise ValueError("ambiguous response")
+        return CustomerRecord(customer_data(obj.get("data")), status)
+    except ValueError:
+        raise SigmaError("invalid customer", status) from None
 
 
 def _send(path, payload=None):
@@ -70,13 +124,19 @@ def _send(path, payload=None):
                 delay = int(wait) if re.fullmatch("[0-9]{1,10}", wait) else 60 + secrets.randbelow(10)
                 _next = time.monotonic() + max(1, delay)
             if res.status not in ((200,) if payload is None else (200,201)):
-                raise SigmaError("request refused", res.status, headers)
+                field = _validation_field(res) if payload is not None and res.status == 422 else None
+                raise SigmaError("request refused", res.status, headers, field=field)
             body = res.read(1048577)
             if len(body) > 1048576:
                 raise SigmaError("oversize response", res.status, headers)
-            obj = json.loads(body)
+            try:
+                obj = json.loads(body)
+            except (ValueError, RecursionError):
+                raise SigmaError("invalid response", res.status, headers) from None
             if not isinstance(obj, dict):
                 raise SigmaError("invalid response", res.status, headers)
+            if payload is not None:
+                headers["http_status"] = res.status
             return obj, headers
         except (OSError, http.client.HTTPException, ValueError):
             raise SigmaError("transport or decoding failure") from None

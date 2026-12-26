@@ -4,10 +4,10 @@ Estes são os pacotes do catálogo de homologação assinados para atualizar a i
 
 | App | Versão | Fonte | GitHub Actions |
 |---|---|---|---|
-| Original | 1.0.5 | streaming/originalpilot-sigma @ 0c9e2b6 | 51867848513 |
-| PRO | 1.0.7 | streaming/pro-sigma @ 504562b | 51867826484 |
-| Premium | 1.0.5 | streaming/premium-sigma @ d4b81ef | 51867834768 |
-| Ultra HD | 1.0.5 | streaming/ultra-sigma @ ed8cc53 | 51867851666 |
+| Original | 1.0.6 | streaming/originalpilot-sigma @ 2f7ad21 | 51967111463 |
+| PRO | 1.0.8 | streaming/pro-sigma @ 89bca4b | 51967107863 |
+| Premium | 1.0.6 | streaming/premium-sigma @ 9cd394e | 51967103921 |
+| Ultra HD | 1.0.6 | streaming/ultra-sigma @ ecf26ff | 51967115866 |
 
 ## Pelo aplicativo
 
@@ -16,12 +16,12 @@ O primeiro teste do aplicativo dura 72 horas. Nos cadastros antigos, toque em **
 1. A licença do app e a lista de canais são separadas. Se aparecer **Ativação necessária**, toque em **Ativar MAC / Gerar QR**. O portal reconhece o cadastro direto do aparelho nessa etapa. Use o QR com o celular ou escolha **Abrir aqui**. O código vale por até cinco minutos e só pode ser usado uma vez. Abrir o portal não gera cobrança. Depois da confirmação de uma licença, toque em **Consultar ativação**. Mantenha a instalação e os dados do app para preservar o vínculo.
 2. Com o app ativo, escolha **Teste de canais** ou **Criar assinatura**. O primeiro toque consulta o pedido anterior. Um teste confirmado inicia quatro horas de acesso a partir da emissão. Cada MAC pode receber um teste por edição do app.
 3. Para a assinatura de um mês, informe o e-mail do pagador, gere o Pix de R$ 25 e confira o valor e o destinatário no banco. O Pix vale até uma hora. O sistema não faz cobrança recorrente. A validade de 28 a 31 dias começa na emissão.
-4. Aguarde a confirmação ou toque no mesmo botão para consultar. A tela acompanha o pedido em primeiro plano por cerca de 15 minutos. Se o app fechar, o servidor continua a consulta enquanto estiver em execução e retoma os pedidos pendentes após uma reinicialização. Confirme a abertura da nova lista no aparelho. Se houver uma lista anterior, verifique o aviso de substituição.
+4. Aguarde a confirmação ou toque no mesmo botão para consultar. O app acompanha o pedido em primeiro plano por cerca de 15 minutos. Se você sair do app, o servidor continua a processar o pedido. Ao voltar, o app consulta o pedido pendente sem repetir a compra. A primeira lista abre automaticamente após a confirmação da licença. Se já houver uma lista salva, escolha **Abrir lista** para substituí-la ou **Manter atual** para conservá-la.
 5. O suporte pelo WhatsApp usa +55 27 98102-3984. Na TV, escaneie o QR de suporte. A mensagem inicial não inclui MAC, credenciais ou Pix. O usuário decide se vai enviá-la.
 
 ## Chef Fundador
 
-Abra **Streaming → Pendentes** para conferir o andamento. Pedidos automáticos não exigem aprovação. Em **Entregues**, confira as emissões concluídas. Um acesso disponível para o aparelho ainda pode aguardar a confirmação de abertura pelo cliente.
+Abra **Streaming → Pendentes** para conferir o andamento. Pedidos automáticos não exigem aprovação. Em **Entregues**, confira as emissões concluídas. Se o cliente já tiver uma lista salva, a substituição depende da confirmação dele no aparelho.
 
 A automação atende instalações diretas do fundador ou do catálogo sem revendedor, com licença válida. Uma licença comercial depende da associação verificada entre fundador e comercial. Pedidos anteriores, antigos aplicativos e links individuais externos continuam no fluxo assistido. Para o envio de convites, escolha o contato do cliente no WhatsApp.
 

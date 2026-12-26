@@ -8,7 +8,7 @@ from urllib.parse import urlsplit, parse_qs
 
 from google.cloud import firestore
 from drive_founder_access import require_drive_founder
-from sigma_fsplay import create_customer, SigmaError, _ident
+from sigma_fsplay import create_customer, customer_data, SigmaError, _ident
 from streaming_center import orders, valid
 
 
@@ -42,34 +42,78 @@ def reserve(db, tx, owner, data, choice, now, *, automatic=False):
     else:
         tx.create(guard,dict(order=key,expires_at=0))
     tx.update(ref,dict(sigma_state="issuing",sigma_started=now, sigma_package=choice["id"],
-                       sigma_cost=choice["credits"], paid=not trial))
+                       sigma_cost=choice["credits"], paid=not trial,
+                       sigma_step=None, sigma_error=None, sigma_http=None))
     return ref,guard,target_device
 
 
+class DeliveryError(ValueError):
+    """Only internal validation codes. Raw values must not reach the order."""
+    def __init__(self, code):
+        allowed = ("customer", "status", "package", "plan", "connections", "restriction",
+                   "identity", "expiry", "duration", "playlist", "url", "credentials")
+        self.code = code if code in allowed else "unexpected"
+        super().__init__(self.code)
+
+
+def _flag(value):
+    return value.strip().upper() if isinstance(value, str) else None
+
+
 def delivery(row, choice, now):
-    valid(isinstance(row,dict) and row.get("status")=="ACTIVE")
-    valid(row.get("server_id")==choice["server_id"] and row.get("package_id")==choice["id"])
+    try:
+        row = customer_data(row)
+    except ValueError:
+        raise DeliveryError("customer") from None
+    if _flag(row.get("status")) != "ACTIVE":
+        raise DeliveryError("status")
+    if row.get("server_id") != choice["server_id"] or row.get("package_id") != choice["id"]:
+        raise DeliveryError("package")
     trial = choice["kind"]=="trial"
-    valid(row.get("is_trial")==("YES" if trial else "NO") and row.get("connections")==1)
-    valid(row.get("package_is_adult") is not True and row.get("is_mag")!="YES")
-    ident = _ident(row.get("id"))
-    expiry = datetime.fromisoformat(row["expires_at"].replace("Z","+00:00"))
-    valid(expiry.tzinfo is not None)
-    end = int(expiry.timestamp())
+    if _flag(row.get("is_trial")) != ("YES" if trial else "NO"):
+        raise DeliveryError("plan")
+    if type(row.get("connections")) not in (int, str) or row["connections"] not in (1,"1"):
+        raise DeliveryError("connections")
+    for key in ("package_is_adult","is_mag"):
+        value = row.get(key)
+        if value is not None and value is not False and _flag(value) != "NO":
+            raise DeliveryError("restriction")
+    try:
+        ident = _ident(row.get("id"))
+    except ValueError:
+        raise DeliveryError("identity") from None
+    try:
+        stamp = row.get("expires_at")
+        if not isinstance(stamp, str) or len(stamp) > 64:
+            raise ValueError()
+        expiry = datetime.fromisoformat(stamp.strip().replace("Z","+00:00"))
+        if expiry.utcoffset() is None:
+            raise ValueError()
+        end = int(expiry.timestamp())
+    except (ValueError, OverflowError, OSError):
+        raise DeliveryError("expiry") from None
     if choice["kind"]=="calendar":
-        valid(28*86400-3900 <= end-now <= 31*86400+3900)
+        duration_ok = 28*86400-3900 <= end-now <= 31*86400+3900
     else:
-        valid(abs(end-now-(14400 if trial else 2592000))<=300)
+        duration_ok = abs(end-now-(14400 if trial else 2592000)) <= 300
+    if not duration_ok:
+        raise DeliveryError("duration")
     link = row.get("m3u_url") or row.get("playlist")
-    valid(isinstance(link,str) and len(link)<=4096 and not re.search(r"[\s\\]",link))
-    url = urlsplit(link)
-    valid(url.scheme in ("http","https") and url.hostname and not url.username and not url.password)
-    valid(url.path=="/get.php" and not url.fragment)
-    query = parse_qs(url.query)
+    if not isinstance(link,str) or len(link)>4096 or re.search(r"[\s\\\x00-\x1f\x7f]",link):
+        raise DeliveryError("playlist")
+    try:
+        url = urlsplit(link)
+        if (url.scheme not in ("http","https") or not url.hostname or url.username is not None
+                or url.password is not None or url.port == 0 or url.path!="/get.php" or url.fragment):
+            raise ValueError()
+        query = parse_qs(url.query, keep_blank_values=True, errors="strict")
+    except ValueError:
+        raise DeliveryError("url") from None
     for name in ("username","password"):
         values = query.get(name,[])
-        valid(len(values)==1 and not re.search(r"[\r\n]",values[0]))
-        valid(not row.get(name) or row[name]==values[0])
+        if (len(values)!=1 or not values[0] or re.search(r"[\x00-\x1f\x7f]",values[0])
+                or row.get(name) is not None and row[name] != values[0]):
+            raise DeliveryError("credentials")
     return ident,end,link
 
 
@@ -98,10 +142,12 @@ def dispatch(db, ref, guard, target_device, key, package, choice):
     result = dict(status="review")
     changes = dict(sigma_state="review")
     step = "request"
+    failure = http = None
     try:
         time.sleep(.65)
         customer = create_customer(package,choice["kind"]=="trial")
         step = "response"
+        http = getattr(customer, "http_status", None)
         ident,end,link = delivery(customer,choice,int(time.time()))
         if target_device:
             step = "encrypt"
@@ -110,12 +156,28 @@ def dispatch(db, ref, guard, target_device, key, package, choice):
         result = dict(status="issued",url=link,expiry=end)
         changes = dict(sigma_state="issued",sigma_customer=ident,sigma_expiry=end)
     except SigmaError as exc:
-        logging.getLogger(__name__).warning("sigma_create step=%s http=%s",step,exc.status or "unknown")
-        if exc.status in (401,402,403,422,429) or exc.reason=="cooldown":
-            result = dict(status="refused",code=429 if exc.reason=="cooldown" else exc.status)
+        http = exc.status
+        failure = "transport" if http is None else "provider"
+        if http in (200,201):
+            step = "response"
+            failure = "customer" if exc.reason=="invalid customer" else "format"
+        if step=="request" and (http in (401,402,403,422,429) or exc.reason=="cooldown"):
+            if exc.reason=="cooldown":
+                http, failure = 429, "cooldown"
+            if http==422 and exc.field:
+                failure = "validation_" + exc.field
+            result = dict(status="refused",code=http)
             changes = dict(sigma_state=None)
-    except Exception as exc:
-        logging.getLogger(__name__).warning("sigma_create step=%s failure=%s",step,type(exc).__name__)
+    except DeliveryError as exc:
+        failure = exc.code
+    except Exception:
+        failure = "unexpected"
+    if failure:
+        if type(http) is not int or not 100 <= http <= 599:
+            http = None
+        changes.update(sigma_step=step, sigma_error=failure, sigma_http=http)
+        logging.getLogger(__name__).warning("sigma_create step=%s http=%s failure=%s",
+                                          step,http or "unknown",failure)
 
     @firestore.transactional
     def finish(tx):
