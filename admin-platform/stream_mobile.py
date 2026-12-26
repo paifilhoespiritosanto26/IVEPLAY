@@ -115,11 +115,13 @@ def before_issue(db, tx, owner, row, key, now):
     return box, device_public_key(msg["public"])
 
 
-def retry_trial(db, tx, data, owner, msg, row, now):
+def retry_trial(db, tx, data, owner, msg, row, now, new_key=None):
     """A scoped operator confirmation only enables the player's next explicit request."""
     import stream_auto
     scope = re.fullmatch(r"([0-9]{10}):([a-f0-9]{64})", os.getenv("IVEPLAY_RETRY_TRIAL", ""))
     created, started = row.get("created_at"), row.get("sigma_started")
+    closed = row.get("closed_at")
+    cancelled = row.get("state") == "cancelled"
     if (not scope or not 0 < int(scope[1]) - now <= 72 * 3600
             or not hmac.compare_digest(scope[2], devices.digest(data["app"] + ":" + data["mac"]))
             or not stream_auto.enabled(True) or row.get("mobile") is not True
@@ -130,9 +132,12 @@ def retry_trial(db, tx, data, owner, msg, row, now):
             or not re.fullmatch("[A-Za-z0-9_-]{1,128}", row.get("sigma_package") or "")
             or type(created) is not int or type(started) is not int
             or not now - 72 * 3600 <= created <= started <= now
+            or row.get("state") not in ("pending","cancelled")
+            or (cancelled and (type(closed) is not int or not started <= closed <= now))
+            or (not cancelled and "closed_at" in row)
             or "sealed" in msg or any(k in row for k in (
-                "sigma_customer", "sigma_expiry", "expires_at", "closed_at", "sealed",
-                "previous_trial_package", "trial_retry_at"))):
+                "sigma_customer", "sigma_expiry", "expires_at", "sealed",
+                "previous_trial_package", "trial_retry_at", "replaced_by"))):
         return None
     key = msg["order"]
     target = "|".join([row["app"], row["mac"], "trial"])
@@ -155,6 +160,20 @@ def retry_trial(db, tx, data, owner, msg, row, now):
         return dict(status="unavailable")
     valid(data["action"] == "request" and data["public"] == msg.get("public"))
     device_public_key(data["public"])
+    if cancelled:
+        # A reconciled cancellation remains closed. A new client confirmation
+        # can replace only the scoped, refused, zero-cost claim, exactly once.
+        valid(new_key and new_key != key)
+        stream_auto.queue(db,tx,new_key,owner,data,guard,now)
+        tx.create(orders(db,owner).document(new_key),dict(
+            name="Pedido pelo app", app=row["app"], mac=row["mac"], kind="trial",
+            state="pending", cents=0, installation=row["installation"], mobile=True,
+            automatic=True, created_at=now, stage="new", trial_hours=int(hours),
+            replaces=key, trial_retry_at=now, previous_trial_package=row["sigma_package"],
+            previous_trial_started=started, previous_trial_http=row["sigma_http"]))
+        tx.update(orders(db,owner).document(key),dict(replaced_by=new_key))
+        tx.update(mailbox(db,row["installation"],"trial"),dict(order=new_key))
+        return dict(status="preparing",job=(owner,new_key),trial_hours=int(hours))
     # Keep the original order, mailbox and claim. Only the job clock restarts.
     stream_auto.queue(db, tx, key, owner, data, guard, now)
     tx.update(orders(db, owner).document(key), dict(
@@ -193,13 +212,15 @@ def process(db, tx, data, secret, now, order_id):
         current = queue.document(msg["order"]).get(transaction=tx).to_dict() or {}
         valid(current.get("installation") == ident and current.get("mac") == device["mac"]
               and current.get("kind") == kind and current.get("app") == APPS[device["app"]])
-        if "trial_hours" in reply and current.get("trial_hours") in (3,4):
+        if ("trial_hours" in reply and current["state"] != "cancelled"
+                and current.get("trial_hours") in (3,4)):
             reply["trial_hours"] = current["trial_hours"]
+        if (auto and kind == "trial" and current.get("stage") == "review"
+                and current.get("state") in ("pending","cancelled")):
+            retry = retry_trial(db, tx, data, owner, msg, current, now, order_id)
+            if retry:
+                return dict(reply, **retry), None
         if current["state"] == "pending" and current.get("automatic"):
-            if auto and kind == "trial" and current.get("stage") == "review":
-                retry = retry_trial(db, tx, data, owner, msg, current, now)
-                if retry:
-                    return dict(reply, **retry), None
             return dict(reply, status="preparing", job=(owner,msg["order"])), None
         if current["state"] == "pending":
             return dict(reply, status="pending"), None

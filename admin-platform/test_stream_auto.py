@@ -331,6 +331,45 @@ class Automatic(unittest.TestCase):
         self.assertEqual(self.supplier.call_count, 2)
         self.api.assert_not_called()
 
+    def reconcile_refused(self, action):
+        from google.cloud import firestore
+        key, order, job = self.refused_trial()
+        @firestore.transactional
+        def manage(tx):
+            return center.manage(self.db, tx, self.owner, dict(action=action, id=key,
+                delivered=action=="done", expiry=int(time.time())+10800, reconciled=True), int(time.time()))
+        manage(self.db.transaction())
+        return key, order, job
+
+    def test_reconciled_cancellation_replaced_only_on_same_device_confirmation(self):
+        old_key, old, old_job = self.reconcile_refused("cancelled")
+        original = old.get().to_dict()
+        self.trial["duration"] = self.catalog.return_value[-1]["duration"] = 3
+        self.supplier.side_effect=None
+        self.supplier.return_value=dict(self.issue(self.catalog.return_value[-1],True),
+            expires_at=datetime.fromtimestamp(time.time()+10800,timezone.utc).isoformat())
+        with patch.dict(os.environ, IVEPLAY_CHANNEL_TRIAL_HOURS="3"):
+            self.assertEqual(self.call(action="status", trial_hours="0").json["trial_hours"],3)
+            self.assertEqual(self.call(trial_hours="4").json["status"], "unavailable")
+            self.assertEqual(old.get().to_dict(),original)
+            self.supplier.assert_called_once()
+            ready=self.call(trial_hours="3").json
+            self.assertEqual(ready["status"], "ready")
+            self.assertEqual(self.call(trial_hours="3").json,ready)
+            self.assertNotEqual(ready["order"],old_key)
+            self.assertEqual(old.get().to_dict(),dict(original,replaced_by=ready["order"]))
+            self.assertEqual(self.order()[1].get().to_dict()["replaces"],old_key)
+            self.assertFalse(old_job.get().exists)
+            self.assertEqual(self.supplier.call_count,2)
+            self.api.assert_not_called()
+
+    def test_founder_confirmed_manual_delivery_is_never_replaced(self):
+        key, order, _ = self.reconcile_refused("done")
+        self.assertEqual(self.call(action="status",trial_hours="0").json["status"],"manual")
+        order.update(dict(expires_at=int(time.time())-1))
+        self.assertEqual(self.call(trial_hours="3").json["status"],"used")
+        self.supplier.assert_called_once()
+
     def test_retry_trial_cannot_reopen_twice(self):
         key, order, job = self.refused_trial()
         self.assertEqual(self.call(action="status").json["status"], "available")

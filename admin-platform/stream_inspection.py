@@ -65,7 +65,7 @@ def inspect_trial(client, owner, ident, app, mac):
         row = orders(client,owner).document(key).get(transaction=tx).to_dict() or {}
         if (row.get("kind") == "trial" and row.get("mobile") is True and row.get("cents") == 0
                 and row.get("app") == APPS[app] and row.get("mac") == mac and row.get("installation") == ident):
-            if row.get("state") == "pending" and row.get("sigma_http") == 400:
+            if row.get("state") in ("pending","cancelled") and row.get("sigma_http") == 400:
                 current = mailbox(client,ident,"trial").get(transaction=tx).to_dict()
                 check = retry_trial(client,tx,dict(action="status",app=app,mac=mac,trial_hours="0"),
                                     owner,current,row,int(time.time()))
@@ -77,6 +77,9 @@ def inspect_trial(client, owner, ident, app, mac):
         return
     state = row.get("sigma_state")
     stage = row.get("stage")
+    if row.get("state") in ("done","cancelled"):
+        logger.warning("stream_inspect closed=%s active=%s provider_issued=%s",
+                       row["state"], (row.get("expires_at") or 0)>time.time(), state=="issued")
     logger.warning("stream_inspect automatic=%s pending=%s stage=%s issue=%s",
                    row.get("automatic") is True, row.get("state") == "pending",
                    stage if stage in ("review","new") else "other",
