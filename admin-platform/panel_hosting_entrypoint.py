@@ -161,16 +161,14 @@ def build_app():
         logger.warning("panel_startup stage=private_database_guard")
         app = create_panel_homologation_app(client)
         logger.warning("panel_startup stage=panel_ready")
-        try:
-            from sigma_panel import start_probe
-            start_probe()
-            import stream_auto
-            app.extensions["stream_pix_wake"] = lambda oid,seller: stream_auto.wake(client,oid,seller)
-            stream_auto.start(client, app)
-        except Exception:
-            logger.warning("sigma_balance status=probe_unavailable")
         _attach_mac_portal(app, client)
         _attach_mac_visual(app)
+        try:
+            import stream_auto
+            app.extensions["stream_pix_wake"] = lambda oid,seller: stream_auto.wake(client,oid,seller)
+            stream_auto.defer_start(client, app)
+        except Exception:
+            logger.warning("stream_scheduler unavailable=mount")
         # Optional read-only commercial connection diagnostic. Never block the panel.
         if os.environ.get("IVEPLAY_COMMERCIAL_CONNECTION_CHECK_ENABLED") == "yes":
             try:

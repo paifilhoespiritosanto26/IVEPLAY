@@ -301,17 +301,58 @@ def _process_due(db, app=None):
             advance(db, doc.id)
 
 
+def defer_start(db, app):
+    """Never start supplier I/O or the order queue in a preloading master.
+
+    A child could inherit a locked provider connection gate without its owning
+    thread. Only the serving process has the commercial license mounts.
+    """
+    if (os.getenv("FIRESTORE_EMULATOR_HOST") or not os.getenv("SIGMA_API_TOKEN")
+            or app.extensions.get("stream_deferred")):
+        return False
+    app.extensions["stream_deferred"] = True
+    original = app.wsgi_app
+    lock = threading.Lock()
+    started = None
+
+    def dispatch(environ, start_response):
+        nonlocal started
+        pid = os.getpid()
+        if started != pid:
+            with lock:
+                if started != pid:
+                    try:
+                        start(db, app)
+                    except Exception as exc:
+                        log.warning("stream_scheduler unavailable=%s", type(exc).__name__)
+                    else:
+                        started = pid
+                        try:
+                            sigma_panel.start_probe()
+                        except Exception as exc:
+                            log.warning("sigma_probe unavailable=%s", type(exc).__name__)
+        return original(environ, start_response)
+
+    app.wsgi_app = dispatch
+    return True
+
+
 def start(db, app=None):
     if os.getenv("FIRESTORE_EMULATOR_HOST") or not os.getenv("SIGMA_API_TOKEN"):
         return
-    log.warning("stream_automatic trial=%s pix=%s",enabled(True),enabled(False))
+    log.warning("stream_automatic trial=%s pix=%s pid=%s",enabled(True),enabled(False),os.getpid())
 
     def run():
+        ready = False
         while True:
             time.sleep(15)
             try:
                 _process_due(db, app)
+                if not ready:
+                    log.warning("stream_scheduler ready pid=%s", os.getpid())
+                    ready = True
             except Exception as exc:
+                ready = False
                 log.warning("stream_scheduler unavailable=%s",type(exc).__name__)
                 time.sleep(30)
 

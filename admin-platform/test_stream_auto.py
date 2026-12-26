@@ -15,6 +15,43 @@ OID="ORD"+"A"*24
 EMAIL="cliente@example.test"
 
 
+class WorkerStartup(unittest.TestCase):
+    def test_preload_has_no_threads_and_each_worker_starts_once(self):
+        from flask import Flask
+        app = Flask("stream-worker")
+        app.add_url_rule("/health", view_func=lambda: "ready")
+        db = object()
+        with patch.dict(os.environ, SIGMA_API_TOKEN="offline", FIRESTORE_EMULATOR_HOST=""), \
+             patch("stream_auto.os.getpid", return_value=101) as pid, \
+             patch("stream_auto.start") as start, patch("sigma_panel.start_probe") as probe:
+            self.assertTrue(auto.defer_start(db, app))
+            self.assertFalse(auto.defer_start(db, app))
+            start.assert_not_called()
+            probe.assert_not_called()
+            http = app.test_client()
+            for count in (1, 2):
+                pid.return_value = 101 + count
+                self.assertEqual(http.get("/health").data, b"ready")
+                self.assertEqual(http.get("/health").data, b"ready")
+                self.assertEqual(start.call_count, count)
+                start.assert_called_with(db, app)
+                self.assertEqual(probe.call_count, count)
+
+    def test_start_failure_retries_and_probe_failure_preserves_queue(self):
+        from flask import Flask
+        app = Flask("stream-boot-retry")
+        app.add_url_rule("/health", view_func=lambda: "ready")
+        with patch.dict(os.environ, SIGMA_API_TOKEN="offline", FIRESTORE_EMULATOR_HOST=""), \
+             patch("stream_auto.start", side_effect=[RuntimeError(), None]) as start, \
+             patch("sigma_panel.start_probe", side_effect=RuntimeError()) as probe:
+            self.assertTrue(auto.defer_start(object(), app))
+            http = app.test_client()
+            for _ in range(3):
+                self.assertEqual(http.get("/health").data, b"ready")
+            self.assertEqual(start.call_count, 2)
+            probe.assert_called_once()
+
+
 @unittest.skipUnless(os.getenv("FIRESTORE_EMULATOR_HOST"), "emulator only")
 class Automatic(unittest.TestCase):
     create=mobile.MobileTests.create
