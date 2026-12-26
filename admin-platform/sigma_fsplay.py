@@ -45,8 +45,12 @@ def _send(path, payload=None):
     if not re.fullmatch(r"[!-~]{1,4096}", token):
         raise SigmaError("missing or invalid configuration")
     with _gate:
-        if time.monotonic() < _next:
-            raise SigmaError("cooldown")
+        delay = _next - time.monotonic()
+        if delay > .61:
+            raise SigmaError("cooldown", 429)
+        if delay > 0:
+            # Normal spacing between catalog, wallet and create requests is not a refusal.
+            time.sleep(delay + .01)
         _next = time.monotonic() + .6
         conn = http.client.HTTPSConnection(_HOST, timeout=8)
         try:
@@ -65,7 +69,7 @@ def _send(path, payload=None):
                 wait = headers.get("retry-after", "")
                 delay = int(wait) if re.fullmatch("[0-9]{1,10}", wait) else 60 + secrets.randbelow(10)
                 _next = time.monotonic() + max(1, delay)
-            if res.status != (200 if payload is None else 201):
+            if res.status not in ((200,) if payload is None else (200,201)):
                 raise SigmaError("request refused", res.status, headers)
             body = res.read(1048577)
             if len(body) > 1048576:

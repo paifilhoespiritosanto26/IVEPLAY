@@ -1,0 +1,84 @@
+"""Read-only check of the one previously reported trial. No customer data in logs."""
+from datetime import datetime, timezone
+import logging
+import re
+from urllib.parse import urlsplit
+
+from google.cloud import firestore
+from firestore_auth import ref
+from streaming_center import orders
+from stream_mobile import APPS, mailbox
+from sigma_fsplay import SigmaError
+
+logger = logging.getLogger(__name__)
+
+
+def stamp(value):
+    if type(value) is int:
+        return value
+    try:
+        dt = datetime.fromisoformat(str(value).replace("Z","+00:00"))
+        return int(dt.replace(tzinfo=dt.tzinfo or timezone.utc).timestamp())
+    except (ValueError, OverflowError, OSError):
+        return 0
+
+
+def inspect_trial(client, owner, ident, app, mac):
+    @firestore.transactional
+    def lookup(tx):
+        msg = mailbox(client,ident,"trial").get(transaction=tx,field_paths=["order","owner"]).to_dict() or {}
+        key = msg.get("order")
+        if msg.get("owner") != owner or not re.fullmatch("[a-f0-9]{32}",key or ""):
+            return
+        row = orders(client,owner).document(key).get(transaction=tx).to_dict() or {}
+        if (row.get("kind") == "trial" and row.get("mobile") is True and row.get("cents") == 0
+                and row.get("app") == APPS[app] and row.get("mac") == mac and row.get("installation") == ident):
+            return row
+    row = lookup(client.transaction())
+    if not row:
+        return
+    state = row.get("sigma_state")
+    stage = row.get("stage")
+    logger.warning("stream_inspect automatic=%s pending=%s stage=%s issue=%s",
+                   row.get("automatic") is True, row.get("state") == "pending",
+                   stage if stage in ("review","new") else "other",
+                   state if state in ("issuing","review","issued") else "none")
+    if stage != "review" or row.get("state") != "pending" or state not in ("issuing","review"):
+        return
+    # Correlation by timestamp is diagnostic only. It never authorizes delivery.
+    inspect_recent(row)
+
+
+def inspect_recent(order):
+    from sigma_fsplay import _send
+    try:
+        result, _ = _send("/customers?page=1&per_page=25")
+    except SigmaError as exc:
+        logger.warning("stream_inspect listing_status=%s", exc.status or "unavailable")
+        return
+    rows = result.get("data")
+    if not isinstance(rows,list) or any(not isinstance(r,dict) for r in rows):
+        logger.warning("stream_inspect listing_format=unknown")
+        return
+    matches = []
+    for row in rows:
+        when = stamp(row.get("created_at"))
+        expires = stamp(row.get("expires_at"))
+        if min(abs(when-order["sigma_started"]),abs(expires-order["sigma_started"]-14400)) <= 45:
+            matches.append(row)
+    logger.warning("stream_inspect listing=%s timestamps=%s near=%s",
+                   "present" if rows else "empty", any(stamp(r.get("created_at")) for r in rows),
+                   min(2, len(matches)))
+    if len(matches) != 1:
+        return
+    r = matches[0]
+    logger.warning("stream_inspect same_package=%s trial=%s active=%s single=%s seconds4h=%s",
+                   r.get("package_id")==order.get("sigma_package"),r.get("is_trial")=="YES",
+                   r.get("status")=="ACTIVE",r.get("connections")==1,
+                   abs(stamp(r.get("expires_at"))-order["sigma_started"]-14400)<=300)
+    fields = ("package_id","server_id","id","username","password","playlist","m3u_url","m3u","url",
+              "playlist_url","m3u_link","expires_at","is_trial","status","connections","is_mag")
+    logger.warning("stream_inspect provided_fields=%s", ",".join(k for k in fields if r.get(k)))
+    link = r.get("m3u_url") or r.get("playlist") or r.get("playlist_url")
+    if isinstance(link,str):
+        logger.warning("stream_inspect standard_url=%s",urlsplit(link).path=="/get.php")

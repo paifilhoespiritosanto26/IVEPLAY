@@ -1,5 +1,6 @@
 """Issue from a founder confirmation or verified automatic reservation."""
 import hashlib
+import logging
 import re
 import time
 from datetime import datetime
@@ -96,21 +97,25 @@ def dispatch(db, ref, guard, target_device, key, package, choice):
     """One supplier POST per reservation, with an indeterminate outcome held for review."""
     result = dict(status="review")
     changes = dict(sigma_state="review")
+    step = "request"
     try:
         time.sleep(.65)
         customer = create_customer(package,choice["kind"]=="trial")
+        step = "response"
         ident,end,link = delivery(customer,choice,int(time.time()))
         if target_device:
+            step = "encrypt"
             from stream_mobile import envelope
             sealed = envelope(target_device[1], key, link)
         result = dict(status="issued",url=link,expiry=end)
         changes = dict(sigma_state="issued",sigma_customer=ident,sigma_expiry=end)
     except SigmaError as exc:
+        logging.getLogger(__name__).warning("sigma_create step=%s http=%s",step,exc.status or "unknown")
         if exc.status in (401,402,403,422,429) or exc.reason=="cooldown":
-            result = dict(status="refused",code=exc.status)
+            result = dict(status="refused",code=429 if exc.reason=="cooldown" else exc.status)
             changes = dict(sigma_state=None)
-    except Exception:
-        pass  # Indeterminate after POST. Never replay or log the provider response.
+    except Exception as exc:
+        logging.getLogger(__name__).warning("sigma_create step=%s failure=%s",step,type(exc).__name__)
 
     @firestore.transactional
     def finish(tx):

@@ -31,15 +31,18 @@ def inspect(repo, index, now):
         for kind in ("trial", "calendar"):
             activity.append(ref(client, "stream_mailboxes", ident+"_"+kind).get(
                 transaction=tx, field_paths=["order"]).exists)
-        return ident, row.get("repeat_registration") is True, history, activity, candidate(row, root)
+        return ident, row.get("repeat_registration") is True, history, activity, candidate(row, root), root, row
 
-    ident, repeated, history, activity, eligible = read(client.transaction())
+    ident, repeated, history, activity, eligible, root, row = read(client.transaction())
 
     def check(tx):
         return ref(repo.client, "installations", ident).get(transaction=tx, field_paths=["app"]).exists
     bound = repo._run(check)
     logger.warning("catalog_trial repeat=%s history=%s linked=%s channel_request=%s monthly_request=%s candidate=%s",
                    repeated, history, bound, *activity, eligible and not bound and history=="no_trial_recorded")
+    if activity[0]:
+        from stream_inspection import inspect_trial
+        inspect_trial(client, root, ident, row["app"], row["mac"])
 
 
 def run(repo):

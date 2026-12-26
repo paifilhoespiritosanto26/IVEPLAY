@@ -222,3 +222,33 @@ class Automatic(unittest.TestCase):
             self.assertEqual(self.call(email=EMAIL,kind="calendar").json["status"],"unavailable")
         self.api.assert_not_called()
         self.supplier.assert_not_called()
+
+    def test_inspect_ambiguous_result_does_not_issue(self):
+        import stream_inspection
+        self.supplier.side_effect=TimeoutError()
+        self.assertEqual(self.call().json["status"],"review")
+        key,order,job=self.order()
+        before=order.get().to_dict()
+        start=before["sigma_started"]
+        data=dict(package_id=before["sigma_package"],created_at=start, expires_at=start+14400,
+                  is_trial="YES",status="ACTIVE",connections=1,username="never-log",password="private-key")
+        with patch("sigma_fsplay._send",return_value=({"data":[data]},{})) as read, \
+             self.assertLogs("stream_inspection",level="WARNING") as logs:
+            stream_inspection.inspect_trial(self.db,self.owner,self.data["id"],"pro",self.data["mac"])
+        read.assert_called_once_with("/customers?page=1&per_page=25")
+        self.assertIn("same_package=True",str(logs.output))
+        for sensitive in ("never-log","private-key",self.data["mac"],self.data["id"]):
+            self.assertNotIn(sensitive,str(logs.output))
+        self.supplier.assert_called_once()
+        self.assertEqual(before,order.get().to_dict())
+
+    def test_preflight_cooldown_requeues_only_after_definite_refusal(self):
+        import sigma_fsplay
+        self.supplier.side_effect=sigma_fsplay.SigmaError("cooldown")
+        self.assertEqual(self.call().json["status"],"preparing")
+        key,order,job=self.order()
+        self.assertTrue(job.get().exists)
+        self.supplier.side_effect=self.issue
+        job.update(dict(due=0))
+        self.assertEqual(self.call(action="status").json["status"],"ready")
+        self.assertEqual(self.supplier.call_count,2)
