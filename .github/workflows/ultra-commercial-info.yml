@@ -1,4 +1,4 @@
-name: IVEPLAY ULTRA streaming 1.0.5
+name: IVEPLAY ULTRA streaming 1.0.6
 on:
   push:
     branches: [streaming/ultra-sigma]
@@ -64,7 +64,7 @@ jobs:
           sha256sum IVEPLAY-ULTRA-HD-HOMOLOGACAO.apk > SHA256SUMS.txt
       - uses: actions/upload-artifact@v4
         with:
-          name: IVEPLAY-ULTRA-HD-INFO-1.0.5
+          name: IVEPLAY-ULTRA-HD-INFO-1.0.6
           path: pilot-output/
           if-no-files-found: error
           retention-days: 30

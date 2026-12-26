@@ -2,6 +2,8 @@ package com.ive.play
 
 import android.app.Activity
 import android.app.AlertDialog
+import android.os.SystemClock
+import android.view.ContextThemeWrapper
 import android.os.Handler
 import android.os.Looper
 import android.security.keystore.KeyGenParameterSpec
@@ -67,7 +69,32 @@ internal class IveStreamOrders(private val activity: Activity, private val clien
     private var enabled = false
     private var loading = false
     private var closed = false
-    var receive: ((Array<String>) -> Unit)? = null
+    private val dialogs = ContextThemeWrapper(activity, android.R.style.Theme_Material_Dialog_Alert)
+    private val pending = activity.getSharedPreferences("ive_stream_pending_v1", Activity.MODE_PRIVATE)
+    private var waitingForFocus: String? = null
+    var hasList: () -> Boolean = { true }
+    var receive: ((Array<String>, Long, Boolean) -> Unit)? = null
+
+    // Persist just the kind. Restarts, returning from a banking app and focus changes
+    // may consult an order, but never repeat a purchase or issue a second trial.
+    private fun remember(kind: String?) {
+        pending.edit().putString("kind", kind).apply()
+    }
+
+    fun resume() {
+        if (!enabled || closed || loading) return
+        val kind = pending.getString("kind", null)?.takeIf { it == "trial" || it == "calendar" } ?: return
+        waitingForFocus = kind
+        onFocus()
+    }
+
+    fun onFocus() {
+        val kind = waitingForFocus ?: return
+        if (!valid(generation) || loading || !(activity.hasWindowFocus() ||
+                    pix?.window?.decorView?.hasWindowFocus() == true)) return
+        waitingForFocus = null
+        query(kind, false, 1)
+    }
 
     fun enable(value: Boolean) {
         closePix()
@@ -75,7 +102,9 @@ internal class IveStreamOrders(private val activity: Activity, private val clien
         main.removeCallbacksAndMessages(null)
         enabled = value
         loading = false
+        waitingForFocus = null
         panel.streamActions(value) { kind -> query(kind, false, 0) }
+        if (value) resume()
     }
 
     fun close() {
@@ -98,12 +127,12 @@ internal class IveStreamOrders(private val activity: Activity, private val clien
 
     private fun confirm(kind: String, g: Int, retry: Boolean) {
         val trial = kind == "trial"
-        val email = if (trial) null else android.widget.EditText(activity).apply {
+        val email = if (trial) null else android.widget.EditText(dialogs).apply {
             inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS
             hint = "E-mail do pagador"
             isSingleLine = true
         }
-        val builder = AlertDialog.Builder(activity)
+        val builder = AlertDialog.Builder(dialogs)
             .setTitle(if (trial) "Teste grátis de canais" else "Assinatura por Pix")
             .setMessage((if (trial) "Uma conexão por 4 horas a partir da emissão. O teste começa assim que a lista for gerada."
                 else if (retry) "Digite o mesmo e-mail para retomar o pedido de R$ 25,00. Se já pagou, não pague de novo."
@@ -129,7 +158,7 @@ internal class IveStreamOrders(private val activity: Activity, private val clien
         if (pix?.isShowing == true || !activity.hasWindowFocus()) return
         if (code.length !in 30..2048 || !code.startsWith("000201") ||
                 !code.contains("br.gov.bcb.pix", true) || code.any { it.isISOControl() }) return
-        val d = AlertDialog.Builder(activity).setTitle("Pix • R$ 25,00")
+        val d = AlertDialog.Builder(dialogs).setTitle("Pix • R$ 25,00")
             .setMessage("1 mês de canais. Confira o valor e o destinatário no banco. Após pagar, volte aqui para consultar. Não pague duas vezes.")
             .setView(IveMacLinks.qr(activity, code, "QR do Pix para assinatura"))
             .setPositiveButton("Copiar Pix", null)
@@ -148,24 +177,104 @@ internal class IveStreamOrders(private val activity: Activity, private val clien
         d.window?.decorView?.postDelayed({ if (pix === d) closePix() }, 900_000L)
     }
 
-    private fun query(kind: String, submit: Boolean, round: Int, email: String? = null) {
+    private fun notice(title: String, text: String) {
+        panel.streamNote(text)
+        if (activity.hasWindowFocus()) {
+            AlertDialog.Builder(dialogs).setTitle(title).setMessage(text)
+                .setPositiveButton("Entendi", null)
+                .setNegativeButton("WhatsApp") { _, _ -> IveMacLinks.support(activity) }.show()
+        } else android.widget.Toast.makeText(activity, text, android.widget.Toast.LENGTH_LONG).show()
+    }
+
+    private fun deliver(reply: JSONObject, kind: String, g: Int, approvedOrder: String?) {
+        if (!valid(g)) return
+        if (!activity.hasWindowFocus()) {
+            waitingForFocus = kind
+            return
+        }
+        val order = reply.optString("order")
+        when (IveStreamDelivery.action(order, hasList(), approvedOrder)) {
+            IveStreamDelivery.Action.REJECT -> {
+                remember(null)
+                notice("Lista indisponível", "Não foi possível verificar o pedido. Consulte novamente.")
+                return
+            }
+            IveStreamDelivery.Action.CONFIRM_REPLACEMENT -> {
+                remember(null)
+                AlertDialog.Builder(dialogs).setTitle("Substituir sua lista?")
+                    .setMessage("A nova lista já está disponível. Ao abrir, você substituirá a lista salva neste aparelho.")
+                    .setNegativeButton("Manter atual", null)
+                    .setPositiveButton("Abrir lista") { _, _ ->
+                        if (valid(g)) query(kind, false, 1, approvedOrder = order)
+                    }.show()
+                return
+            }
+            IveStreamDelivery.Action.VERIFY_LICENSE -> Unit
+        }
+        loading = true
+        panel.streamNote("Lista pronta. Verificando a ativação…")
+        worker.execute {
+            // The original 30-second lease may have expired while the supplier or
+            // the bank processed the order. Never authorize playback from that lease.
+            val started = SystemClock.elapsedRealtime()
+            val verified = runCatching {
+                val state = client.activationStatus()
+                check(state.getString("app") == reply.getString("app"))
+                val appExpiry = state.getLong("expires_at")
+                val deadline = IveStreamDelivery.deadline(state.getString("mac"), reply.getString("mac"),
+                    state.getBoolean("active"), state.getBoolean("blocked"),
+                    state.optBoolean("recovery_pending", false), appExpiry, reply.getLong("expires"),
+                    state.getLong("server_time"), started)
+                check(deadline > SystemClock.elapsedRealtime())
+                Triple(StreamMailbox.open(reply), deadline, state.optString("license_kind") == "trial")
+            }.getOrNull()
+            main.post {
+                if (!valid(g)) return@post
+                loading = false
+                if (!activity.hasWindowFocus()) {
+                    waitingForFocus = kind
+                    return@post
+                }
+                remember(null)
+                if (verified == null || verified.second <= SystemClock.elapsedRealtime()) {
+                    notice("Lista pronta", "Não foi possível validar o acesso. Toque em Consultar ativação e depois na mesma opção de canais.")
+                } else {
+                    panel.streamNote("Abrindo sua lista…")
+                    if (verified.first[0].startsWith("http://")) android.widget.Toast.makeText(activity,
+                        "O fornecedor usa conexão sem criptografia (HTTP).", android.widget.Toast.LENGTH_LONG).show()
+                    receive?.invoke(verified.first, verified.second, verified.third)
+                }
+            }
+        }
+    }
+
+    private fun query(kind: String, submit: Boolean, round: Int, email: String? = null,
+                      approvedOrder: String? = null) {
         if (!valid(generation) || loading) return
         val g = ++generation
+        waitingForFocus = null
+        if (submit) remember(kind)
         loading = true
         panel.streamNote(if (submit) "Processando pedido…" else "Consultando pedido…")
         worker.execute {
             val reply = runCatching { client.mobileStream(kind, submit, email) }.getOrNull()
-            val access = if (reply?.optString("status") == "ready")
-                runCatching { StreamMailbox.open(reply) }.getOrNull() else null
             main.post {
                 if (!valid(g)) return@post
                 loading = false
                 val status = reply?.optString("status")
                 if (status != null && status != "pix") closePix()
+                when (status) {
+                    "ready", "preparing", "paid", "pix", "pending" -> remember(kind)
+                    null -> Unit
+                    else -> if (pending.getString("kind", null) == kind) remember(null)
+                }
                 fun poll(delay: Long = 10_000L) {
                     if (round < 90) main.postDelayed({
-                        if (valid(g) && (activity.hasWindowFocus() || pix?.window?.decorView?.hasWindowFocus() == true))
-                            query(kind, false, round + 1)
+                        if (valid(g)) {
+                            if (activity.hasWindowFocus() || pix?.window?.decorView?.hasWindowFocus() == true)
+                                query(kind, false, round + 1)
+                            else waitingForFocus = kind
+                        }
                     }, delay)
                 }
                 when (status) {
@@ -187,18 +296,17 @@ internal class IveStreamOrders(private val activity: Activity, private val clien
                         poll(30000L)
                     }
                     "ready" -> {
-                        if (access == null) panel.streamNote("Não foi possível abrir a lista neste aparelho. Consulte o suporte.")
-                        else {
-                            panel.streamNote("Lista disponível. Toque no mesmo botão para abrir.")
-                            main.postDelayed({ if (valid(g) && activity.hasWindowFocus()) receive?.invoke(access) }, 300L)
-                        }
+                        val result = reply ?: return@post
+                        main.postDelayed({ deliver(result, kind, g, approvedOrder) }, 300L)
                     }
                     "manual", "existing" -> panel.streamNote("Já existe um atendimento. Confira a entrega com o vendedor.")
                     "used" -> panel.streamNote("Teste já utilizado. Para continuar, escolha Criar assinatura.")
-                    "review" -> panel.streamNote("Pedido em verificação. Não pague novamente. Fale com o suporte pelo WhatsApp.")
+                    "review" -> notice(if (kind == "trial") "Teste em verificação" else "Assinatura em verificação",
+                        IveStreamDelivery.reviewMessage(kind == "trial"))
                     "unavailable" -> panel.streamNote("Serviço automático indisponível no momento. Consulte novamente ou fale com o suporte.")
                     else -> {
-                        panel.streamNote("Não foi possível confirmar. Consulte o mesmo pedido antes de pagar ou repetir.")
+                        panel.streamNote(if (kind == "trial") "Não foi possível consultar o teste. Toque em Teste de canais para tentar de novo."
+                            else "Não foi possível confirmar. Consulte o mesmo pedido antes de pagar ou repetir.")
                         if (round < 3) poll()
                     }
                 }
