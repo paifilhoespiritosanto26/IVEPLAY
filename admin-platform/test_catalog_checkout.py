@@ -321,3 +321,17 @@ class CatalogCheckout(unittest.TestCase):
         self.assertEqual(sum(results),1)
         records=[r.get().to_dict() for r in (self.local,old)]
         self.assertEqual(sum(r.get("license_kind")=="trial" for r in records),1)
+
+    def test_check_old_mac_identifies_exactly_one_live_trial_for_diagnosis_only(self):
+        import stream_inspection
+        self.register()
+        local=self.local.get().to_dict()
+        ident=auth.ref(self.a,"device_keys",devices.digest("premium:"+devices.digest("d"*64))).get().to_dict()["id"]
+        source=auth.ref(self.a,"installations",ident)
+        with patch("stream_inspection.inspect_trial") as inspect:
+            stream_inspection.inspect_active_trial(self.a,self.owner,local,int(time.time()))
+            inspect.assert_called_once_with(self.a,self.owner,ident,"premium",source.get().to_dict()["mac"])
+            source.update({"blocked":True})
+            stream_inspection.inspect_active_trial(self.a,self.owner,local,int(time.time()))
+            self.assertEqual(inspect.call_count,1)
+        self.assertEqual(self.local.get().to_dict(),local)

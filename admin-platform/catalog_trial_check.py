@@ -43,6 +43,11 @@ def inspect(repo, index, now):
     if activity[0]:
         from stream_inspection import inspect_trial
         inspect_trial(client, root, ident, row["app"], row["mac"])
+    elif history == "trial_running" and not row.get("trial_started_at"):
+        # Diagnostic only. After reinstallation the original MAC is not the
+        # installation that consumed the one trial. Never grant access by hint.
+        from stream_inspection import inspect_active_trial
+        inspect_active_trial(client, root, row, now)
 
 
 def run(repo):

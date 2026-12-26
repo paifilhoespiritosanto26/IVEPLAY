@@ -5,6 +5,7 @@ import re
 from urllib.parse import urlsplit
 
 from google.cloud import firestore
+from firestore_devices import digest
 from firestore_auth import ref
 from streaming_center import orders
 from stream_mobile import APPS, mailbox
@@ -21,6 +22,36 @@ def stamp(value):
         return int(dt.replace(tzinfo=dt.tzinfo or timezone.utc).timestamp())
     except (ValueError, OverflowError, OSError):
         return 0
+
+
+def inspect_active_trial(client, owner, previous, now):
+    hint = previous.get("registration_hint_index_id")
+    if not re.fullmatch("[a-f0-9]{64}",hint or ""):
+        return
+    marker = ref(client,"registration_hint_index",hint).get().to_dict() or {}
+    if marker.get("app")!=previous["app"] or not 0 < marker.get("trial_started_at",0) <= now < marker.get("trial_expires_at",0):
+        return
+    query=client.collection("installations").where(
+        filter=firestore.FieldFilter("registration_hint_index_id","==",hint)).select([
+            "app","owner_id","mac","license_kind","trial_started_at","expires_at",
+            "blocked","retired","archived_at","recovery_pending"]).limit(9)
+    candidates=[]
+    docs=list(query.stream())
+    if len(docs)>=9:
+        return
+    for snap in docs:
+        row=snap.to_dict()
+        if (row.get("app")==marker["app"] and row.get("license_kind")=="trial"
+                and row.get("trial_started_at")==marker["trial_started_at"]
+                and row.get("expires_at")==marker["trial_expires_at"]
+                and row.get("blocked") is False and row.get("owner_id") in (None,owner)
+                and not any(row.get(k) for k in ("retired","archived_at","recovery_pending"))):
+            candidates.append((snap.id,row))
+    if len(candidates)==1:
+        ident,row=candidates[0]
+        index=digest(row["app"]+":"+row["mac"])
+        if ref(client,"device_macs",index).get().to_dict()=={"id":ident}:
+            inspect_trial(client,owner,ident,row["app"],row["mac"])
 
 
 def inspect_trial(client, owner, ident, app, mac):
