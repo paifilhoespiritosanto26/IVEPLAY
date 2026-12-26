@@ -118,6 +118,29 @@ class Automatic(unittest.TestCase):
         self.assertEqual(order.get().to_dict()["state"],"cancelled")
         self.supplier.assert_not_called()
 
+    def test_paid_background_job_rechecks_commercial_license_in_panel_context(self):
+        from flask import current_app, has_app_context
+        key, order, job = self.pix()
+        self.status = "paid"
+        self.doc.update({"expires_at": 1})
+        job.update({"due": 0})
+        worker = object()
+        self.app.extensions["iveplay_commercial_scheduler"] = worker
+
+        def commercial(owner, actor, ident, binding, now):
+            self.assertIs(current_app.extensions["iveplay_commercial_scheduler"], worker)
+            self.assertEqual(ident, self.data["id"])
+            return dict(app="pro", mac=self.data["mac"], key_hash=binding)
+
+        with patch("stream_mobile.commercial_device", side_effect=commercial) as verify, \
+             ThreadPoolExecutor(1) as pool:
+            pool.submit(auto._process_due, self.db, self.app).result()
+            self.assertFalse(pool.submit(has_app_context).result())
+        verify.assert_called_once()
+        self.assertEqual(order.get().to_dict()["state"], "done")
+        self.assertFalse(job.get().exists)
+        self.supplier.assert_called_once()
+
     def test_wrong_merchant_never_issues(self):
         key,order,job=self.pix()
         self.collector="456"

@@ -123,21 +123,29 @@ def defer_commercial_runtime(app):
     original = app.wsgi_app
     app.extensions["iveplay_commercial_deferred"] = True
     state = {"pid": None, "lock": None, "dispatch": None}
+    panel_keys = ("stream_pix_wake", "iveplay_catalog_client")
+    runtime_keys = ("iveplay_commercial_scheduler", "iveplay_commercial_checkout")
 
     def dispatch(environ, start_response):
         pid = os.getpid()
         if state["pid"] != pid:
             # The deployed server has a single synchronous worker.
             # Reset inherited state without acquiring an inherited lock.
+            for name in runtime_keys:
+                app.extensions.pop(name, None)
             state.update(pid=pid, lock=threading.Lock(), dispatch=None)
         with state["lock"]:
             if state["dispatch"] is None:
-                target = SimpleNamespace(wsgi_app=original, extensions={})
+                shared = {k: app.extensions[k] for k in panel_keys if k in app.extensions}
+                target = SimpleNamespace(wsgi_app=original, extensions=shared)
                 try:
                     if attach_commercial_runtime(target):
                         if os.environ.get("IVEPLAY_COMMERCIAL_BROWSER_MOUNT_ENABLED") == "yes":
                             from commercial_checkout_mount import attach_commercial_checkout
-                            attach_commercial_checkout(target)
+                            if attach_commercial_checkout(target):
+                                # Panel requests and background jobs must use this PID's
+                                # guarded checkout and worker together.
+                                app.extensions.update({k: target.extensions[k] for k in runtime_keys})
                     else:
                         logger.warning("Commercial runtime mount refused pid=%s", pid)
                 except Exception as exc:

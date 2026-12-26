@@ -1,0 +1,218 @@
+"""Exercise the APK's exact HTTP sequence. Two local stores and a simulated Pix only."""
+import os
+import time
+import unittest
+import uuid
+from types import SimpleNamespace
+from unittest.mock import patch
+from flask import Flask
+from google.cloud import firestore
+
+import catalog_checkout
+import commercial_checkout_mount
+import firestore_auth as auth
+import firestore_device_surface
+import firestore_devices as devices
+import panel_hosting_entrypoint
+import stream_mobile
+import test_commercial_mp_pix
+
+
+@unittest.skipUnless(os.getenv("FIRESTORE_EMULATOR_HOST"), "emulator required")
+class CatalogCheckout(unittest.TestCase):
+    def setUp(self):
+        self.panel = Flask("catalog")
+        self.a = firestore.Client(project="demo-source-" + uuid.uuid4().hex[:8])
+        self.b = firestore.Client(project="demo-target-" + uuid.uuid4().hex[:8])
+        for client in (self.a, self.b):
+            self.addCleanup(client.close)
+        source = SimpleNamespace(collection=self.a.collection, transaction=self.a.transaction,
+            project="iveplay", _database_string="projects/iveplay/databases/(default)")
+        self.owner, self.seller = "a"*32, "b"*32
+        for db, root in ((self.a,self.owner),(self.b,self.seller)):
+            auth.ref(db,"system","super_admin").set({"account_id":root})
+            auth.ref(db,"accounts",root).set(dict(id=root, role="super_admin", status="active",
+                parent_id=None, source="commercial_bootstrap_v1" if db is self.b else "panel"))
+        auth.ref(self.b,"commercial_wallets",self.seller).set(dict(seller_id=self.seller,
+            currency="BRL",environment="production",available_cents=0,reserved_cents=0,revision=0))
+        auth.ref(self.b,"credit_wallets",self.seller).set(dict(account_id=self.seller,balance=0))
+        auth.ref(self.a,"system","homologation_guard").set(dict(purpose="iveplay-homologation",
+            project="iveplay",database="(default)",synthetic_data_only=True))
+        auth.ref(self.b,"system","commercial_guard").set(dict(purpose="iveplay-commercial",
+            project=self.b.project,database="(default)",synthetic_data_only=False))
+        self.enterContext(patch.dict(os.environ, IVEPLAY_PRIVATE_MAC_QUOTE_ENABLED="yes",
+            IVEPLAY_COMMERCIAL_BROWSER_MOUNT_ENABLED="yes", IVEPLAY_COMMERCIAL_CHECKOUT_ENABLED="yes",
+            IVEPLAY_PANEL_MAC_PORTAL_ENABLED="yes", IVEPLAY_PRIVATE_MULTI_APP_REGISTRATION="yes",
+            IVEPLAY_PANEL_DEVICE_API_ENABLED="yes", IVEPLAY_PRIVATE_REGISTRATION_ONLY="yes",
+            IVEPLAY_INBOX_PANEL_FOUNDER_ID=self.owner, IVEPLAY_INBOX_COMMERCIAL_FOUNDER_ID=self.seller,
+            IVEPLAY_FOUNDER_SALE_INBOX="yes", IVEPLAY_MP_FOUNDER_CHECKOUT="yes",
+            MP_PRODUCTION_ACCESS_TOKEN="APP_USR-fictional", MP_PRODUCTION_SELLER_ID="123",
+            MP_PRODUCTION_WEBHOOK_SECRET="fictional-local-test", IVEPLAY_MP_RESELLER_CHECKOUT="yes"))
+        self.enterContext(patch("mac_commercial_checkout_repository.verify_commercial_configuration",
+                                return_value=(self.b.project,"(default)")))
+        for name in ("commercial_checkout_http.enabled", "commercial_checkout_mount.enabled",
+                     "firestore_device_surface.PersistentPilotBudget.reserve",
+                     "firestore_device_surface.PilotBudget.reserve"):
+            self.enterContext(patch(name,return_value=True))
+        self.enterContext(patch("firestore_device_surface.reserve",return_value=(True,0)))
+        verify = lambda token: token == "verified"
+        app = firestore_device_surface._build_device_app(source, persistent=True,
+            enrollment_hash=None, private=True, registration_only=True, app_check_verifier=verify,
+            extra_app_verifiers={p:verify for p in devices.APPS}, original_pilot_verifier=verify)
+        with patch("firestore_device_surface.create_private_device_app",return_value=app):
+            panel_hosting_entrypoint._attach_mac_portal(self.panel,source)
+        self.panel.extensions["iveplay_commercial_scheduler"]=SimpleNamespace(client=self.b,ready=lambda:True)
+        self.assertTrue(commercial_checkout_mount.attach_commercial_checkout(self.panel))
+        self.http=self.panel.test_client()
+        self.pix=test_commercial_mp_pix.DirectPix()
+        self.pix.setUp()
+        self.enterContext(patch("mp_activation.authorized_api",return_value=self.pix.api))
+        self.notice=self.enterContext(patch("mp_sale_notice.deliver"))
+        self.enterContext(patch("http.client.HTTPSConnection",side_effect=AssertionError("No provider I/O")))
+        self.key="c"*64
+
+    def register(self, product="premium"):
+        body=dict(app=product,device_key=self.key,device_hint="f"*64)
+        # A second key on the same Android installation must not get another trial.
+        devices.register(self.a,product,"d"*64,registration_hint=body["device_hint"],catalog_trial=True)
+        headers={"X-Firebase-AppCheck":"verified"}
+        if product=="original":
+            headers["X-IVEPLAY-Pilot"]="originalpilot"
+        result=self.http.post("/api/device/register",json=body,headers=headers)
+        self.assertEqual(result.status_code,201)
+        self.ident=result.json["id"]
+        self.mac=result.json["mac"]
+        self.local=auth.ref(self.a,"installations",self.ident)
+        self.remote=auth.ref(self.b,"installations",self.ident)
+        self.assertFalse(self.status()["active"])
+        self.assertFalse(self.remote.get().exists)
+
+    def status(self):
+        result=self.http.get("/api/device/"+self.ident,headers={"Authorization":"Bearer "+self.key})
+        self.assertEqual(result.status_code,200)
+        return result.json
+
+    def post(self, action, token=None, **data):
+        if action!="redeem":
+            data["installation_id"]=self.ident
+        return self.http.post("/api/commercial/mac/"+action,json=data,
+            headers={"Authorization":"Bearer "+(token or self.key)})
+
+    def ticket(self):
+        r=self.post("ticket")
+        self.assertEqual(r.status_code,201,r.json)
+        token=r.json["ticket"]
+        self.assertEqual(r.json["portal_path"],"/commercial-activation#"+token)
+        self.assertRegex(token,"^[0-9a-zA-Z_-]{43}$")
+        return token
+
+    def test_four_players_one_use_ticket_without_grant(self):
+        for product in sorted(devices.APPS):
+            with self.subTest(product=product):
+                self.register(product)
+                original=self.local.get().to_dict()
+                old=self.ticket()
+                new=self.ticket()
+                self.assertEqual(self.post("redeem",ticket=old).status_code,409)
+                session=self.post("redeem",ticket=new).json["checkout_token"]
+                self.assertEqual(self.post("redeem",ticket=new).status_code,409)
+                info=self.post("mp-status",session).json
+                self.assertEqual((info["status"],info["mac"]),("ready",self.mac))
+                self.assertFalse(self.status()["active"])
+                target=self.remote.get().to_dict()
+                self.assertEqual((target["license_kind"],target["expires_at"],target["owner_id"]),
+                                 ("unknown",None,self.seller))
+                self.assertNotIn(self.key,str(target))
+                self.assertNotIn("registration_hint_index_id",target)
+                self.assertEqual(original,self.local.get().to_dict())
+                self.assertFalse(self.pix.calls)
+
+    def test_simulated_payment_visible_in_premium_and_streaming(self):
+        self.register()
+        session=self.post("redeem",ticket=self.ticket()).json["checkout_token"]
+        pix=self.post("mp-checkout",session,months=3,email="test@example.org")
+        self.assertEqual(pix.json["pix_code"],self.pix.code)
+        self.assertFalse(self.status()["active"])
+        self.pix.order.update(status="processed",status_detail="accredited",total_paid_amount="5.00")
+        self.pix.payment.update(status="processed",status_detail="accredited",paid_amount="5.00")
+        self.assertEqual(self.post("mp-status",session).json["status"],"fulfilled")
+        self.notice.assert_called_once()
+        state=self.status()
+        self.assertTrue(state["active"])
+        self.assertEqual((state["license_kind"],state["mac"]),("paid",self.mac))
+        self.assertIsNone(self.local.get().to_dict()["expires_at"])
+        with self.panel.app_context():
+            @firestore.transactional
+            def check(tx):
+                return stream_mobile.eligible(self.a,tx,self.ident,devices.digest(self.key),int(time.time()))
+            owner,row=check(self.a.transaction())
+            self.assertEqual((owner,row["mac"]),(self.owner,self.mac))
+        self.local.update({"blocked":True})
+        self.assertFalse(self.status()["active"])
+        self.assertEqual(self.post("device-status").status_code,409)
+        self.assertEqual(self.post("ticket").status_code,409)
+
+    def test_first_install_keeps_its_trial_and_can_open_checkout(self):
+        body=dict(app="premium",device_key=self.key,device_hint="f"*64)
+        result=self.http.post("/api/device/register",json=body,headers={"X-Firebase-AppCheck":"verified"})
+        self.assertEqual(result.status_code,201)
+        self.ident=result.json["id"]
+        initial=self.status()
+        self.assertTrue(initial["active"])
+        self.assertEqual(initial["license_kind"],"trial")
+        self.ticket()
+        self.assertEqual(self.status()["expires_at"],initial["expires_at"])
+        self.assertFalse(self.post("device-status").json["active"])
+        self.assertFalse(self.pix.calls)
+
+    def test_wallet_check_and_ticket_creation_are_atomic(self):
+        self.register()
+        wallet=auth.ref(self.b,"commercial_wallets",self.seller)
+        wallet.update({"environment":"sandbox"})
+        self.assertEqual(self.post("ticket").status_code,409)
+        self.assertFalse(self.remote.get().exists)
+        self.assertFalse(any(i.get().exists for i in catalog_checkout.indexes(self.b,self.local.get().to_dict())))
+        wallet.update({"environment":"production"})
+        self.ticket()
+
+    def test_no_reassignment_or_invalid_credentials(self):
+        self.register()
+        self.assertEqual(self.post("ticket","e"*64).status_code,409)
+        self.assertEqual(self.post("ticket",owner_id=self.seller).status_code,409)
+        original=self.local.get().to_dict()
+        for values in ({"blocked":True},{"archived_at":1},{"retired":True},{"owner_id":"another"},
+                       {"recovery_pending":True},{"license_kind":"founder_permanent"},
+                       {"registration_hint_index_id":"c"*64},{"referral_code":"other"}):
+            self.local.update(values)
+            self.assertEqual(self.post("ticket").status_code,409)
+            self.local.set(original)
+        with patch.dict(os.environ,IVEPLAY_INBOX_PANEL_FOUNDER_ID="another"):
+            self.assertEqual(self.post("ticket").status_code,409)
+        with patch.dict(os.environ,IVEPLAY_MP_FOUNDER_CHECKOUT="no"):
+            self.assertEqual(self.post("ticket").status_code,409)
+        self.assertFalse(self.remote.get().exists)
+        for doc in catalog_checkout.indexes(self.b,original):
+            doc.set({"id":"other"})
+            self.assertEqual(self.post("ticket").status_code,409)
+            self.assertFalse(self.remote.get().exists)
+            self.assertEqual(doc.get().to_dict(),{"id":"other"})
+            doc.delete()
+        occupied=dict(original,key_hash="0"*64,owner_id="other")
+        self.remote.set(occupied)
+        self.assertEqual(self.post("ticket").status_code,409)
+        self.assertEqual(self.remote.get().to_dict(),occupied)
+
+    def test_revocation_seller_and_mac_changes(self):
+        self.register()
+        token=self.ticket()
+        self.remote.update({"owner_id":"another"})
+        self.assertEqual(self.post("redeem",ticket=token).status_code,409)
+        self.remote.update({"owner_id":self.seller})
+        session=self.post("redeem",ticket=token).json["checkout_token"]
+        self.remote.update({"mac":"02:01:23:45:67:89","license_kind":"paid","expires_at":int(time.time())+600})
+        self.assertFalse(self.status()["active"])
+        self.remote.update({"mac":self.mac})
+        next(catalog_checkout.indexes(self.a,self.local.get().to_dict())).update({"revoked":True})
+        self.assertFalse(self.status()["active"])
+        self.assertEqual(self.post("mp-checkout",session,months=3,email="test@example.org").status_code,409)
+        self.assertFalse(self.pix.calls)

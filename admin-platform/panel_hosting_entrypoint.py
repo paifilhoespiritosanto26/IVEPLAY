@@ -64,6 +64,11 @@ def _attach_mac_portal(app, client):
         logger.warning("Same-host MAC portal unavailable (%s)", type(exc).__name__)
         return
     panel_wsgi = app.wsgi_app
+    if device_app.config.get("CATALOG_FIRST_TRIAL") is True:
+        from catalog_checkout import effective_status
+        app.extensions["iveplay_catalog_client"] = client
+        device_app.extensions["iveplay_catalog_status"] = (
+            lambda ident, key, state: effective_status(app, ident, key, state))
 
     def dispatch(environ, start_response):
         method, path = environ.get("REQUEST_METHOD", ""), environ.get("PATH_INFO", "")
@@ -161,7 +166,7 @@ def build_app():
             start_probe()
             import stream_auto
             app.extensions["stream_pix_wake"] = lambda oid,seller: stream_auto.wake(client,oid,seller)
-            stream_auto.start(client)
+            stream_auto.start(client, app)
         except Exception:
             logger.warning("sigma_balance status=probe_unavailable")
         _attach_mac_portal(app, client)

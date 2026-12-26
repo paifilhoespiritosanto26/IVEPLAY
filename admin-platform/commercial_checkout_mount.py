@@ -20,8 +20,12 @@ def attach_commercial_checkout(app):
     if worker is None:
         return False
     try:
-        commercial=create_commercial_checkout_app(CommercialBrowserRepository(worker.client),
-                                                   ready=worker.ready)
+        repo=CommercialBrowserRepository(worker.client,catalog_client=app.extensions.get("iveplay_catalog_client"))
+        commercial=create_commercial_checkout_app(repo,ready=worker.ready)
+        if repo.catalog_client is not None:
+            from catalog_checkout import check_mount
+            commercial.extensions["iveplay_catalog_status"]=repo.read_native_status
+            check_mount(repo)
     except Exception as exc:
         logger.warning("Commercial checkout mount refused (%s)",type(exc).__name__)
         return False

@@ -105,3 +105,43 @@ class SchedulerTests(unittest.TestCase):
             self.assertEqual(app.test_client().get("/health").data, b"panel")
             self.assertEqual(app.test_client().post(WEBHOOK_PATH).status_code, 404)
         self.assertNotIn("private detail", " ".join(logs.output))
+
+    def test_deferred_checkout_shares_only_explicit_extensions_for_current_pid(self):
+        app = Flask("panel")
+        app.add_url_rule("/health", "health", lambda: "panel")
+        shared = {"stream_pix_wake": Mock(), "iveplay_catalog_client": Mock()}
+        app.extensions.update(shared, panel_only=object())
+        worker = "iveplay_commercial_scheduler"
+        checkout = "iveplay_commercial_checkout"
+        seen = []
+
+        def mount(target):
+            seen.append((dict(target.extensions), worker in app.extensions, checkout in app.extensions))
+            target.extensions[worker] = Mock()
+            target.extensions["iveplay_commercial_webhook_client"] = Mock()
+            return True
+
+        def browser(target):
+            target.extensions[checkout] = Mock()
+            return pid.return_value != 102
+
+        with patch.dict(os.environ, IVEPLAY_COMMERCIAL_BROWSER_MOUNT_ENABLED="yes"), \
+             patch("commercial_inbox_scheduler.os.getpid", return_value=101) as pid, \
+             patch("commercial_inbox_scheduler.attach_commercial_runtime", side_effect=mount), \
+             patch("commercial_checkout_mount.attach_commercial_checkout", side_effect=browser) as attach:
+            self.assertTrue(defer_commercial_runtime(app))
+            http = app.test_client()
+            self.assertEqual(http.get("/health").data, b"panel")
+            first = attach.call_args.args[0].extensions
+            for key in (worker, checkout):
+                self.assertIs(app.extensions[key], first[key])
+            self.assertNotIn("iveplay_commercial_webhook_client", app.extensions)
+            pid.return_value = 102
+            self.assertEqual(http.get("/health").data, b"panel")
+            self.assertNotIn(worker, app.extensions)
+            self.assertNotIn(checkout, app.extensions)
+            pid.return_value = 103
+            self.assertEqual(http.get("/health").data, b"panel")
+            for key in (worker, checkout):
+                self.assertIsNot(app.extensions[key], first[key])
+            self.assertEqual(seen, [(shared, False, False)] * 3)

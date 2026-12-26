@@ -42,6 +42,7 @@ def envelope(public, order, url):
 
 def commercial_device(owner, actor, ident, binding, now):
     """Commercial fallback is read only and limited to the existing pinned founder pair."""
+    import catalog_checkout
     from commercial_browser_handoff import CommercialBrowserRepository
     from commercial_checkout_http import enabled
     from founder_sale_inbox import binding as seller_for
@@ -52,6 +53,7 @@ def commercial_device(owner, actor, ident, binding, now):
     valid(seller and worker and enabled() and "iveplay_commercial_checkout" in current_app.extensions)
     valid(os.environ.get("IVEPLAY_COMMERCIAL_BROWSER_MOUNT_ENABLED") == "yes")
     client = worker.client
+    repo = CommercialBrowserRepository(client, catalog_client=current_app.extensions.get("iveplay_catalog_client"))
 
     def read(tx):
         row = auth.ref(client, "installations", ident).get(transaction=tx).to_dict() or {}
@@ -60,14 +62,15 @@ def commercial_device(owner, actor, ident, binding, now):
         valid(row.get("blocked") is False and not any(row.get(k) for k in
               ("retired", "archived_at", "recovery_pending")))
         valid(row.get("app") in APPS and devices.state(row, now)["active"])
+        catalog_checkout.verify_link(repo, tx, ident, row, now)
         root = auth.ref(client, "system", "super_admin").get(transaction=tx).to_dict() or {}
         valid(root.get("account_id") == seller)
         valid(auth.account_chain(client, tx, seller, now)[seller].get("source") == "commercial_bootstrap_v1")
         return {field: row[field] for field in ("app", "mac", "key_hash")}
 
     try:
-        return CommercialBrowserRepository(client)._run(read)
-    except MacTransitionError as exc:
+        return repo._run(read)
+    except (MacTransitionError, devices.DeviceError) as exc:
         raise ValueError("Unavailable") from exc
 
 

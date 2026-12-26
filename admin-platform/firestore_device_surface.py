@@ -273,7 +273,9 @@ def _build_device_app(client, *, persistent, enrollment_hash, private=False, rec
                 return jsonify(devices.scoped_pilot_trial_status(client, ident, secret, scoped_trial_mac))
             if original_trial_mac is not None:
                 return jsonify(devices.scoped_original_trial_status(client, ident, secret, original_trial_mac))
-            return jsonify(devices.status(client, ident, secret))
+            local = devices.status(client, ident, secret)
+            resolve = app.extensions.get("iveplay_catalog_status")
+            return jsonify(resolve(ident, secret, local) if resolve else local)
         except devices.DeviceError:
             if (private and scoped_trial_mac is None and original_trial_mac is None
                     and os.environ.get("IVEPLAY_PREMIUM_TRIAL_RECOVERY_MODE") == "preview"

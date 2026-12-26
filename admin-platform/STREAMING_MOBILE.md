@@ -11,7 +11,7 @@ Estes são os pacotes do catálogo de homologação assinados para atualizar a i
 
 ## Pelo aplicativo
 
-1. A licença do app e a lista de canais são separadas. Se precisar ativar o app, toque em **Ativar MAC / Gerar QR**. Use o QR com o celular ou escolha **Abrir aqui**. Cada acesso é de uso único, por até cinco minutos, e exige um aparelho reconhecido com vínculo comercial válido.
+1. A licença do app e a lista de canais são separadas. Se aparecer **Ativação necessária**, toque em **Ativar MAC / Gerar QR**. O portal reconhece o cadastro direto do aparelho nessa etapa. Use o QR com o celular ou escolha **Abrir aqui**. O código vale por até cinco minutos e só pode ser usado uma vez. Abrir o portal não gera cobrança. Depois da confirmação de uma licença, toque em **Consultar ativação**. Mantenha a instalação e os dados do app para preservar o vínculo.
 2. Com o app ativo, escolha **Teste de canais** ou **Criar assinatura**. O primeiro toque consulta o pedido anterior. Um teste confirmado inicia quatro horas de acesso a partir da emissão. Cada MAC pode receber um teste por edição do app.
 3. Para a assinatura de um mês, informe o e-mail do pagador, gere o Pix de R$ 25 e confira o valor e o destinatário no banco. O Pix vale até uma hora. O sistema não faz cobrança recorrente. A validade de 28 a 31 dias começa na emissão.
 4. Aguarde a confirmação ou toque no mesmo botão para consultar. A tela acompanha o pedido em primeiro plano por cerca de 15 minutos. Se o app fechar, o servidor continua a consulta enquanto estiver em execução e retoma os pedidos pendentes após uma reinicialização. Confirme a abertura da nova lista no aparelho. Se houver uma lista anterior, verifique o aviso de substituição.

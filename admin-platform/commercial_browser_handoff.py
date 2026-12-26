@@ -4,7 +4,8 @@ import re
 import secrets
 import time
 from firestore_auth import ref
-from firestore_devices import authenticated_device, digest, state
+import catalog_checkout
+from firestore_devices import DeviceError, authenticated_device, digest, state
 from mac_commercial_checkout_repository import CommercialCheckoutRepository
 from mac_license_transition_preflight import price_table
 from mac_license_transition_preflight import MacTransitionError
@@ -35,21 +36,32 @@ def proof_valid(proof,row,ident,now):
         and type(proof.get("expires_at")) is int and proof["expires_at"]>now)
 
 class CommercialBrowserRepository(CommercialCheckoutRepository):
-    def __init__(self,client,*,clock=time.time):
+    def __init__(self,client,*,clock=time.time,catalog_client=None):
         super().__init__(client)
         self.clock=clock
+        self.catalog_client=catalog_client
 
     def issue_ticket(self,ident,device_key):
         token=secrets.token_urlsafe(32)
         hashed=token_hash(token)
         def action(tx):
             now=int(self.clock())
-            _,row=authenticated_device(self.client,tx,ident,device_key)
+            writes=[]
+            try:
+                _,row=authenticated_device(self.client,tx,ident,device_key)
+            except DeviceError:
+                if self.catalog_client is None:
+                    raise
+                row,writes=catalog_checkout.prepare(self,tx,ident,device_key,now)
+            else:
+                catalog_checkout.verify_link(self,tx,ident,row,now)
             if not eligible(row):
                 raise MacTransitionError("Checkout proof unavailable")
             self._seller(tx,row,now)
             pointer=ref(self.client,"commercial_mac_ticket_pending",ident)
             old=(pointer.get(transaction=tx).to_dict() or {}).get("ticket_hash")
+            for doc,record in writes:
+                tx.create(doc,record)
             if matches(old,r"[a-f0-9]{64}"):
                 tx.delete(ref(self.client,"commercial_mac_tickets",old))
             expires=now+300
@@ -76,6 +88,7 @@ class CommercialBrowserRepository(CommercialCheckoutRepository):
             if (pointer.get(transaction=tx).to_dict()!={"ticket_hash":hashed}
                     or not proof_valid(proof,device,ident,now)):
                 raise MacTransitionError("Checkout proof unavailable")
+            catalog_checkout.verify_link(self,tx,ident,device,now)
             self._seller(tx,device,now)
             session_pointer=ref(self.client,"commercial_mac_session_pending",ident)
             previous=(session_pointer.get(transaction=tx).to_dict() or {}).get("session_hash")
@@ -99,6 +112,7 @@ class CommercialBrowserRepository(CommercialCheckoutRepository):
         row=ref(self.client,"installations",ident).get(transaction=tx).to_dict()
         if pointer!={"session_hash":hashed} or not proof_valid(proof,row,ident,int(self.clock())):
             raise MacTransitionError("Checkout proof unavailable")
+        catalog_checkout.verify_link(self,tx,ident,row,int(self.clock()))
         return row
 
     def read_status(self,oid,ident,key):
@@ -143,11 +157,14 @@ class CommercialBrowserRepository(CommercialCheckoutRepository):
                     "access_granted":current>int(self.clock())}
         return self._run(action)
 
-    def read_native_status(self,ident,device_key):
+    def read_native_status(self,ident,device_key,*,for_catalog=False):
         """Read commercial entitlement only. Never invoke Sandbox test access."""
         def action(tx):
             now=int(self.clock())
             _,row=authenticated_device(self.client,tx,ident,device_key)
+            if for_catalog and (row.get("source")!=catalog_checkout.SOURCE or row.get("license_kind")!="paid"):
+                raise MacTransitionError("No paid catalog binding")
+            catalog_checkout.verify_link(self,tx,ident,row,now)
             if (row.get("blocked") is not False or any(row.get(k) for k in
                     ("retired","archived_at","recovery_pending"))):
                 raise MacTransitionError("Device unavailable")

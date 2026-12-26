@@ -5,6 +5,7 @@ import os
 import secrets
 import threading
 import time
+from contextlib import nullcontext
 
 from google.cloud import firestore
 import mp_activation
@@ -292,7 +293,15 @@ def wake(db, oid, seller):
     return notify(db.transaction())
 
 
-def start(db):
+def _process_due(db, app=None):
+    pending = db.collection(QUEUE).where(filter=firestore.FieldFilter("due","<=",now())).limit(12)
+    for doc in list(pending.stream()):
+        # Rechecking commercial access needs the panel's process-local mounts.
+        with app.app_context() if app is not None else nullcontext():
+            advance(db, doc.id)
+
+
+def start(db, app=None):
     if os.getenv("FIRESTORE_EMULATOR_HOST") or not os.getenv("SIGMA_API_TOKEN"):
         return
     log.warning("stream_automatic trial=%s pix=%s",enabled(True),enabled(False))
@@ -301,9 +310,7 @@ def start(db):
         while True:
             time.sleep(15)
             try:
-                pending=db.collection(QUEUE).where(filter=firestore.FieldFilter("due","<=",now())).limit(12)
-                for doc in list(pending.stream()):
-                    advance(db,doc.id)
+                _process_due(db, app)
             except Exception as exc:
                 log.warning("stream_scheduler unavailable=%s",type(exc).__name__)
                 time.sleep(30)
