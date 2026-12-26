@@ -22,6 +22,25 @@ class ApkCatalog(unittest.TestCase):
         for f in ("pkg0-00","other.apk","../firestore_auth.py"):
             self.assertEqual(c.get("/apps/"+f).status_code,404)
 
+    def test_install_page(self):
+        app = Flask(__name__)
+        register(app)
+        c = app.test_client()
+        page = c.get("/instalar")
+        self.assertEqual(page.status_code,200)
+        self.assertIn("frame-ancestors 'none'",page.headers["Content-Security-Policy"])
+        html = page.get_data(as_text=True)
+        self.assertEqual(html.count('href="/apps/'),4)
+        for filename in FILES:
+            self.assertIn('href="/apps/'+filename+'"',html)
+        self.assertIn('href="https://wa.me/5527981023984"',html)
+        self.assertIn('href="/static/IVEPLAY.pdf"',html)
+        with c.get("/static/IVEPLAY.pdf") as guide:
+            self.assertEqual(guide.status_code,200)
+            self.assertTrue(guide.data.startswith(b"%PDF"))
+        self.assertNotIn("/admin",html)
+        self.assertNotIn("<script",html)
+
     def test_override_and_unpublish(self):
         self.assertEqual(len(catalog_defaults([],False)),4)
         draft = dict(DEFAULTS["original"], published=False)

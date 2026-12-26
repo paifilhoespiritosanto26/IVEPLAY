@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#111e32">
+<meta name="robots" content="noindex, nofollow">
+<meta name="referrer" content="no-referrer">
+<title>IVEPLAY | Instalar no Android</title>
+<link rel="stylesheet" href="/static/ive-install.css">
+</head>
+<body>
+<header><div class="wrap">
+<div class="brand"><span>IVEPLAY</span><small>ANDROID 6 OU SUPERIOR</small></div>
+<h1>Escolha seu aplicativo</h1>
+<p>Baixe uma das quatro versões no aparelho em que vai assistir.</p>
+</div></header>
+<main class="wrap">
+<section class="downloads" aria-label="Aplicativos para Android">
+{% for name, icon, version, filename in editions %}
+<a class="app" href="/apps/{{ filename }}" download="{{ filename }}" aria-label="Baixar APK do IVEPLAY {{ name }} versão {{ version }}">
+<img src="/static/catalog/{{ icon }}.webp" alt="" width="56" height="56">
+<span><strong>{{ name }}</strong><small>v{{ version }}{% if icon == 'ive' %} · MAC TESTE{% endif %}</small></span>
+<b>Baixar APK</b>
+</a>
+{% endfor %}
+</section>
+<a class="guide" href="/static/IVEPLAY.pdf">Abrir guia com os quatro QR Codes <span>PDF</span></a>
+<section class="steps">
+<h2>Depois de instalar</h2>
+<ol>
+<li><strong>Confira o MAC do aparelho.</strong> Se o app já estiver instalado, atualize sem apagar os dados. Cada aparelho tem seu próprio MAC.</li>
+<li><strong>Verifique a licença do app.</strong> Para ativar, toque em Ativar MAC / Gerar QR. Escolha Abrir aqui ou escaneie o QR com o celular.</li>
+<li><strong>Escolha como assistir.</strong> Com a licença ativa, toque em Teste de canais para começar as 4 horas grátis, se disponíveis. A contagem começa quando a lista é emitida.</li>
+<li><strong>Para assinar por um mês,</strong> toque em Criar assinatura e gere o Pix de R$ 25. Confira o destinatário e o valor no banco. Após pagar, consulte pelo mesmo botão. Não pague duas vezes.</li>
+</ol>
+</section>
+<a class="support" href="https://wa.me/5527981023984" rel="noopener noreferrer">Suporte pelo WhatsApp <span>+55 27 98102-3984</span></a>
+<footer>Nunca compartilhe sua senha nem o QR de ativação.</footer>
+</main>
+</body>
+</html>

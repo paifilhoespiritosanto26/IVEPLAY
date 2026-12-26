@@ -3,7 +3,7 @@ import hashlib
 from pathlib import Path
 import tempfile
 from functools import lru_cache
-from flask import abort, send_file
+from flask import abort, send_file, render_template, make_response
 
 BASE = "https://iveplay-painel-homologacao.onrender.com/apps/"
 RELEASES = (
@@ -45,6 +45,22 @@ def verified_file(filename):
 
 def register(app):
     app.config["IVEPLAY_CATALOG_RELEASES"] = True
+
+    @app.get("/instalar")
+    def install_android():
+        # Only the same four public, signed releases. Never expose admin catalog records.
+        icons = {"original":"ive", "pro":"pro", "premium":"premium", "ultra_hd":"ultra"}
+        editions = []
+        for key, icon in icons.items():
+            entry = DEFAULTS[key]
+            editions.append((entry["name"].removeprefix("IVEPLAY "), icon, entry["version"],
+                             entry["download_url"].rsplit("/",1)[1]))
+        response = make_response(render_template("install.html",editions=editions))
+        response.headers["Cache-Control"] = "no-cache"
+        response.headers["Content-Security-Policy"] = (
+            "default-src 'none'; style-src 'self'; img-src 'self'; base-uri 'none'; "
+            "frame-ancestors 'none'; form-action 'none'")
+        return response
 
     @app.get("/apps/<filename>")
     def android_release(filename):

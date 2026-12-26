@@ -42,6 +42,7 @@ PANEL_RULES = {
     "/api/clients/<ident>": {"DELETE"},
     "/api/clients/<ident>/reactivation-preview": {"POST"},
     "/api/clients/<client_id>/contact": {"GET", "PUT"},
+    "/instalar": {"GET"},
     "/apps/<filename>": {"GET"},
     "/api/apps": {"GET"},
     "/api/admin/apps": {"GET"},
