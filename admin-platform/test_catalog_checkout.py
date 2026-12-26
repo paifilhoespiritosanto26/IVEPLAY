@@ -216,3 +216,35 @@ class CatalogCheckout(unittest.TestCase):
         self.assertFalse(self.status()["active"])
         self.assertEqual(self.post("mp-checkout",session,months=3,email="test@example.org").status_code,409)
         self.assertFalse(self.pix.calls)
+
+    def test_scoped_trial_check_is_read_only_and_redacted(self):
+        from catalog_trial_check import run
+        self.register()
+        repo=self.panel.extensions["iveplay_commercial_checkout"].extensions["iveplay_catalog_status"].__self__
+        index=devices.digest("premium:"+self.mac)
+        row=self.local.get().to_dict()
+        now=int(time.time())
+        for seconds in (-1,960):
+            with patch.dict(os.environ,IVEPLAY_CATALOG_TRIAL_CHECK=f"{now+seconds}:{index}"), \
+                 patch("catalog_trial_check.inspect") as inspect:
+                run(repo)
+                inspect.assert_not_called()
+        with patch.dict(os.environ,IVEPLAY_CATALOG_TRIAL_CHECK=f"{now+300}:{index}"), \
+             self.assertLogs("catalog_trial_check",level="WARNING") as log:
+            run(repo)
+            marker=auth.ref(self.a,"registration_hint_index",row["registration_hint_index_id"])
+            marker.update({"trial_started_at":now-270000,"trial_expires_at":now-10800})
+            run(repo)
+            marker.set({"app":"premium"})
+            run(repo)
+            other=auth.ref(self.a,"device_keys",devices.digest("premium:"+devices.digest("d"*64)))
+            auth.ref(self.a,"installations",other.get().to_dict()["id"]).update({
+                "license_kind":None,"trial_started_at":None,"expires_at":None})
+            run(repo)
+        for history,output in zip(("trial_running","trial_expired","other_history","no_trial_recorded"),log.output,strict=True):
+            self.assertIn("repeat=True history="+history,output)
+            self.assertIn("linked=False channel_request=False monthly_request=False",output)
+            for value in (index,self.ident,self.mac,self.key,row["registration_hint_index_id"]):
+                self.assertNotIn(value,output)
+        self.assertEqual(self.local.get().to_dict(),row)
+        self.assertFalse(self.remote.get().exists)

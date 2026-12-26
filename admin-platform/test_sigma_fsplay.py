@@ -106,6 +106,17 @@ class FounderBalanceTest(unittest.TestCase):
         read.assert_called_once()
 
 class CatalogTest(unittest.TestCase):
+    def test_monthly_readiness_never_logs_balance(self):
+        import sigma_panel as panel
+        month = dict(MONTH,is_adult=False,duration=1,duration_in="months")
+        for amount in (0, 7811):
+            with patch("sigma_panel.snapshot",return_value=dict(status="connected", credits=amount)), \
+                 patch("sigma_panel.catalog",return_value=[month]), \
+                 self.assertLogs("sigma_panel",level="WARNING") as logs:
+                panel.probe()
+            self.assertIn("affordable="+str(amount>0),str(logs.output))
+            self.assertNotIn("7811",str(logs.output))
+
     def test_packages(self):
         import sigma_panel as panel
         for pkg in (MONTH,TRIAL):

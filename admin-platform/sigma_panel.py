@@ -43,13 +43,17 @@ def snapshot():
 
 def probe():
     # Startup runs outside requests. Never log the token, balance, or account details.
-    status = snapshot()["status"]
+    account = snapshot()
+    status = account["status"]
     logger.warning("sigma_balance status=%s", status)
     if status != "connected":
         return
     try:
         rows = catalog()
         good = [v for row in rows if (v := offer(row))]
+        logger.warning("sigma_monthly affordable=%s", any(
+            x["kind"] == "calendar" and x["credits"] <= 1 and x["credits"] <= account.get("credits", -1)
+            for x in good))
         logger.warning("sigma_automatic trial=%d monthly=%d",
                        sum(x["kind"]=="trial" and x["credits"]==0 for x in good),
                        sum(x["kind"]=="calendar" and x["credits"]<=1 for x in good))
