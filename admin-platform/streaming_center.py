@@ -83,6 +83,19 @@ def manage(db, tx, owner, data, now):
     ref = col.document(key)
     row = ref.get(transaction=tx).to_dict() or {}
     valid(row.get("state") == "pending")
+    if row.get("automatic"):
+        valid(row.get("stage") == "review" and data.get("reconciled") is True)
+        valid(not row.get("paid") or action == "done")
+        valid(action != "done" or row.get("paid") or row["kind"]=="trial")
+        target = "|".join([row["app"], row["mac"], "trial" if row["kind"]=="trial" else "subscription"])
+        guard = db.collection("stream_desks").document(owner).collection("sigma_claims").document(
+            hashlib.sha256(target.encode()).hexdigest())
+        reserved = guard.get(transaction=tx).to_dict() or {}
+        if reserved.get("order")==key and reserved.get("reserved"):
+            if action == "cancelled":
+                tx.delete(guard)
+            else:
+                tx.set(guard,dict(order=key,expires_at=data.get("expiry")))
     if row.get("sigma_state")=="issuing":
         valid(now >= row["sigma_started"]+600 and data.get("reconciled") is True)
     if row.get("sigma_state")=="review":

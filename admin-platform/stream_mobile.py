@@ -111,7 +111,9 @@ def before_issue(db, tx, owner, row, key, now):
 
 
 def process(db, tx, data, secret, now, order_id):
+    import stream_auto
     ident, kind = data["id"], data["kind"]
+    auto = data.get("flow") == "auto1"
     devices.validate_key(secret)
     owner, device = eligible(db, tx, ident, devices.digest(secret), now)
     valid(device["app"] == data["app"] and device["mac"] == data["mac"])
@@ -124,6 +126,8 @@ def process(db, tx, data, secret, now, order_id):
         current = queue.document(msg["order"]).get(transaction=tx).to_dict() or {}
         valid(current.get("installation") == ident and current.get("mac") == device["mac"]
               and current.get("kind") == kind and current.get("app") == APPS[device["app"]])
+        if current["state"] == "pending" and current.get("automatic"):
+            return dict(reply, status="preparing", job=(owner,msg["order"])), None
         if current["state"] == "pending":
             return dict(reply, status="pending"), None
         if current["state"] == "done" and current["expires_at"] > now:
@@ -133,6 +137,8 @@ def process(db, tx, data, secret, now, order_id):
             return dict(reply, status="manual"), None
         if current["state"] == "done" and kind == "trial":
             return dict(reply, status="used"), None
+    if auto and not stream_auto.enabled(kind == "trial"):
+        return dict(reply,status="unavailable"),None
     if data["action"] == "status":
         return dict(reply, status="available" if not msg else
                     ("cancelled" if current["state"] == "cancelled" else "expired")), None
@@ -144,10 +150,15 @@ def process(db, tx, data, secret, now, order_id):
         return dict(reply, status="used" if kind == "trial" else "existing"), None
     valid(os.environ.get("SIGMA_API_TOKEN"))
     device_public_key(data["public"])
+    if auto:
+        stream_auto.queue(db,tx,order_id,owner,data,guard,now)
     tx.set(box, dict(order=order_id, owner=owner, public=data["public"], binding=device["key_hash"]))
     tx.create(queue.document(order_id), dict(name="Pedido pelo app", app=APPS[device["app"]],
               mac=device["mac"], kind=kind, state="pending", cents=PRICES[kind],
-              installation=ident, mobile=True, created_at=now))
+              installation=ident, mobile=True, created_at=now,
+              **(dict(automatic=True,stage="new") if auto else {})))
+    if auto:
+        return dict(reply, status="preparing", job=(owner,order_id)), None
     inbox = db.collection("notification_inboxes").document(owner).collection("items")
     tx.create(inbox.document("stream_" + order_id), dict(
         title="Pedido pelo aplicativo", body="Abra Streaming → Pendentes para atender.",
@@ -160,6 +171,7 @@ def register(app, db):
     from threading import Lock
     attempts = OrderedDict()
     lock = Lock()
+    devices_in_flight = [Lock() for _ in range(64)]
 
     def admit(source):
         # Bound request floods before any database access. No forwarded IP trust.
@@ -180,6 +192,13 @@ def register(app, db):
             raise auth.AuthError("Missing proof")
         valid(data.get("action") in ("request", "status") and data.get("kind") in ("trial", "calendar"))
         fields = {"id", "app", "mac", "kind", "action"}
+        if data.get("flow")=="auto1":
+            fields.add("flow")
+            if data["kind"]=="calendar" and data["action"]=="request":
+                fields.add("email")
+                email=data.get("email")
+                valid(isinstance(email,str) and len(email)<=254 and
+                      re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+",email))
         valid(set(data) == (fields | {"public"} if data["action"] == "request" else fields))
         valid(all(isinstance(value, str) for value in data.values()))
         if not admit(request.remote_addr):
@@ -190,7 +209,22 @@ def register(app, db):
         def run(tx):
             return process(db, tx, data, header[7:], int(time.time()), order)
 
-        result, notify = run(db.transaction())
+        with devices_in_flight[hash((data["id"],data["kind"])) % len(devices_in_flight)]:
+            result, notify = run(db.transaction())
+        job = result.pop("job",None)
+        if job:
+            from stream_auto import respond
+            state = respond(db,*job,data.get("email"))
+            result.update(state)
+            if state["status"]=="preparing":
+                # Reauthorize the device before returning any freshly sealed delivery.
+                check = dict(data,action="status")
+                @firestore.transactional
+                def reread(tx):
+                    return process(db,tx,check,header[7:],int(time.time()),order)[0]
+                refreshed = reread(db.transaction())
+                if refreshed.get("status")=="ready":
+                    result=refreshed
         if notify:
             try:
                 from notification_fcm import send_notice

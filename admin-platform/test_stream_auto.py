@@ -1,0 +1,201 @@
+"""Offline processing with real Firestore transactions and simulated supplier/Pix endpoints."""
+import os
+import time
+import unittest
+from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime,timezone
+from unittest.mock import patch
+import stream_auto as auto
+import streaming_center as center
+import test_stream_mobile as mobile
+from test_sigma_fsplay import TRIAL, MONTH
+
+PIX="000201010212BR.GOV.BCB.PIX0000000000000"
+OID="ORD"+"A"*24
+EMAIL="cliente@example.test"
+
+
+@unittest.skipUnless(os.getenv("FIRESTORE_EMULATOR_HOST"), "emulator only")
+class Automatic(unittest.TestCase):
+    create=mobile.MobileTests.create
+    call=mobile.MobileTests.call
+
+    def setUp(self):
+        mobile.MobileTests.setUp(self)
+        self.enterContext(patch.dict(os.environ,IVEPLAY_MP_FOUNDER_CHECKOUT="yes",
+            MP_PRODUCTION_SELLER_ID="123",MP_PRODUCTION_ACCESS_TOKEN="APP_USR-offline",
+            MP_PRODUCTION_WEBHOOK_SECRET="offline-only-testing"))
+        self.data.update(flow="auto1")
+        self.trial=dict(TRIAL,is_adult=False)
+        self.month=dict(MONTH,is_adult=False,duration=1,duration_in="months")
+        self.catalog=self.enterContext(patch("sigma_panel.catalog",return_value=[self.trial,self.month]))
+        self.balance=self.enterContext(patch("sigma_panel.snapshot",return_value=dict(status="connected",credits=4)))
+        self.supplier=self.enterContext(patch("sigma_issue.create_customer",side_effect=self.issue))
+        self.api=self.enterContext(patch("mp_orders.api",side_effect=self.provider))
+        self.creations=[]
+        self.status="waiting"
+        self.collector="123"
+
+    def issue(self, package, trial):
+        expiry=int(time.time())+(14400 if trial else 2592000)
+        return dict(id="user",server_id="server",package_id=package["id"],status="ACTIVE",
+                    connections=1,is_trial=package["is_trial"],expires_at=datetime.fromtimestamp(
+                        expiry, timezone.utc).isoformat(),m3u_url="https://example.test/get.php?username=user&password=secret")
+
+    def provider(self,path,payload=None,key=None):
+        if path=="/users/me":
+            return dict(id=123,site_id="MLB",tags=[],status=dict(site_status="active"))
+        if path=="/v1/orders":
+            self.assertEqual(payload["total_amount"],"25.00")
+            self.assertEqual(payload["payer"],dict(email=EMAIL))
+            self.assertEqual(payload["transactions"]["payments"][0]["payment_method"]["id"],"pix")
+            self.reference=payload["external_reference"]
+            self.creations.append(key)
+        if path in ("/v1/orders","/v1/orders/"+OID):
+            state,detail={"paid":("processed","accredited"),"waiting":("action_required","waiting_transfer"),
+                          "closed":("expired","expired"),"refund":("refunded","refunded")}[self.status]
+            amount="25.00" if self.status=="paid" else "0"
+            pay=dict(id="PAY"+"B"*24,status=state,status_detail=detail,paid_amount=amount,
+                     amount="25.00",reference={"id":"456"},
+                     payment_method=dict(id="pix",type="bank_transfer",qr_code=PIX))
+            return dict(id=OID,external_reference=self.reference,user_id="123",country_code="BRA",currency="BRL",
+                        type="online",processing_mode="automatic",total_amount="25.00",status=state,
+                        status_detail=detail,total_paid_amount=amount,transactions=dict(payments=[pay]))
+        if path=="/v1/payments/456":
+            return dict(id=456,payment_method_id="pix",live_mode=True,collector_id=self.collector,
+                external_reference=self.reference,currency_id="BRL",status="approved",status_detail="accredited",
+                transaction_amount="25.00",transaction_amount_refunded=0,transaction_details=dict(net_received_amount="24.60"))
+        raise AssertionError(path)
+
+    def order(self):
+        box=mobile.mobile.mailbox(self.db,self.data["id"],self.data["kind"]).get().to_dict()
+        key=box["order"]
+        return key,center.orders(self.db,self.owner).document(key),self.db.collection(auto.QUEUE).document(key)
+
+    def pix(self):
+        self.data.update(kind="calendar")
+        self.assertEqual(self.call(action="status").json["status"],"available")
+        reply=self.call(email=EMAIL).json
+        self.assertEqual(reply["status"],"pix",reply)
+        self.assertEqual(reply["pix_code"],PIX)
+        self.supplier.assert_not_called()
+        return self.order()
+
+    def test_automatic_trial_repeated_once(self):
+        with ThreadPoolExecutor(3) as pool:
+            replies=list(pool.map(lambda _:self.call().json,range(3)))
+        self.assertTrue(all(x["status"] in ("preparing","ready") for x in replies))
+        self.assertEqual(self.call(action="status").json["status"],"ready")
+        self.supplier.assert_called_once()
+        self.api.assert_not_called()
+
+    def test_wait_then_paid_while_closed(self):
+        key,order,job=self.pix()
+        self.assertEqual(self.call(email=EMAIL).json["status"],"pix")
+        self.assertEqual(len(self.creations),1)
+        self.assertNotIn(EMAIL,str([order.get().to_dict(),job.get().to_dict()]))
+        self.assertNotIn(PIX,str(order.get().to_dict()))
+        job.update({"due":0})
+        auto.advance(self.db,key)
+        self.supplier.assert_not_called()
+        self.status="paid"
+        job.update({"due":0})
+        with ThreadPoolExecutor(3) as pool:
+            list(pool.map(lambda _:auto.advance(self.db,key),range(3)))
+        self.assertEqual(order.get().to_dict()["state"],"done")
+        self.assertFalse(job.get().exists)
+        self.assertTrue(self.db.collection("stream_pix_receipts").document("456").get().exists)
+        self.assertEqual(self.call(action="status").json["status"],"ready")
+        self.assertEqual(self.call(email=EMAIL).json["status"],"ready")
+        self.supplier.assert_called_once()
+        self.assertEqual(len(self.creations),1)
+
+    def test_expired_order_never_issues(self):
+        key,order,job=self.pix()
+        self.status="closed"
+        job.update({"due":0})
+        auto.advance(self.db,key)
+        self.assertEqual(order.get().to_dict()["state"],"cancelled")
+        self.supplier.assert_not_called()
+
+    def test_wrong_merchant_never_issues(self):
+        key,order,job=self.pix()
+        self.collector="456"
+        self.status="paid"
+        job.update({"due":0})
+        self.assertEqual(self.call(action="status").json["status"],"review")
+        self.supplier.assert_not_called()
+
+    def test_unconfirmed_cannot_be_forced(self):
+        key,order,job=self.pix()
+        self.assertEqual(self.call(email=EMAIL,paid="yes").status_code,400)
+        response=self.app.test_client().post("/api/founder/sigma/issue",json=dict(
+            id=key,package="month",server="server",confirmed=True,paid=True,cost=1),
+            headers={"Authorization":"Bearer "+self.session})
+        self.assertEqual(response.status_code,400)
+        self.supplier.assert_not_called()
+        self.status="refund"
+        job.update({"due":0})
+        self.assertEqual(self.call(action="status").json["status"],"review")
+        self.supplier.assert_not_called()
+
+    def test_ambiguous_post_is_held(self):
+        self.supplier.side_effect=TimeoutError()
+        self.assertEqual(self.call().json["status"],"review")
+        self.assertEqual(self.call().json["status"],"review")
+        self.supplier.assert_called_once()
+
+    def test_no_unsafe_plan_or_empty_wallet(self):
+        self.trial["credits"]=1
+        self.assertEqual(self.call().json["status"],"unavailable")
+        self.balance.return_value=dict(status="connected",credits=0)
+        self.assertEqual(self.call(kind="calendar",email=EMAIL).json["status"],"unavailable")
+        self.api.assert_not_called()
+        self.supplier.assert_not_called()
+
+    def test_notification_schedules_check_only(self):
+        key,order,job=self.pix()
+        due=job.get().to_dict()["due"]
+        self.assertFalse(auto.wake(self.db,OID,"789"))
+        self.assertEqual(job.get().to_dict()["due"],due)
+        self.assertTrue(auto.wake(self.db,OID,"123"))
+        self.assertLess(job.get().to_dict()["due"],due)
+        auto.advance(self.db,key)
+        self.assertEqual(order.get().to_dict()["stage"],"pix")
+        self.supplier.assert_not_called()
+
+    def test_retry_reuses_idempotency_key(self):
+        self.data.update(kind="calendar")
+        def first(path,payload=None,key=None):
+            if path=="/v1/orders":
+                self.creations.append(key)
+                raise TimeoutError()
+            return self.provider(path,payload,key)
+        self.api.side_effect=first
+        self.assertEqual(self.call(email=EMAIL).json["status"],"resume")
+        self.api.side_effect=self.provider
+        self.assertEqual(self.call(email=EMAIL).json["status"],"pix")
+        self.assertEqual(len(self.creations),2)
+        self.assertEqual(len(set(self.creations)),1)
+        self.supplier.assert_not_called()
+
+    def test_payment_requires_matching_amount(self):
+        key,order,job=self.pix()
+        self.status="paid"
+        def wrong(path,payload=None,key=None):
+            result=self.provider(path,payload,key)
+            if path=="/v1/payments/456":
+                result["transaction_amount"]="5.00"
+            return result
+        self.api.side_effect=wrong
+        job.update({"due":0})
+        auto.advance(self.db,key)
+        self.assertEqual(order.get().to_dict()["stage"],"review")
+        self.supplier.assert_not_called()
+
+    def test_server_disables_pix_when_configuration_missing(self):
+        with patch.dict(os.environ,MP_PRODUCTION_SELLER_ID=""):
+            self.assertEqual(self.call(action="status",kind="calendar").json["status"],"unavailable")
+            self.assertEqual(self.call(email=EMAIL,kind="calendar").json["status"],"unavailable")
+        self.api.assert_not_called()
+        self.supplier.assert_not_called()

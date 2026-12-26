@@ -148,11 +148,14 @@
      try{await navigator.clipboard.writeText(url);status.textContent="Link copiado.";}
      catch{field.select();status.textContent="Copie o endereço selecionado.";}
     }),link);
+    const share=whatsappSaleLink(url,"Olá! Use este link individual para pedir sua lista IVEPLAY. Ele vale 24 horas e aceita um pedido.");
+    share.textContent="Enviar pedido por WhatsApp";
+    box.append(share);
     if(navigator.share)box.append(button("Compartilhar",()=>navigator.share({title:"IVEPLAY",url}).catch(()=>{})));
     create.remove();
    }catch{status.textContent="Não foi possível gerar o link.";create.disabled=false;}
   });
-  box.append(el("p","Teste grátis de 4h. Assinatura de 1 mês (28 a 31 dias) ou renovação manual de 30 dias por R$ 25,00. O link vale 24h e recebe um único pedido. Envie ao cliente ou abra para preencher aqui."),create,status);
+  box.append(el("p","Para entregar a lista no próprio aparelho, peça ao cliente que faça o pedido no app atualizado. Este link é para entrega manual. Vale 24 horas e aceita um pedido de teste grátis de 4h, assinatura de 1 mês ou renovação de 30 dias. Cada plano pago custa R$ 25,00."),create,status);
  }
  async function list(box,state,after){
   const info=el("p","Consultando…");box.append(info);
@@ -164,7 +167,7 @@
    for(const row of items){
     const card=el("details");
     card.append(el("summary",row.name+" · "+labels[row.kind]),el("p","IVEPLAY "+row.app+" · "+row.mac),el("p",when(row.created_at)+(row.cents?" · R$ 25,00":" · Grátis")));
-    if(row.mobile&&row.sigma_state==="issued")card.append(el("p","Entrega pelo aplicativo."));
+    if(row.mobile&&row.sigma_state==="issued")card.append(el("p",row.automatic?"Lista enviada automaticamente ao app.":"Entrega pelo aplicativo."));
     if(row.expires_at)card.append(el("p",(row.expires_at<Date.now()/1000?"Venceu em ":"Vence em ")+when(row.expires_at)));
     if(state==="pending")fulfill(card,row);
     box.append(card);
@@ -173,16 +176,24 @@
   }catch{info.textContent="Não foi possível consultar os pedidos. Reabra a categoria ou entre novamente.";}
  }
  function fulfill(card,row){
+  if(row.automatic && row.stage!=="review"){
+   const line=({new:"Preparando o pedido.",resume:"Aguardando o cliente retomar o Pix no app.",pix:"Aguardando a confirmação do Pix de R$ 25,00.",paid:"Pix verificado. Preparando a lista."})[row.stage];
+   card.append(el("p","Entrega automática no app. "+(line||"Verificando o pedido.")));
+   return;
+  }
+  if(row.automatic)card.append(el("p",row.paid?"Pix confirmado. Confira a emissão no Sigma antes de concluir.":"Confira o pedido no Sigma e no Mercado Pago. Não emita outra lista nem solicite outro pagamento."));
   if(row.sigma_state==="issuing"&&Date.now()/1000<row.sigma_started+600){card.append(el("p","Emissão em andamento. Atualize os pendentes. Se persistir, confira o Sigma antes de continuar."));return;}
   const status=el("p");status.setAttribute("role","status");
   function field(label,type){
    const l=el("label",label),i=el("input");i.type=type;l.prepend(i);card.append(l);return i;
   }
-  const verify=["issuing","review"].includes(row.sigma_state)?field(" Conferi este pedido diretamente no Sigma","checkbox"):null;
+  const verify=(row.automatic||["issuing","review"].includes(row.sigma_state))?field(" Conferi este pedido diretamente no Sigma","checkbox"):null;
   const paid=row.cents?field(" Conferi o pagamento de R$ 25,00","checkbox"):null;
-  card.append(el("p",row.mobile?"Use Gerar pelo Sigma para enviar ao aplicativo. Os campos abaixo são apenas para entrega manual.":"O acesso fica apenas nesta tela. Na entrega manual, cole a lista M3U abaixo."));
+  if(row.automatic && paid){paid.checked=!!row.paid;paid.disabled=true;}
+  card.append(el("p",row.mobile?"Ao gerar pelo Sigma, a lista fica disponível no app do cliente. Ele pode tocar no mesmo botão do pedido para abrir a lista.":"O acesso fica apenas nesta tela. Na entrega manual, cole a lista M3U abaixo."));
   const raw=el("textarea");raw.placeholder="Mensagem ou link M3U";raw.autocomplete="off";raw.spellcheck=false;
-  card.append(raw,el("small","Vencimento informado pelo fornecedor, no horário local"));
+  const hint=el("small","Vencimento informado pelo fornecedor, no horário local");
+  card.append(raw,hint);
   const expiry=field("","datetime-local");
   raw.oninput=()=>{
    const m=raw.value.match(/vence em\s*:?\s*(\d\d)\/(\d\d)\/(\d{4})\s+(\d\d:\d\d)/i);
@@ -214,6 +225,8 @@
   }
   const done=button("Concluir entrega",()=>finish("done")),cancel=button("Cancelar pedido",()=>finish("cancelled"));
   done.className="primary";card.append(done,cancel,status);
+  if(row.automatic && row.paid)cancel.hidden=true;
+  if(row.automatic && paid && !row.paid)done.hidden=copy.hidden=true;
   function issued(end){
    const d=new Date(end*1000);
    expiry.value=new Date(d.getTime()-d.getTimezoneOffset()*60000).toISOString().slice(0,16);
@@ -255,6 +268,13 @@
     }
    }));
    raw.before(choose,picker);
+   if(row.mobile){
+    const manual=el("details");
+    manual.append(el("summary","Entrega manual"),raw,hint,
+     expiry.parentElement,copy,delivered.parentElement,done);
+    manual.addEventListener("toggle",()=>{if(!manual.open)raw.value="";});
+    cancel.before(status,manual);
+   }
   }
   card.addEventListener("toggle",()=>{if(!card.open)raw.value="";});
  }

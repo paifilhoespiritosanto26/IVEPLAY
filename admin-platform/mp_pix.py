@@ -8,7 +8,10 @@ import mp_orders as mp
 from mp_orders import require, money, PLANS
 
 
-def validate(data, seller, ref, months):
+STREAM_CENTS = 2500
+
+
+def validate(data, seller, ref, months, *, streaming=False):
     # Authenticated Orders responses may omit the user and currency on creation.
     oid = data.get("id")
     require(isinstance(oid,str) and re.fullmatch(r"ORD(?!TST)[A-Z0-9]{20,48}",oid)
@@ -16,11 +19,11 @@ def validate(data, seller, ref, months):
             and data.get("live_mode", True) is True and data.get("external_reference") == ref
             and str(data.get("user_id",seller)) == seller and data.get("currency","BRL") == "BRL"
             and data.get("country_code","BRA") == "BRA"
-            and money(data.get("total_amount")) == PLANS[months])
+            and money(data.get("total_amount")) == (STREAM_CENTS if streaming else PLANS[months]))
     return oid
 
 
-def display(data, months):
+def display(data, months, *, streaming=False):
     if data.get("status") != "action_required" or data.get("status_detail") != "waiting_transfer":
         return {}
     payments = (data.get("transactions") or {}).get("payments") or []
@@ -30,7 +33,7 @@ def display(data, months):
     p = payments[0]
     method = p.get("payment_method") or {}
     require(p.get("status") == "action_required" and p.get("status_detail") == "waiting_transfer"
-            and money(p.get("amount")) == PLANS[months] and method.get("id") == "pix"
+            and money(p.get("amount")) == (STREAM_CENTS if streaming else PLANS[months]) and method.get("id") == "pix"
             and method.get("type") == "bank_transfer")
     code = method.get("qr_code")
     if not code:
@@ -61,3 +64,19 @@ def create(seller, app, months, email, ref, call):
     except mp.Unavailable:
         logging.warning("Pix order response failed validation")
         raise
+
+def create_stream(seller, email, ref, call):
+    """Separate one-time monthly subscription. Never use a MAC plan."""
+    require(isinstance(email, str) and len(email) <= 254 and
+            re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+",email))
+    require(re.fullmatch("iveplay-[0-9a-f]{32}",ref))
+    amount = "25.00"
+    payload = dict(type="online", processing_mode="automatic", payer=dict(email=email),
+        external_reference=ref, total_amount=amount,
+        items=[dict(title="IVEPLAY - Assinatura de canais de 1 mês", quantity=1, unit_price=amount)],
+        transactions=dict(payments=[dict(amount=amount, expiration_time="PT1H",
+            payment_method=dict(id="pix",type="bank_transfer"))]))
+    mp.verify_account(seller,call)
+    key = str(uuid.uuid5(uuid.NAMESPACE_URL,"iveplay:stream:pix:"+ref))
+    data = call("/v1/orders",payload,key)
+    return validate(data,seller,ref,None,streaming=True), display(data,None,streaming=True)

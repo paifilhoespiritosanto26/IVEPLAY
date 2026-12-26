@@ -159,6 +159,9 @@ def build_app():
         try:
             from sigma_panel import start_probe
             start_probe()
+            import stream_auto
+            app.extensions["stream_pix_wake"] = lambda oid,seller: stream_auto.wake(client,oid,seller)
+            stream_auto.start(client)
         except Exception:
             logger.warning("sigma_balance status=probe_unavailable")
         _attach_mac_portal(app, client)

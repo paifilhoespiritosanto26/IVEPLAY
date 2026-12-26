@@ -83,7 +83,7 @@
     } else throw Error();
   }
   if (!/^[A-Za-z0-9_-]{43}$/.test(ticket)) {
-    status.textContent = "Abra a ativação dentro do aplicativo.";
+    status.textContent = "No aplicativo IVEPLAY, toque em Ativar MAC / Gerar QR. Escaneie o QR com o celular ou escolha Abrir aqui. O código vale até 5 minutos e só pode ser usado uma vez.";
     return;
   }
   try {
@@ -109,6 +109,6 @@
     window.addEventListener("pageshow", e => { if (e.persisted) run(refresh); });
     await run(refresh);
   } catch {
-    status.textContent = "Não foi possível validar o link. Abra a ativação novamente no aplicativo.";
+    status.textContent = "Não foi possível validar este acesso. Se você já pagou, consulte a ativação no app. Caso contrário, volte a Ativar MAC e gere um novo QR.";
   }
 })();

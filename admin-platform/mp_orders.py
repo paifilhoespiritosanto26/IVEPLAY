@@ -85,15 +85,17 @@ def money(value):
     return int(Decimal(str(value))*100)
 
 
-def inspect_order(oid,seller,reference,months,call=api,*,pix=False):
+def inspect_order(oid,seller,reference,months,call=api,*,pix=False,streaming=False):
+    require(not streaming or (pix and months is None))
     checkout_link(oid)
     verify_account(seller,call)
     data=call("/v1/orders/"+oid)
     if pix:
         import mp_pix
-        require(mp_pix.validate(data,seller,reference,months)==oid)
+        require(mp_pix.validate(data,seller,reference,months,streaming=streaming)==oid)
     else:
         require(check(data,seller,reference,months)==oid)
+    expected=mp_pix.STREAM_CENTS if streaming else PLANS[months]
     tx=data.get("transactions") or {}
     if data.get("status") in ("refunded","charged_back","partially_refunded","in_mediation"):
         return {"status":"review"}
@@ -106,8 +108,8 @@ def inspect_order(oid,seller,reference,months,call=api,*,pix=False):
                     and money(p.get("paid_amount",0))==0 for p in payments)):
         return {"status":"closed"}
     if data.get("status")!="processed":
-        return {"status":"pending", **(mp_pix.display(data,months) if pix else {})}
-    require(data.get("status_detail")=="accredited" and money(data["total_paid_amount"])==PLANS[months]
+        return {"status":"pending", **(mp_pix.display(data,months,streaming=streaming) if pix else {})}
+    require(data.get("status_detail")=="accredited" and money(data["total_paid_amount"])==expected
             and len(payments)==1)
     p=payments[0]
     if pix:
@@ -115,7 +117,7 @@ def inspect_order(oid,seller,reference,months,call=api,*,pix=False):
         require(method.get("id")=="pix" and method.get("type")=="bank_transfer")
     require(p.get("status")=="processed" and p.get("status_detail")=="accredited"
             and re.fullmatch(r"PAY[A-Z0-9]{20,48}",p.get("id","")) and not p["id"].startswith("PAYTST")
-            and money(p["amount"])==money(p["paid_amount"])==PLANS[months]
+            and money(p["amount"])==money(p["paid_amount"])==expected
             and not p.get("refunds") and not p.get("chargebacks") and money(p.get("refunded_amount",0))==0)
     return {"status":"paid","payment":p["id"],
             "provider_payment_id":str((p.get("reference") or {}).get("id") or p.get("reference_id") or "")}

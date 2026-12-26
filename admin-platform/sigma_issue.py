@@ -1,4 +1,4 @@
-"""Issue only on a founder-confirmed pending order. No credentials in Firestore."""
+"""Issue from a founder confirmation or verified automatic reservation."""
 import hashlib
 import re
 import time
@@ -11,13 +11,19 @@ from sigma_fsplay import create_customer, SigmaError, _ident
 from streaming_center import orders, valid
 
 
-def reserve(db, tx, owner, data, choice, now):
+def reserve(db, tx, owner, data, choice, now, *, automatic=False):
     key = data.get("id")
     valid(isinstance(key,str) and re.fullmatch("[0-9a-f]{32}", key))
     ref = orders(db, owner).document(key)
     row = ref.get(transaction=tx).to_dict() or {}
     valid(row.get("state")=="pending" and not row.get("sigma_state"))
     trial = choice["kind"]=="trial"
+    if automatic:
+        valid(row.get("automatic") and row.get("mobile") and row.get("stage") == ("new" if trial else "paid"))
+        valid(trial or (row.get("paid") is True and row.get("kind") == "calendar"))
+    else:
+        valid(not row.get("automatic") or (row.get("stage")=="review" and
+              (trial or row.get("paid") is True)))
     valid(row["kind"]==choice["kind"] and row["kind"] in ("trial","monthly","calendar"))
     valid(row["cents"]==(0 if trial else 2500))
     valid(trial or data.get("paid") is True)
@@ -26,11 +32,12 @@ def reserve(db, tx, owner, data, choice, now):
     guard = db.collection("stream_desks").document(owner).collection("sigma_claims").document(
         hashlib.sha256(target.encode()).hexdigest())
     claim = guard.get(transaction=tx).to_dict()
-    valid(not claim or (not trial and 0 < claim.get("expires_at",0) <= now))
+    reserved = row.get("automatic") and claim and claim.get("order")==key and claim.get("reserved")
+    valid(reserved or not claim or (not trial and 0 < claim.get("expires_at",0) <= now))
     from stream_mobile import before_issue
     target_device = before_issue(db, tx, owner, row, key, now)
     if claim:
-        tx.update(guard,dict(order=key,expires_at=0))
+        tx.set(guard,dict(order=key,expires_at=0))
     else:
         tx.create(guard,dict(order=key,expires_at=0))
     tx.update(ref,dict(sigma_state="issuing",sigma_started=now, sigma_package=choice["id"],
@@ -82,15 +89,20 @@ def issue(db, session, owner, data, catalog, offer):
         return reserve(db,tx,owner,data,choice,now)
 
     ref,guard,target_device = begin(db.transaction())
+    return dispatch(db, ref, guard, target_device, data["id"], matches[0], choice)
+
+
+def dispatch(db, ref, guard, target_device, key, package, choice):
+    """One supplier POST per reservation, with an indeterminate outcome held for review."""
     result = dict(status="review")
     changes = dict(sigma_state="review")
     try:
         time.sleep(.65)
-        customer = create_customer(matches[0],choice["kind"]=="trial")
+        customer = create_customer(package,choice["kind"]=="trial")
         ident,end,link = delivery(customer,choice,int(time.time()))
         if target_device:
             from stream_mobile import envelope
-            sealed = envelope(target_device[1], data["id"], link)
+            sealed = envelope(target_device[1], key, link)
         result = dict(status="issued",url=link,expiry=end)
         changes = dict(sigma_state="issued",sigma_customer=ident,sigma_expiry=end)
     except SigmaError as exc:
@@ -102,14 +114,18 @@ def issue(db, session, owner, data, catalog, offer):
 
     @firestore.transactional
     def finish(tx):
-        valid(ref.get(transaction=tx).to_dict()["sigma_state"]=="issuing")
+        row = ref.get(transaction=tx).to_dict()
+        valid(row["sigma_state"]=="issuing")
         if target_device and result["status"] == "issued":
             box = target_device[0]
-            valid(box.get(transaction=tx).to_dict()["order"] == data["id"])
+            valid(box.get(transaction=tx).to_dict()["order"] == key)
             tx.update(box, dict(sealed=sealed))
             changes.update(state="done", expires_at=end, closed_at=int(time.time()))
         if result["status"]=="refused":
-            tx.delete(guard)
+            if row.get("automatic"):
+                tx.set(guard,dict(order=key,expires_at=0,reserved=True))
+            else:
+                tx.delete(guard)
         elif result["status"]=="issued":
             tx.update(guard,dict(expires_at=end))
         tx.update(ref,changes)

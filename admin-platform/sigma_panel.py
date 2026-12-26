@@ -50,6 +50,9 @@ def probe():
     try:
         rows = catalog()
         good = [v for row in rows if (v := offer(row))]
+        logger.warning("sigma_automatic trial=%d monthly=%d",
+                       sum(x["kind"]=="trial" and x["credits"]==0 for x in good),
+                       sum(x["kind"]=="calendar" and x["credits"]<=1 for x in good))
         logger.warning("sigma_packages total=%d trial_ok=%d monthly_ok=%d month_units=%d",
                        len(rows), sum(x["kind"]=="trial" for x in good),
                        sum(x["kind"]=="calendar" for x in good),

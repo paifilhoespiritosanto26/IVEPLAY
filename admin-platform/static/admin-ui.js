@@ -315,7 +315,7 @@ function showPanelCustomer(p){
  const link=element("a","Abrir página de login");link.href=url.href;link.target="_blank";link.rel="noopener noreferrer";
  d.append(link,action("Copiar link de login",async()=>{if(g===generation){await navigator.clipboard.writeText(url.href);status.textContent="Link copiado. Entre com o usuário e a senha do cliente.";}}));
  d.append(element("p","O link abre a tela de login. Confira o usuário preenchido pelo Google antes de entrar. Para um novo comprador, gere um link de cadastro e pagamento na Central de vendas."));
- if(p.parent_id===panelCustomerActorId){const share=whatsappSaleLink(url.href,"Olá! Segue seu acesso ao painel "+(titles[p.role]||"IVEPLAY")+". Usuário: "+p.username+". Use sua senha cadastrada. Link:");share.textContent="Enviar login ao cliente cadastrado pelo WhatsApp";d.append(share);}
+ if(p.parent_id===panelCustomerActorId){const share=whatsappSaleLink(url.href,"Olá! Segue seu acesso ao painel "+(titles[p.role]||"IVEPLAY")+". Use seus dados cadastrados para entrar.",p.whatsapp);share.textContent=whatsappNumber(p.whatsapp)?"Abrir WhatsApp do cliente com o link de login":"Escolher contato para enviar o link de login";d.append(share);}
  if(p.parent_id===panelCustomerActorId){d.append(action("Editar informações",()=>{if(g===generation){d.close();editPanelCustomerContact(p);}}));}
  if(p.parent_id===panelCustomerActorId&&p.email_verified!==false&&(p.status==="active"||p.status==="blocked")){
   if(p.status==="active")d.append(action("Gerar código de recuperação",()=>{if(g===generation)panelRecovery(p);}));
@@ -358,13 +358,21 @@ function renderPanelCustomers(items){
 $("panelCustomerSearch").addEventListener("input",()=>renderPanelCustomers(panelCustomerRows));
 function options(id,items){const el=$(id),prev=el.value;el.replaceChildren();for(const item of items){const o=element("option",item.username);o.value=item.id;el.append(o);}if(items.some(i=>i.id===prev))el.value=prev;}
 function metric(label,value,symbol="◈",view){const m=element(view?"button":"div",undefined,"metric");if(view){m.type="button";m.onclick=()=>openPanelView(view);m.setAttribute("aria-label",label+" — abrir detalhes");}m.append(element("span",symbol,"metric-icon"),element("small",label),element("strong",value));return m;}
-function whatsappSaleLink(url,message){const a=element("a","Enviar por WhatsApp");a.href="https://wa.me/?text="+encodeURIComponent(message+" "+url);a.target="_blank";a.rel="noopener noreferrer";a.className="whatsapp-sale-link";a.style.cssText="display:inline-flex;align-items:center;justify-content:center;gap:8px;background:#25D366;color:#102d1b;font-weight:700;padding:12px;border-radius:10px;text-decoration:none;margin:4px 0";return a;}
+// Unprefixed local contacts include the Brazilian DDD. Keep explicit country codes.
+function whatsappNumber(value){
+ const raw=String(value||"").trim();
+ if(!/^\+?[\d ().-]+$/.test(raw))return "";
+ let digits=raw.replace(/\D/g,"");
+ if(!raw.startsWith("+")&&/^[1-9]\d{9,10}$/.test(digits))digits="55"+digits;
+ return /^[1-9]\d{9,14}$/.test(digits)?digits:"";
+}
+function whatsappSaleLink(url,message,phone){const a=element("a","Enviar por WhatsApp");a.href="https://wa.me/"+whatsappNumber(phone)+"?text="+encodeURIComponent([message,url].filter(Boolean).join(" "));a.target=/; wv\)/i.test(navigator.userAgent)?"_self":"_blank";a.rel="noopener noreferrer";a.className="whatsapp-sale-link";a.style.cssText="display:inline-flex;align-items:center;justify-content:center;gap:8px;background:#25D366;color:#102d1b;font-weight:700;padding:12px;border-radius:10px;text-decoration:none;margin:4px 0";return a;}
 async function copy(value){await navigator.clipboard.writeText(value);$("notice").textContent="Copiado.";}
 const editions=[
- ["original","Original","1.0.3","ive","Ativação por MAC e QR Code.","com.ive.play.originalpilot"],
- ["pro","PRO","1.0.5","pro","Tema verde para suas listas.","com.ive.play.pro"],
- ["premium","Premium","1.0.3","premium","Tema vermelho e acesso por MAC.","com.ive.play.premium"],
- ["ultra_hd","Ultra HD","1.0.3","ultra","Interface dourada com tema de fé.","com.ive.play.ultrahd"]
+ ["original","Original","1.0.5","ive","Ativação por MAC e QR Code.","com.ive.play.originalpilot"],
+ ["pro","PRO","1.0.7","pro","Tema verde para suas listas.","com.ive.play.pro"],
+ ["premium","Premium","1.0.5","premium","Tema vermelho e acesso por MAC.","com.ive.play.premium"],
+ ["ultra_hd","Ultra HD","1.0.5","ultra","Interface dourada com tema de fé.","com.ive.play.ultrahd"]
 ];
 function renderCatalog(records){
  const founder=role==="super_admin", remaining=records.slice(), apps=[];
@@ -546,7 +554,7 @@ async function loadStore(){
  if(linkedPanel){
   const url=founderPortal,link=element("a",url);
   link.href=url;link.target="_blank";link.rel="noopener noreferrer";link.style.overflowWrap="anywhere";
-  box.replaceChildren(element("h3","Portal único de ativação MAC"),element("p","Consulte os valores atualizados no portal de ativação."),element("p","O aplicativo identifica o vendedor pelo MAC vinculado. Para iniciar o pedido, abra a ativação no aplicativo."),link,action("Copiar link",()=>copy(url)),action("Visualizar / salvar QR Code",showStoreQr),whatsappSaleLink(url,"Portal de ativação IVEPLAY. Inicie a ativação pelo aplicativo vinculado."));
+  box.replaceChildren(element("h3","Portal único de ativação MAC"),element("p","Este link mostra as instruções de ativação. Para ver os planos, use o QR do aparelho."),element("p","O aplicativo identifica o vendedor pelo MAC vinculado. Para iniciar o pedido, abra a ativação no aplicativo."),link,action("Copiar link",()=>copy(url)),action("Visualizar / salvar QR Code",showStoreQr),whatsappSaleLink(url,"No IVEPLAY, toque em Ativar MAC / Gerar QR. Escaneie o QR ou escolha Abrir aqui. Instruções de ativação:"));
   return;
  }
  const profile=await api("/api/storefront");
@@ -575,12 +583,23 @@ async function editClientContact(c){
  const dialog=element("dialog"),formEl=element("form");
  formEl.append(element("h2","Contato e anotações"),element("p",c.mac));
  const fields={};
- for(const [key,label,limit] of [["name","Nome do cliente",120],["whatsapp","WhatsApp (DDD e número)",16],["notes","Anotações privadas",2000]]){
+ for(const [key,label,limit] of [["name","Nome do cliente",120],["whatsapp","WhatsApp (DDD e número)",32],["notes","Anotações privadas",2000]]){
   const wrapper=element("label",label),field=element(key==="notes"?"textarea":"input");
   field.value=current[key]||"";field.maxLength=limit;
   if(key==="whatsapp")field.type="tel";
   wrapper.append(field);formEl.append(wrapper);fields[key]=field;
  }
+ const contact=element("div");
+ const showContact=()=>{
+  contact.replaceChildren();
+  const number=whatsappNumber(fields.whatsapp.value);
+  if(!number)return;
+  const link=whatsappSaleLink("","Olá! Sou do atendimento IVEPLAY. Como posso ajudar?","+"+number);
+  link.textContent="Conversar pelo WhatsApp";
+  contact.append(link);
+ };
+ fields.whatsapp.addEventListener("input",showContact);
+ formEl.append(contact);showContact();
  const status=element("p",""),save=element("button","Salvar"),cancel=element("button","Fechar");
  status.setAttribute("role","status");save.type="submit";cancel.type="button";
  cancel.onclick=()=>dialog.close();
@@ -590,7 +609,7 @@ async function editClientContact(c){
   e.preventDefault();if(save.disabled)return;
   if(g!==generation){dialog.close();return;}
   save.disabled=true;cancel.disabled=true;
-  try{await api(path,"PUT",{name:fields.name.value,whatsapp:fields.whatsapp.value.trim(),notes:fields.notes.value});if(g===generation)$("notice").textContent="Contato atualizado.";dialog.close();}
+  try{await api(path,"PUT",{name:fields.name.value,whatsapp:whatsappNumber(fields.whatsapp.value)?"+"+whatsappNumber(fields.whatsapp.value):fields.whatsapp.value.trim(),notes:fields.notes.value});if(g===generation)$("notice").textContent="Contato atualizado.";dialog.close();}
   catch(e){status.textContent=e.message;}finally{save.disabled=false;cancel.disabled=false;}
  };
  dialog.addEventListener("cancel",e=>{if(save.disabled)e.preventDefault();});dialog.showModal();

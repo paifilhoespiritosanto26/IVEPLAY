@@ -25,6 +25,8 @@ def attach_commercial_checkout(app):
     except Exception as exc:
         logger.warning("Commercial checkout mount refused (%s)",type(exc).__name__)
         return False
+    if "stream_pix_wake" in app.extensions:
+        commercial.extensions["stream_pix_wake"]=app.extensions["stream_pix_wake"]
     previous=app.wsgi_app
     def dispatch(environ,start_response):
         if allowed(environ.get("REQUEST_METHOD",""),environ.get("PATH_INFO","")):

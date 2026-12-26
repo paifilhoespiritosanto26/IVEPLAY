@@ -76,6 +76,10 @@ def receive(repo,request,env,now):
     try:
         repo._run(enqueue)
         if topic == "order" and env.get("IVEPLAY_MP_FOUNDER_CHECKOUT") == "yes":
+            from flask import current_app
+            wake=current_app.extensions.get("stream_pix_wake")
+            if seller==primary and wake and wake(resource,seller):
+                return "",200
             from mp_activation import reconcile
             status = reconcile(repo, resource, seller, now, event=event)
             # An early notice can arrive before the order binding commits.

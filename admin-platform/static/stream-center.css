@@ -18,3 +18,4 @@ body .compact-off{display:none!important}
 #streamDesk input[type=checkbox]{width:19px;vertical-align:middle}
 #streamDesk textarea{min-height:92px}
 #streamDesk [role=status]{color:#ffcf71}
+#support-whatsapp{display:block;margin:18px auto 10px;max-width:22rem;padding:12px 16px;border:1px solid #40d88a;border-radius:12px;background:#0b392a;color:#c5ffdc;text-align:center;font:600 16px/1.5 system-ui,sans-serif;text-decoration:none}#support-whatsapp:is(:hover,:focus-visible){outline:2px solid #85ffc2;outline-offset:3px}
