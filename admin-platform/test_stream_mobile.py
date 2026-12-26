@@ -119,7 +119,7 @@ class MobileTests(unittest.TestCase):
         key = box.get().to_dict()["order"]
         ref = streaming_center.orders(self.db, self.owner).document(key)
         self.assertEqual(ref.get().to_dict()["cents"], 0 if trial else 2500)
-        pkg = dict(TRIAL if trial else MONTH, is_adult=False, duration=1, duration_in="months")
+        pkg = dict(TRIAL, is_adult=False) if trial else dict(MONTH, is_adult=False, duration=1, duration_in="months")
         expiry = int(time.time()) + (14400 if trial else 2592000)
         url = "https://example.test/get.php?username=test&password=only_in_memory"
         customer = dict(id="user", server_id="server", package_id=pkg["id"], status="ACTIVE",

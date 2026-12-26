@@ -14,6 +14,8 @@ from google.cloud import firestore
 import firestore_auth as auth
 import firestore_devices as devices
 from streaming_center import orders, payload, valid
+from sigma_fsplay import trial_hours
+from sigma_panel import duration_available, confirm_duration
 
 APPS = {"original": "Original", "pro": "Pro", "premium": "Premium", "ultra_hd": "Ultra HD"}
 PRICES = {"trial": 0, "calendar": 2500}
@@ -141,18 +143,26 @@ def retry_trial(db, tx, data, owner, msg, row, now):
             or review.get(transaction=tx).to_dict() != dict(owner=owner, created=created)
             or db.collection(stream_auto.QUEUE).document(key).get(transaction=tx).exists):
         return None
+    # A single owner-approved retry may quote a different native package.
+    # It still needs a new, explicit confirmation from the same player.
+    hours = os.getenv("IVEPLAY_RETRY_TRIAL_HOURS") or str(trial_hours())
+    if (hours not in ("3","4") or ("trial_hours" not in data and hours != "4")
+            or not duration_available(int(hours))):
+        return dict(status="unavailable")
     if data["action"] == "status":
-        return dict(status="available")
+        return dict(status="available",trial_hours=int(hours))
+    if data.get("trial_hours","4") != hours:
+        return dict(status="unavailable")
     valid(data["action"] == "request" and data["public"] == msg.get("public"))
     device_public_key(data["public"])
     # Keep the original order, mailbox and claim. Only the job clock restarts.
     stream_auto.queue(db, tx, key, owner, data, guard, now)
     tx.update(orders(db, owner).document(key), dict(
-        stage="new", sigma_state=None, trial_retry_at=now,
+        stage="new", sigma_state=None, trial_retry_at=now, trial_hours=int(hours),
         previous_trial_package=row["sigma_package"], previous_trial_started=started,
         previous_trial_http=row["sigma_http"]))
     tx.delete(review)
-    return dict(status="preparing", job=(owner, key))
+    return dict(status="preparing", job=(owner, key),trial_hours=int(hours))
 
 
 def process(db, tx, data, secret, now, order_id):
@@ -166,11 +176,25 @@ def process(db, tx, data, secret, now, order_id):
     msg = box.get(transaction=tx).to_dict() or {}
     queue = orders(db, owner)
     reply = dict(app=device["app"], mac=device["mac"], kind=kind, cents=PRICES[kind])
+    # Legacy players can only display a four-hour confirmation. Existing
+    # deliveries and jobs remain readable regardless of the current offer.
+    offer_changed = False
+    if kind == "trial":
+        hours = trial_hours()
+        dynamic = "trial_hours" in data
+        if dynamic:
+            reply["trial_hours"] = hours
+        if data["action"] == "request":
+            offer_changed = data.get("trial_hours", "4") != str(hours)
+        elif not dynamic:
+            offer_changed = hours != 4
     if msg:
         valid(msg["owner"] == owner and msg["binding"] == device["key_hash"])
         current = queue.document(msg["order"]).get(transaction=tx).to_dict() or {}
         valid(current.get("installation") == ident and current.get("mac") == device["mac"]
               and current.get("kind") == kind and current.get("app") == APPS[device["app"]])
+        if "trial_hours" in reply and current.get("trial_hours") in (3,4):
+            reply["trial_hours"] = current["trial_hours"]
         if current["state"] == "pending" and current.get("automatic"):
             if auto and kind == "trial" and current.get("stage") == "review":
                 retry = retry_trial(db, tx, data, owner, msg, current, now)
@@ -186,7 +210,8 @@ def process(db, tx, data, secret, now, order_id):
             return dict(reply, status="manual"), None
         if current["state"] == "done" and kind == "trial":
             return dict(reply, status="used"), None
-    if auto and not stream_auto.enabled(kind == "trial"):
+    if (offer_changed or (kind == "trial" and not duration_available(hours))
+            or (auto and not stream_auto.enabled(kind == "trial"))):
         return dict(reply,status="unavailable"),None
     if data["action"] == "status":
         return dict(reply, status="available" if not msg else
@@ -205,6 +230,7 @@ def process(db, tx, data, secret, now, order_id):
     tx.create(queue.document(order_id), dict(name="Pedido pelo app", app=APPS[device["app"]],
               mac=device["mac"], kind=kind, state="pending", cents=PRICES[kind],
               installation=ident, mobile=True, created_at=now,
+              **(dict(trial_hours=hours) if kind == "trial" else {}),
               **(dict(automatic=True,stage="new") if auto else {})))
     if auto:
         return dict(reply, status="preparing", job=(owner,order_id)), None
@@ -243,6 +269,9 @@ def register(app, db):
         fields = {"id", "app", "mac", "kind", "action"}
         if data.get("flow")=="auto1":
             fields.add("flow")
+            if data["kind"]=="trial" and "trial_hours" in data:
+                fields.add("trial_hours")
+                valid(data["trial_hours"] in (("0",) if data["action"]=="status" else ("3","4")))
             if data["kind"]=="calendar" and data["action"]=="request":
                 fields.add("email")
                 email=data.get("email")
@@ -260,6 +289,10 @@ def register(app, db):
 
         with devices_in_flight[hash((data["id"],data["kind"])) % len(devices_in_flight)]:
             result, notify = run(db.transaction())
+        if (data["kind"] == "trial" and data["action"] == "status" and data.get("flow") == "auto1"
+                and result.get("status") in ("available","expired","cancelled")
+                and not confirm_duration(result.get("trial_hours",4))):
+            result.update(status="unavailable")
         job = result.pop("job",None)
         if job:
             from stream_auto import respond

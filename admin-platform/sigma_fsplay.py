@@ -219,6 +219,26 @@ def calendar_month(package):
             str(package.get("duration_in")).strip().lower() in ("month","months"))
 
 
+def trial_hours():
+    """Customer-facing duration approved by the seller. Never shorten an existing quote."""
+    hours = os.getenv("IVEPLAY_CHANNEL_TRIAL_HOURS", "4")
+    if hours not in ("3", "4"):
+        raise ValueError("unknown trial duration")
+    return int(hours)
+
+
+def package_hours(package):
+    """Normalize the provider's actual trial length. Unknown plans cannot be issued."""
+    unit = str(package.get("duration_in","")).strip().lower()
+    duration = package.get("duration")
+    if type(duration) is int:
+        if unit in ("hour","hours") and duration in (3,4):
+            return duration
+        if unit in ("minute","minutes") and duration in (180,240):
+            return duration // 60
+    raise ValueError("unsupported package duration")
+
+
 def preview(package, *, trial, customer=None):
     """One connection. Inputs must come from the same seller's verified records.
     No payment, credit deduction, account creation or renewal is performed.
@@ -238,7 +258,9 @@ def preview(package, *, trial, customer=None):
     if trial:
         if customer is not None or cost != 0:
             raise ValueError("only new zero-credit trials")
-        body["trial_hours"] = 4
+        package_hours(package)
+        # CustomerCreate lets the package supply its native duration. Don't
+        # request a custom trial length from the provisioning server.
     elif not calendar_month(package) and (package.get("duration") != 30 or
             str(package.get("duration_in")).lower() not in ("day","days")):
         raise ValueError("expected 30 days or one month")

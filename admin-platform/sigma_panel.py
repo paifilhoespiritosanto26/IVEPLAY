@@ -7,12 +7,30 @@ import time
 from flask import jsonify, request
 from drive_founder_access import authorize_drive_session
 from firestore_auth import AuthError
-from sigma_fsplay import balance, SigmaError, package_page, preview, calendar_month
+from sigma_fsplay import balance, SigmaError, package_page, preview, calendar_month, package_hours
 
 logger = logging.getLogger(__name__)
 _lock = threading.Lock()
 _cached = None
 _until = 0
+_trial_plans = None
+
+
+def duration_available(hours):
+    snapshot = _trial_plans
+    # Never perform supplier I/O in a Firestore transaction.
+    return snapshot is None or time.monotonic() >= snapshot[0] or hours in snapshot[1]
+
+
+def confirm_duration(hours):
+    """Refresh a stale catalog before showing an authenticated trial quote."""
+    snapshot = _trial_plans
+    if not os.getenv("FIRESTORE_EMULATOR_HOST") and (snapshot is None or time.monotonic() >= snapshot[0]):
+        try:
+            catalog()
+        except SigmaError:
+            return False
+    return duration_available(hours)
 
 
 def snapshot():
@@ -52,8 +70,7 @@ def probe():
         rows = catalog()
         good = [v for row in rows if (v := offer(row))]
         for raw in rows:
-            candidate = offer(raw)
-            if candidate and candidate["kind"] == "trial":
+            if raw.get("is_trial") == "YES" and raw.get("status") == "ACTIVE" and raw.get("is_adult") is False:
                 duration = raw.get("duration")
                 unit = str(raw.get("duration_in", "")).lower()
                 keys = ("trial_hours", "min_trial_hours", "max_trial_hours", "allowed_trial_hours",
@@ -127,12 +144,16 @@ def error_code(exc):
 
 
 def catalog():
+    global _trial_plans
     rows = []
     for page in range(1, 11):
         time.sleep(.65)
         batch, last, _ = package_page(page)
         rows.extend(batch)
         if last == page:
+            _trial_plans = (time.monotonic() + 300, frozenset(
+                item["trial_hours"] for raw in rows if (item := offer(raw))
+                and item["kind"] == "trial" and item["credits"] == 0))
             return rows
     raise SigmaError("incomplete catalog")
 
@@ -147,4 +168,5 @@ def offer(row):
         return None
     return dict(id=row["id"], server_id=row["server_id"], name=str(row.get("name") or row["id"])[:100],
                 server=str(row.get("server") or row["server_id"])[:80],
-                kind="trial" if trial else ("calendar" if calendar_month(row) else "monthly"), credits=plan.package_credits)
+                kind="trial" if trial else ("calendar" if calendar_month(row) else "monthly"), credits=plan.package_credits,
+                **({"trial_hours":package_hours(row)} if trial else {}))

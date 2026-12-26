@@ -71,7 +71,7 @@
  window.iveRefreshMenu=()=>{if(view&&view!=="streamingSection")menu(view,true);};
  const request=body=>api("/api/streaming/desk","POST",body);
  const when=t=>new Date(t*1000).toLocaleString("pt-BR",{dateStyle:"short",timeStyle:"short"});
- const labels={trial:"Teste de 4h",monthly:"Assinatura de 30 dias",calendar:"Assinatura de 1 mês",renew:"Renovação"};
+ const labels={trial:"Teste de canais",monthly:"Assinatura de 30 dias",calendar:"Assinatura de 1 mês",renew:"Renovação"};
  async function packages(box,kind,select){
   const g=generation;
   box.replaceChildren(el("p","Consultando pacotes…"));
@@ -85,7 +85,7 @@
    const items=data.items.filter(x=>!kind||kind===x.kind);
    box.replaceChildren(el("p",items.length?"1 conexão · Validade a partir da geração.":"Nenhum pacote compatível. Você ainda pode atender manualmente pelo fornecedor."));
    for(const item of items){
-    const title=(item.kind==="trial"?"Teste de 4h":item.kind==="calendar"?"1 mês":"30 dias")+" · "+item.name+" · "+item.server+" · "+item.credits+" crédito(s)";
+    const title=(item.kind==="trial"?"Teste de "+item.trial_hours+"h":item.kind==="calendar"?"1 mês":"30 dias")+" · "+item.name+" · "+item.server+" · "+item.credits+" crédito(s)";
     box.append(select?button(title,()=>select(item,title)):el("p",title));
    }
   }catch{box.replaceChildren(el("p","Não foi possível consultar os pacotes."));}

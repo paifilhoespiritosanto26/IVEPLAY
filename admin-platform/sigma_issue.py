@@ -19,6 +19,8 @@ def reserve(db, tx, owner, data, choice, now, *, automatic=False):
     row = ref.get(transaction=tx).to_dict() or {}
     valid(row.get("state")=="pending" and not row.get("sigma_state"))
     trial = choice["kind"]=="trial"
+    if trial and row.get("mobile"):
+        valid(row.get("trial_hours",4) == choice.get("trial_hours",4))
     if automatic:
         valid(row.get("automatic") and row.get("mobile") and row.get("stage") == ("new" if trial else "paid"))
         valid(trial or (row.get("paid") is True and row.get("kind") == "calendar"))
@@ -95,7 +97,8 @@ def delivery(row, choice, now):
     if choice["kind"]=="calendar":
         duration_ok = 28*86400-3900 <= end-now <= 31*86400+3900
     else:
-        duration_ok = abs(end-now-(14400 if trial else 2592000)) <= 300
+        hours = choice.get("trial_hours",4)
+        duration_ok = hours in (3,4) and abs(end-now-(hours*3600 if trial else 2592000)) <= 300
     if not duration_ok:
         raise DeliveryError("duration")
     link = row.get("m3u_url") or row.get("playlist")

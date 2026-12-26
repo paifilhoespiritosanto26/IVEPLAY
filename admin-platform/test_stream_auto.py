@@ -66,6 +66,7 @@ class Automatic(unittest.TestCase):
         self.trial=dict(TRIAL,is_adult=False)
         self.month=dict(MONTH,is_adult=False,duration=1,duration_in="months")
         self.catalog=self.enterContext(patch("sigma_panel.catalog",return_value=[self.trial,self.month]))
+        self.enterContext(patch("sigma_panel._trial_plans",None))
         self.balance=self.enterContext(patch("sigma_panel.snapshot",return_value=dict(status="connected",credits=4)))
         self.supplier=self.enterContext(patch("sigma_issue.create_customer",side_effect=self.issue))
         self.api=self.enterContext(patch("mp_orders.api",side_effect=self.provider))
@@ -250,8 +251,60 @@ class Automatic(unittest.TestCase):
         self.api.assert_not_called()
 
     def test_four_hour_package_preferred_when_advertised(self):
+        self.trial["duration"] = 3
         self.catalog.return_value.append(dict(self.trial, id="zz", duration=4, duration_in="HOURS"))
         self.assertEqual(auto.select(True)[0]["id"], "zz")
+
+    def test_dynamic_trial_only_with_current_confirmed_duration(self):
+        import sigma_fsplay
+        self.trial["duration"] = 3
+        with patch.dict(os.environ, IVEPLAY_CHANNEL_TRIAL_HOURS="3"):
+            self.assertNotIn("trial_hours", sigma_fsplay.preview(self.trial, trial=True).body)
+            self.assertEqual(self.call(action="status").json["status"], "unavailable")
+            quote = self.call(action="status", trial_hours="0").json
+            self.assertEqual((quote["status"],quote["trial_hours"]), ("available",3))
+            for duration in (0, "2", "0", "03", "-3", 3):
+                self.assertEqual(self.call(trial_hours=duration).status_code,400)
+            self.assertEqual(self.call(trial_hours="4").json["status"], "unavailable")
+            self.assertEqual(self.call().json["status"], "unavailable")
+            self.supplier.assert_not_called()
+            self.api.assert_not_called()
+            def issue(package, trial):
+                return dict(self.issue(package, trial), expires_at=datetime.fromtimestamp(
+                    time.time()+10800,timezone.utc).isoformat())
+            self.supplier.side_effect=issue
+            reply = self.call(trial_hours="3").json
+            self.assertEqual(reply["status"],"ready")
+            self.assertLess(abs(reply["expires"]-time.time()-10800),15)
+            self.assertEqual(self.call(action="status").json["order"],reply["order"])
+            self.supplier.assert_called_once()
+        self.assertEqual(self.call(action="status",trial_hours="0").json["order"],reply["order"])
+        self.api.assert_not_called()
+
+    def test_4h_denial_can_be_reconfirmed_at_native_3h(self):
+        key, order, job = self.refused_trial()
+        self.trial["duration"] = 3
+        self.catalog.return_value[-1]["duration"] = 3
+        with patch.dict(os.environ, IVEPLAY_RETRY_TRIAL_HOURS="3"):
+            self.assertEqual(auto.trial_hours(),4)
+            self.assertEqual(self.call(action="status").json["status"],"unavailable")
+            self.assertEqual(self.call(action="status", trial_hours="0").json["trial_hours"],3)
+            self.assertEqual(self.call(trial_hours="4").json["status"],"unavailable")
+            self.supplier.assert_called_once()
+            self.supplier.side_effect=None
+            self.supplier.return_value=dict(self.issue(self.catalog.return_value[-1],True),
+                expires_at=datetime.fromtimestamp(time.time()+10800,timezone.utc).isoformat())
+            self.assertEqual(self.call(trial_hours="3").json["status"],"ready")
+            self.assertEqual(order.get().to_dict()["trial_hours"],3)
+            self.assertEqual(self.supplier.call_count,2)
+            self.assertFalse(job.get().exists)
+        self.api.assert_not_called()
+
+    def test_no_confirmation_for_known_missing_duration(self):
+        with patch("sigma_panel._trial_plans", (time.monotonic()+60, {3})):
+            self.assertEqual(self.call(action="status",trial_hours="0").json["status"],"unavailable")
+            self.assertEqual(self.call(trial_hours="4").json["status"],"unavailable")
+            self.supplier.assert_not_called()
 
     def test_package_validation_switches_once_without_manual_approval(self):
         import sigma_fsplay

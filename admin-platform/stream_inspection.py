@@ -67,10 +67,10 @@ def inspect_trial(client, owner, ident, app, mac):
                 and row.get("app") == APPS[app] and row.get("mac") == mac and row.get("installation") == ident):
             if row.get("state") == "pending" and row.get("sigma_http") == 400:
                 current = mailbox(client,ident,"trial").get(transaction=tx).to_dict()
-                check = retry_trial(client,tx,dict(action="status",app=app,mac=mac),
+                check = retry_trial(client,tx,dict(action="status",app=app,mac=mac,trial_hours="0"),
                                     owner,current,row,int(time.time()))
-                logger.warning("stream_inspect refused_400=True retry_available=%s",
-                               check == {"status":"available"})
+                logger.warning("stream_inspect refused_400=True retry_available=%s hours=%s",
+                               (check or {}).get("status") == "available",(check or {}).get("trial_hours"))
             return row
     row = lookup(client.transaction())
     if not row:
@@ -100,14 +100,15 @@ def inspect_recent(order):
         return
     matches = []
     local_times = []
+    seconds = order.get("trial_hours",4) * 3600
     for row in rows:
         when = stamp(row.get("created_at"))
         expires = stamp(row.get("expires_at"))
-        if min(abs(when-order["sigma_started"]),abs(expires-order["sigma_started"]-14400)) <= 45:
+        if min(abs(when-order["sigma_started"]),abs(expires-order["sigma_started"]-seconds)) <= 45:
             matches.append(row)
         elif (row.get("package_id")==order.get("sigma_package")
               and min(abs(when+10800-order["sigma_started"]),
-                      abs(expires+10800-order["sigma_started"]-14400)) <= 45):
+                      abs(expires+10800-order["sigma_started"]-seconds)) <= 45):
             local_times.append(row)
     if not matches and len(local_times)==1:
         logger.warning("stream_inspect timestamp_offset=brasilia")
@@ -118,10 +119,10 @@ def inspect_recent(order):
     if len(matches) != 1:
         return
     r = matches[0]
-    logger.warning("stream_inspect same_package=%s trial=%s active=%s single=%s seconds4h=%s",
+    logger.warning("stream_inspect same_package=%s trial=%s active=%s single=%s quoted_duration=%s",
                    r.get("package_id")==order.get("sigma_package"),r.get("is_trial")=="YES",
                    r.get("status")=="ACTIVE",r.get("connections")==1,
-                   abs(stamp(r.get("expires_at"))-order["sigma_started"]-14400)<=300)
+                   abs(stamp(r.get("expires_at"))-order["sigma_started"]-seconds)<=300)
     fields = ("package_id","server_id","id","username","password","playlist","m3u_url","m3u","url",
               "playlist_url","m3u_link","expires_at","is_trial","status","connections","is_mag")
     logger.warning("stream_inspect provided_fields=%s", ",".join(k for k in fields if r.get(k)))

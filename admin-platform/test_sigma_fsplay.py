@@ -3,7 +3,7 @@ from unittest.mock import patch
 import sigma_fsplay as s
 
 TRIAL = dict(id="demo", server_id="server", status="ACTIVE", is_trial="YES",
-             is_mag="NO", credits=0, connections=1)
+             is_mag="NO", credits=0, connections=1, duration=4, duration_in="HOURS")
 MONTH = dict(TRIAL,id="month",is_trial="NO",credits=1,duration=30,duration_in="DAYS")
 
 
@@ -11,7 +11,7 @@ class PreviewTest(unittest.TestCase):
     def test_orders(self):
         with patch.object(s,"_get",side_effect=AssertionError):
             demo=s.preview(TRIAL,trial=True)
-            self.assertEqual(demo.body,dict(server_id="server",package_id="demo",connections=1,trial_hours=4))
+            self.assertEqual(demo.body,dict(server_id="server",package_id="demo",connections=1))
             paid=s.preview(MONTH,trial=False)
             self.assertTrue(paid.requires_payment)
             self.assertNotIn("trial_hours",paid.body)
@@ -118,6 +118,7 @@ class CatalogTest(unittest.TestCase):
             self.assertNotIn("7811",str(logs.output))
 
     def test_packages(self):
+        self.enterContext(patch("sigma_panel._trial_plans", None))
         import sigma_panel as panel
         for pkg in (MONTH,TRIAL):
             self.assertIsNone(panel.offer(dict(pkg,is_adult=True)))
@@ -187,7 +188,8 @@ class SigmaOrderTest(unittest.TestCase):
             req=https.return_value.request
             req.assert_called_once()
             self.assertEqual(req.call_args.args,("POST","/api/reseller-api/v1/customers"))
-            self.assertEqual(json.loads(req.call_args.kwargs["body"])["trial_hours"],4)
+            self.assertEqual(json.loads(req.call_args.kwargs["body"]),
+                             dict(server_id="server",package_id="demo",connections=1))
 
     @patch("sigma_issue.create_customer")
     def test_trial_and_incomplete_response(self,create):

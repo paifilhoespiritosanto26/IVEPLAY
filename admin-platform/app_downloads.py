@@ -7,10 +7,10 @@ from flask import abort, send_file, render_template, make_response
 
 BASE = "https://iveplay-painel-homologacao.onrender.com/apps/"
 RELEASES = (
-    ("original", "Original", "1.0.6", "0f0081cdc609bcaf85b55f3ae2482510b55ac87aaf84d4beaf203401c8b019b4"),
-    ("premium", "Premium", "1.0.6", "9699657e994201c8d3205fcdf498aa2d69b8e0b033b2e801430f18a6d2551f65"),
-    ("pro", "PRO", "1.0.8", "78d017081167e4bcb3c838e4b8452137195b52ed4dfc6f20b7ae1edd529da634"),
-    ("ultra_hd", "Ultra HD", "1.0.6", "a8bfc9193ddfcf106977c5345affe63776f26bc33b574965dcbdc0c2c407b816"),
+    ("original", "Original", "1.0.7", "2af97d6cff36cb7390ee188d1a0028d2b7221674211682687be935b0ae501b16"),
+    ("premium", "Premium", "1.0.7", "e4eac4ffc2973b8ee48ecefb0f3e33d645a2b7b742edbed30bb9526d063decba"),
+    ("pro", "PRO", "1.0.9", "389047bcea7ac1478594d8554dfdaf4dc2c054a8bb34e3ca8d0458cacf1449bb"),
+    ("ultra_hd", "Ultra HD", "1.0.7", "551332e6f76d375141e248ba4a0a59e331268c6fd3921011500bd05c6b614c88"),
 )
 FILES = {"IVEPLAY-"+name.replace(" ","-")+".apk":(i,digest)
          for i,(_,name,_,digest) in enumerate(RELEASES)}

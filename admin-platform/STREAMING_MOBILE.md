@@ -4,17 +4,23 @@ Estes são os pacotes do catálogo de homologação assinados para atualizar a i
 
 | App | Versão | Fonte | GitHub Actions |
 |---|---|---|---|
-| Original | 1.0.6 | streaming/originalpilot-sigma @ 2f7ad21 | 51967111463 |
-| PRO | 1.0.8 | streaming/pro-sigma @ 89bca4b | 51967107863 |
-| Premium | 1.0.6 | streaming/premium-sigma @ 9cd394e | 51967103921 |
-| Ultra HD | 1.0.6 | streaming/ultra-sigma @ ecf26ff | 51967115866 |
+| Original | 1.0.7 | streaming/originalpilot-sigma @ 1159203 | 51990508477 |
+| PRO | 1.0.9 | streaming/pro-sigma @ 469e440 | 51990508376 |
+| Premium | 1.0.7 | streaming/premium-sigma @ ed0529d | 51990509172 |
+| Ultra HD | 1.0.7 | streaming/ultra-sigma @ 297307a | 51990509292 |
+
+## Duração do teste de canais
+
+O servidor verifica o prazo confirmado pelo cliente e seleciona somente pacotes gratuitos de uma conexão que tenham essa duração no catálogo do Sigma. O prazo é validado novamente na emissão. A consulta e o download do app não criam uma lista.
+
+A oferta geral usa `IVEPLAY_CHANNEL_TRIAL_HOURS` (3 ou 4, padrão 4). A instalação que já recebeu uma recusa 400 sem emissão pode receber uma oferta específica com `IVEPLAY_RETRY_TRIAL_HOURS` quando a autorização de recuperação de uso único estiver vigente. O cliente deve confirmar a nova duração. Versões antigas que mostram quatro horas só podem iniciar testes de quatro horas. Pedidos concluídos usam o vencimento original.
 
 ## Pelo aplicativo
 
 O primeiro teste do aplicativo dura 72 horas. Nos cadastros antigos, toque em **Consultar ativação**. Se a instalação estiver verificada e o histórico confirmar que o aparelho nunca recebeu o teste nessa edição, o prazo começa nessa consulta. Reinstalar o aplicativo não reinicia o prazo.
 
 1. A licença do app e a lista de canais são separadas. Se aparecer **Ativação necessária**, toque em **Ativar MAC / Gerar QR**. O portal reconhece o cadastro direto do aparelho nessa etapa. Use o QR com o celular ou escolha **Abrir aqui**. O código vale por até cinco minutos e só pode ser usado uma vez. Abrir o portal não gera cobrança. Depois da confirmação de uma licença, toque em **Consultar ativação**. Mantenha a instalação e os dados do app para preservar o vínculo.
-2. Com o app ativo, escolha **Teste de canais** ou **Criar assinatura**. O primeiro toque consulta o pedido anterior. Um teste confirmado inicia quatro horas de acesso a partir da emissão. Cada MAC pode receber um teste por edição do app.
+2. Com o app ativo, escolha **Teste de canais** ou **Criar assinatura**. O primeiro toque consulta o pedido anterior. O app mostra a duração antes da confirmação. A contagem começa na emissão da lista e a primeira lista abre automaticamente. Cada MAC pode receber um teste por edição do app.
 3. Para a assinatura de um mês, informe o e-mail do pagador, gere o Pix de R$ 25 e confira o valor e o destinatário no banco. O Pix vale até uma hora. O sistema não faz cobrança recorrente. A validade de 28 a 31 dias começa na emissão.
 4. Aguarde a confirmação ou toque no mesmo botão para consultar. O app acompanha o pedido em primeiro plano por cerca de 15 minutos. Se você sair do app, o servidor continua a processar o pedido. Ao voltar, o app consulta o pedido pendente sem repetir a compra. A primeira lista abre automaticamente após a confirmação da licença. Se já houver uma lista salva, escolha **Abrir lista** para substituí-la ou **Manter atual** para conservá-la.
 5. O suporte pelo WhatsApp usa +55 27 98102-3984. Na TV, escaneie o QR de suporte. A mensagem inicial não inclui MAC, credenciais ou Pix. O usuário decide se vai enviá-la.

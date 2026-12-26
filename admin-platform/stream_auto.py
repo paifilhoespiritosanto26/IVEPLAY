@@ -15,6 +15,7 @@ import mp_pix
 import sigma_panel
 import sigma_issue
 from streaming_center import orders, valid
+from sigma_fsplay import trial_hours
 
 log = logging.getLogger(__name__)
 QUEUE = "stream_automatic_jobs"
@@ -39,7 +40,7 @@ def queue(db, tx, key, owner, data, guard, start):
     tx.set(guard, dict(order=key, expires_at=0, reserved=True))
 
 
-def select(trial, target=None, *, refused_package=None):
+def select(trial, target=None, *, refused_package=None, quoted_hours=None):
     """Only use a current non-adult one-connection offer at the agreed price ceiling."""
     options = []
     for raw in sigma_panel.catalog():
@@ -47,6 +48,8 @@ def select(trial, target=None, *, refused_package=None):
         if not choice or choice["kind"] != ("trial" if trial else "calendar"):
             continue
         if choice["credits"] > (0 if trial else 1):
+            continue
+        if trial and choice["trial_hours"] != (trial_hours() if quoted_hours is None else quoted_hours):
             continue
         if trial and refused_package is not None and choice["id"] == refused_package:
             continue
@@ -56,13 +59,7 @@ def select(trial, target=None, *, refused_package=None):
         options.append((choice, raw))
     if not options:
         return None
-    def rank(option):
-        item, raw = option
-        unit = str(raw.get("duration_in", "")).lower()
-        four_hours = (unit in ("hour", "hours") and raw.get("duration") == 4
-                      or unit in ("minute", "minutes") and raw.get("duration") == 240)
-        return item["credits"], trial and not four_hours, item["server_id"], item["id"]
-    choice, raw = min(options, key=rank)
+    choice, raw = min(options, key=lambda option: (option[0]["credits"], option[0]["server_id"], option[0]["id"]))
     if not trial:
         balance = sigma_panel.snapshot()
         if balance.get("status") != "connected" or balance.get("credits", -1) < choice["credits"]:
@@ -241,7 +238,8 @@ def _advance(db, key, email):
         if trial and age > 300:
             return update("cancelled")
         previous = row.get("previous_trial_package") if trial else None
-        selected = select(trial, None if trial else item, refused_package=previous)
+        selected = select(trial, None if trial else item, refused_package=previous,
+                          quoted_hours=row.get("trial_hours",4))
         if not selected:
             if previous:
                 return update("review")
