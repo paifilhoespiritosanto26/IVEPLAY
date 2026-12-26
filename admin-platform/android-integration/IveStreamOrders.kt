@@ -70,6 +70,7 @@ internal class IveStreamOrders(private val activity: Activity, private val clien
     var receive: ((Array<String>) -> Unit)? = null
 
     fun enable(value: Boolean) {
+        closePix()
         generation++
         main.removeCallbacksAndMessages(null)
         enabled = value
@@ -79,6 +80,7 @@ internal class IveStreamOrders(private val activity: Activity, private val clien
 
     fun close() {
         closed = true
+        closePix()
         generation++
         main.removeCallbacksAndMessages(null)
         worker.shutdownNow()
@@ -87,50 +89,118 @@ internal class IveStreamOrders(private val activity: Activity, private val clien
     private fun valid(g: Int) = !closed && enabled && generation == g &&
         !activity.isFinishing && !activity.isDestroyed
 
-    private fun query(kind: String, submit: Boolean, round: Int) {
+    private var pix: AlertDialog? = null
+
+    private fun closePix() {
+        pix?.dismiss()
+        pix = null
+    }
+
+    private fun confirm(kind: String, g: Int, retry: Boolean) {
+        val trial = kind == "trial"
+        val email = if (trial) null else android.widget.EditText(activity).apply {
+            inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS
+            hint = "E-mail do pagador"
+            isSingleLine = true
+        }
+        val builder = AlertDialog.Builder(activity)
+            .setTitle(if (trial) "Teste grátis de canais" else "Assinatura por Pix")
+            .setMessage((if (trial) "Uma conexão por 4 horas a partir da emissão. O teste começa assim que a lista for gerada."
+                else if (retry) "Digite o mesmo e-mail para retomar o pedido de R$ 25,00. Se já pagou, não pague de novo."
+                else "1 mês (28 a 31 dias) por R$ 25,00. Pagamento único pelo Mercado Pago. Após a confirmação do Pix, a lista será liberada aqui.") +
+                "\n\nA licença do app é separada.")
+            .setNegativeButton("Voltar", null)
+            .setPositiveButton(if (trial) "Iniciar teste" else if (retry) "Retomar Pix" else "Gerar Pix", null)
+        if (email != null) builder.setView(email)
+        val dialog = builder.show()
+        dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+            val payer = email?.text?.toString()?.trim()
+            if (email != null && (payer.isNullOrBlank() || payer.length > 254 ||
+                    !android.util.Patterns.EMAIL_ADDRESS.matcher(payer).matches())) {
+                email.error = "Confira o e-mail"
+            } else {
+                dialog.dismiss()
+                if (valid(g)) query(kind, true, 0, payer)
+            }
+        }
+    }
+
+    private fun showPix(code: String, kind: String) {
+        if (pix?.isShowing == true || !activity.hasWindowFocus()) return
+        if (code.length !in 30..2048 || !code.startsWith("000201") ||
+                !code.contains("br.gov.bcb.pix", true) || code.any { it.isISOControl() }) return
+        val d = AlertDialog.Builder(activity).setTitle("Pix • R$ 25,00")
+            .setMessage("1 mês de canais. Confira o valor e o destinatário no banco. Após pagar, volte aqui para consultar. Não pague duas vezes.")
+            .setView(IveMacLinks.qr(activity, code, "QR do Pix para assinatura"))
+            .setPositiveButton("Copiar Pix", null)
+            .setNeutralButton("Consultar", null)
+            .setNegativeButton("Voltar", null).show()
+        pix = d
+        d.setOnDismissListener { if (pix === d) pix = null }
+        d.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+            val clip = activity.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+            clip.setPrimaryClip(android.content.ClipData.newPlainText("Pix IVEPLAY", code))
+            android.widget.Toast.makeText(activity, "Pix copiado", android.widget.Toast.LENGTH_SHORT).show()
+        }
+        d.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener {
+            if (!closed && enabled && !loading) query(kind, false, 0)
+        }
+        d.window?.decorView?.postDelayed({ if (pix === d) closePix() }, 900_000L)
+    }
+
+    private fun query(kind: String, submit: Boolean, round: Int, email: String? = null) {
         if (!valid(generation) || loading) return
         val g = ++generation
-        val trial = kind == "trial"
         loading = true
-        panel.streamNote(if (submit) "Enviando pedido…" else "Consultando pedido…")
+        panel.streamNote(if (submit) "Processando pedido…" else "Consultando pedido…")
         worker.execute {
-            val reply = runCatching { client.mobileStream(kind, submit) }.getOrNull()
+            val reply = runCatching { client.mobileStream(kind, submit, email) }.getOrNull()
             val access = if (reply?.optString("status") == "ready")
                 runCatching { StreamMailbox.open(reply) }.getOrNull() else null
             main.post {
                 if (!valid(g)) return@post
                 loading = false
-                when (reply?.optString("status")) {
-                    "available", "cancelled", "expired" -> {
-                        panel.streamNote("O pedido só será enviado se você confirmar.")
-                        if (!activity.hasWindowFocus()) return@post
-                        AlertDialog.Builder(activity)
-                            .setTitle(if (trial) "Teste de canais grátis" else "Assinatura de canais")
-                            .setMessage((if (trial) "4 horas a partir da emissão." else
-                                "1 mês (28 a 31 dias) por R$ 25,00. Combine o pagamento com o vendedor. Não há cobrança automática.") +
-                                "\n\nA lista ficará disponível neste aparelho após a aprovação. A licença do app é separada.")
-                            .setNegativeButton("Cancelar", null)
-                            .setPositiveButton("Enviar pedido") { _, _ -> if (valid(g)) query(kind, true, 0) }
-                            .show()
+                val status = reply?.optString("status")
+                if (status != null && status != "pix") closePix()
+                fun poll(delay: Long = 10_000L) {
+                    if (round < 90) main.postDelayed({
+                        if (valid(g) && (activity.hasWindowFocus() || pix?.window?.decorView?.hasWindowFocus() == true))
+                            query(kind, false, round + 1)
+                    }, delay)
+                }
+                when (status) {
+                    "available", "cancelled", "expired", "resume" -> {
+                        panel.streamNote(if (status == "cancelled") "Pedido encerrado. Se já pagou, procure o suporte." else "Confirme para continuar.")
+                        if (round == 0 && activity.hasWindowFocus()) confirm(kind, g, status == "resume")
+                    }
+                    "pix" -> {
+                        panel.streamNote("Aguardando o Pix. Toque em Criar assinatura para consultar.")
+                        showPix(reply?.optString("pix_code").orEmpty(), kind)
+                        poll()
+                    }
+                    "preparing", "paid" -> {
+                        panel.streamNote(if (status == "paid") "Pix aprovado. Preparando a lista…" else "Preparando seu pedido. Aguarde…")
+                        poll(6000L)
                     }
                     "pending" -> {
-                        val hint = if (trial) "Teste solicitado. Aguarde a aprovação." else
-                            "Assinatura solicitada. Aguarde a confirmação do pagamento pelo vendedor."
-                        panel.streamNote(hint + " Toque no mesmo botão para consultar.")
-                        if (round < 10) main.postDelayed({
-                            if (valid(g) && activity.hasWindowFocus()) query(kind, false, round + 1)
-                        }, 30000L)
+                        panel.streamNote("Pedido anterior em atendimento. Toque no mesmo botão para consultar.")
+                        poll(30000L)
                     }
                     "ready" -> {
-                        if (access == null) panel.streamNote("Não foi possível abrir a lista neste aparelho. Consulte o vendedor.")
+                        if (access == null) panel.streamNote("Não foi possível abrir a lista neste aparelho. Consulte o suporte.")
                         else {
                             panel.streamNote("Lista disponível. Toque no mesmo botão para abrir.")
-                            if (activity.hasWindowFocus()) receive?.invoke(access)
+                            main.postDelayed({ if (valid(g) && activity.hasWindowFocus()) receive?.invoke(access) }, 300L)
                         }
                     }
                     "manual", "existing" -> panel.streamNote("Já existe um atendimento. Confira a entrega com o vendedor.")
                     "used" -> panel.streamNote("Teste já utilizado. Para continuar, escolha Criar assinatura.")
-                    else -> panel.streamNote("Não foi possível confirmar o pedido. Confira a conexão e consulte o vendedor antes de repetir.")
+                    "review" -> panel.streamNote("Pedido em verificação. Não pague novamente. Fale com o suporte pelo WhatsApp.")
+                    "unavailable" -> panel.streamNote("Serviço automático indisponível no momento. Consulte novamente ou fale com o suporte.")
+                    else -> {
+                        panel.streamNote("Não foi possível confirmar. Consulte o mesmo pedido antes de pagar ou repetir.")
+                        if (round < 3) poll()
+                    }
                 }
             }
         }
