@@ -30,6 +30,20 @@ class IveStreamDeliveryTest {
         assertEquals(0L, deadline(channels = 1000))
     }
 
+    @Test fun trialRequestUsesOnlyTheConfirmedOffer() {
+        for (hours in listOf(3, 4)) {
+            assertEquals(hours, IveStreamDelivery.trialHours(hours))
+            assertEquals(hours, IveStreamDelivery.trialHours(hours.toLong()))
+            assertEquals(hours.toString(), IveStreamDelivery.trialHoursParam(true, hours))
+            assertEquals("0", IveStreamDelivery.trialHoursParam(false, hours))
+        }
+        assertEquals("0", IveStreamDelivery.trialHoursParam(false, null))
+        for (invalid in listOf(null, 0, 2, 5, 3.5, "3", true)) {
+            assertNull(IveStreamDelivery.trialHours(invalid))
+            assertTrue(runCatching { IveStreamDelivery.trialHoursParam(true, invalid as? Int) }.isFailure)
+        }
+    }
+
     @Test fun freeTrialReviewDoesNotAskForPayment() {
         val text = IveStreamDelivery.reviewMessage(true)
         assertTrue(text.contains("Teste de canais"))
