@@ -4,6 +4,15 @@ package com.ive.play
 internal object IveStreamDelivery {
     enum class Action { REJECT, CONFIRM_REPLACEMENT, VERIFY_LICENSE }
 
+    fun trialHours(raw: Any?): Int? = when (raw) {
+        3, 3L -> 3
+        4, 4L -> 4
+        else -> null
+    }
+
+    fun trialHoursParam(submit: Boolean, confirmedHours: Int?): String =
+        if (submit) requireNotNull(trialHours(confirmedHours)).toString() else "0"
+
     fun action(order: String, hasList: Boolean, approvedOrder: String?): Action = when {
         !order.matches(Regex("[a-f0-9]{32}")) -> Action.REJECT
         hasList && approvedOrder != order -> Action.CONFIRM_REPLACEMENT
