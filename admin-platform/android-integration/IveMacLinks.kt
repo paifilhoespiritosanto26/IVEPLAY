@@ -28,7 +28,7 @@ internal object IveMacLinks {
         true
     } catch (_: Exception) { false }
 
-    private fun qr(context: Context, link: String, description: String): ImageView {
+    fun qr(context: Context, link: String, description: String): ImageView {
         val matrix = QRCodeWriter().encode(link, BarcodeFormat.QR_CODE, 512, 512)
         val pixels = IntArray(matrix.width * matrix.height) { i ->
             if (matrix[i % matrix.width, i / matrix.width]) Color.BLACK else Color.WHITE
