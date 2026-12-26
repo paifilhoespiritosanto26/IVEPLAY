@@ -190,7 +190,7 @@ class IveActivationPanel(context: Context, private val accent: Int,
     private val listAvailability = label("", 12f)
     fun streamActions(enabled: Boolean, choose: (String) -> Unit) {
         listOffer.visibility = View.VISIBLE
-        listPrice.text = "Teste grátis de 4h · 1 mês por R$ 25,00"
+        listPrice.text = "Teste grátis de canais · 1 mês por R$ 25,00"
         listAvailability.text = if (enabled) "Escolha uma opção para solicitar ou consultar a lista."
             else "É preciso ter a licença do app ativa para pedir uma lista."
         for ((button, kind) in listOf(subscribeButton to "calendar", channelTrialButton to "trial")) {

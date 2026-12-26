@@ -125,8 +125,12 @@ internal class IveStreamOrders(private val activity: Activity, private val clien
         pix = null
     }
 
-    private fun confirm(kind: String, g: Int, retry: Boolean) {
+    private fun confirm(kind: String, g: Int, retry: Boolean, hours: Int?) {
         val trial = kind == "trial"
+        if (trial && hours == null) {
+            notice("Teste de canais", "Não foi possível confirmar a duração do teste. Consulte novamente antes de iniciar.")
+            return
+        }
         val email = if (trial) null else android.widget.EditText(dialogs).apply {
             inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS
             hint = "E-mail do pagador"
@@ -134,7 +138,7 @@ internal class IveStreamOrders(private val activity: Activity, private val clien
         }
         val builder = AlertDialog.Builder(dialogs)
             .setTitle(if (trial) "Teste grátis de canais" else "Assinatura por Pix")
-            .setMessage((if (trial) "Uma conexão por 4 horas a partir da emissão. O teste começa assim que a lista for gerada."
+            .setMessage((if (trial) "Uma conexão por $hours horas a partir da emissão. O teste começa assim que a lista for gerada."
                 else if (retry) "Digite o mesmo e-mail para retomar o pedido de R$ 25,00. Se já pagou, não pague de novo."
                 else "1 mês (28 a 31 dias) por R$ 25,00. Pagamento único pelo Mercado Pago. Após a confirmação do Pix, a lista será liberada aqui.") +
                 "\n\nA licença do app é separada.")
@@ -149,7 +153,7 @@ internal class IveStreamOrders(private val activity: Activity, private val clien
                 email.error = "Confira o e-mail"
             } else {
                 dialog.dismiss()
-                if (valid(g)) query(kind, true, 0, payer)
+                if (valid(g)) query(kind, true, 0, payer, confirmedHours = hours)
             }
         }
     }
@@ -251,7 +255,7 @@ internal class IveStreamOrders(private val activity: Activity, private val clien
     }
 
     private fun query(kind: String, submit: Boolean, round: Int, email: String? = null,
-                      approvedOrder: String? = null) {
+                      approvedOrder: String? = null, confirmedHours: Int? = null) {
         if (!valid(generation) || loading) return
         val g = ++generation
         waitingForFocus = null
@@ -259,7 +263,7 @@ internal class IveStreamOrders(private val activity: Activity, private val clien
         loading = true
         panel.streamNote(if (submit) "Processando pedido…" else "Consultando pedido…")
         worker.execute {
-            val reply = runCatching { client.mobileStream(kind, submit, email) }.getOrNull()
+            val reply = runCatching { client.mobileStream(kind, submit, email, confirmedHours) }.getOrNull()
             main.post {
                 if (!valid(g)) return@post
                 loading = false
@@ -282,7 +286,10 @@ internal class IveStreamOrders(private val activity: Activity, private val clien
                 when (status) {
                     "available", "cancelled", "expired", "resume" -> {
                         panel.streamNote(if (status == "cancelled") "Pedido encerrado. Se já pagou, procure o suporte." else "Confirme para continuar.")
-                        if (round == 0 && activity.hasWindowFocus()) confirm(kind, g, status == "resume")
+                        if (round == 0 && activity.hasWindowFocus()) {
+                            val hours = if (kind == "trial") IveStreamDelivery.trialHours(reply?.opt("trial_hours")) else null
+                            confirm(kind, g, status == "resume", hours)
+                        }
                     }
                     "pix" -> {
                         panel.streamNote("Aguardando o Pix. Toque em Criar assinatura para consultar.")
