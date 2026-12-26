@@ -142,8 +142,9 @@ def prepare(repo, tx, ident, device_key, now):
 
 
 def effective_status(panel, ident, key, local):
-    """Keep local denials and serve only an independently paid, matching active license."""
+    """Prefer verified paid access. Only a confirmed absence permits a missing first trial."""
     from commercial_checkout_http import enabled
+    from flask import request
     checkout = panel.extensions.get("iveplay_commercial_checkout")
     if (not checkout or not enabled() or os.getenv("IVEPLAY_COMMERCIAL_BROWSER_MOUNT_ENABLED") != "yes"
             or local["blocked"] or local["recovery_pending"]
@@ -153,6 +154,12 @@ def effective_status(panel, ident, key, local):
     if reader:
         try:
             paid = reader(ident, key, for_catalog=True)
+            if paid is None:
+                if (request.method == "GET" and not local["active"] and not local["trial_used"]
+                        and local["license_kind"] == "unknown" and local["expires_at"] is None):
+                    from catalog_trials import start_missing
+                    return start_missing(panel.extensions["iveplay_catalog_client"], ident, key, local)
+                return local
             if (paid["active"] and paid["license_kind"] == "paid"
                     and (paid["app"], paid["mac"]) == (local["app"], local["mac"])):
                 return paid

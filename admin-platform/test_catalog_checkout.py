@@ -248,3 +248,76 @@ class CatalogCheckout(unittest.TestCase):
                 self.assertNotIn(value,output)
         self.assertEqual(self.local.get().to_dict(),row)
         self.assertFalse(self.remote.get().exists)
+
+    def legacy(self, product="premium"):
+        hint="7"*64
+        old=devices.register(self.a,product,"e"*64,registration_hint=hint)
+        new=devices.register(self.a,product,self.key,registration_hint=hint,catalog_trial=True)
+        self.ident,self.mac=new["id"],new["mac"]
+        self.local=auth.ref(self.a,"installations",self.ident)
+        self.remote=auth.ref(self.b,"installations",self.ident)
+        self.marker=auth.ref(self.a,"registration_hint_index",self.local.get().to_dict()["registration_hint_index_id"])
+        self.assertTrue(self.local.get().to_dict()["repeat_registration"])
+        self.assertEqual(self.marker.get().to_dict(),{"app":product})
+        return auth.ref(self.a,"installations",old["id"])
+
+    def test_legacy_registration_first_trial_all_products(self):
+        for product in sorted(devices.APPS):
+            with self.subTest(product=product):
+                prior=self.legacy(product)
+                before=prior.get().to_dict()
+                path="/api/device/"+self.ident
+                self.assertEqual(self.http.get(path,headers={"Authorization":"Bearer "+"8"*64}).status_code,400)
+                self.assertEqual(self.http.head(path,headers={"Authorization":"Bearer "+self.key}).status_code,200)
+                self.assertIsNone(self.local.get().to_dict()["expires_at"])
+                if product=="pro":
+                    self.ticket()  # Unpaid portal access alone is not a license.
+                first=self.status()
+                self.assertTrue(first["active"])
+                self.assertEqual((first["app"],first["mac"],first["license_kind"]),(product,self.mac,"trial"))
+                self.assertEqual(first["expires_at"]-first["server_time"],259200)
+                self.assertEqual(self.status()["expires_at"],first["expires_at"])
+                self.assertEqual(self.marker.get().to_dict()["trial_expires_at"],first["expires_at"])
+                self.assertEqual(before,prior.get().to_dict())
+                old=self.http.get("/api/device/"+prior.id,headers={"Authorization":"Bearer "+"e"*64})
+                self.assertFalse(old.json["active"])
+                self.assertFalse(self.pix.calls)
+                # Neither app expiry nor reinstall may start a new 72-hour period.
+                self.local.update(dict(expires_at=1))
+                self.assertFalse(self.status()["active"])
+                self.assertEqual(self.local.get().to_dict()["expires_at"],1)
+
+    def test_trial_refuses_ambiguous_or_ineligible_history(self):
+        old=self.legacy()
+        original=old.get().to_dict()
+        for values in (dict(trial_started_at=42),dict(license_kind="paid"),dict(expires_at=1),
+                       dict(blocked=True),dict(archived_at=42),dict(transferred_to="elsewhere"),
+                       dict(retired=True),dict(recovery_pending=True)):
+            old.update(values)
+            self.assertFalse(self.status()["active"])
+            old.set(original)
+        with patch("commercial_browser_handoff.CommercialBrowserRepository._run",side_effect=RuntimeError):
+            self.assertFalse(self.status()["active"])
+        self.remote.set(dict(original,key_hash=devices.digest("6"*64)))
+        self.assertFalse(self.status()["active"])
+        self.remote.delete()
+        self.local.update(dict(owner_id="reseller"))
+        self.assertFalse(self.status()["active"])
+        self.local.update(dict(owner_id=None))
+        next(catalog_checkout.indexes(self.a,self.local.get().to_dict())).update({"revoked":True})
+        self.assertFalse(self.status()["active"])
+        self.assertEqual(self.marker.get().to_dict(),{"app":"premium"})
+
+    def test_simultaneous_consults_share_one_trial(self):
+        from concurrent.futures import ThreadPoolExecutor
+        old=self.legacy()
+        def read(pair):
+            ident,key=pair
+            response=self.panel.test_client().get("/api/device/"+ident,headers={"Authorization":"Bearer "+key})
+            self.assertEqual(response.status_code,200)
+            return response.json["active"]
+        with ThreadPoolExecutor(2) as pool:
+            results=list(pool.map(read,[(self.ident,self.key),(old.id,"e"*64)]))
+        self.assertEqual(sum(results),1)
+        records=[r.get().to_dict() for r in (self.local,old)]
+        self.assertEqual(sum(r.get("license_kind")=="trial" for r in records),1)

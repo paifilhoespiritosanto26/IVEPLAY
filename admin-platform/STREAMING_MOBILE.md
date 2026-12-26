@@ -11,6 +11,8 @@ Estes são os pacotes do catálogo de homologação assinados para atualizar a i
 
 ## Pelo aplicativo
 
+O primeiro teste do aplicativo dura 72 horas. Nos cadastros antigos, toque em **Consultar ativação**. Se a instalação estiver verificada e o histórico confirmar que o aparelho nunca recebeu o teste nessa edição, o prazo começa nessa consulta. Reinstalar o aplicativo não reinicia o prazo.
+
 1. A licença do app e a lista de canais são separadas. Se aparecer **Ativação necessária**, toque em **Ativar MAC / Gerar QR**. O portal reconhece o cadastro direto do aparelho nessa etapa. Use o QR com o celular ou escolha **Abrir aqui**. O código vale por até cinco minutos e só pode ser usado uma vez. Abrir o portal não gera cobrança. Depois da confirmação de uma licença, toque em **Consultar ativação**. Mantenha a instalação e os dados do app para preservar o vínculo.
 2. Com o app ativo, escolha **Teste de canais** ou **Criar assinatura**. O primeiro toque consulta o pedido anterior. Um teste confirmado inicia quatro horas de acesso a partir da emissão. Cada MAC pode receber um teste por edição do app.
 3. Para a assinatura de um mês, informe o e-mail do pagador, gere o Pix de R$ 25 e confira o valor e o destinatário no banco. O Pix vale até uma hora. O sistema não faz cobrança recorrente. A validade de 28 a 31 dias começa na emissão.

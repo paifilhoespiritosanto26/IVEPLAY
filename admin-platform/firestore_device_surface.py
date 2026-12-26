@@ -274,7 +274,9 @@ def _build_device_app(client, *, persistent, enrollment_hash, private=False, rec
             if original_trial_mac is not None:
                 return jsonify(devices.scoped_original_trial_status(client, ident, secret, original_trial_mac))
             local = devices.status(client, ident, secret)
-            if app.config.get("CATALOG_FIRST_TRIAL") is True:
+            if (app.config.get("CATALOG_FIRST_TRIAL") is True and private and persistent
+                    and registration_only and app_check_verifier is not None
+                    and not customer_trial_preview and not clean_install_pilot):
                 resolve = app.extensions.get("iveplay_catalog_status")
                 if resolve:
                     local = resolve(ident, secret, local)

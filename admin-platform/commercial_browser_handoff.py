@@ -158,12 +158,14 @@ class CommercialBrowserRepository(CommercialCheckoutRepository):
         return self._run(action)
 
     def read_native_status(self,ident,device_key,*,for_catalog=False):
-        """Read commercial entitlement only. Never invoke Sandbox test access."""
+        """Read commercial entitlement only. Only the internal catalog can see an absent binding."""
         def action(tx):
             now=int(self.clock())
+            if for_catalog and not ref(self.client,"installations",ident).get(transaction=tx).exists:
+                return None
             _,row=authenticated_device(self.client,tx,ident,device_key)
-            if for_catalog and (row.get("source")!=catalog_checkout.SOURCE or row.get("license_kind")!="paid"):
-                raise MacTransitionError("No paid catalog binding")
+            if for_catalog and row.get("source")!=catalog_checkout.SOURCE:
+                raise MacTransitionError("No catalog binding")
             catalog_checkout.verify_link(self,tx,ident,row,now)
             if (row.get("blocked") is not False or any(row.get(k) for k in
                     ("retired","archived_at","recovery_pending"))):
@@ -174,5 +176,8 @@ class CommercialBrowserRepository(CommercialCheckoutRepository):
             expiry=row.get("expires_at")
             if expiry is not None and (type(expiry) is not int or expiry<0):
                 raise MacTransitionError("Device unavailable")
+            if (for_catalog and row.get("license_kind")=="unknown" and expiry is None
+                    and row.get("trial_started_at") is None):
+                return None
             return state(row,now)
         return self._run(action)
