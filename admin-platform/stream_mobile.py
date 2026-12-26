@@ -113,6 +113,48 @@ def before_issue(db, tx, owner, row, key, now):
     return box, device_public_key(msg["public"])
 
 
+def retry_trial(db, tx, data, owner, msg, row, now):
+    """A scoped operator confirmation only enables the player's next explicit request."""
+    import stream_auto
+    scope = re.fullmatch(r"([0-9]{10}):([a-f0-9]{64})", os.getenv("IVEPLAY_RETRY_TRIAL", ""))
+    created, started = row.get("created_at"), row.get("sigma_started")
+    if (not scope or not 0 < int(scope[1]) - now <= 72 * 3600
+            or not hmac.compare_digest(scope[2], devices.digest(data["app"] + ":" + data["mac"]))
+            or not stream_auto.enabled(True) or row.get("mobile") is not True
+            or row.get("automatic") is not True or row.get("paid") is not False
+            or row.get("stage") != "review" or row.get("sigma_state") != "review"
+            or row.get("sigma_step") != "request" or row.get("sigma_error") != "provider"
+            or row.get("sigma_http") != 400 or row.get("cents") != 0 or row.get("sigma_cost") != 0
+            or not re.fullmatch("[A-Za-z0-9_-]{1,128}", row.get("sigma_package") or "")
+            or type(created) is not int or type(started) is not int
+            or not now - 72 * 3600 <= created <= started <= now
+            or "sealed" in msg or any(k in row for k in (
+                "sigma_customer", "sigma_expiry", "expires_at", "closed_at", "sealed",
+                "previous_trial_package", "trial_retry_at"))):
+        return None
+    key = msg["order"]
+    target = "|".join([row["app"], row["mac"], "trial"])
+    guard = db.collection("stream_desks").document(owner).collection("sigma_claims").document(
+        hashlib.sha256(target.encode()).hexdigest())
+    review = db.collection("stream_order_reviews").document(key)
+    if (guard.get(transaction=tx).to_dict() != dict(order=key, expires_at=0)
+            or review.get(transaction=tx).to_dict() != dict(owner=owner, created=created)
+            or db.collection(stream_auto.QUEUE).document(key).get(transaction=tx).exists):
+        return None
+    if data["action"] == "status":
+        return dict(status="available")
+    valid(data["action"] == "request" and data["public"] == msg.get("public"))
+    device_public_key(data["public"])
+    # Keep the original order, mailbox and claim. Only the job clock restarts.
+    stream_auto.queue(db, tx, key, owner, data, guard, now)
+    tx.update(orders(db, owner).document(key), dict(
+        stage="new", sigma_state=None, trial_retry_at=now,
+        previous_trial_package=row["sigma_package"], previous_trial_started=started,
+        previous_trial_http=row["sigma_http"]))
+    tx.delete(review)
+    return dict(status="preparing", job=(owner, key))
+
+
 def process(db, tx, data, secret, now, order_id):
     import stream_auto
     ident, kind = data["id"], data["kind"]
@@ -130,6 +172,10 @@ def process(db, tx, data, secret, now, order_id):
         valid(current.get("installation") == ident and current.get("mac") == device["mac"]
               and current.get("kind") == kind and current.get("app") == APPS[device["app"]])
         if current["state"] == "pending" and current.get("automatic"):
+            if auto and kind == "trial" and current.get("stage") == "review":
+                retry = retry_trial(db, tx, data, owner, msg, current, now)
+                if retry:
+                    return dict(reply, **retry), None
             return dict(reply, status="preparing", job=(owner,msg["order"])), None
         if current["state"] == "pending":
             return dict(reply, status="pending"), None

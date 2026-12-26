@@ -51,6 +51,18 @@ def probe():
     try:
         rows = catalog()
         good = [v for row in rows if (v := offer(row))]
+        for raw in rows:
+            candidate = offer(raw)
+            if candidate and candidate["kind"] == "trial":
+                duration = raw.get("duration")
+                unit = str(raw.get("duration_in", "")).lower()
+                keys = ("trial_hours", "min_trial_hours", "max_trial_hours", "allowed_trial_hours",
+                        "trial_duration", "is_custom_trial", "is_active", "trial_limit",
+                        "bouquets", "domains", "dns", "server_status")
+                logger.warning("sigma_trial_plan duration=%s unit=%s options=%s",
+                               duration if type(duration) is int and 0 <= duration <= 1440 else "other",
+                               unit if unit in ("hours","hour","day","days","minutes","minute","months") else "other",
+                               ",".join(field for field in keys if field in raw) or "none")
         logger.warning("sigma_monthly affordable=%s", any(
             x["kind"] == "calendar" and x["credits"] <= 1 and x["credits"] <= account.get("credits", -1)
             for x in good))

@@ -39,7 +39,7 @@ def queue(db, tx, key, owner, data, guard, start):
     tx.set(guard, dict(order=key, expires_at=0, reserved=True))
 
 
-def select(trial, target=None):
+def select(trial, target=None, *, refused_package=None):
     """Only use a current non-adult one-connection offer at the agreed price ceiling."""
     options = []
     for raw in sigma_panel.catalog():
@@ -48,13 +48,21 @@ def select(trial, target=None):
             continue
         if choice["credits"] > (0 if trial else 1):
             continue
+        if trial and refused_package is not None and choice["id"] == refused_package:
+            continue
         if target and (choice["id"], choice["server_id"], choice["credits"]) != (
                 target["package"], target["server"], target["credits"]):
             continue
         options.append((choice, raw))
     if not options:
         return None
-    choice, raw = min(options, key=lambda x: (x[0]["credits"], x[0]["server_id"], x[0]["id"]))
+    def rank(option):
+        item, raw = option
+        unit = str(raw.get("duration_in", "")).lower()
+        four_hours = (unit in ("hour", "hours") and raw.get("duration") == 4
+                      or unit in ("minute", "minutes") and raw.get("duration") == 240)
+        return item["credits"], trial and not four_hours, item["server_id"], item["id"]
+    choice, raw = min(options, key=rank)
     if not trial:
         balance = sigma_panel.snapshot()
         if balance.get("status") != "connected" or balance.get("credits", -1) < choice["credits"]:
@@ -232,8 +240,11 @@ def _advance(db, key, email):
         valid((trial and stage=="new") or (not trial and stage=="paid"))
         if trial and age > 300:
             return update("cancelled")
-        selected = select(trial, None if trial else item)
+        previous = row.get("previous_trial_package") if trial else None
+        selected = select(trial, None if trial else item, refused_package=previous)
         if not selected:
+            if previous:
+                return update("review")
             return update("cancelled" if trial else "review")
         choice, raw = selected
 
@@ -247,6 +258,8 @@ def _advance(db, key, email):
         response = sigma_issue.dispatch(db,*reservation,key,raw,choice)
         if response.get("status")=="issued" and response.get("mobile") is True:
             job.delete()
+        elif response.get("status") == "alternate_trial" and trial and not previous:
+            update("new", 0)
         elif response.get("status")=="refused" and response.get("code")==429 and item["attempts"] < 3:
             update(stage, 60, attempts=item["attempts"]+1)
         else:

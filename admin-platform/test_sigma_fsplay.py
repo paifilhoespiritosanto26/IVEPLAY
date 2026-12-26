@@ -272,3 +272,24 @@ class SecureTrialResponse(unittest.TestCase):
         self.assertEqual(info.exception.field,"trial_hours")
         self.assertNotIn("private",str(vars(info.exception)))
         self.conn.request.assert_called_once()
+
+    def test_400_private_text_is_not_recorded(self):
+        import json
+        self.response.status=400
+        for document, expected in [
+                (dict(errors={"package_id":["private"]}), "package_id"),
+                (dict(errors={"package_id":["private"]},data=dict(id="private")), None),
+                (dict(errors={"package_id":["private"],"email":["private"]}), "email"),
+                (dict(errors={"server_id":["private"]}), "server_id"),
+                (dict(message="Duração inválida para private"), "hint_duration"),
+                (dict(message="Limite diário de testes private"), "hint_trial_limit"),
+                (dict(error="invalid_package private"), "hint_package"),
+                (dict(message="private"), None), (["private"], None)]:
+            s._next=0
+            self.response.read.return_value=json.dumps(document).encode()
+            with self.assertRaises(s.SigmaError) as info:
+                s.create_customer(TRIAL,True)
+            self.assertEqual(info.exception.status,400)
+            self.assertEqual(info.exception.field,expected)
+            self.assertNotIn("private",str(vars(info.exception)))
+        self.assertEqual(self.conn.request.call_count,9)

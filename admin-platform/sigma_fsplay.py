@@ -6,6 +6,7 @@ import os
 import re
 import secrets
 import time
+import unicodedata
 from dataclasses import dataclass
 from threading import Lock
 
@@ -21,10 +22,27 @@ class SigmaError(Exception):
         self.reason = reason
         self.status = status
         self.headers = headers or {}
-        self.field = field if field in _CREATE_FIELDS else None
+        self.field = field if field in _CREATE_FIELDS or field in _HINTS else None
 
 
-_CREATE_FIELDS = ("package_id", "server_id", "connections", "trial_hours")
+_CREATE_FIELDS = ("package_id", "server_id", "connections", "trial_hours", "duration",
+                  "username", "password", "email", "domain_id", "dns_id", "bouquets",
+                  "is_trial", "name", "phone", "is_mag", "device_id", "notes")
+_CATEGORIES = {
+    "trial_limit": ("trial limit", "limite de teste", "limite diario", "too many trials",
+                    "maximum number of trials", "quota", "daily limit"),
+    "duration": ("trial_hours", "trial hours", "horas", "duration", "duracao", "hours"),
+    "credentials": ("password", "senha", "username", "usuario"),
+    "permission": ("permiss", "autoriz", "forbidden", "not allowed", "scope", "token"),
+    "balance": ("credit", "saldo", "balance"),
+    "domain": ("domain", "dominio", "dns"),
+    "server": ("server", "servidor"),
+    "package": ("package", "pacote", "plano"),
+    "connections": ("connection", "conex"),
+    "trial": ("teste", "trial"),
+    "required": ("required", "obrigator", "missing"),
+}
+_HINTS = tuple("hint_" + name for name in _CATEGORIES)
 
 
 def _validation_field(response):
@@ -32,10 +50,28 @@ def _validation_field(response):
     try:
         raw = response.read(65537)
         if len(raw) <= 65536:
-            errors = json.loads(raw).get("errors")
+            obj = json.loads(raw)
+            errors = obj.get("errors")
             if isinstance(errors, dict):
-                return next((field for field in _CREATE_FIELDS if field in errors), None)
-    except (AttributeError, OSError, http.client.HTTPException, ValueError, RecursionError):
+                # Only this exact validation shape can trigger another free package.
+                if (set(errors) == {"package_id"} and isinstance(errors["package_id"], list)
+                        and any(isinstance(v, str) and v.strip() for v in errors["package_id"])
+                        and set(obj) <= {"errors", "message", "code", "success", "status"}
+                        and obj.get("success", False) is False):
+                    return "package_id"
+                for field in _CREATE_FIELDS:
+                    if field != "package_id" and errors.get(field):
+                        return field
+            # Some 400 replies contain just a translated sentence. Keep only
+            # a coarse hint, never use it to decide whether issuance is safe.
+            parts = [obj.get(k) for k in ("code", "error", "message", "detail", "errors")]
+            text = " ".join(v[:1000] for v in parts if isinstance(v, str))
+            text = unicodedata.normalize("NFKD", text.casefold()).encode("ascii", "ignore").decode()
+            text = text.replace("_", " ").replace("-", " ")
+            for category, words in _CATEGORIES.items():
+                if any(word in text for word in words):
+                    return "hint_" + category
+    except (AttributeError, TypeError, OSError, http.client.HTTPException, ValueError, RecursionError):
         pass
     return None
 
@@ -124,7 +160,7 @@ def _send(path, payload=None):
                 delay = int(wait) if re.fullmatch("[0-9]{1,10}", wait) else 60 + secrets.randbelow(10)
                 _next = time.monotonic() + max(1, delay)
             if res.status not in ((200,) if payload is None else (200,201)):
-                field = _validation_field(res) if payload is not None and res.status == 422 else None
+                field = _validation_field(res) if payload is not None and res.status in (400, 422) else None
                 raise SigmaError("request refused", res.status, headers, field=field)
             body = res.read(1048577)
             if len(body) > 1048576:

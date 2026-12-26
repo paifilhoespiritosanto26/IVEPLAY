@@ -2,13 +2,14 @@
 from datetime import datetime, timezone
 import logging
 import re
+import time
 from urllib.parse import urlsplit
 
 from google.cloud import firestore
 from firestore_devices import digest
 from firestore_auth import ref
 from streaming_center import orders
-from stream_mobile import APPS, mailbox
+from stream_mobile import APPS, mailbox, retry_trial
 from sigma_fsplay import SigmaError
 
 logger = logging.getLogger(__name__)
@@ -64,6 +65,12 @@ def inspect_trial(client, owner, ident, app, mac):
         row = orders(client,owner).document(key).get(transaction=tx).to_dict() or {}
         if (row.get("kind") == "trial" and row.get("mobile") is True and row.get("cents") == 0
                 and row.get("app") == APPS[app] and row.get("mac") == mac and row.get("installation") == ident):
+            if row.get("state") == "pending" and row.get("sigma_http") == 400:
+                current = mailbox(client,ident,"trial").get(transaction=tx).to_dict()
+                check = retry_trial(client,tx,dict(action="status",app=app,mac=mac),
+                                    owner,current,row,int(time.time()))
+                logger.warning("stream_inspect refused_400=True retry_available=%s",
+                               check == {"status":"available"})
             return row
     row = lookup(client.transaction())
     if not row:

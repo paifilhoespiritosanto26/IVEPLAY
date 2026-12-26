@@ -205,6 +205,110 @@ class Automatic(unittest.TestCase):
         self.assertEqual(self.call().json["status"],"review")
         self.supplier.assert_called_once()
 
+    def refused_trial(self):
+        import sigma_fsplay
+        self.supplier.side_effect = sigma_fsplay.SigmaError("request refused", 400)
+        self.assertEqual(self.call().json["status"], "review")
+        key, order, job = self.order()
+        self.assertFalse(job.get().exists)
+        scope = mobile.devices.digest(self.data["app"] + ":" + self.data["mac"])
+        self.enterContext(patch.dict(os.environ, IVEPLAY_RETRY_TRIAL=str(int(time.time())+900)+":"+scope))
+        self.catalog.return_value.append(dict(self.trial, id="other"))
+        return key, order, job
+
+    def test_retry_trial_requires_one_confirmed_request_on_original_mailbox(self):
+        key, order, job = self.refused_trial()
+        original = order.get().to_dict()
+        self.supplier.side_effect = self.issue
+        for _ in range(2):
+            self.assertEqual(self.call(action="status").json["status"], "available")
+        self.assertEqual(order.get().to_dict(), original)
+        self.assertFalse(job.get().exists)
+        self.assertEqual(self.call(public="changed").status_code, 400)
+        self.supplier.assert_called_once()
+        with ThreadPoolExecutor(2) as pool:
+            replies = list(pool.map(lambda _: self.call().json, range(2)))
+        self.assertTrue(all(r["status"] in ("ready", "preparing") for r in replies))
+        ready = self.call(action="status").json
+        self.assertEqual((ready["status"],ready["order"]), ("ready",key))
+        self.assertEqual(self.call().json, ready)
+        self.assertEqual(self.supplier.call_count, 2)
+        self.assertFalse(job.get().exists)
+        final = order.get().to_dict()
+        self.assertEqual(final["previous_trial_package"], original["sigma_package"])
+        self.assertEqual(final["sigma_package"], "other")
+        self.assertEqual(final["previous_trial_http"], 400)
+        self.assertEqual(final["created_at"], original["created_at"])
+        self.api.assert_not_called()
+
+    def test_retry_no_equivalent_package_never_reuses_refused_one(self):
+        key, order, job = self.refused_trial()
+        self.catalog.return_value[-1]["credits"] = 1
+        self.assertEqual(self.call().json["status"], "review")
+        self.assertFalse(job.get().exists)
+        self.supplier.assert_called_once()
+        self.api.assert_not_called()
+
+    def test_four_hour_package_preferred_when_advertised(self):
+        self.catalog.return_value.append(dict(self.trial, id="zz", duration=4, duration_in="HOURS"))
+        self.assertEqual(auto.select(True)[0]["id"], "zz")
+
+    def test_package_validation_switches_once_without_manual_approval(self):
+        import sigma_fsplay
+        rejected = sigma_fsplay.SigmaError("request refused", 400, field="package_id")
+        self.catalog.return_value.append(dict(self.trial, id="second"))
+        self.supplier.side_effect = [rejected, self.issue(self.catalog.return_value[-1], True)]
+        self.assertEqual(self.call().json["status"], "preparing")
+        key, order, job = self.order()
+        self.assertTrue(job.get().exists)
+        auto._process_due(self.db, self.app)
+        self.assertEqual(self.call(action="status").json["status"], "ready")
+        self.assertEqual([c.args[0]["id"] for c in self.supplier.call_args_list], ["demo","second"])
+        self.assertFalse(job.get().exists)
+        self.assertEqual(order.get().to_dict()["previous_trial_package"], "demo")
+        self.api.assert_not_called()
+
+    def test_package_denial_twice_stops_without_third_try(self):
+        import sigma_fsplay
+        self.catalog.return_value.extend(dict(self.trial, id=k) for k in ("second","third"))
+        self.supplier.side_effect = sigma_fsplay.SigmaError("request refused", 400, field="package_id")
+        self.assertEqual(self.call().json["status"], "preparing")
+        for _ in range(3):
+            self.assertEqual(self.call(action="status").json["status"], "review")
+        self.assertEqual(self.supplier.call_count, 2)
+        self.api.assert_not_called()
+
+    def test_retry_trial_cannot_reopen_twice(self):
+        key, order, job = self.refused_trial()
+        self.assertEqual(self.call(action="status").json["status"], "available")
+        self.assertEqual(self.call().json["status"], "review")
+        self.assertEqual(self.call(action="status").json["status"], "review")
+        self.assertEqual(self.call().json["status"], "review")
+        self.assertFalse(job.get().exists)
+        self.assertEqual(self.supplier.call_count, 2)
+
+    def test_retry_trial_rejects_mismatched_scope_or_ambiguous_order(self):
+        key, order, job = self.refused_trial()
+        original = order.get().to_dict()
+        now = int(time.time())
+        scope = os.environ["IVEPLAY_RETRY_TRIAL"].split(":")[1]
+        for config in ("", str(now-1)+":"+scope, str(now+73*3600)+":"+scope, str(now+900)+":"+"0"*64):
+            with patch.dict(os.environ, IVEPLAY_RETRY_TRIAL=config):
+                self.assertEqual(self.call(action="status").json["status"], "review")
+                self.assertEqual(self.call().json["status"], "review")
+        for changes in (dict(sigma_http=500),dict(sigma_http=201),dict(sigma_step="response"),
+                        dict(sigma_error="transport"),dict(sigma_state="issuing"),dict(sigma_cost=1),
+                        dict(sigma_customer="already"),dict(sigma_expiry=now+10),dict(paid=True),
+                        dict(created_at=now-73*3600)):
+            order.set({**original, **changes})
+            self.assertEqual(self.call().json["status"], "review")
+        order.set(original)
+        guard = next(self.db.collection("stream_desks").document(self.owner).collection("sigma_claims").stream())
+        guard.reference.update(dict(order="f"*32))
+        self.assertEqual(self.call().json["status"], "review")
+        self.assertFalse(job.get().exists)
+        self.supplier.assert_called_once()
+
     def test_no_unsafe_plan_or_empty_wallet(self):
         self.trial["credits"]=1
         self.assertEqual(self.call().json["status"],"unavailable")

@@ -161,11 +161,11 @@ def dispatch(db, ref, guard, target_device, key, package, choice):
         if http in (200,201):
             step = "response"
             failure = "customer" if exc.reason=="invalid customer" else "format"
+        if step == "request" and http in (400, 422) and exc.field:
+            failure = exc.field if exc.field.startswith("hint_") else "validation_" + exc.field
         if step=="request" and (http in (401,402,403,422,429) or exc.reason=="cooldown"):
             if exc.reason=="cooldown":
                 http, failure = 429, "cooldown"
-            if http==422 and exc.field:
-                failure = "validation_" + exc.field
             result = dict(status="refused",code=http)
             changes = dict(sigma_state=None)
     except DeliveryError as exc:
@@ -183,6 +183,26 @@ def dispatch(db, ref, guard, target_device, key, package, choice):
     def finish(tx):
         row = ref.get(transaction=tx).to_dict()
         valid(row["sigma_state"]=="issuing")
+        # Only an explicit structured rejection of the selected package can
+        # switch a new zero-credit order. Never infer this from message text.
+        if (target_device and row.get("automatic") is True and row.get("mobile") is True
+                and row.get("state") == "pending" and row.get("stage") == "new"
+                and row.get("kind") == "trial" and row.get("paid") is False
+                and row.get("cents") == row.get("sigma_cost") == 0
+                and step == "request" and http in (400, 422) and failure == "validation_package_id"
+                and row.get("sigma_package") == choice["id"]
+                and not any(k in row for k in ("previous_trial_package", "trial_retry_at",
+                                              "sigma_customer", "sigma_expiry", "expires_at"))):
+            msg = target_device[0].get(transaction=tx).to_dict() or {}
+            claim = guard.get(transaction=tx).to_dict()
+            valid(msg.get("order") == key and "sealed" not in msg
+                  and claim == dict(order=key, expires_at=0))
+            tx.set(guard, dict(order=key, expires_at=0, reserved=True))
+            tx.update(ref, dict(sigma_state=None, previous_trial_package=choice["id"],
+                                previous_trial_started=row["sigma_started"], previous_trial_http=http,
+                                trial_retry_at=int(time.time()), sigma_error=failure, sigma_step=step,
+                                sigma_http=http))
+            return True
         if target_device and result["status"] == "issued":
             box = target_device[0]
             valid(box.get(transaction=tx).to_dict()["order"] == key)
@@ -196,7 +216,8 @@ def dispatch(db, ref, guard, target_device, key, package, choice):
         elif result["status"]=="issued":
             tx.update(guard,dict(expires_at=end))
         tx.update(ref,changes)
-    finish(db.transaction())
+    if finish(db.transaction()):
+        return dict(status="alternate_trial")
     if target_device and result["status"] == "issued":
         return dict(status="issued", mobile=True, expiry=end)
     return result
