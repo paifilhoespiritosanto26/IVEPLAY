@@ -108,7 +108,7 @@ class IveLicenseClient(context: Context, private val base: String, private val p
         try {
             connection.instanceFollowRedirects = false
             connection.connectTimeout = 10000
-            connection.readTimeout = 10000
+            connection.readTimeout = if (path == "/api/streaming/mobile") 30000 else 10000
             connection.requestMethod = method
             connection.setRequestProperty("Accept","application/json")
             if (enrollmentToken != null) connection.setRequestProperty("X-Firebase-AppCheck", enrollmentToken)
@@ -155,12 +155,14 @@ class IveLicenseClient(context: Context, private val base: String, private val p
         return result
     }
     private fun id(): String = prefs.getString("id",null)?.takeIf { it.matches(Regex("[a-f0-9]{32}")) } ?: register().getString("id")
-    fun mobileStream(kind: String, submit: Boolean): JSONObject {
+    fun mobileStream(kind: String, submit: Boolean, email: String?): JSONObject {
         val installation = checkNotNull(prefs.getString("id", null))
         val mac = checkNotNull(prefs.getString("mac", null))
         val data = JSONObject().put("id", installation).put("mac", mac).put("app", product)
             .put("kind", kind).put("action", if (submit) "request" else "status")
+        data.put("flow", "auto1")
         if (submit) data.put("public", StreamMailbox.publicKey())
+        if (submit && kind == "calendar") data.put("email", checkNotNull(email))
         val result = call("/api/streaming/mobile", "POST", data)
         check(result.getString("app") == product && result.getString("mac") == mac &&
             result.getString("kind") == kind && result.getInt("cents") == (if (kind == "trial") 0 else 2500))
