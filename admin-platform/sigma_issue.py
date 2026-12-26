@@ -210,6 +210,10 @@ def dispatch(db, ref, guard, target_device, key, package, choice):
             box = target_device[0]
             valid(box.get(transaction=tx).to_dict()["order"] == key)
             tx.update(box, dict(sealed=sealed))
+            if row.get("automatic") and row.get("mobile"):
+                from player_notices import record
+                kind = "stream_trial_ready" if row["kind"] == "trial" else "stream_month_ready"
+                record(db,tx,ref.parent.parent.id,kind,key,int(time.time()))
             changes.update(state="done", expires_at=end, closed_at=int(time.time()))
         if result["status"]=="refused":
             if row.get("automatic"):

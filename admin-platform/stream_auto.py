@@ -147,10 +147,8 @@ def _advance(db, key, email):
                 tx.set(db.collection("stream_order_reviews").document(key),
                        {k:current[k] for k in ("owner","oid","seller","reference","created") if k in current})
                 tx.delete(job)
-                notice = db.collection("notification_inboxes").document(owner).collection("items")
-                tx.set(notice.document("review_"+key),dict(title="Verificar pedido de streaming",
-                    body="Abra Streaming → Pendentes. Confira a emissão antes de repetir.",
-                    category="sales",created_at=now(),read=False,push_pending=False))
+                from player_notices import record
+                record(db,tx,owner,"stream_review",key,now())
             else:
                 valid(next_stage in ("pix","resume","paid","new"))
                 tx.update(ref,dict(stage=next_stage))
@@ -367,4 +365,18 @@ def start(db, app=None):
                 log.warning("stream_scheduler unavailable=%s",type(exc).__name__)
                 time.sleep(30)
 
+    def alerts():
+        import player_notices
+        try:
+            player_notices.diagnostics(db)
+        except Exception as exc:
+            log.warning("player_settings unavailable=%s",type(exc).__name__)
+        while True:
+            time.sleep(15)
+            try:
+                player_notices.drain(db)
+            except Exception as exc:
+                log.warning("player_push queue_error=%s",type(exc).__name__)
+
     threading.Thread(target=run,name="stream-orders",daemon=True).start()
+    threading.Thread(target=alerts,name="player-notices",daemon=True).start()

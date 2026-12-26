@@ -1,0 +1,129 @@
+"""Private founder inbox for verified catalog events. Never post tokens or customer data."""
+import hashlib
+import logging
+import os
+import re
+import time
+
+from google.cloud import firestore
+import firestore_auth as auth
+import notification_fcm as fcm
+
+log = logging.getLogger(__name__)
+TYPES = {"player_registered":"customers", "stream_trial_ready":"sales",
+         "stream_month_ready":"sales", "stream_review":"sales"}
+
+
+def root(db, tx=None):
+    owner = (auth.ref(db,"system","super_admin").get(transaction=tx).to_dict() or {}).get("account_id")
+    return owner if isinstance(owner,str) and re.fullmatch(r"[A-Za-z0-9_-]{1,128}",owner) else None
+
+
+def items(db, owner):
+    return db.collection("notification_inboxes").document(owner).collection("items")
+
+
+def record(db, tx, owner, kind, key, now):
+    """Enqueue inside the business transaction. Only the first registration counts."""
+    if not owner:
+        return
+    title, body = fcm.NOTICE_TEXT[kind]
+    prefix = "player_" if kind == "player_registered" else "delivered_"
+    event_id = ("review_" + key if kind == "stream_review" else
+                prefix + hashlib.sha256((kind+":"+key).encode()).hexdigest())
+    tx.set(items(db,owner).document(event_id),dict(title=title, body=body, category=TYPES[kind],
+           created_at=now, read=False, notice_kind=kind, push_pending=True, player_delivery="pending"))
+
+
+def dispatch(db, owner, ref):
+    """Claim before sending, without replaying an uncertain delivery."""
+    @firestore.transactional
+    def claim(tx):
+        current = ref.get(transaction=tx).to_dict() or {}
+        kind = current.get("notice_kind")
+        now = int(time.time())
+        if (current.get("player_delivery") != "pending" or kind not in TYPES
+                or current.get("category") != TYPES[kind] or root(db,tx) != owner):
+            return
+        actor = auth.account_chain(db,tx,owner,now)[owner]
+        if actor.get("role") != "super_admin":
+            return
+        skip = current.get("read") or not 0 <= now-current.get("created_at",0) <= 600
+        tx.update(ref,dict(push_pending=False, player_delivery="skipped" if skip else "claimed"))
+        return None if skip else kind
+
+    kind = claim(db.transaction())
+    if not kind:
+        return
+    try:
+        result = fcm.send_notice(db,owner,TYPES[kind],notice_kind=kind)
+        status = ("accepted" if result.get("sent",0) else
+                  "undelivered" if result.get("enabled") else "disabled")
+        reason = sorted((result.get("diagnostics") or {}).keys())
+        log.warning("player_push kind=%s status=%s reasons=%s",kind,status,reason)
+    except Exception as exc:
+        status = "uncertain"
+        log.warning("player_push kind=%s status=uncertain error=%s",kind,type(exc).__name__)
+    ref.update(dict(player_delivery=status))
+
+
+def drain(db):
+    owner = root(db)
+    if not owner:
+        return
+    batch = items(db,owner).where(filter=firestore.FieldFilter(
+        "player_delivery","==","pending")).limit(20)
+    for doc in list(batch.stream()):
+        try:
+            dispatch(db,owner,doc.reference)
+        except Exception as exc:
+            log.warning("player_push unavailable=%s",type(exc).__name__)
+
+
+def inspect_receipt(db, owner):
+    """Temporary, read-only confirmation of one customer-reported order."""
+    scope = re.fullmatch(r"(\d{10}):(\d{10}):([a-f0-9]{64})",os.getenv("IVEPLAY_RECEIPT_CHECK",""))
+    now = int(time.time())
+    if not scope or not 0 < int(scope[1])-now <= 900 or not 0 <= now-int(scope[2]) < 86400:
+        return
+    from streaming_center import orders
+    from stream_mobile import mailbox
+    at = int(scope[2])
+    candidates = orders(db,owner).where(filter=firestore.FieldFilter("created_at",">=",at-40)).where(
+        filter=firestore.FieldFilter("created_at","<=",at+40)).limit(10)
+    for snap in candidates.stream():
+        order = snap.to_dict()
+        ident = order.get("installation")
+        if (not isinstance(ident,str) or hashlib.sha256(("receipt:"+ident).encode()).hexdigest()!=scope[3]
+                or order.get("kind") != "trial" or order.get("cents") != 0
+                or order.get("automatic") is not True or order.get("mobile") is not True):
+            continue
+        box = mailbox(db,ident,"trial").get().to_dict() or {}
+        sealed = bool(box.get("order")==snap.id and box.get("owner")==owner and box.get("sealed"))
+        issued = order.get("state")=="done" and order.get("sigma_state")=="issued"
+        end = order.get("expires_at",0)
+        native = order.get("trial_hours")==3 and abs(end-order.get("sigma_started",0)-10800)<=300
+        log.warning("player_receipt issued=%s sealed=%s three_hours=%s active=%s",issued,sealed,native,end>now)
+        return
+    log.warning("player_receipt matched=false")
+
+
+def diagnostics(db):
+    """Only readiness flags and counts. No push, no change to permissions."""
+    owner = root(db)
+    if not owner:
+        return
+    prefs = db.collection("notification_preferences").document(owner).get().to_dict() or {}
+    categories = prefs.get("categories") or {}
+    log.warning("player_settings send=%s registry=%s web=%s opted_in=%s customers=%s sales=%s",
+        os.getenv("IVEPLAY_NOTIFICATION_FCM_SEND")=="yes",
+        os.getenv("IVEPLAY_NOTIFICATION_DEVICE_REGISTRY")=="yes",fcm.web_settings()["ready"],prefs.get("enabled") is True,
+        categories.get("customers") is True,categories.get("sales") is True)
+    try:
+        inspect_receipt(db,owner)
+    except Exception as exc:
+        log.warning("player_receipt unavailable=%s",type(exc).__name__)
+    for category in ("customers","sales"):
+        check = fcm.readiness(db,owner,category)
+        log.warning("player_devices category=%s eligible=%d candidates=%d reasons=%s",category,
+                    check["eligible"],check["candidates"],sorted(check["diagnostics"]))

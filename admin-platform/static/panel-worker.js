@@ -11,7 +11,11 @@ self.addEventListener("push",event=>{
  const kind=payload?.data?.kind??payload?.kind;
  if(kind!=="iveplay_inbox_v1")return;
  const messages={
+  player_registered:["Novo aparelho","Um novo aparelho iniciou o teste do aplicativo."],
   stream_request:["Pedido de streaming","Abra a central para atender o pedido."],
+  stream_trial_ready:["Teste de canais liberado","A lista de teste foi entregue ao aplicativo."],
+  stream_month_ready:["Assinatura de canais liberada","A lista mensal foi entregue ao aplicativo."],
+  stream_review:["Verificar pedido de streaming","Abra Streaming e confira os pedidos pendentes."],
   expiry_manual:["Aviso de vencimento","Consulte sua assinatura no painel."],
   messages:["Nova mensagem","Você recebeu uma mensagem. Abra seu painel para conversar."],
   pix:["PIX recebido","Você recebeu um PIX. Consulte seu painel."],
@@ -45,8 +49,9 @@ self.addEventListener("notificationclick",event=>{
   const windows=await self.clients.matchAll({type:"window",includeUncontrolled:true});
   const panel=windows.find(w=>{const u=new URL(w.url);return u.origin===self.location.origin&&u.pathname==="/admin";});
   const chat=event.notification.data?.notice_kind==="messages";
-  const stream=event.notification.data?.notice_kind==="stream_request";
-  if(panel){await panel.focus();if(stream)panel.postMessage({kind:"iveplay_stream"});if(chat)panel.postMessage({kind:"iveplay_open_chat"});return;}
-  await self.clients.openWindow(stream?"/admin#streaming":chat?"/admin#messages":"/admin");
+  const done=["stream_trial_ready","stream_month_ready"].includes(event.notification.data?.notice_kind);
+  const stream=["stream_request","stream_trial_ready","stream_month_ready","stream_review"].includes(event.notification.data?.notice_kind);
+  if(panel){await panel.focus();if(stream)panel.postMessage({kind:"iveplay_stream",done});if(chat)panel.postMessage({kind:"iveplay_open_chat"});return;}
+  await self.clients.openWindow(done?"/admin#streaming-done":stream?"/admin#streaming":chat?"/admin#messages":"/admin");
  })());
 });

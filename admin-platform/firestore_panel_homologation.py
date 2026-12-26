@@ -250,8 +250,6 @@ def create_panel_homologation_app(client):
 
     @app.get("/api/notifications/web-config")
     def notification_web_config():
-        import json
-        import re
         import time
         from google.cloud import firestore
         import firestore_auth as auth
@@ -262,21 +260,8 @@ def create_panel_homologation_app(client):
         def verify(tx):
             auth.session_actor(client, tx, header[7:], int(time.time()))
         verify(client.transaction())
-        config = {}
-        vapid = os.environ.get("IVEPLAY_FCM_VAPID_PUBLIC_KEY", "")
-        try:
-            raw = json.loads(os.environ.get("IVEPLAY_FCM_WEB_CONFIG", "{}"))
-            keys = ("apiKey", "appId", "projectId", "messagingSenderId")
-            if isinstance(raw, dict):
-                config = {k: raw.get(k) for k in keys}
-        except (ValueError, TypeError):
-            pass
-        ready = (os.environ.get("IVEPLAY_NOTIFICATION_DEVICE_REGISTRY") == "yes"
-                 and config.get("projectId") == "iveplay"
-                 and all(isinstance(v, str) and 1 <= len(v) <= 256 for v in config.values())
-                 and len(config) == 4
-                 and re.fullmatch(r"[A-Za-z0-9_-]{87}", vapid) is not None)
-        response = jsonify(ready=bool(ready), **({"config": config, "vapidKey": vapid} if ready else {}))
+        from notification_fcm import web_settings
+        response = jsonify(**web_settings())
         response.headers["Cache-Control"] = "no-store"
         return response
 
@@ -376,7 +361,10 @@ def create_panel_homologation_app(client):
             row=doc.get(transaction=tx).to_dict() or {}
             saved=row.get("categories") or {}
             return {"enabled":row.get("enabled") is True,"categories":{k:saved.get(k,k not in ("messages","credits")) is True for k in categories}}
-        response=jsonify(**apply(client.transaction()),push_ready=False)
+        from notification_fcm import web_settings
+        result = apply(client.transaction())
+        ready = result["enabled"] and os.getenv("IVEPLAY_NOTIFICATION_FCM_SEND") == "yes" and web_settings()["ready"]
+        response=jsonify(**result,push_ready=ready)
         response.headers["Cache-Control"]="no-store"
         return response
 

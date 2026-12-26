@@ -7,7 +7,7 @@ from google.cloud import firestore
 import firestore_auth as auth
 
 TOKEN_PATTERN = re.compile(r"[A-Za-z0-9_:.-]{20,4096}")
-LEASE_SECONDS = 24 * 60 * 60
+LEASE_SECONDS = auth.REMEMBER_SECONDS
 
 def register_device_routes(app, client):
     @app.route("/api/notifications/device", methods=["PUT", "DELETE"])
@@ -40,7 +40,7 @@ def register_device_routes(app, client):
             pref = client.collection("notification_preferences").document(ident).get(transaction=tx).to_dict() or {}
             if pref.get("enabled") is not True:
                 return False
-            # Do not strand a shared browser for 24h after a logout or session expiry.
+            # A browser cannot remain enrolled past its own authenticated session.
             if existing and existing.get("account_id") != ident and existing.get("expires_at", 0) > now:
                 previous = existing.get("session_key", "")
                 if not isinstance(previous, str) or not re.fullmatch("[a-f0-9]{64}", previous):
@@ -48,10 +48,14 @@ def register_device_routes(app, client):
                 prior = auth.ref(client, "sessions", previous).get(transaction=tx).to_dict() or {}
                 if prior.get("expires_at", 0) > now:
                     return False
+            session = auth.ref(client,"sessions",session_key).get(transaction=tx).to_dict() or {}
+            expiry = min(now + LEASE_SECONDS,session.get("expires_at",0))
+            if session.get("account_id") != ident or expiry <= now:
+                return False
             tx.set(doc, {"account_id": ident, "session_key": session_key,
                          "session_epoch": actor.get("session_epoch", 0),
                          "token": token, "updated_at": now,
-                         "expires_at": now + LEASE_SECONDS})
+                         "expires_at": expiry})
             return True
 
         if not apply(client.transaction()):

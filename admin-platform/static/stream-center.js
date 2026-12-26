@@ -107,7 +107,7 @@
     else if(key==="packages")packages(box);
     else if(key==="invite")invite(box);else list(box,key);
    });
-   b.setAttribute("aria-expanded","false");bar.append(b);
+   b.dataset.streamAction=key;b.setAttribute("aria-expanded","false");bar.append(b);
   }
  }
  async function showSigma(box){
@@ -278,6 +278,11 @@
   }
   card.addEventListener("toggle",()=>{if(!card.open)raw.value="";});
  }
- window.ivePending=()=>{if(!token){location.hash="streaming";return;}openPanelView("streamingSection");desk.querySelector("button")?.click();};
- navigator.serviceWorker?.addEventListener("message",e=>{if(e.data?.kind==="iveplay_stream")window.ivePending();});
+ window.ivePending=(done=false)=>{
+  if(!token){location.hash=done===true?"streaming-done":"streaming";return;}
+  openPanelView("streamingSection");
+  const target=desk.querySelector(done===true?'[data-stream-action="done"]':'[data-stream-action="pending"]');
+  if(target?.getAttribute("aria-expanded")==="false")target.click();
+ };
+ navigator.serviceWorker?.addEventListener("message",e=>{if(e.data?.kind==="iveplay_stream")window.ivePending(e.data.done===true);});
 })();
