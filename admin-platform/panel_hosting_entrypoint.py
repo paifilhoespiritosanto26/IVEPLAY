@@ -170,8 +170,6 @@ def build_app():
         logger.warning("panel_startup stage=private_database_guard")
         app = create_panel_homologation_app(client)
         logger.warning("panel_startup stage=panel_ready")
-        from pilot_quota_migration import run_once
-        run_once(client)
         _attach_mac_portal(app, client)
         _attach_mac_visual(app)
         try:

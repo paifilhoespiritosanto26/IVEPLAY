@@ -1,6 +1,10 @@
 """One authorized legacy pilot top-up, independent of hosted license checks."""
 import logging
 import os
+import random
+import time
+
+from google.api_core.exceptions import Aborted
 
 from google.cloud import firestore
 
@@ -33,7 +37,15 @@ def _replenish(client):
                             "applied_at": firestore.SERVER_TIMESTAMP})
         return "applied"
 
-    return apply(client.transaction(max_attempts=3))
+    # Two simultaneous starts may time out on the same lock. Stagger
+    # retries and re-read the receipt in a fresh transaction each time.
+    for attempt in range(3):
+        try:
+            return apply(client.transaction(max_attempts=1))
+        except ValueError as exc:
+            if not isinstance(exc.__cause__, Aborted) or attempt == 2:
+                raise
+            time.sleep(random.uniform(0.05, 0.35) * (2 ** attempt))
 
 
 def run_once(client):
