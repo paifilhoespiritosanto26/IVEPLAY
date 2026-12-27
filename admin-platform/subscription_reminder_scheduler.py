@@ -10,9 +10,10 @@ _guard = threading.Lock()
 _thread = None
 
 def scheduler_enabled():
+    from panel_registry import customer_service
     return (os.environ.get("IVEPLAY_INTERNAL_REMINDER_SCHEDULER") == "yes"
             and os.environ.get("IVEPLAY_SUBSCRIPTION_REMINDERS_ENABLED") == "yes"
-            and os.environ.get("IVEPLAY_PRIVATE_PANEL_PREVIEW") == "yes"
+            and (customer_service() or os.environ.get("IVEPLAY_PRIVATE_PANEL_PREVIEW") == "yes")
             and not os.environ.get("FIRESTORE_EMULATOR_HOST"))
 
 def run_loop(stop):

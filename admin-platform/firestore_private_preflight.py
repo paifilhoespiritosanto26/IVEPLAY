@@ -7,6 +7,13 @@ from firestore_private_enrollment import validate_enrollment_hash
 from firestore_homologation_preflight import verify_environment
 
 def private_configuration():
+    import panel_registry as registry
+    if registry.customer_service():
+        registry.environment()
+        if (os.environ.get("IVEPLAY_PRIVATE_REGISTRATION_ONLY") != "yes"
+                or os.environ.get("IVEPLAY_PRIVATE_MULTI_APP_REGISTRATION") != "yes"):
+            raise RuntimeError("Verified registration required")
+        return None
     if os.environ.get("IVEPLAY_PRIVATE_PILOT_ENABLED") != "yes":
         raise RuntimeError("Private pilot disabled")
     if os.environ.get("IVEPLAY_HOMOLOGATION_WRITE_TEST") != "no":
@@ -40,6 +47,14 @@ def verify_private_database(client, *, panel_only=False, hosted_catalog=False):
         raise RuntimeError("Unexpected client database")
     import logging
     logger = logging.getLogger(__name__)
+    import panel_registry as registry
+    if registry.customer_service():
+        registry.environment()
+        if not (panel_only or hosted_catalog):
+            raise RuntimeError("Private pilot disabled on the production panel")
+        mode = registry.check(client)
+        logger.warning("registry_guard verified=%s", mode)
+        return
     logger.warning("private_guard stage=homologation_marker")
     marker = client.collection("system").document("homologation_guard").get(timeout=10,retry=None).to_dict()
     if marker != {"purpose":"iveplay-homologation","project":"iveplay","database":"(default)","synthetic_data_only":True} or marker.get("synthetic_data_only") is not True:

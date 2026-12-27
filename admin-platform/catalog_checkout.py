@@ -34,10 +34,14 @@ def indexes(db, row):
 def founder(client, tx, now):
     require(client is not None and client.project == "iveplay"
             and client._database_string == "projects/iveplay/databases/(default)", "source")
-    marker = auth.ref(client, "system", "homologation_guard").get(transaction=tx).to_dict()
-    require(marker == {"purpose": "iveplay-homologation", "project": "iveplay",
-                       "database": "(default)", "synthetic_data_only": True}
-            and not auth.ref(client, "system", "commercial_guard").get(transaction=tx).exists, "boundary")
+    import panel_registry as registry
+    if registry.customer_service():
+        registry.check(client, tx)
+    else:
+        marker = auth.ref(client, "system", "homologation_guard").get(transaction=tx).to_dict()
+        require(marker == {"purpose": "iveplay-homologation", "project": "iveplay",
+                           "database": "(default)", "synthetic_data_only": True}
+                and not auth.ref(client, "system", "commercial_guard").get(transaction=tx).exists, "boundary")
     lock = auth.ref(client, "system", "super_admin").get(transaction=tx).to_dict() or {}
     root = lock.get("account_id")
     require(root and lock == {"account_id": root}, "owner")

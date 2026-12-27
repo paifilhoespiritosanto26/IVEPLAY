@@ -5,6 +5,7 @@ payment, referral, or production startup routes are exposed.
 """
 import os
 from flask import Flask, request, jsonify
+from panel_registry import customer_service
 from google.cloud import firestore
 import firestore_devices as devices
 from firestore_streaming_offer import device_offer
@@ -319,7 +320,7 @@ def _build_device_app(client, *, persistent, enrollment_hash, private=False, rec
                     local = resolve(ident, secret, local)
             return jsonify(local)
         except devices.DeviceError:
-            if (private and scoped_trial_mac is None and original_trial_mac is None
+            if (not customer_service() and private and scoped_trial_mac is None and original_trial_mac is None
                     and os.environ.get("IVEPLAY_PREMIUM_TRIAL_RECOVERY_MODE") == "preview"
                     and ident == os.environ.get("IVEPLAY_PREMIUM_PILOT_INSTALLATION_ID")):
                 try:
@@ -355,7 +356,7 @@ def _build_device_app(client, *, persistent, enrollment_hash, private=False, rec
         and bool(os.environ.get("FIRESTORE_EMULATOR_HOST")) and client.project.startswith("demo-")
         and os.environ.get("IVEPLAY_MAC_SANDBOX_BROWSER_ENABLED")=="yes")
     hosted_mac_evidence = False
-    if (mac_checkout_enabled and private and persistent and registration_only
+    if (not customer_service() and mac_checkout_enabled and private and persistent and registration_only
             and os.environ.get("IVEPLAY_HOSTED_MAC_SANDBOX_EVIDENCE_ENABLED")=="yes"):
         from asaas_mac_checkout import configuration
         from asaas_payment_reconciliation import ReconciliationError
@@ -609,6 +610,8 @@ p{line-height:1.6}small,footer{color:#c7bbb0}footer{text-align:center;padding:18
             portal_url = "https://iveplay-painel-homologacao.onrender.com/activation-preview"
         elif preview_enabled and os.environ.get("IVEPLAY_PRIVATE_PAID_VISUAL_PORTAL_ENABLED") == "yes":
             portal_url = "https://iveplay-painel-homologacao.onrender.com/activation-visual"
+        if customer_service():
+            portal_url = "https://iveplay-painel-homologacao.onrender.com/commercial-activation"
         return jsonify(portal_url=portal_url, customer_trial_preview_enabled=customer_trial_preview, customer_trial_preview_apps=(sorted(devices.APPS) if customer_trial_all_apps else ['original']) if customer_trial_preview else [], automatic_app_trial_enabled=automatic_trial, app_check_probe_enabled=private and "app_check_probe" in app.view_functions, app_check_registration_required=app_check_verifier is not None, restricted_enrollment_enabled=private and enrollment_hash is not None, automatic_registration_enabled=registration_only or (not private and enrollment_hash is None and recovery_installation_id is None), registration_only_enabled=registration_only, private_identity_enabled=private and recovery_installation_id is not None, customer_recovery_enabled=not registration_only and enrollment_hash is None and (not private or recovery_installation_id is not None))
 
     return app

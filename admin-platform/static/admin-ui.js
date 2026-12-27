@@ -1303,8 +1303,8 @@ async function refresh(){
  $("portalForm").hidden=role!=="super_admin"||!configResult;$("portalForm").elements.portal_url.value=config.portal_url||"";
  const portalAddress=(role==="super_admin"||linkedPanel)?founderPortal:config.portal_url;
  $("portal").replaceChildren();if(typeof portalAddress==="string"&&portalAddress.startsWith("https://")){const link=element("a",portalAddress);link.href=portalAddress;link.rel="noopener noreferrer";link.target="_blank";$("portal").append(link,action("Copiar",()=>copy(portalAddress)));if(portalAddress===founderPortal)$("portal").append(element("small"," Inicie a ativação no aplicativo para identificar o MAC."));}else $("portal").textContent="Endereço ainda não configurado.";
- if(role==="super_admin"||linkedPanel)clearPanelSale();else setupPanelSale();
- const secondary=await Promise.allSettled([catalog(),loadStore(),loadOperations(),loadIptvOffer(),loadIptvSupplier(),(role==="super_admin"||linkedPanel)?void startFinance(finance,clients,panels,g).catch(()=>{if(g===generation)$("walletStatus").textContent="Consulta interrompida. Atualize o painel.";}):loadWallet(),...((role==="super_admin"||linkedPanel)?[]:[loadPanelOrders(),loadPanelOffers()])]);
+ clearPanelSale();
+ const secondary=await Promise.allSettled([catalog(),loadStore(),loadOperations(),loadIptvOffer(),loadIptvSupplier(),(role==="super_admin"||linkedPanel)?void startFinance(finance,clients,panels,g).catch(()=>{if(g===generation)$("walletStatus").textContent="Consulta interrompida. Atualize o painel.";}):loadWallet()]);
  if(g===generation)window.iveRefreshMenu?.();
  if(g===generation&&secondary.some(result=>result.status==="rejected"))$("notice").textContent="Algumas áreas estão temporariamente indisponíveis. A visão geral permanece disponível.";
 }

@@ -40,6 +40,9 @@ def account_chain(client, tx, account_id, t):
             raise AuthError("Inactive account")
         if row.get("source")=="hosted_panel_sandbox_login":
             import os
+            from panel_registry import customer_service
+            if customer_service():
+                raise AuthError("Inactive account")
             if child_role is not None:
                 raise AuthError("Demo account cannot own descendants")
             if (os.getenv("IVEPLAY_HOSTED_BUYER_LOGIN_ENABLED")!="yes"

@@ -243,7 +243,8 @@ def authenticated_device(client,tx,ident,key):
 def _hosted_sandbox_test_state(client, tx, ident, row, now, base):
     """Read-only test entitlement, never a commercial license or wallet write."""
     import os
-    if (os.environ.get("IVEPLAY_HOSTED_MAC_SANDBOX_TEST_ACCESS_ENABLED") != "yes"
+    from panel_registry import customer_service
+    if (customer_service() or os.environ.get("IVEPLAY_HOSTED_MAC_SANDBOX_TEST_ACCESS_ENABLED") != "yes"
             or os.environ.get("FIRESTORE_EMULATOR_HOST")
             or base["active"] or row.get("blocked") or row.get("retired")
             or row.get("archived_at") or row.get("recovery_pending")

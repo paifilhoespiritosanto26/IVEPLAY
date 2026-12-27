@@ -100,7 +100,9 @@ PANEL_RULES = {
 }
 
 def create_panel_homologation_app(client):
-    if os.environ.get("IVEPLAY_PRIVATE_PANEL_PREVIEW") != "yes":
+    import panel_registry as registry
+    live = registry.customer_service()
+    if not live and os.environ.get("IVEPLAY_PRIVATE_PANEL_PREVIEW") != "yes":
         raise RuntimeError("Panel preview disabled")
     if os.environ.get("FIRESTORE_EMULATOR_HOST"):
         raise RuntimeError("Real homologation requires real isolated database")
@@ -982,6 +984,8 @@ def create_panel_homologation_app(client):
         if rule is None:
             return jsonify(error="Not found"), 404
         method = "GET" if request.method == "HEAD" else request.method
+        if live and (registry.excluded(rule.rule) or rule.rule.startswith(("/api/panel-sale/", "/panel-sale/"))):
+            return jsonify(error="Not found"), 404
         if rule.rule == "/static/<path:filename>" and method == "GET":
             return None
         # Single-device founder-only pairing; device proof remains mandatory.
@@ -1014,10 +1018,16 @@ def create_panel_homologation_app(client):
                 and rule.rule=="/api/panel-sale/offers/<offer_id>/hosted-sandbox" and method=="POST"):
             return None
         if method not in PANEL_RULES.get(rule.rule, set()):
-            return jsonify(error="Unavailable in panel homologation"), 404
+            return jsonify(error="Not found" if live else "Unavailable in panel homologation"), 404
 
     # The Mercado Pago view reads local receipts. Never warm the legacy account on startup.
 
     # Health must not misrepresent the real Firestore preview as an emulator.
-    app.view_functions["health"] = lambda: jsonify(ok=True, mode="panel-homologation")
+    if live:
+        phase = registry.check(client)
+        app.view_functions["health"] = lambda: jsonify(ok=True, mode="panel-"+phase,
+                catalog=app.extensions.get("iveplay_catalog_client") is client,
+                checkout="iveplay_commercial_checkout" in app.extensions)
+    else:
+        app.view_functions["health"] = lambda: jsonify(ok=True, mode="panel-homologation")
     return app

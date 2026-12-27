@@ -6,14 +6,15 @@ import time
 def main():
     if os.environ.get("IVEPLAY_SUBSCRIPTION_REMINDERS_ENABLED") != "yes":
         raise RuntimeError("Subscription reminders disabled")
-    if os.environ.get("IVEPLAY_PRIVATE_PANEL_PREVIEW") != "yes" or os.environ.get("FIRESTORE_EMULATOR_HOST"):
+    import panel_registry as registry
+    if (not registry.customer_service() and os.environ.get("IVEPLAY_PRIVATE_PANEL_PREVIEW") != "yes") or os.environ.get("FIRESTORE_EMULATOR_HOST"):
         raise RuntimeError("Unexpected environment")
     from firestore_homologation_preflight import verify_environment
     from google.oauth2 import service_account
     from google.cloud import firestore
     from firestore_private_preflight import verify_private_database
     from subscription_expiry_notices import scan_due_reminders
-    if verify_environment() != ("iveplay", "(default)"):
+    if (registry.environment() if registry.customer_service() else verify_environment()) != ("iveplay", "(default)"):
         raise RuntimeError("Unexpected database")
     cred = service_account.Credentials.from_service_account_file("/etc/secrets/firebase-service-account.json")
     if cred.project_id != "iveplay" or cred.service_account_email != "iveplay-render@iveplay.iam.gserviceaccount.com":

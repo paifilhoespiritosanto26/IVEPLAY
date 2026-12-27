@@ -1,6 +1,7 @@
 """Separate guarded WSGI entrypoint for administrative homologation."""
 import logging
 from flask import Flask, jsonify
+import panel_registry as registry
 
 logger = logging.getLogger(__name__)
 from firestore_panel_homologation import create_panel_homologation_app
@@ -81,7 +82,8 @@ def _attach_mac_portal(app, client):
 
     def dispatch(environ, start_response):
         method, path = environ.get("REQUEST_METHOD", ""), environ.get("PATH_INFO", "")
-        if _mac_portal_route(method, path) or (device_api_enabled and _private_device_route(method, path)):
+        if ((not registry.customer_service() and _mac_portal_route(method, path))
+                or (device_api_enabled and _private_device_route(method, path))):
             return device_app.wsgi_app(environ, start_response)
         return panel_wsgi(environ, start_response)
 
@@ -153,11 +155,11 @@ def build_app():
     from google.cloud import firestore
     import os
     logger.warning("panel_startup stage=preview_gate")
-    if os.environ.get("IVEPLAY_PRIVATE_PANEL_PREVIEW") != "yes":
+    if not registry.customer_service() and os.environ.get("IVEPLAY_PRIVATE_PANEL_PREVIEW") != "yes":
         raise RuntimeError("Panel preview disabled")
     logger.warning("panel_startup stage=environment_guard")
     from firestore_homologation_preflight import verify_environment
-    if verify_environment() != ("iveplay", "(default)"):
+    if (registry.environment() if registry.customer_service() else verify_environment()) != ("iveplay", "(default)"):
         raise RuntimeError("Unexpected homologation database")
     logger.warning("panel_startup stage=credential_file")
     credentials = service_account.Credentials.from_service_account_file(
@@ -171,7 +173,12 @@ def build_app():
         app = create_panel_homologation_app(client)
         logger.warning("panel_startup stage=panel_ready")
         _attach_mac_portal(app, client)
-        _attach_mac_visual(app)
+        if registry.customer_service():
+            if app.extensions.get("iveplay_catalog_client") is not client:
+                raise RuntimeError("Production device endpoints missing")
+            registry.protect(app)
+        else:
+            _attach_mac_visual(app)
         try:
             import stream_auto
             app.extensions["stream_pix_wake"] = lambda oid,seller: stream_auto.wake(client,oid,seller)
@@ -179,7 +186,9 @@ def build_app():
         except Exception:
             logger.warning("stream_scheduler unavailable=mount")
         # Optional read-only commercial connection diagnostic. Never block the panel.
-        if os.environ.get("IVEPLAY_COMMERCIAL_CONNECTION_CHECK_ENABLED") == "yes":
+        if registry.customer_service():
+            logger.warning("registry_runtime customer_service=true simulations=disabled")
+        elif os.environ.get("IVEPLAY_COMMERCIAL_CONNECTION_CHECK_ENABLED") == "yes":
             try:
                 from mac_commercial_connection_check import check_commercial_connection
                 check_commercial_connection(provision=True)

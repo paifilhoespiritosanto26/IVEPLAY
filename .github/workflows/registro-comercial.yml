@@ -1,0 +1,36 @@
+name: Validar painel e cadastro em base local
+on:
+  push:
+    branches: [ops/registro-comercial-20261227]
+permissions:
+  contents: read
+jobs:
+  contracts:
+    timeout-minutes: 12
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: admin-platform
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - run: |
+          python -m pip install -q -r requirements.txt
+          node --check static/admin-ui.js
+          node test_panel_menu.cjs
+          python -m compileall -q .
+      - name: Executar contratos e validar preservação de licenças
+        env:
+          FIRESTORE_EMULATOR_HOST: 127.0.0.1:8323
+        run: |
+          curl -fsSL --retry 3 https://storage.googleapis.com/firebase-preview-drop/emulator/cloud-firestore-emulator-v1.19.8.jar -o "$RUNNER_TEMP/db.jar"
+          java -jar "$RUNNER_TEMP/db.jar" --host=127.0.0.1 --port=8323 > "$RUNNER_TEMP/db.log" 2>&1 &
+          for _ in {1..25}; do if nc -z 127.0.0.1 8323; then break; fi; sleep 1; done
+          nc -z 127.0.0.1 8323
+          python -m unittest test_panel_mac_portal_dispatch test_pro_mounted test_panel_hosting_entrypoint test_firestore_private_surface test_firestore_private_preflight test_firestore_pilot_budget test_firestore_persistent_pilot_budget test_firestore_device_surface test_catalog_checkout test_firestore_catalog_access test_commercial_resellers test_firestore_panel_sale test_firestore_panel_homologation test_firestore_api test_founder_finance test_commercial_mp_finance test_firestore_catalog_limits test_pilot_quota_migration test_subscription_expiry_notices test_subscription_reminder_daily_lock test_subscription_reminder_scheduler test_panel_registry
