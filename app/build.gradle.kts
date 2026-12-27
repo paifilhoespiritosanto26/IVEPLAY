@@ -38,7 +38,7 @@ android {
         }
     }
     buildTypes {
-        debug {
+        configureEach {
             buildConfigField("String", "LICENSE_PILOT_URL", "\"" + pilotUrl + "\"")
             buildConfigField("String", "CHECKOUT_ORIGIN", "\"" + checkoutOrigin + "\"")
             buildConfigField("String", "ENROLLMENT_FIREBASE_APP_ID", "\"" + firebaseAppId + "\"")
@@ -47,12 +47,13 @@ android {
             if (stableSigning != null) signingConfig = stableSigning
         }
         release {
-            buildConfigField("String", "LICENSE_PILOT_URL", "\"\"")
-            buildConfigField("String", "CHECKOUT_ORIGIN", "\"\"")
+            isDebuggable = false
+            require(pilotUrl.isEmpty() || pilotUrl == "https://iveplay-painel-homologacao.onrender.com")
+            require(checkoutOrigin.isEmpty() || checkoutOrigin == pilotUrl)
         }
     }
 
-    // Compile the shared licensing client without enabling a production endpoint.
+    // Compile the shared licensing client for the signed catalog and internal development.
     sourceSets.getByName("main").java.srcDir("../admin-platform/android-integration")
 
 
@@ -61,8 +62,8 @@ android {
         minSdk = 23
         targetSdk = 35
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
-        versionCode = 10
-        versionName = "1.0.9"
+        versionCode = 11
+        versionName = "1.0.10"
         val revision = System.getenv("GITHUB_SHA")?.take(8)?.takeIf { it.matches(Regex("[a-f0-9]{8}")) } ?: "local"
         buildConfigField("String", "PILOT_BUILD", "\"$revision\"")
     }

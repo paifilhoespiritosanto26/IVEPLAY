@@ -1,4 +1,4 @@
-name: IVEPLAY PRO streaming 1.0.9
+name: IVEPLAY PRO streaming 1.0.10
 
 on:
   push:
@@ -155,8 +155,11 @@ jobs:
           umask 077
           printf '%s' "$KEYSTORE_B64" | base64 --decode > "$RUNNER_TEMP/iveplay-pro.jks"
           keytool -list -keystore "$RUNNER_TEMP/iveplay-pro.jks" -storepass:env STORE_PASSWORD -alias "$KEY_ALIAS" >/dev/null
-      - name: Compile privately with original PRO signing
+      - name: Build signed PRO release
         env:
+          ORG_GRADLE_PROJECT_iveFirebaseAppId: ${{ vars.IVEPLAY_PRO_FIREBASE_APP_ID }}
+          ORG_GRADLE_PROJECT_iveFirebaseApiKey: ${{ vars.IVEPLAY_PRO_FIREBASE_API_KEY }}
+          ORG_GRADLE_PROJECT_iveFirebaseSenderId: ${{ vars.IVEPLAY_PRO_FIREBASE_SENDER_ID }}
           IVEPLAY_SIGNING_STORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
           IVEPLAY_SIGNING_ALIAS: ${{ secrets.KEY_ALIAS }}
           IVEPLAY_SIGNING_KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
@@ -164,26 +167,30 @@ jobs:
         run: |
           set -eu
           export IVEPLAY_SIGNING_FILE="$RUNNER_TEMP/iveplay-pro.jks"
-          gradle --no-daemon :app:assembleDebug "-PiveLicensePilotUrl=$APPROVED_URL" "-PiveCheckoutOrigin=$APPROVED_URL"
+          test "$ORG_GRADLE_PROJECT_iveFirebaseAppId" = "1:370715519704:android:31565b8029db5a335e05ad"
+          test -n "$ORG_GRADLE_PROJECT_iveFirebaseApiKey"
+          test "$ORG_GRADLE_PROJECT_iveFirebaseSenderId" = "370715519704"
+          gradle --no-daemon :app:assembleRelease "-PiveLicensePilotUrl=$APPROVED_URL" "-PiveCheckoutOrigin=$APPROVED_URL"
       - name: Verify original signing certificate and version
         run: |
           set -eu
-          APK="app/build/outputs/apk/debug/app-debug.apk"
+          APK="app/build/outputs/apk/release/app-release.apk"
           TOOLS="$ANDROID_HOME/build-tools/35.0.0"
           mkdir -p signed-candidate
           "$TOOLS/apksigner" verify --print-certs "$APK" > signed-candidate/SIGNING.txt
           grep -iF "Signer #1 certificate SHA-256 digest: 94c4321f87cf493380f67344629792aafeb296bce585ab32a021a09db05b4d8f" signed-candidate/SIGNING.txt
           "$TOOLS/aapt" dump badging "$APK" > "$RUNNER_TEMP/pro-badging.txt"
-          grep -F "package: name='com.ive.play.pro' versionCode='10' versionName='1.0.9'" "$RUNNER_TEMP/pro-badging.txt"
-          cp "$APK" signed-candidate/IVEPLAY-PRO-1.0.9-HOMOLOGACAO.apk
-          (cd signed-candidate && sha256sum IVEPLAY-PRO-1.0.9-HOMOLOGACAO.apk > SHA256SUMS.txt)
+          grep -F "package: name='com.ive.play.pro' versionCode='11' versionName='1.0.10'" "$RUNNER_TEMP/pro-badging.txt"
+          if grep -q "application-debuggable" "$RUNNER_TEMP/pro-badging.txt"; then exit 1; fi
+          cp "$APK" signed-candidate/IVEPLAY-PRO-1.0.10.apk
+          (cd signed-candidate && sha256sum IVEPLAY-PRO-1.0.10.apk > SHA256SUMS.txt)
       - name: Remove temporary signing key
         if: always()
         run: rm -f "$RUNNER_TEMP/iveplay-pro.jks"
       - name: Store verified signed candidate privately
         uses: actions/upload-artifact@v4
         with:
-          name: iveplay-pro-1.0.9-signed-candidate
+          name: iveplay-pro-1.0.10-signed-candidate
           path: signed-candidate/
           if-no-files-found: error
           retention-days: 7
