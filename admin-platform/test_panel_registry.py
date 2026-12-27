@@ -81,7 +81,7 @@ class RuntimeTest(unittest.TestCase):
     def test_legacy_device_settings_never_advertise_demo(self):
         from unittest.mock import Mock
         from firestore_device_surface import _build_device_app
-        app=_build_device_app(Mock(),persistent=True,private=True,
+        app=_build_device_app(Mock(),persistent=True,private=True,enrollment_hash=None,
                    app_check_verifier=lambda _:False,registration_only=True)
         with patch.dict(os.environ, {"RENDER_SERVICE_ID":registry.SERVICE,
                 "IVEPLAY_PRIVATE_PORTAL_PREVIEW_ENABLED":"yes"}):
