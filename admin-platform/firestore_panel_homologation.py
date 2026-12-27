@@ -85,6 +85,9 @@ PANEL_RULES = {
     "/api/founder/foguetinho/chat": {"POST"},
     "/api/messages": {"GET"},
     "/api/messages/<peer>": {"GET", "POST"},
+    # Existing authenticated, direct-superior ticket handlers.
+    "/api/support": {"GET", "POST"},
+    "/api/support/<ticket_id>": {"PATCH"},
     "/api/support/history": {"GET", "POST", "DELETE"},
     "/api/founder/drive/check": {"POST"},
     "/api/founder/drive/create-folder": {"POST"},

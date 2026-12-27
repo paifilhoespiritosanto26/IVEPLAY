@@ -660,13 +660,21 @@ async function exportClientReport(){
  const url=URL.createObjectURL(blob),link=element("a");
  link.href=url;link.download="iveplay-clientes.csv";document.body.append(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);
 }
-async function showActivationReceipts(){
+async function showActivationReceipts(clients){
  const g=generation;
  const records=await api("/api/finance/receipts");
  if(g!==generation)return;
  const dialog=element("dialog"),list=element("div");
- dialog.append(element("h2","Comprovantes de ativação"),element("p","Registros de licença; não comprovam pagamento bancário."));
- if(!records.length)list.append(element("p","Nenhuma ativação registrada."));
+ dialog.append(element("h2","Comprovantes de ativação"),element("p","Os registros de ativação não comprovam pagamento bancário."));
+ if(!records.length){
+  list.append(element("p","Nenhum comprovante de ativação manual nesta conta. As licenças comerciais podem continuar ativas."));
+  const current=clients.filter(c=>!c.retired && c.expires_at).sort((a,b)=>b.expires_at-a.expires_at);
+  if(current.length)list.append(element("h3","Licenças na última atualização do painel"));
+  if(clients.partial)list.append(element("p","A consulta comercial está incompleta. Atualize o painel."));
+  for(const c of current){
+   list.append(element("p",[String(c.app).toUpperCase(),c.mac,licenseNotice(c),date(c.expires_at)].join(" • ")));
+  }
+ }
  for(const r of records){
   const message=["IVEPLAY — Comprovante de ativação","Registro: "+r.receipt_id,"Instalação: "+r.installation_id,"Emissão: "+date(r.issued_at),"Validade concedida: "+date(r.expires_at),"Dias adicionados: "+r.added_days,"Valor registrado: "+money(r.recorded_amount_cents),"Registro de licença; pagamento bancário não verificado."].join("\n");
   const row=element("div",undefined,"entry");
@@ -1273,7 +1281,7 @@ async function refresh(){
  clientSearch.oninput=()=>{const query=clientSearch.value.trim().toLowerCase();let visible=0;for(const card of $("clients").querySelectorAll(".client-card")){card.hidden=!card.dataset.clientSearch.includes(query);if(!card.hidden)visible++;}searchCount.textContent=visible+" de "+clients.length+" registros";};
  $("clients").prepend(searchCount);$("clients").prepend(clientSearch);clientSearch.oninput();
  $("clients").prepend(action("Exportar relatório CSV",exportClientReport));
- $("clients").prepend(action("Comprovantes de ativação",showActivationReceipts));
+ $("clients").prepend(action("Comprovantes de ativação",()=>showActivationReceipts(clients)));
  $("clients").prepend(action("Central de suporte",showSupport));
  if(role!=="master_revenda")$("clients").prepend(action("Clientes de painéis",()=>openPanelView("panelCustomers")));
  if(clients.partial)$("clients").prepend(element("p","Consulta comercial indisponível. A lista está incompleta."));

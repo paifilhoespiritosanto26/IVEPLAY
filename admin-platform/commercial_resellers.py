@@ -69,7 +69,7 @@ def private_client():
         raise ValueError("Unexpected environment")
     cred=service_account.Credentials.from_service_account_file("/etc/secrets/firebase-service-account.json")
     db=firestore.Client(project="iveplay",credentials=cred)
-    verify_private_database(db)
+    verify_private_database(db, panel_only=True)
     return db
 
 

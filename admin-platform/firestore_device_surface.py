@@ -22,11 +22,23 @@ def create_device_app(client, *, persistent=False, enrollment_hash=None, recover
     return _build_device_app(client, persistent=persistent, enrollment_hash=enrollment_hash, recovery_installation_id=recovery_installation_id, private=private_recovery_preview, app_check_verifier=app_check_verifier, automatic_trial=automatic_trial)
 
 
-def create_private_device_app(client):
+def create_private_device_app(client, *, hosted_catalog=False):
     from firestore_private_preflight import private_configuration, verify_private_database, private_recovery_anchor_configuration
     enrollment_hash = private_configuration()
     recovery_anchor = private_recovery_anchor_configuration()
-    verify_private_database(client)
+    if hosted_catalog and (not all(os.environ.get(k) == "yes" for k in (
+            "IVEPLAY_PANEL_MAC_PORTAL_ENABLED", "IVEPLAY_PANEL_DEVICE_API_ENABLED",
+            "IVEPLAY_PRIVATE_REGISTRATION_ONLY", "IVEPLAY_PRIVATE_MULTI_APP_REGISTRATION",
+            "IVEPLAY_PRIVATE_MAC_QUOTE_ENABLED"))
+            or any(os.environ.get(k) for k in ("IVEPLAY_PRIVATE_SCOPED_TRIAL_MAC",
+                                               "IVEPLAY_PRIVATE_ORIGINAL_TRIAL_MAC"))
+            or os.environ.get("IVEPLAY_PRIVATE_CLEAN_INSTALL_TRIAL", "no") != "no"
+            or os.environ.get("IVEPLAY_PRIVATE_CUSTOMER_TRIAL_PREVIEW", "no") != "no"):
+        raise RuntimeError("Invalid hosted catalog scope")
+    if hosted_catalog:
+        verify_private_database(client, hosted_catalog=True)
+    else:
+        verify_private_database(client)
     trial_mac = os.environ.get("IVEPLAY_PRIVATE_SCOPED_TRIAL_MAC") or None
     original_trial_mac = os.environ.get("IVEPLAY_PRIVATE_ORIGINAL_TRIAL_MAC") or None
     clean_trial = os.environ.get('IVEPLAY_PRIVATE_CLEAN_INSTALL_TRIAL','no')
@@ -160,6 +172,17 @@ def _build_device_app(client, *, persistent, enrollment_hash, private=False, rec
             if not authorized:
                 return jsonify(error="Pilot enrollment required"), 403
         if cost is not None:
+            limits = app.extensions.get("catalog_limits")
+            if limits is not None:
+                from firestore_catalog_limits import ROUTES
+                if request.endpoint in ROUTES:
+                    # Registration is admitted after Firebase verification below.
+                    if request.endpoint == "register":
+                        return None
+                    ident = (request.view_args or {}).get("ident")
+                    if ident is not None:
+                        key()  # Check header shape before spending shared capacity.
+                    return catalog_admission(limits, cost, ident)
             denial = None
             if not budget.reserve(cost):
                 denial = "process_budget"
@@ -194,6 +217,15 @@ def _build_device_app(client, *, persistent, enrollment_hash, private=False, rec
     @app.get("/health")
     def health():
         return jsonify(ok=True, mode="homologation" if private else "device-emulator")
+
+    def catalog_admission(limits, cost, ident=None):
+        code, retry = limits.reserve(request.endpoint, cost, ident)
+        if not code:
+            return None
+        app.logger.warning("catalog admission denied: code=%d endpoint=%s", code, request.endpoint)
+        response = jsonify(error="Too many requests" if code == 429 else "Service temporarily unavailable")
+        response.headers["Retry-After"] = str(retry)
+        return response, code
 
     def limited(operation):
         allowed, retry = reserve(client, operation, request.remote_addr)
@@ -231,6 +263,11 @@ def _build_device_app(client, *, persistent, enrollment_hash, private=False, rec
                     raise AppCheckDenied("App verification rejected")
             except AppCheckDenied:
                 return jsonify(error="App verification required"), 403
+        limits = app.extensions.get("catalog_limits")
+        if limits is not None:
+            denied = catalog_admission(limits, costs["register"])
+            if denied is not None:
+                return denied
         denied = limited("register")
         if denied is not None:
             return denied

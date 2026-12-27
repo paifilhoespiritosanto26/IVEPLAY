@@ -47,9 +47,18 @@ def _attach_mac_portal(app, client):
         return
     try:
         from firestore_device_surface import create_private_device_app
-        device_app = create_private_device_app(client)
-        if device_api_enabled and os.environ.get("IVEPLAY_PRIVATE_MULTI_APP_REGISTRATION") == "yes":
+        multi = device_api_enabled and os.environ.get("IVEPLAY_PRIVATE_MULTI_APP_REGISTRATION") == "yes"
+        hosted = (multi and not os.environ.get("IVEPLAY_PRIVATE_SCOPED_TRIAL_MAC")
+                  and not os.environ.get("IVEPLAY_PRIVATE_ORIGINAL_TRIAL_MAC")
+                  and os.environ.get("IVEPLAY_PRIVATE_CUSTOMER_TRIAL_PREVIEW", "no") == "no"
+                  and os.environ.get("IVEPLAY_PRIVATE_CLEAN_INSTALL_TRIAL", "no") == "no")
+        device_app = create_private_device_app(client, hosted_catalog=hosted)
+        if multi:
             device_app.config["CATALOG_FIRST_TRIAL"] = True
+        if hosted:
+            from firestore_catalog_limits import CatalogLimits
+            device_app.extensions["catalog_limits"] = CatalogLimits(client)
+            logger.warning("device_admission mode=hosted_catalog_minute")
         rules = {rule.rule for rule in device_app.url_map.iter_rules()}
         required = {"/activation-preview", "/activation-checkout",
                     "/api/activation-checkout/quote"}

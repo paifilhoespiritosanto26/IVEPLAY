@@ -36,6 +36,8 @@ class CatalogCheckout(unittest.TestCase):
         auth.ref(self.b,"commercial_wallets",self.seller).set(dict(seller_id=self.seller,
             currency="BRL",environment="production",available_cents=0,reserved_cents=0,revision=0))
         auth.ref(self.b,"credit_wallets",self.seller).set(dict(account_id=self.seller,balance=0))
+        # The hosted catalog remains usable after the old pilot has run out.
+        auth.ref(self.a,"system","private_pilot_budget_v1").set(dict(enabled=True,remaining=0))
         auth.ref(self.a,"system","homologation_guard").set(dict(purpose="iveplay-homologation",
             project="iveplay",database="(default)",synthetic_data_only=True))
         auth.ref(self.b,"system","commercial_guard").set(dict(purpose="iveplay-commercial",

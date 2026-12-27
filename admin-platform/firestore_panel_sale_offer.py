@@ -17,7 +17,7 @@ def offer_collection(client):
             and client.project=="iveplay"
             and getattr(client,"_database_string",None)=="projects/iveplay/databases/(default)"):
         from firestore_private_preflight import verify_private_database
-        verify_private_database(client)
+        verify_private_database(client, panel_only=True)
         return "hosted_panel_offer_previews"
     _guard(client)
     return "sim_panel_sale_offers"
