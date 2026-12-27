@@ -62,7 +62,7 @@ class IveLicenseClient(context: Context, private val base: String, private val p
         return secret
     }
     fun persistentDeviceHint(): String? {
-        check(BuildConfig.DEBUG)
+        check((BuildConfig.DEBUG || (base == "https://iveplay-painel-homologacao.onrender.com" && base == BuildConfig.LICENSE_PILOT_URL)))
         if (android.os.Build.VERSION.SDK_INT < 26) return null
         val androidId = android.provider.Settings.Secure.getString(
             appContext.contentResolver, android.provider.Settings.Secure.ANDROID_ID
@@ -115,7 +115,6 @@ class IveLicenseClient(context: Context, private val base: String, private val p
         val config = portalConfig()
         val payload = JSONObject().put("app",product).put("device_key",deviceKey())
         if (config.optBoolean("registration_only_enabled", false)) {
-            if (!BuildConfig.DEBUG) throw LicenseUnavailableException()
             val hint = persistentDeviceHint() ?: throw EnrollmentDiagnosticException("IDENTIFICADOR_INDISPONIVEL")
             payload.put("device_hint", hint)
         }
