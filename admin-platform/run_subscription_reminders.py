@@ -20,7 +20,8 @@ def main():
         raise RuntimeError("Unexpected credential")
     client = firestore.Client(project="iveplay", database="(default)", credentials=cred)
     try:
-        verify_private_database(client)
+        # Internal panel notices do not use the single-device pilot.
+        verify_private_database(client, panel_only=True)
         from subscription_reminder_daily_lock import claim_daily_run, renew_lease, finish_daily_run
         now = int(time.time())
         claim = claim_daily_run(client, now=now)
