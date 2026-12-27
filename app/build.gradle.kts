@@ -10,13 +10,13 @@ android {
     buildFeatures { buildConfig = true }
     val pilotUrl = providers.gradleProperty("iveLicensePilotUrl").orElse("").get()
     require(pilotUrl.isEmpty() || Regex("https://[A-Za-z0-9.-]+(:[0-9]+)?").matches(pilotUrl))
-    // Public Firebase Android app identity, restricted to homologation.
+    // Public Firebase Android app identity, for this application.
     defaultConfig {
         buildConfigField("String", "ENROLLMENT_FIREBASE_APP_ID", "\"\"")
         buildConfigField("String", "ENROLLMENT_FIREBASE_API_KEY", "\"\"")
         buildConfigField("String", "ENROLLMENT_FIREBASE_SENDER_ID", "\"\"")
     }
-    // Explicit signing for authorized homologation builds only.
+    // Explicit signing for the existing signed Android packages.
     val signingPath = System.getenv("IVEPLAY_SIGNING_FILE")
     val stableSigning = signingPath?.let { path ->
         signingConfigs.create("stablePilot") {
@@ -27,17 +27,20 @@ android {
         }
     }
     buildTypes {
-        debug {
+        configureEach {
             buildConfigField("String", "LICENSE_PILOT_URL", "\"" + pilotUrl + "\"")
             buildConfigField("String", "ENROLLMENT_FIREBASE_APP_ID", "\"1:370715519704:android:54a44ed465aceb3c5e05ad\"")
             buildConfigField("String", "ENROLLMENT_FIREBASE_API_KEY", "\"AIzaSyC83eX2uZrG0Nm6k87yyCkmT4m6MZYRFkQ\"")
             buildConfigField("String", "ENROLLMENT_FIREBASE_SENDER_ID", "\"370715519704\"")
             if (stableSigning != null) signingConfig = stableSigning
         }
-        release { buildConfigField("String", "LICENSE_PILOT_URL", "\"\"") }
+        release {
+            isDebuggable = false
+            require(pilotUrl.isEmpty() || pilotUrl == "https://iveplay-painel-homologacao.onrender.com")
+        }
     }
 
-    // Compile the shared licensing client without enabling a production endpoint.
+    // Compile the shared licensing client for the signed catalog and internal development.
     sourceSets.getByName("main").java.srcDir("../admin-platform/android-integration")
 
 
@@ -45,8 +48,8 @@ android {
         applicationId = "com.ive.play.premium"
         minSdk = 23
         targetSdk = 35
-        versionCode = 8
-        versionName = "1.0.7"
+        versionCode = 9
+        versionName = "1.0.8"
         val pilotBuild = System.getenv("GITHUB_SHA")?.take(8)?.takeIf { it.matches(Regex("[a-f0-9]{8}")) } ?: "local"
         buildConfigField("String", "PILOT_BUILD", "\"$pilotBuild\"")
     }

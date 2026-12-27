@@ -90,7 +90,7 @@ class MainActivity : Activity() {
         val appId = BuildConfig.ENROLLMENT_FIREBASE_APP_ID
         val apiKey = BuildConfig.ENROLLMENT_FIREBASE_API_KEY
         val senderId = BuildConfig.ENROLLMENT_FIREBASE_SENDER_ID
-        if (!BuildConfig.DEBUG || appId.isBlank() || apiKey.isBlank() || senderId.isBlank()) {
+        if ((!BuildConfig.DEBUG && BuildConfig.LICENSE_PILOT_URL != "https://iveplay-painel-homologacao.onrender.com") || appId.isBlank() || apiKey.isBlank() || senderId.isBlank()) {
             throw LicenseUnavailableException()
         }
         val app = synchronized(com.google.firebase.FirebaseApp::class.java) {
