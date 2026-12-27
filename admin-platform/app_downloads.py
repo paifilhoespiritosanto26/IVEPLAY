@@ -14,15 +14,34 @@ RELEASES = (
 )
 FILES = {"IVEPLAY-"+name.replace(" ","-")+".apk":(i,digest)
          for i,(_,name,_,digest) in enumerate(RELEASES)}
+# Verified against the four stable, unversioned download URLs.
+DOWNLOADER = {"original":"3940584", "premium":"2621231", "pro":"5676979", "ultra_hd":"3520933"}
 DEFAULTS = {key:dict(id=key,name="IVEPLAY "+name,version=version,
-                     download_url=BASE+filename,published=True,downloader_code="",gallery=[])
+                     download_url=BASE+filename,published=True,downloader_code=DOWNLOADER[key],gallery=[])
             for filename,(key,name,version,_) in zip(FILES,RELEASES)}
 
+def download_name(filename):
+    version = RELEASES[FILES[filename][0]][2]
+    return filename[:-4]+"-"+version+".apk"
+
 def catalog_defaults(rows, admin):
-    # A saved founder record, including an unpublished draft, always takes priority.
+    # Respect custom hosts, codes and unpublished drafts. The version of a
+    # published built-in URL comes from the signed binary served at that URL.
     result = DEFAULTS.copy()
     result.update({item["id"]:item for item in rows})
-    return [item.copy() for item in result.values() if admin or item.get("published") is True]
+    visible = []
+    for key, item in result.items():
+        if not admin and item.get("published") is not True:
+            continue
+        row = item.copy()
+        builtin = DEFAULTS.get(key)
+        if (builtin and row.get("published") is True
+                and row.get("download_url") == builtin["download_url"]):
+            row["version"] = builtin["version"]
+            # Keep the saved link stable for editing and existing Downloader codes.
+            row["release_url"] = builtin["download_url"]+"?v="+builtin["version"]
+        visible.append(row)
+    return visible
 
 @lru_cache(maxsize=4)
 def verified_file(filename):
@@ -53,8 +72,9 @@ def register(app):
         editions = []
         for key, icon in icons.items():
             entry = DEFAULTS[key]
+            filename = entry["download_url"].rsplit("/",1)[1]
             editions.append((entry["name"].removeprefix("IVEPLAY "), icon, entry["version"],
-                             entry["download_url"].rsplit("/",1)[1]))
+                             filename, download_name(filename)))
         response = make_response(render_template("install.html",editions=editions))
         response.headers["Cache-Control"] = "no-cache"
         response.headers["Content-Security-Policy"] = (
@@ -70,6 +90,6 @@ def register(app):
             cache, path = verified_file(filename)
         except (ValueError,OSError):
             abort(503)
-        return send_file(path, as_attachment=True, download_name=filename,
+        return send_file(path, as_attachment=True, download_name=download_name(filename),
                          mimetype="application/vnd.android.package-archive",
                          conditional=True, etag=FILES[filename][1], max_age=0)

@@ -1,7 +1,7 @@
 import hashlib
 import unittest
 from flask import Flask
-from app_downloads import DEFAULTS, FILES, register, catalog_defaults
+from app_downloads import DEFAULTS, FILES, register, catalog_defaults, download_name
 
 class ApkCatalog(unittest.TestCase):
     def test_public_files_and_ranges(self):
@@ -12,7 +12,7 @@ class ApkCatalog(unittest.TestCase):
             url = "/apps/"+name
             with c.get(url) as r:
                 self.assertEqual(r.status_code,200)
-                self.assertIn(name,r.headers["Content-Disposition"])
+                self.assertIn(download_name(name),r.headers["Content-Disposition"])
                 h = hashlib.sha256()
                 for block in r.response:
                     h.update(block)
@@ -32,7 +32,8 @@ class ApkCatalog(unittest.TestCase):
         html = page.get_data(as_text=True)
         self.assertEqual(html.count('href="/apps/'),4)
         for filename in FILES:
-            self.assertIn('href="/apps/'+filename+'"',html)
+            self.assertIn('href="/apps/'+filename+'?v=',html)
+            self.assertIn('download="'+download_name(filename)+'"',html)
         self.assertIn('href="https://wa.me/5527981023984"',html)
         self.assertIn('href="/static/IVEPLAY.pdf"',html)
         with c.get("/static/IVEPLAY.pdf") as guide:
@@ -47,3 +48,32 @@ class ApkCatalog(unittest.TestCase):
         self.assertEqual(len(catalog_defaults([draft],False)),3)
         self.assertIn(draft,catalog_defaults([draft],True))
         self.assertEqual(len(catalog_defaults([draft],True)),4)
+
+    def test_published_release_tracks_file_without_changing_saved_record(self):
+        builtin = DEFAULTS["premium"]
+        self.assertEqual(builtin["downloader_code"],"2621231")
+        saved = dict(builtin,version="1.0.3",downloader_code="7654321",gallery=[{"label":"TV"}])
+        for admin in (True,False):
+            rows = {row["id"]:row for row in catalog_defaults([saved],admin)}
+            premium = rows["premium"]
+            self.assertEqual(premium["version"],builtin["version"])
+            self.assertEqual(premium["release_url"],builtin["download_url"]+"?v="+builtin["version"])
+            for field in ("download_url","downloader_code","name","gallery"):
+                self.assertEqual(premium[field],saved[field])
+        self.assertEqual(saved["version"],"1.0.3")
+        self.assertNotIn("release_url",saved)
+        self.assertNotIn("release_url",builtin)
+        custom = dict(saved,download_url="https://example.com/other.apk")
+        self.assertIn(custom,catalog_defaults([custom],False))
+
+    def test_stable_link_and_version_query_have_same_bytes(self):
+        app = Flask(__name__)
+        register(app)
+        c = app.test_client()
+        name = "IVEPLAY-Premium.apk"
+        version = DEFAULTS["premium"]["version"]
+        for suffix in ("","?v="+version,"?v=old"):
+            with c.get("/apps/"+name+suffix,headers={"Range":"bytes=0-1"}) as r:
+                self.assertEqual((r.status_code,r.data),(206,b"PK"))
+                self.assertEqual(r.get_etag()[0],FILES[name][1])
+                self.assertIn("IVEPLAY-Premium-"+version+".apk",r.headers["Content-Disposition"])

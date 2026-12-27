@@ -6,6 +6,7 @@ import re
 from google.cloud import firestore
 
 from catalog_checkout import founder, require
+from app_downloads import DEFAULTS, catalog_defaults
 from firestore_auth import ref
 from firestore_devices import APPS, digest
 from catalog_trials import FIELDS, authorized_resume, candidate, trial_history
@@ -42,8 +43,18 @@ def inspect(repo, index, now):
     def check(tx):
         return ref(repo.client, "installations", ident).get(transaction=tx, field_paths=["app"]).exists
     bound = repo._run(check)
-    logger.warning("catalog_trial repeat=%s history=%s linked=%s channel_request=%s monthly_request=%s candidate=%s",
-                   repeated, history, bound, *activity, eligible and not bound and history=="no_trial_recorded")
+    # Inspect the same public entry as the panel, without logging the URL or code.
+    product = row["app"]
+    saved = ref(client, "app_catalog", product).get(
+        field_paths=["id","published","version","download_url","downloader_code"]).to_dict()
+    entries = catalog_defaults([saved] if saved and saved.get("id")==product else [],False)
+    offer = next((entry for entry in entries if entry["id"] == product), {})
+    logger.warning("catalog_trial repeat=%s history=%s linked=%s channel_request=%s monthly_request=%s candidate=%s "
+                   "saved=%s official=%s outdated_label=%s code_present=%s",
+                   repeated, history, bound, *activity, eligible and not bound and history=="no_trial_recorded",
+                   bool(saved), bool(offer.get("release_url")),
+                   bool(saved and saved.get("version")!=DEFAULTS[product]["version"]),
+                   bool(offer.get("downloader_code")))
     if activity[0]:
         from stream_inspection import inspect_trial
         inspect_trial(client, root, ident, row["app"], row["mac"])

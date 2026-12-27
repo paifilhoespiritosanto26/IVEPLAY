@@ -13,7 +13,7 @@ async function load(){
  if(!a.published||!a.download_url||!a.download_url.startsWith("https://"))continue;
  const card=el("article",undefined,"app");
  card.append(el("h2",a.name),el("p",a.version?"Versão "+a.version:"Aplicativo oficial"),el("small","Código Downloader"),el("p",a.downloader_code||"Em preparação","code"));
- const link=el("a","Baixar APK","download");link.href=a.download_url;link.rel="noopener noreferrer";card.append(link);
+ const link=el("a","Baixar APK","download");link.href=a.release_url===a.download_url+"?v="+a.version?a.release_url:a.download_url;link.rel="noopener noreferrer";card.append(link);
  if(a.downloader_code){const b=el("button","Copiar código");b.onclick=async()=>{try{await navigator.clipboard.writeText(a.downloader_code);notice.textContent="Código copiado.";}catch{notice.textContent="Copie o código exibido manualmente.";}};card.append(b);}
  card.append(window.iveGallery(a.gallery));fragment.append(card);
  }

@@ -404,8 +404,22 @@ function renderCatalog(records){
   }else code.append(element("small","Ainda sem código"));
   body.append(code);
   if(a.download_url&&/^https:\/\//i.test(a.download_url)&&(a.published||founder)){
-   const link=element("a","↓  Baixar aplicativo","download");link.href=a.download_url;link.target="_blank";link.rel="noopener noreferrer";
-   const share=element("div",undefined,"share-links");body.append(link,share);share.append(action("Copiar link",()=>copy(a.download_url)),action("Enviar",()=>navigator.share?navigator.share({title:a.name,url:a.download_url}):copy(a.download_url)));
+   const release=a.release_url===a.download_url+"?v="+a.version;
+   const url=release?a.release_url:a.download_url;
+   const link=element("a",release?"↓  Baixar versão "+a.version:"↓  Baixar aplicativo","download");
+   link.href=url;link.target="_blank";link.rel="noopener noreferrer";
+   const share=element("div",undefined,"share-links");body.append(link,share);
+   const copyLink=async()=>{
+    try{await copy(url);}catch{
+     if(share.nextElementSibling?.tagName==="INPUT"){share.nextElementSibling.select();return;}
+     const field=element("input");field.readOnly=true;field.value=url;
+     field.setAttribute("aria-label","Link para abrir no Chrome");field.onclick=()=>field.select();
+     share.after(field);field.focus();field.select();
+     $("notice").textContent="Copie o endereço e abra no Chrome.";
+    }
+   };
+   share.append(action("Copiar link",copyLink),action("Enviar",()=>navigator.share?navigator.share({title:a.name,url}):copyLink()));
+   if(release)body.append(element("small","Escolha Atualizar para manter o MAC. Em Informações do app, confira se aparece a versão "+a.version+"."));
   }else body.append(element("small","Download pendente"));
   const details=element("details");details.append(element("summary","Detalhes e instalação"));
   if(a.id==="original")details.append(element("p","No Android, esta versão aparece como IVEPLAY MAC TESTE."));
