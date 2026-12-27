@@ -1,0 +1,94 @@
+name: Conferir a atualização assinada dos quatro aplicativos
+on:
+  push:
+    branches: [ops/registro-comercial-20261227]
+    paths: ['.github/workflows/catalogo-assinado.yml']
+permissions:
+  actions: read
+  contents: write
+jobs:
+  pack:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: 52167059111
+          name: IVEPLAY-ORIGINAL-1.0.8
+          path: ${{ runner.temp }}/signed/0
+      - uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: 52167084711
+          name: IVEPLAY-PREMIUM-INFO-1.0.8
+          path: ${{ runner.temp }}/signed/1
+      - uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: 52167087052
+          name: iveplay-pro-1.0.10-signed-candidate
+          path: ${{ runner.temp }}/signed/2
+      - uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: 52167089752
+          name: IVEPLAY-ULTRA-HD-INFO-1.0.8
+          path: ${{ runner.temp }}/signed/3
+      - name: Comparar os APKs com o catálogo atual
+        working-directory: admin-platform
+        run: |
+          python -m pip install -q -r requirements.txt
+          python - <<'PY'
+          from pathlib import Path
+          import hashlib,os,re,subprocess,zipfile
+          from app_downloads import FILES,RELEASES,verified_file
+          tools = sorted((Path(os.environ["ANDROID_HOME"])/"build-tools").glob("*/apksigner"))[-1].parent
+          def cert(path):
+              text=subprocess.check_output([tools/"apksigner","verify","--print-certs",path], text=True)
+              signers=re.findall(r"Signer #\d+ certificate SHA-256 digest: ([a-f0-9]{64})",text)
+              assert len(signers)==1
+              return signers
+          def info(path):
+              text=subprocess.check_output([tools/"aapt","dump","badging",path],text=True)
+              match=re.search(r"package: name='([^']+)' versionCode='(\d+)' versionName='([^']+)'",text)
+              return match.group(1),int(match.group(2)),match.group(3),"application-debuggable" in text
+          release=Path("app_downloads.py")
+          code=release.read_text()
+          for idx,(name,(n,_)) in enumerate(FILES.items()):
+              assert idx==n
+              key,title,original,digest=RELEASES[idx]
+              _,prior=verified_file(name)
+              [new]=(Path(os.environ['RUNNER_TEMP'])/'signed'/str(idx)).rglob('*.apk')
+              assert cert(prior)==cert(new), "signature mismatch"
+              package,oldcode,v,_dev=info(prior)
+              newpackage,newcode,nextv,debug=info(new)
+              assert package==newpackage and v==original and newcode>oldcode and not debug
+              assert nextv==("1.0.10" if key=="pro" else "1.0.8")
+              with zipfile.ZipFile(new) as z:
+                  dex=b''.join(z.read(f) for f in z.namelist() if f.endswith('.dex'))
+                  assert b'iveplay-painel-homologacao.onrender.com' in dex and b'/commercial-activation' in dex
+                  assert b'1:370715519704:android:' in dex and b'device_hint' in dex and b'X-Firebase-AppCheck' in dex
+                  if key=="pro":
+                      assert b'1:370715519704:android:31565b8029db5a335e05ad' in dex
+              data=new.read_bytes()
+              sha=hashlib.sha256(data).hexdigest()
+              before=f'"{original}", "{digest}"'
+              assert code.count(before)==1
+              code=code.replace(before,f'"{nextv}", "{sha}"')
+              split=len(data) if idx==3 else len(data)//2
+              for part,payload in enumerate([data] if idx==3 else [data[:split],data[split:]]):
+                  assert len(payload)<90*1024*1024
+                  Path(f'catalog_apks/pkg{idx}-{part:02d}').write_bytes(payload)
+              print("Verified release",name,nextv,"signature unchanged, same package, no debug, App Check configured")
+          release.write_text(code)
+          PY
+          python -m unittest test_app_downloads
+      - name: Salvar apenas os quatro arquivos conferidos na branch de revisão
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add -- admin-platform/catalog_apks admin-platform/app_downloads.py
+          git commit -m 'Atualizar catálogo assinado mantendo pacotes, certificados e endereços'
+          git push origin HEAD:refs/heads/ops/catalogo-assinado-20261227
