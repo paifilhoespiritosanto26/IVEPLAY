@@ -26,8 +26,17 @@ def attach_commercial_checkout(app):
             from catalog_checkout import check_mount
             from catalog_trial_check import run as check_trial
             commercial.extensions["iveplay_catalog_status"]=repo.read_native_status
-            check_mount(repo)
-            check_trial(repo)
+            from panel_registry import customer_service, transition_guard
+            verified = check_mount(repo)
+            if not customer_service():
+                check_trial(repo)
+            elif verified and not os.getenv("IVEPLAY_MP_PILOT_MAC"):
+                # The previous release understands both markers. Do not change
+                # the source if the production wallet or registry is unverified.
+                try:
+                    transition_guard(repo.catalog_client)
+                except Exception as exc:
+                    logger.warning("registry_cutover deferred=%s", type(exc).__name__)
     except Exception as exc:
         logger.warning("Commercial checkout mount refused (%s)",type(exc).__name__)
         return False

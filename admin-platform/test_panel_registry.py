@@ -77,3 +77,25 @@ class RuntimeTest(unittest.TestCase):
         self.assertEqual(system.document("private_pilot_budget_v1").get().to_dict()["remaining"],2000)
         system.document("homologation_guard").set(registry.SOURCE)
         with self.assertRaises(RuntimeError): registry.check(client)
+
+    def test_legacy_device_settings_never_advertise_demo(self):
+        from unittest.mock import Mock
+        from firestore_device_surface import _build_device_app
+        app=_build_device_app(Mock(),persistent=True,private=True,
+                   app_check_verifier=lambda _:False,registration_only=True)
+        with patch.dict(os.environ, {"RENDER_SERVICE_ID":registry.SERVICE,
+                "IVEPLAY_PRIVATE_PORTAL_PREVIEW_ENABLED":"yes"}):
+            cfg=app.test_client().get("/api/device/portal-config").get_json()
+            self.assertEqual(cfg["portal_url"],"https://iveplay-painel-homologacao.onrender.com/commercial-activation")
+            self.assertTrue(cfg["app_check_registration_required"])
+            self.assertTrue(cfg["automatic_registration_enabled"])
+            self.assertFalse(cfg["customer_trial_preview_enabled"])
+
+    def test_sandbox_entitlement_cannot_grant_access(self):
+        import firestore_devices
+        with patch.dict(os.environ, {"RENDER_SERVICE_ID":registry.SERVICE,
+                "IVEPLAY_HOSTED_MAC_SANDBOX_TEST_ACCESS_ENABLED":"yes",
+                "IVEPLAY_HOSTED_MAC_SANDBOX_INSTALLATION_ID":"test"}):
+            state={"active":False}
+            self.assertIs(firestore_devices._hosted_sandbox_test_state(None,None,
+                "test",{},0,state),state)

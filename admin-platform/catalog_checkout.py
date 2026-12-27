@@ -108,8 +108,10 @@ def check_mount(repo):
             repo._seller(tx, owner, now)
         repo._run(read)
         logger.warning("catalog_mac founder_ready=true scoped=%s", bool(os.getenv("IVEPLAY_MP_PILOT_MAC")))
+        return True
     except Exception as exc:
         logger.warning("catalog_mac founder_ready=false type=%s", type(exc).__name__)
+        return False
 
 
 def verify_link(repo, tx, ident, row, now):

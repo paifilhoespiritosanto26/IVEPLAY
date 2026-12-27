@@ -339,7 +339,7 @@ def _build_device_app(client, *, persistent, enrollment_hash, private=False, rec
                 except Exception:
                     # Keep the standard denial and never log credential-bearing errors.
                     app.logger.warning("premium_trial_preview=unavailable")
-            if private and os.environ.get("IVEPLAY_PREMIUM_INDEX_CHECK_ENABLED") == "yes":
+            if not customer_service() and private and os.environ.get("IVEPLAY_PREMIUM_INDEX_CHECK_ENABLED") == "yes":
                 try:
                     from premium_index_check import observe_premium_status_failure
                     observe_premium_status_failure(client, ident, secret, app.logger)

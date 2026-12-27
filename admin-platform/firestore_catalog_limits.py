@@ -32,8 +32,11 @@ def _allocate(client, lane, minute, cost):
     @firestore.transactional
     def apply(tx):
         flags = control.get(transaction=tx, timeout=3, retry=None).to_dict()
-        if (not isinstance(flags, dict) or flags.get("enabled") is not True
-                or type(flags.get("remaining")) is not int
+        # Retain the operator's emergency stop, independent of legacy units.
+        from panel_registry import customer_service
+        if not isinstance(flags, dict) or flags.get("enabled") is not True:
+            raise BudgetUnavailable()
+        if not customer_service() and (type(flags.get("remaining")) is not int
                 or not 0 <= flags["remaining"] <= MAX_UNITS):
             raise BudgetUnavailable()
         snap = counter.get(transaction=tx, timeout=3, retry=None)

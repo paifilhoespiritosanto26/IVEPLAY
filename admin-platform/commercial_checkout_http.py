@@ -92,6 +92,9 @@ def create_commercial_checkout_app(repository,*,ready,checkout=None,clock=time.t
         try:
             return jsonify(repository.read_native_status(device_id, secret))
         except DeviceError:
+            from panel_registry import customer_service
+            if customer_service():
+                raise
             # An operator on this instance must already be waiting for this ID.
             try:
                 import ultra_local_proof

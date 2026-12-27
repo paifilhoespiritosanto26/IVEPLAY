@@ -81,6 +81,7 @@ def transition_guard(db):
 
     result = move(db.transaction(max_attempts=3))
     check(db, transition=False)
+    db._ive_registry_phase = "production"
     LOG.warning("registry_cutover result=%s payments=isolated", result)
 
 
@@ -104,7 +105,7 @@ def protect(app):
         if path in {"/activation-preview", "/activation-visual", "/activation-checkout"}:
             if environ.get("REQUEST_METHOD") in ("GET", "HEAD"):
                 # Drop legacy query strings and fragments, never reinterpret a sandbox ticket.
-                return Response(status=302, headers={"Location":"/commercial-activation#start",
+                return Response(status=302, headers={"Location":"/commercial-activation#",
                         "Cache-Control":"no-store","Referrer-Policy":"no-referrer"})(environ,start_response)
             return Response(status=404)(environ,start_response)
         if excluded(path):
