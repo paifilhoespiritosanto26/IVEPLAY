@@ -47,9 +47,9 @@ jobs:
           tools = sorted((Path(os.environ["ANDROID_HOME"])/"build-tools").glob("*/apksigner"))[-1].parent
           def cert(path):
               text=subprocess.check_output([tools/"apksigner","verify","--print-certs",path], text=True)
-              signers=re.findall(r"Signer #\d+ certificate SHA-256 digest: ([a-f0-9]{64})",text)
-              assert len(signers)==1
-              return signers
+              signers=set(re.findall(r"(?mi)^(?:Signer #\d+|V[1234] Signer):? certificate SHA-256 digest: ([a-f0-9]{64})$",text))
+              assert {s.lower() for s in signers}=={"94c4321f87cf493380f67344629792aafeb296bce585ab32a021a09db05b4d8f"}, "unrecognized signing certificate"
+              return {s.lower() for s in signers}
           def info(path):
               text=subprocess.check_output([tools/"aapt","dump","badging",path],text=True)
               match=re.search(r"package: name='([^']+)' versionCode='(\d+)' versionName='([^']+)'",text)
