@@ -14,9 +14,96 @@
     const response = await fetch("/api/commercial/mac/" + route, {
       method:"POST", credentials:"omit", cache:"no-store", headers, body:JSON.stringify(fields)
     });
-    if (!response.ok) throw Error();
+    if (!response.ok) {
+      const data = await response.json().catch(()=>({}));
+      throw Object.assign(Error(),{reason:data?.error});
+    }
     return response.json();
   }
+  let invite="", challenge="", expiry=0, clock, binding="";
+  const choiceButtons=["directChoice","generateChoice","reviewChoice","confirmChoice"];
+  function updateTime(){
+    const left=Math.ceil(expiry-Date.now()/1000);
+    el("choiceTime").textContent=left>0?"Válido por mais "+Math.floor(left/60)+" min "+String(left%60).padStart(2,"0")+" s.":"O prazo do código terminou. Gere outro código ou siga diretamente.";
+    if(left<=0){
+      clearInterval(clock);
+      el("invite").hidden=el("confirmChoice").hidden=el("reviewChoice").hidden=true;
+      el("generateChoice").hidden=false;el("generateChoice").textContent="Gerar novo código";
+      el("choiceText").textContent="Nenhum pagamento foi iniciado por este código.";
+      el("choiceTitle").textContent="Código vencido";
+      challenge="";invite=el("inviteCode").value="";
+    }
+  }
+  function choice(info){
+    const mode=info.choice;
+    clearInterval(clock);challenge="";binding=mode||"";
+    el("choiceTime").textContent=el("choiceFeedback").textContent="";
+    el("choiceBox").hidden=el("invite").hidden=true;
+    el("plans").hidden=false;
+    if(mode==="confirmed"){
+      status.textContent+=" • Revendedor confirmado — "+info.seller_name;
+      invite=el("inviteCode").value="";
+    }
+    if(!["open","waiting","claimed","expired"].includes(mode))return false;
+    el("choiceBox").hidden=false;
+    el("plans").hidden=true;
+    const open=mode==="open",pending=mode==="waiting",claimed=mode==="claimed";
+    el("choiceTitle").textContent=open?"Como deseja ativar?":claimed?"Confira o revendedor":pending?"Envie o código ao revendedor":"Código vencido";
+    el("directChoice").textContent=open?"Ativar diretamente":"Cancelar código e seguir com o fundador";
+    el("directChoice").className=open?"primary":"secondary";
+    el("generateChoice").textContent=open?"Gerar código para revendedor":"Gerar novo código";
+    el("generateChoice").hidden=false;
+    el("confirmChoice").hidden=!claimed;
+    el("reviewChoice").hidden=!pending;el("reviewChoice").textContent="Conferir revendedor";
+    if(open){
+      el("choiceText").textContent="A compra direta é com o Chef Fundador. Se você já tem um revendedor, gere um código e envie a ele antes de pagar.";
+    }else if(pending){
+      if(info.code)invite=info.code;
+      el("invite").hidden=!invite;
+      el("inviteCode").value=invite;
+      el("copyInvite").textContent="Copiar código";
+      el("choiceText").textContent=invite?"Compartilhe apenas com seu revendedor. Quando ele registrar o código, toque em Conferir revendedor.":"Se você já enviou o código, toque em Conferir revendedor. Gerar outro invalida o anterior.";
+    }else if(claimed){
+      invite=el("inviteCode").value="";
+      challenge=info.challenge;
+      el("choiceText").textContent=info.seller_name+" • Número de conferência "+info.match+". Confirme somente se o revendedor que você escolheu informou esses quatro números. Ele receberá a ativação e as renovações deste app. A lista de canais é separada.";
+    }else{
+      invite=el("inviteCode").value="";
+      el("choiceText").textContent="Gere um novo código ou escolha a compra direta com o Chef Fundador.";
+    }
+    if(pending||claimed){
+      expiry=info.code_expires_at;
+      if(!Number.isSafeInteger(expiry))throw Error();
+      clock=setInterval(updateTime,1000);updateTime();
+    }
+    return true;
+  }
+  el("copyInvite").onclick=async()=>{
+    if(!invite||expiry<=Date.now()/1000)return;
+    try{await navigator.clipboard.writeText(invite);el("copyInvite").textContent="Código copiado";}
+    catch{el("inviteCode").select();el("choiceFeedback").textContent="Toque e segure o código selecionado para copiar.";}
+  };
+  function selectSeller(action){
+    if(busy||!session)return;
+    if(action==="direct"&&binding!=="open"&&!window.confirm("Cancelar o código e continuar a ativação diretamente com o Chef Fundador?"))return;
+    if(action==="generate"&&["waiting","claimed"].includes(binding)&&!window.confirm("O código anterior deixará de funcionar. Gerar outro?"))return;
+    if(action==="confirm"&&(!challenge||!window.confirm("Confirmar o vínculo com esse revendedor para esta licença e suas renovações? O vínculo não poderá ser alterado pelo portal.")))return;
+    run(async()=>{
+      if(action==="review"){
+        await refresh();
+        if(binding==="waiting")el("choiceFeedback").textContent="O revendedor ainda não registrou o código. Aguarde e confira novamente.";
+        return;
+      }
+      const result=await post("seller-code",{action,challenge:action==="confirm"?challenge:""});
+      if(action==="generate"){choice(result);return;}
+      await refresh();
+    });
+  }
+  el("directChoice").onclick=()=>selectSeller("direct");
+  el("generateChoice").onclick=()=>selectSeller("generate");
+  el("reviewChoice").onclick=()=>selectSeller("review");
+  el("confirmChoice").onclick=()=>selectSeller("confirm");
+
   function openCheckout(url) {
     if (!/^https:\/\/www\.mercadopago\.com\.br\/checkout\/v1\/redirect\?order_id=ORD(?!TST)[A-Z0-9]{20,48}$/.test(url)) throw Error();
     location.assign(url);
@@ -24,13 +111,24 @@
   async function run(task) {
     if (busy) return;
     busy = true;
+    for(const id of choiceButtons)el(id).disabled=true;
+    el("choiceFeedback").textContent="";
     el("buy").disabled = el("check").disabled = el("resume").disabled = true;
     try { await task(); }
-    catch {
+    catch (error) {
+      if(!el("choiceBox").hidden){
+        el("choiceFeedback").textContent=({slow_down:"Aguarde dez segundos antes de gerar outro código.",
+          seller_unavailable:"O revendedor não está disponível. Confira os dados com ele antes de prosseguir.",
+          session_short:"A sessão está terminando. Volte ao app e gere um novo QR.",
+          sales_closed:"Não é possível gerar o código agora. Tente de novo mais tarde."})[error.reason]||"Não foi possível confirmar. Toque em Atualizar situação. Se já pagou, não pague outra vez.";
+        el("reviewChoice").hidden=false;el("reviewChoice").textContent="Atualizar situação";
+        return;
+      }
       notice.textContent = "Não foi possível confirmar o pedido. Se você já pagou, não pague novamente. Consulte a ativação pelo aplicativo.";
       el("check").hidden = false;
     } finally {
       busy = false;
+      for(const id of choiceButtons)el(id).disabled=false;
       el("buy").disabled = el("check").disabled = el("resume").disabled = false;
     }
   }
@@ -65,6 +163,7 @@
     const info = await post("mp-status");
     if (info.months) document.querySelector('input[name="plan"][value="' + Number(info.months) + '"]').checked = true;
     status.textContent = "IVEPLAY " + info.app + " • MAC " + info.mac;
+    if(choice(info))return;
     el("check").hidden = info.status !== "pending";
     if (info.status === "fulfilled") {
       notice.textContent = "Pagamento confirmado. Volte ao aplicativo e consulte a ativação.";

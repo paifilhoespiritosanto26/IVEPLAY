@@ -149,6 +149,7 @@ class CatalogCheckout(unittest.TestCase):
                 self.assertEqual(self.post("redeem",ticket=new).status_code,409)
                 info=self.post("mp-status",session).json
                 self.assertEqual((info["status"],info["mac"]),("ready",self.mac))
+                self.assertEqual(info.get("choice"), "open")
                 self.assertFalse(self.status()["active"])
                 target=self.remote.get().to_dict()
                 self.assertEqual((target["license_kind"],target["expires_at"],target["owner_id"]),

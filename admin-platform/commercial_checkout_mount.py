@@ -5,7 +5,7 @@ from commercial_checkout_http import create_commercial_checkout_app, enabled, PR
 from commercial_browser_handoff import CommercialBrowserRepository
 
 logger=logging.getLogger(__name__)
-POSTS={PREFIX+"/"+name for name in ("mp-webhook","mp-checkout","mp-status","ticket","redeem","order","charge","qr","status","device-status","resume")}
+POSTS={PREFIX+"/"+name for name in ("seller-code","mp-webhook","mp-checkout","mp-status","ticket","redeem","order","charge","qr","status","device-status","resume")}
 GETS={"/commercial-activation","/commercial-activation.js",
       "/commercial-activation/assets/logo.png","/commercial-activation/assets/background.png"}
 
@@ -28,6 +28,8 @@ def attach_commercial_checkout(app):
             commercial.extensions["iveplay_catalog_status"]=repo.read_native_status
             from panel_registry import customer_service
             check_mount(repo)
+            from reseller_codes import enabled as code_enabled
+            logger.warning("app_seller_codes available=%s", code_enabled())
             if not customer_service():
                 check_trial(repo)
     except Exception as exc:

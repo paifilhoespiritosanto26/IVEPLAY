@@ -18,6 +18,7 @@ PANEL_RULES = {
     "/oauth/mercadopago/callback": {"GET"},
     "/health": {"GET"},
     "/api/founder/rescue": {"GET"},
+    "/api/clients/reseller-code": {"POST"},
     "/iveplay-info": {"GET"},
     "/privacy": {"GET"},
     "/terms": {"GET"},
@@ -124,6 +125,8 @@ def create_panel_homologation_app(client):
     register_sigma(app, client)
     from founder_rescue import register as register_rescue
     register_rescue(app, client)
+    from reseller_codes import register as register_codes
+    register_codes(app, client)
     from founder_email_recovery import register as register_email_recovery
     register_email_recovery(app, client)
     from seller_destinations import register as register_destinations

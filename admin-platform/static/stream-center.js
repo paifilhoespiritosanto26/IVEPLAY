@@ -31,7 +31,7 @@
    case "applications":
     for(const row of $("apps").children)group((row.dataset.short||"Catálogo").replace(/^IVEPLAY /i,""),row);
     group("Cadastrar app",$("appForm"));break;
-   case "clientSection":group("Meus clientes",$("clients"));group("Vincular MAC",$("claimForm"));break;
+   case "clientSection":group("Meus clientes",$("clients"));group("Vincular por código",$("sellerCodeForm"));group("Vincular MAC",$("claimForm"));break;
    case "transfers":group("Movimentar",$("creditForm"));group("Histórico",$("creditHistory"));break;
    case "panelCustomers":group("Revendedores",...children);break;
    case "portalSection":group("Acessar portal",...children);break;

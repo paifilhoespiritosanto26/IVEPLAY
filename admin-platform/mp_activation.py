@@ -59,6 +59,9 @@ def begin(repo, ident, token, months, email, seller, now, call=mp.api, *, pix=Fa
 
     def reserve(tx):
         device = repo._device(tx, ident, token)
+        # The same installation document serializes checkout with code creation,
+        # confirmation or cancellation, even across two browser tabs.
+        require(device.get("seller_choice") in (None, "open", "direct", "confirmed"))
         binding = snapshot(repo, tx, ident, device, now, seller)
         session = session_ref(repo, token)
         previous_session = read(session, tx)
@@ -83,6 +86,8 @@ def begin(repo, ident, token, months, email, seller, now, call=mp.api, *, pix=Fa
         require(balance - holds >= cost)
         row = dict(binding=binding, seller=seller, months=months, email_hash=signature,
                    created=now, status="reserved", pix=pix)
+        if device.get("seller_choice") == "open":
+            tx.update(doc(repo, "installations", ident), {"seller_choice":"direct"})
         tx.create(doc(repo, "mp_mac_orders", reference), row)
         if previous:
             tx.update(doc(repo,"mp_mac_orders",ref),{"status":"closed"})
@@ -184,6 +189,12 @@ def reconcile(repo, oid, seller, now, call=mp.api, event=None, *, details=None):
             require(current["status"] == "bound" and read(pending, tx) == {"reference": ref})
             if status == "paid":
                 device = read(device_ref, tx)
+                # Payment notifications have no browser session. Recheck the
+                # commercial assignment proof inside the settlement transaction.
+                if device.get("seller_choice") == "confirmed":
+                    from reseller_codes import confirmed_owner
+                    expected = dict(device, id=ident, owner_id=os.environ["IVEPLAY_INBOX_COMMERCIAL_FOUNDER_ID"])
+                    require(confirmed_owner(repo, tx, expected) == binding["seller_id"])
                 require(snapshot(repo, tx, ident, device, now, seller) == binding)
                 payment = evidence["payment"]
                 expiry = max(now, binding["expiry"] or 0) + days * 86400
@@ -232,6 +243,9 @@ def portal(repo, ident, token, seller, now, call=mp.api):
         binding = snapshot(repo, tx, ident, device, now, seller, receipt=fulfilled)
         pending = read(doc(repo, "mp_mac_pending", ident), tx)
         info = dict(app=mp.APPS[binding["app"]], mac=binding["mac"])
+        if device.get("seller_choice") in ("open", "pending", "confirmed"):
+            from reseller_codes import portal_view
+            info.update(portal_view(repo, tx, device, now))
         if fulfilled:
             require(old["seller"] == seller and old["binding"]["installation_id"] == ident
                     and old["binding"]["key_hash"] == binding["key_hash"]

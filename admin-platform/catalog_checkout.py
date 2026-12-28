@@ -51,7 +51,7 @@ def founder(client, tx, now):
     return root, seller
 
 
-def identity(client, ident, binding, now):
+def identity(client, ident, binding, now, *, first_ticket=False, require_unassigned=False):
     """Read an authenticated registration. A device hint alone proves nothing."""
     require(client is not None, "source")
 
@@ -75,7 +75,13 @@ def identity(client, ident, binding, now):
         check_indexes(client, tx, row)
         root, seller = founder(client, tx, now)
         require(row.get("owner_id") in (None, root), "owner")
-        return dict(id=ident, app=row["app"], mac=row["mac"], owner_id=seller, key_hash=binding)
+        require(not require_unassigned or row.get("owner_id") is None, "owner")
+        expected = dict(id=ident, app=row["app"], mac=row["mac"], owner_id=seller, key_hash=binding)
+        if first_ticket and row.get("owner_id") is None:
+            from reseller_codes import enabled
+            if enabled():
+                expected["seller_choice"] = "open"
+        return expected
     return read(client.transaction())
 
 
@@ -118,9 +124,14 @@ def verify_link(repo, tx, ident, row, now):
     """Recheck both sides on subsequent ticket, browser and device reads."""
     if row.get("source") != SOURCE:
         return
-    expected = identity(repo.catalog_client, ident, row["key_hash"], now)
-    require(all(row.get(k) == v for k, v in expected.items()), "pair")
+    choice = row.get("seller_choice")
+    expected = identity(repo.catalog_client, ident, row["key_hash"], now,
+                        require_unassigned=choice in ("open", "pending", "confirmed"))
     check_target(repo, tx, expected)
+    if choice == "confirmed":
+        from reseller_codes import confirmed_owner
+        expected["owner_id"] = confirmed_owner(repo, tx, expected)
+    require(all(row.get(k) == v for k, v in expected.items()), "pair")
     check_indexes(repo.client, tx, expected)
 
 
@@ -131,7 +142,7 @@ def prepare(repo, tx, ident, device_key, now):
     require(enabled(os.environ) and re.fullmatch("[0-9a-f]{32}", ident), "checkout")
     ref = auth.ref(repo.client, "installations", ident)
     require(not ref.get(transaction=tx).exists, "conflict")
-    expected = identity(repo.catalog_client, ident, devices.digest(device_key), now)
+    expected = identity(repo.catalog_client, ident, devices.digest(device_key), now, first_ticket=True)
     pilot = os.getenv("IVEPLAY_MP_PILOT_MAC")
     require(not pilot or pilot.upper() == expected["mac"], "scope")
     check_target(repo, tx, expected)
@@ -140,7 +151,7 @@ def prepare(repo, tx, ident, device_key, now):
     refs = list(indexes(repo.client, row))
     writes = [(ref, row)] + [(index, {"id": ident}) for index in refs]
     refs.extend(auth.ref(repo.client, name, ident) for name in (
-        "mp_mac_pending", "commercial_mac_pending", "commercial_mac_customers",
+        "app_reseller_assignments", "mp_mac_pending", "commercial_mac_pending", "commercial_mac_customers",
         "commercial_mac_ticket_pending", "commercial_mac_session_pending"))
     docs = list(tx.get_all(refs))
     require(len(docs) == len(refs) and not any(doc.exists for doc in docs), "collision")

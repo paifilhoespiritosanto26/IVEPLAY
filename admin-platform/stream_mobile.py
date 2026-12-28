@@ -60,7 +60,10 @@ def commercial_device(owner, actor, ident, binding, now):
     def read(tx):
         row = auth.ref(client, "installations", ident).get(transaction=tx).to_dict() or {}
         valid(hmac.compare_digest(row.get("key_hash", ""), binding))
-        valid(row.get("owner_id") == seller and row.get("license_kind") == "paid")
+        # A verified reseller app license qualifies the player, without changing
+        # the separate founder-owned streaming service or its payment destination.
+        assigned = (row.get("source") == catalog_checkout.SOURCE and row.get("seller_choice") == "confirmed")
+        valid((row.get("owner_id") == seller or assigned) and row.get("license_kind") == "paid")
         valid(row.get("blocked") is False and not any(row.get(k) for k in
               ("retired", "archived_at", "recovery_pending")))
         valid(row.get("app") in APPS and devices.state(row, now)["active"])

@@ -127,6 +127,17 @@ def create_commercial_checkout_app(repository,*,ready,checkout=None,clock=time.t
         from mp_activation import enabled as available
         return available(os.environ)
 
+    @app.post(PREFIX+"/seller-code")
+    def seller_code():
+        from reseller_codes import customer_choice, ChoiceError
+        data=body(("installation_id","action","challenge"))
+        session=bearer(r"[A-Za-z0-9_-]{43}")
+        try:
+            return jsonify(customer_choice(repository,ident(data["installation_id"]),session,
+                                           data["action"],data["challenge"]))
+        except ChoiceError as exc:
+            return jsonify(error=exc.reason),409
+
     @app.post(PREFIX+"/mp-checkout")
     @app.post(PREFIX+"/mp-status")
     def mp_purchase():
