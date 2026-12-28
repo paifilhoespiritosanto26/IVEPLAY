@@ -295,3 +295,28 @@ class SecureTrialResponse(unittest.TestCase):
             self.assertEqual(info.exception.field,expected)
             self.assertNotIn("private",str(vars(info.exception)))
         self.assertEqual(self.conn.request.call_count,9)
+
+
+class CalendarMonthTest(unittest.TestCase):
+    def test_brazil_calendar_close_only_for_one_month(self):
+        from datetime import datetime
+        import sigma_issue
+        for first, last in [("2024-12-28","2025-01-28"), ("2026-07-20","2026-08-20"),
+                            ("2024-01-31","2024-02-29"), ("2025-01-31","2025-02-28")]:
+            start = int(datetime.fromisoformat(first+"T16:40:26-03:00").timestamp())
+            finish = last+"T23:59:59-03:00"
+            end = int(datetime.fromisoformat(finish).timestamp())
+            row = dict(id="fixture",server_id="server",package_id="month",is_trial="NO",
+                       status="ACTIVE",connections=1,expires_at=finish,
+                       m3u_url="https://example.test/get.php?username=test&password=fixture")
+            choice = dict(id="month",server_id="server",kind="calendar")
+            self.assertEqual(sigma_issue.delivery(row,choice,start)[1],end)
+            self.assertRaises(sigma_issue.DeliveryError, sigma_issue.delivery,
+                              row,dict(choice,kind="monthly"),start)
+            self.assertRaises(sigma_issue.DeliveryError, sigma_issue.delivery,
+                              dict(row,is_trial="YES"),dict(choice,kind="trial"),start)
+            self.assertFalse(sigma_issue.calendar_expiry(start,start+32*86400))
+            self.assertFalse(sigma_issue.calendar_expiry(start,start+26*86400))
+            if end-start>31*86400:
+                self.assertFalse(sigma_issue.calendar_expiry(start,end+1))
+                self.assertFalse(sigma_issue.calendar_expiry(start,end-1))

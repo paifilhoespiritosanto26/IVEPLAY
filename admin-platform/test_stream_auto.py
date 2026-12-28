@@ -502,12 +502,81 @@ class Automatic(unittest.TestCase):
         self.assertTrue(stream_inspection.paid_duration_hold(row))
         self.assertEqual(row["sigma_review_id"],bad["id"])
         self.assertNotIn("secret",str(row))
-        with patch("sigma_fsplay._send",return_value=({"data":[bad]},{})) as get, \
-                self.assertLogs("stream_inspection") as logs:
-            stream_inspection.paid_duration_check(self.db,now+60)
-        get.assert_called_once_with("/customers?page=1&per_page=25")
-        self.assertIn("seconds=86400",str(logs.output))
-        self.assertNotIn("secret",str(logs.output))
-        self.assertEqual(row,order.get().to_dict())
         self.assertEqual(self.call(action="status").json["status"],"review")
         self.supplier.assert_called_once()
+
+    def legacy_paid_hold(self):
+        from google.cloud import firestore
+        from sigma_fsplay import CustomerRecord
+        key, order, job = self.pix()
+        now = int(time.time())
+        customer = dict(self.issue(self.month, False), created_at=datetime.fromtimestamp(
+            now, timezone.utc).isoformat())
+        end = int(datetime.fromisoformat(customer["expires_at"]).timestamp())
+        self.supplier.side_effect = None
+        self.supplier.return_value = CustomerRecord(customer, 200)
+        self.status = "paid"
+        job.update({"due":0})
+        with patch("sigma_issue.calendar_expiry",return_value=False):
+            auto.advance(self.db,key)
+        order.update(dict(sigma_review_id=firestore.DELETE_FIELD, sigma_review_server=firestore.DELETE_FIELD,
+                          sigma_started=now-2))
+        suffix = self.data["mac"].replace(":","")[-4:]
+        return key, order, customer, f"{now}/{suffix}/{end}"
+
+    def test_verified_legacy_recovery_only_delivers_once_to_original_player(self):
+        from stream_recovery import recover
+        import base64
+        from cryptography.hazmat.primitives.asymmetric import padding
+        from cryptography.hazmat.primitives import hashes
+        from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+        key, order, customer, confirmation = self.legacy_paid_hold()
+        with patch("sigma_fsplay._send",return_value=({"data":[customer]},{})) as get, \
+                self.assertLogs("stream_recovery") as logs:
+            self.assertTrue(recover(self.db,confirmation))
+            self.assertFalse(recover(self.db,confirmation))
+        get.assert_called_once_with("/customers?page=1&per_page=25")
+        self.assertNotIn(self.data["mac"],str(logs.output))
+        self.assertNotIn("secret",str(logs.output))
+        self.assertTrue(order.get().get("review_recovered_at"))
+        self.assertEqual(self.call(key="0"*64,action="status").status_code,400)
+        result = self.call(action="status").json
+        self.assertEqual(result["status"],"ready")
+        self.assertEqual(result["order"],key)
+        raw = base64.b64decode(result["sealed"])
+        aes = self.private.decrypt(raw[:256], padding.OAEP(
+            mgf=padding.MGF1(hashes.SHA1()), algorithm=hashes.SHA256(), label=None))
+        self.assertEqual(AESGCM(aes).decrypt(raw[256:268],raw[268:],key.encode()).decode(),customer["m3u_url"])
+        self.supplier.assert_called_once()
+        self.assertEqual(len(self.creations),1)
+
+    def test_no_recovery_with_uncertain_proof_or_device(self):
+        from stream_recovery import recover
+        key, order, customer, confirmation = self.legacy_paid_hold()
+        before = order.get().to_dict()
+        when, suffix, end = confirmation.split("/")
+        wrong = "ABCD" if suffix != "ABCD" else "0123"
+        with patch("sigma_fsplay._send",return_value=({"data":[customer]},{})) as get:
+            self.assertFalse(recover(self.db, f"{when}/{wrong}/{end}"))
+            self.assertFalse(recover(self.db, f"{int(when)-90000}/{suffix}/{end}"))
+            self.status="refund"
+            self.assertFalse(recover(self.db,confirmation))
+            get.assert_not_called()
+            self.status="paid"
+            self.assertFalse(recover(self.db, f"{when}/{suffix}/{int(end)+1}"))
+            get.return_value = ({"data":[customer,dict(customer,id="other")]},{})
+            self.assertFalse(recover(self.db,confirmation))
+            get.return_value = ({"data":[customer]}, {})
+            self.doc.update({"blocked":True})
+            self.assertFalse(recover(self.db,confirmation))
+            self.doc.update({"blocked":False})
+            other = center.orders(self.db,self.owner).document("f"*32)
+            other.set(dict(sigma_customer=customer["id"]))
+            self.assertFalse(recover(self.db,confirmation))
+            other.update(dict(sigma_customer="another"))
+            self.db.collection("stream_pix_receipts").document("456").update(dict(cents=1))
+            self.assertFalse(recover(self.db,confirmation))
+        self.assertEqual(order.get().to_dict(),before)
+        self.assertEqual(self.call(action="status").json["status"],"review")
+        self.supplier.assert_called_once()
+        self.assertEqual(len(self.creations),1)

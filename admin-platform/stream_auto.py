@@ -353,6 +353,13 @@ def start(db, app=None):
 
     def run():
         ready = False
+        if app is not None and os.getenv("IVEPLAY_CONFIRMED_STREAM_REVIEW"):
+            with app.app_context():
+                try:
+                    from stream_recovery import recover
+                    recover(db, os.environ["IVEPLAY_CONFIRMED_STREAM_REVIEW"])
+                except Exception as exc:
+                    log.warning("stream_recovery held error=%s", type(exc).__name__)
         while True:
             time.sleep(15)
             try:
@@ -371,11 +378,6 @@ def start(db, app=None):
             player_notices.diagnostics(db)
         except Exception as exc:
             log.warning("player_settings unavailable=%s",type(exc).__name__)
-        try:
-            from stream_inspection import paid_duration_check
-            paid_duration_check(db, now())
-        except Exception as exc:
-            log.warning("stream_duration diagnostic_unavailable=%s",type(exc).__name__)
         while True:
             time.sleep(15)
             try:

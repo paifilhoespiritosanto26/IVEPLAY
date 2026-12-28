@@ -3,7 +3,9 @@ import hashlib
 import logging
 import re
 import time
+from calendar import monthrange
 from datetime import datetime
+from zoneinfo import ZoneInfo
 from urllib.parse import urlsplit, parse_qs
 
 from google.cloud import firestore
@@ -62,6 +64,18 @@ def _flag(value):
     return value.strip().upper() if isinstance(value, str) else None
 
 
+def calendar_expiry(start, end):
+    # Some one-month packages include the complete last day in Brazil.
+    # Only accept that specific cut-off in addition to legacy monthly terms.
+    if 28*86400-3900 <= end-start <= 31*86400+3900:
+        return True
+    local = datetime.fromtimestamp(start, ZoneInfo("America/Sao_Paulo"))
+    year, month = local.year + (local.month == 12), local.month % 12 + 1
+    day = min(local.day, monthrange(year, month)[1])
+    cutoff = local.replace(year=year, month=month, day=day, hour=23, minute=59, second=59)
+    return end == int(cutoff.timestamp())
+
+
 def delivery(row, choice, now):
     try:
         row = customer_data(row)
@@ -95,7 +109,7 @@ def delivery(row, choice, now):
     except (ValueError, OverflowError, OSError):
         raise DeliveryError("expiry") from None
     if choice["kind"]=="calendar":
-        duration_ok = 28*86400-3900 <= end-now <= 31*86400+3900
+        duration_ok = calendar_expiry(now, end)
     else:
         hours = choice.get("trial_hours",4)
         duration_ok = hours in (3,4) and abs(end-now-(hours*3600 if trial else 2592000)) <= 300
