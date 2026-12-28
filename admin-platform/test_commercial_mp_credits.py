@@ -114,6 +114,30 @@ class Credits(unittest.TestCase):
             self.assertEqual((self.wallet["balance"],self.wallet["mp_reserved"]),(1,0))
             self.assertNotIn("expires_at",self.case.device)
 
+    def test_aborted_settlement_read_retries_database_only(self):
+        from google.api_core.exceptions import Aborted
+        self.configure(1)
+        self.case.begin()
+        self.case.pay()
+        original = self.repo._run
+        attempts = []
+        def conflict(action):
+            if action.__name__ == "settle":
+                attempts.append(True)
+                if len(attempts) == 1:
+                    raise Aborted("Transaction lock timeout")
+            return original(action)
+        with patch.object(self.repo, "_run", side_effect=conflict), \
+             patch.object(mp, "inspect_order", wraps=mp.inspect_order) as inspection, \
+             patch("mp_sale_notice.deliver") as notice:
+            self.assertEqual(self.case.verify(), "fulfilled")
+            inspection.assert_called_once()
+            notice.assert_called_once()
+        self.assertEqual(len(attempts), 2)
+        self.assertEqual((self.wallet["balance"], self.wallet["mp_reserved"]), (0, 0))
+        self.assertEqual(len([key for name, key in self.db if name == "credit_events"]), 1)
+        self.assertEqual(self.case.device["expires_at"], fixture.NOW + 90 * 86400)
+
     def test_receipt_conflict_is_atomic(self):
         self.case.begin()
         self.case.pay()

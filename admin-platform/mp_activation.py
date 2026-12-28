@@ -222,7 +222,14 @@ def reconcile(repo, oid, seller, now, call=mp.api, event=None, *, details=None):
         if event:
             tx.update(notice, dict(status=status, checked_at=now))
         return status
-    result = repo._run(settle)
+    # A concurrent webhook and a portal poll can contend during a *read*.
+    # Firestore retries commit conflicts, but not all aborted transaction reads.
+    # Retry only the DB settlement, never the provider request or the notification.
+    from google.api_core.exceptions import Aborted
+    try:
+        result = repo._run(settle)
+    except Aborted:
+        result = repo._run(settle)
     # Outside transaction retries. The private inbox key also deduplicates concurrent confirmations.
     if result == "fulfilled" and row["status"] != "fulfilled":
         try:
