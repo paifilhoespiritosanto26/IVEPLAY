@@ -2,7 +2,25 @@
 // No caching of administrative pages, credentials or API responses.
 self.addEventListener("install",event=>event.waitUntil(self.skipWaiting()));
 self.addEventListener("activate",event=>event.waitUntil(self.clients.claim()));
-self.addEventListener("fetch",event=>{if(event.request.method==="GET"&&event.request.mode==="navigate")event.respondWith(fetch(event.request));});
+// Network-only navigation. No stored session, HTML or previous responses.
+function reconnect(){
+ const html=`<!doctype html><html lang="pt-BR"><meta charset="utf-8">
+ <meta name="viewport" content="width=device-width,initial-scale=1">
+ <title>IVEPLAY • Recuperar conexão</title>
+ <style>body{font:16px/1.5 system-ui;background:#0e0e11;color:#f7f3ed;padding:18px;margin:6vh auto;max-width:400px}b,h1{color:#ffd175}h1{font-size:24px}a{display:block;text-align:center;padding:13px;margin:12px 0;background:#ffc75a;color:#201707;font-weight:700;border-radius:12px;text-decoration:none}a+a{background:#252526;color:#ffd175}</style>
+ <b>IVEPLAY</b><h1>O painel não respondeu</h1>
+ <p>Confira a conexão do aparelho. Com internet, tente acordar o servidor e aguarde a página abrir.</p>
+ <a href="/admin">Acordar e abrir painel</a><a href="https://status.render.com/" rel="noreferrer">Ver incidentes do Render</a>
+ <p>O status das licenças ainda é desconhecido. Não reinstale os apps. Se apareceu HTTP 429, aguarde o prazo indicado antes de tentar de novo.</p></html>`;
+ return new Response(html,{status:503,headers:{"Content-Type":"text/html; charset=utf-8","Cache-Control":"no-store",
+  "Content-Security-Policy":"default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; frame-ancestors 'none'","Referrer-Policy":"no-referrer"}});
+}
+self.addEventListener("fetch",event=>{
+ if(event.request.method!=="GET"||event.request.mode!=="navigate")return;
+ const url=new URL(event.request.url);
+ if(url.origin!==self.location.origin||url.pathname!=="/admin")return;
+ event.respondWith(fetch(event.request).then(r=>[502,503,504].includes(r.status)&&!r.headers.has("retry-after")?reconnect():r).catch(reconnect));
+});
 
 // Push messages deliberately carry no customer, payment or account information.
 self.addEventListener("push",event=>{

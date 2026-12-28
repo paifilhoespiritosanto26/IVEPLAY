@@ -17,6 +17,7 @@ PANEL_RULES = {
     "/api/wallet/mercadopago": {"GET","POST"},
     "/oauth/mercadopago/callback": {"GET"},
     "/health": {"GET"},
+    "/api/founder/rescue": {"GET"},
     "/iveplay-info": {"GET"},
     "/privacy": {"GET"},
     "/terms": {"GET"},
@@ -121,6 +122,8 @@ def create_panel_homologation_app(client):
     register_mobile_streaming(app, client)
     from sigma_panel import register as register_sigma
     register_sigma(app, client)
+    from founder_rescue import register as register_rescue
+    register_rescue(app, client)
     from founder_email_recovery import register as register_email_recovery
     register_email_recovery(app, client)
     from seller_destinations import register as register_destinations
@@ -1025,9 +1028,16 @@ def create_panel_homologation_app(client):
     # Health must not misrepresent the real Firestore preview as an emulator.
     if live:
         phase = registry.check(client)
-        app.view_functions["health"] = lambda: jsonify(ok=True, mode="panel-"+phase,
+        def public_health():
+            # The local rescue guide can read only this public, uncredentialed probe.
+            response = jsonify(ok=True, mode="panel-"+phase,
                 catalog=app.extensions.get("iveplay_catalog_client") is client,
                 checkout="iveplay_commercial_checkout" in app.extensions)
+            response.headers["Access-Control-Allow-Origin"] = "*"
+            response.headers["Access-Control-Expose-Headers"] = "Retry-After"
+            response.headers["Cache-Control"] = "no-store"
+            return response
+        app.view_functions["health"] = public_health
     else:
         app.view_functions["health"] = lambda: jsonify(ok=True, mode="panel-homologation")
     return app

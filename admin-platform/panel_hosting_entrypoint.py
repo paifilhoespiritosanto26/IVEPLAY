@@ -74,6 +74,9 @@ def _attach_mac_portal(app, client):
         logger.warning("Same-host MAC portal unavailable (%s)", type(exc).__name__)
         return
     panel_wsgi = app.wsgi_app
+    if hosted and registry.customer_service():
+        from founder_rescue import observe
+        observe(app, device_app)
     if device_app.config.get("CATALOG_FIRST_TRIAL") is True:
         from catalog_checkout import effective_status, legacy_commercial_status
         if registry.customer_service():

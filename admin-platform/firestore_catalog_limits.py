@@ -64,6 +64,37 @@ class CatalogLimits:
         self.lock = threading.Lock()
         self.lanes = {}
 
+    def status_capacity(self):
+        """Inspect this worker and the minute counter without reserving any units."""
+        control = self.client.collection("system").document("private_pilot_budget_v1")
+        flags = control.get(timeout=3, retry=None).to_dict() or {}
+        if flags.get("enabled") is False:
+            return "paused", 0
+        if flags.get("enabled") is not True:
+            return "unavailable", 0
+        counter = self.client.collection("device_request_limits").document("catalog_minute_status")
+        snap = counter.get(timeout=3, retry=None)
+        row = snap.to_dict() if snap.exists else None
+        with self.lock:
+            now = int(self.clock())
+            minute, elapsed = divmod(now, 60)
+            local = self.lanes.get("status") or {}
+            if local.get("minute") == minute:
+                if local["retry_at"] > now:
+                    return "unavailable", local["retry_at"] - now
+                if local["left"] >= 2:
+                    return "available", 0
+                if local["spent"]:
+                    return "limited", 60 - elapsed
+            if snap.exists:
+                capacity = _LANES["status"][0]
+                if (not row or type(row.get("minute")) is not int or row["minute"] > minute
+                        or type(row.get("used")) is not int or not 0 <= row["used"] <= capacity):
+                    return "unavailable", 0
+                if row["minute"] == minute and capacity - row["used"] < 2:
+                    return "limited", 60 - elapsed
+            return "available", 0
+
     def reserve(self, endpoint, cost, ident=None):
         """Return (HTTP error or 0, retry seconds). Storage failure is transient."""
         lane = ROUTES[endpoint]
