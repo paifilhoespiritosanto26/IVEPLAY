@@ -1,0 +1,38 @@
+name: Publicar quatro APKs assinados IVEPLAY
+on:
+  push:
+    branches: [ops/publicar-android-20261227]
+    paths: ['.github/workflows/publicar-iveplay-android.yml']
+permissions:
+  contents: write
+jobs:
+  publicar:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Montar e conferir os arquivos assinados
+        run: |
+          set -euo pipefail
+          mkdir arquivos
+          cd arquivos
+          base=../admin-platform/catalog_apks
+          cat "$base/pkg0-00" "$base/pkg0-01" > IVEPLAY-Original.apk
+          cat "$base/pkg1-00" "$base/pkg1-01" > IVEPLAY-Premium.apk
+          cat "$base/pkg2-00" "$base/pkg2-01" > IVEPLAY-PRO.apk
+          cp "$base/pkg3-00" IVEPLAY-Ultra-HD.apk
+          cp ../admin-platform/static/IVEPLAY.pdf IVEPLAY-Instalacao.pdf
+          sha256sum -c - <<'SUMS'
+          b735b2d4b3fd2d4eb3073f79ca8bf215e7ff9ffec19ebbdd844a73502228d380  IVEPLAY-Instalacao.pdf
+          70a0759f6c2415936438be932b659d03b91f358a30a35e8c93199c2bbd47b96f  IVEPLAY-Original.apk
+          bd41c7d2deea2e57f1a4590caaba17313efd158f85725b338c84b8a71395f9f4  IVEPLAY-PRO.apk
+          9233a70954e25152dbdfab3b358c37ab20a93cc45409a53b2420739105437a3b  IVEPLAY-Premium.apk
+          b0722b8abac91a8965cf671b46e75e953006d418c88026531316220279eec86d  IVEPLAY-Ultra-HD.apk
+          SUMS
+      - name: Criar publicação sem substituir versões existentes
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create iveplay-android arquivos/IVEPLAY-Original.apk arquivos/IVEPLAY-Premium.apk arquivos/IVEPLAY-PRO.apk arquivos/IVEPLAY-Ultra-HD.apk arquivos/IVEPLAY-Instalacao.pdf --target 78096debf97640560139d04380bcea6b11fe770b --title 'IVEPLAY para Android e Android TV' --notes-file .github/iveplay-android.md --latest=false
