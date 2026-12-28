@@ -11,7 +11,7 @@
 </head>
 <body>
 <header><div class="wrap">
-<div class="brand"><span>IVEPLAY</span><small>ANDROID 6 OU SUPERIOR</small></div>
+<div class="brand"><span>IVEPLAY</span><small>ANDROID E ANDROID TV</small></div>
 <h1>Escolha seu aplicativo</h1>
 <p>Baixe uma das quatro versões no aparelho em que vai assistir.</p>
 </div></header>
@@ -20,7 +20,7 @@
 {% for name, icon, version, filename, saved_name in editions %}
 <a class="app" href="/apps/{{ filename }}?v={{ version }}" download="{{ saved_name }}" aria-label="Baixar APK do IVEPLAY {{ name }} versão {{ version }}">
 <img src="/static/catalog/{{ icon }}.webp" alt="" width="56" height="56">
-<span><strong>{{ name }}</strong><small>v{{ version }}{% if icon == 'ive' %} · MAC TESTE{% endif %}</small></span>
+<span><strong>{{ name }}</strong><small>v{{ version }}</small></span>
 <b>Baixar APK</b>
 </a>
 {% endfor %}

@@ -422,7 +422,6 @@ function renderCatalog(records){
    if(release)body.append(element("small","Escolha Atualizar para manter o MAC. Em Informações do app, confira se aparece a versão "+a.version+"."));
   }else body.append(element("small","Download pendente"));
   const details=element("details");details.append(element("summary","Detalhes e instalação"));
-  if(a.id==="original")details.append(element("p","No Android, esta versão aparece como IVEPLAY MAC TESTE."));
   if(a.pkg)details.append(element("p","Pacote de referência · "+a.pkg));
   details.append(element("p","Abra o APK em Downloads. Para atualizar, mantenha o app instalado. Se houver conflito, procure o suporte antes de desinstalar."));
   body.append(details);
