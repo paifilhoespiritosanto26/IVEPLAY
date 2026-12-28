@@ -61,6 +61,7 @@ class CatalogCheckout(unittest.TestCase):
         app = firestore_device_surface._build_device_app(source, persistent=True,
             enrollment_hash=None, private=True, registration_only=True, app_check_verifier=verify,
             extra_app_verifiers={p:verify for p in devices.APPS}, original_pilot_verifier=verify)
+        self.device_app = app
         with patch("firestore_device_surface.create_private_device_app",return_value=app):
             panel_hosting_entrypoint._attach_mac_portal(self.panel,source)
         self.panel.extensions["iveplay_commercial_scheduler"]=SimpleNamespace(client=self.b,ready=lambda:True)
@@ -72,6 +73,34 @@ class CatalogCheckout(unittest.TestCase):
         self.notice=self.enterContext(patch("mp_sale_notice.deliver"))
         self.enterContext(patch("http.client.HTTPSConnection",side_effect=AssertionError("No provider I/O")))
         self.key="c"*64
+
+    def test_existing_commercial_customer_without_local_registration(self):
+        import panel_registry
+        self.enterContext(patch.dict(os.environ,RENDER_SERVICE_ID=panel_registry.SERVICE))
+        self.device_app.extensions["commercial_only_status"]=(
+            lambda ident,key:catalog_checkout.legacy_commercial_status(self.panel,ident,key))
+        ident="4"*32
+        remote=auth.ref(self.b,"installations",ident)
+        local=auth.ref(self.a,"installations",ident)
+        row=dict(id=ident,app="premium",mac="02:12:34:56:78:90",owner_id=self.seller,
+                 license_kind="paid",key_hash=devices.digest(self.key),blocked=False,
+                 expires_at=int(time.time())+3600)
+        remote.set(row)
+        before=remote.get().update_time
+        def check(key=self.key, path=""):
+            return self.http.get("/api/device/"+ident+path, headers={"Authorization":"Bearer "+key})
+        self.assertEqual(check("f"*64).status_code,400)
+        self.assertTrue(check().json["active"])
+        self.assertEqual(check(path="/streaming-offer").status_code,200)
+        self.assertFalse(local.get().exists)
+        self.assertEqual(before,remote.get().update_time)
+        remote.update({"blocked":True})
+        self.assertEqual(check().status_code,400)
+        remote.update({"blocked":False,"expires_at":int(time.time())-60})
+        self.assertFalse(check().json["active"])
+        remote.set(row)
+        local.set(dict(row,key_hash=devices.digest("d"*64)))
+        self.assertEqual(check().status_code,400)
 
     def register(self, product="premium"):
         body=dict(app=product,device_key=self.key,device_hint="f"*64)

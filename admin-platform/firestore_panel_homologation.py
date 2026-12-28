@@ -1025,7 +1025,7 @@ def create_panel_homologation_app(client):
     # Health must not misrepresent the real Firestore preview as an emulator.
     if live:
         phase = registry.check(client)
-        app.view_functions["health"] = lambda: jsonify(ok=True, mode="panel-"+getattr(client, "_ive_registry_phase", phase),
+        app.view_functions["health"] = lambda: jsonify(ok=True, mode="panel-"+phase,
                 catalog=app.extensions.get("iveplay_catalog_client") is client,
                 checkout="iveplay_commercial_checkout" in app.extensions)
     else:

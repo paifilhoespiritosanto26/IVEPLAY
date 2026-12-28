@@ -14,6 +14,9 @@ APPS={"original","premium","pro","ultra_hd"}
 class DeviceError(Exception):
     pass
 
+class MissingInstallation(DeviceError):
+    """No record on this database. Never used for a key mismatch."""
+
 def digest(s):
     return hashlib.sha256(s.encode()).hexdigest()
 
@@ -235,7 +238,10 @@ def authenticated_device(client,tx,ident,key):
     if not isinstance(ident,str) or not re.fullmatch(r"[0-9a-f]{32}",ident):
         raise DeviceError("Invalid device")
     doc=ref(client,"installations",ident)
-    row=doc.get(transaction=tx).to_dict()
+    snapshot=doc.get(transaction=tx)
+    if not snapshot.exists:
+        raise MissingInstallation("Invalid device credentials")
+    row=snapshot.to_dict()
     if not row or not hmac.compare_digest(row["key_hash"],digest(key)):
         raise DeviceError("Invalid device credentials")
     return doc,row

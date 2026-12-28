@@ -80,7 +80,7 @@ class Centralization(unittest.TestCase):
             self.api.recover_installation(self.client,"token","a"*32,MAC,"x"*24)
 
     def test_same_host_preview(self):
-        portal = functions("firestore_device_surface", {"portal"}, os=os, private=True,
+        portal = functions("firestore_device_surface", {"portal"}, os=os, private=True, customer_service=lambda:False,
             jsonify=lambda **kw:kw, customer_trial_preview=False, automatic_trial=False,
             app_check_verifier=object(), enrollment_hash=None, registration_only=True,
             recovery_installation_id=None, app=SimpleNamespace(view_functions={})).portal

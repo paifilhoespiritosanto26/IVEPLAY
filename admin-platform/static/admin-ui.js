@@ -631,18 +631,47 @@ async function editClientContact(c){
  };
  dialog.addEventListener("cancel",e=>{if(save.disabled)e.preventDefault();});dialog.showModal();
 }
-function licenseNotice(c,now=Date.now()/1000){
+function licenseNotice(c,now=Date.now()/1000,partial=false){
  if(c.retired)return "MAC substituído";
  if(c.blocked)return "Bloqueado";
  if(c.license_kind==="review")return "Em verificação";
  if(c.test_until>now)return "Acesso de teste";
  if(c.license_kind==="trial"&&c.expires_at>now)return "Período de teste";
- if(!c.expires_at)return c.commercial?"Sem licença comercial":"Sem licença";
+ if(partial&&!(c.expires_at>now))return "Consulta incompleta";
+ if(c.license_kind==="trial"&&c.expires_at)return "Teste encerrado";
+ if(!c.expires_at){
+  if(c.license_kind&&c.license_kind!=="unknown")return "Em verificação";
+  if(c.test_until)return "Teste encerrado";
+  return c.commercial?"Sem ativação comercial":"Sem ativação";
+ }
  const remaining=c.expires_at-now;
  if(remaining<=0)return "Licença vencida";
  if(remaining<=86400)return "Vence em até 24 horas";
  if(remaining<=7*86400)return "Vence em até 7 dias";
  return "Licença ativa";
+}
+function clientFilters(box,clients,search,previousFilter){
+ const count=element("p");count.setAttribute("role","status");
+ const cards=[...box.querySelectorAll(".client-card")];
+ const pending=cards.filter(card=>card.dataset.unactivated==="yes").length;
+ let onlyPending=!clients.partial&&previousFilter;
+ const toggle=element("button");toggle.type="button";toggle.dataset.macFilter="unactivated";
+ const update=()=>{
+  const query=search.value.trim().toLowerCase();
+  let visible=0;
+  for(const card of cards){
+   card.hidden=(onlyPending&&card.dataset.unactivated!=="yes")||!card.dataset.clientSearch.includes(query);
+   if(!card.hidden)visible++;
+  }
+  count.textContent=visible+" de "+clients.length+" registros";
+  toggle.textContent=onlyPending?"Limpar filtro de ativação":"Sem ativação ("+pending+")";
+  toggle.setAttribute("aria-pressed",String(onlyPending));
+ };
+ toggle.onclick=()=>{onlyPending=!onlyPending;update();};
+ search.oninput=update;
+ box.prepend(count);
+ if(!clients.partial&&(pending||onlyPending))box.prepend(toggle);
+ box.prepend(search);update();
 }
 function csvCell(value){
  let s=String(value??"");
@@ -654,7 +683,7 @@ async function exportClientReport(){
  const clients=await api("/api/clients");
  if(g!==generation)return;
  const now=Date.now()/1000;
- const records=[["Aplicativo","MAC virtual","Situação","Validade (UTC)"],...clients.map(c=>[c.app,c.mac,licenseNotice(c,now),c.expires_at?new Date(c.expires_at*1000).toISOString():""])];
+ const records=[["Aplicativo","MAC virtual","Situação","Validade (UTC)"],...clients.map(c=>[c.app,c.mac,licenseNotice(c,now,clients.partial),c.expires_at?new Date(c.expires_at*1000).toISOString():""])];
  const blob=new Blob(["\uFEFF",records.map(row=>row.map(csvCell).join(";")).join("\r\n")],{type:"text/csv;charset=utf-8"});
  const url=URL.createObjectURL(blob),link=element("a");
  link.href=url;link.download="iveplay-clientes.csv";document.body.append(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);
@@ -671,7 +700,7 @@ async function showActivationReceipts(clients){
   if(current.length)list.append(element("h3","Licenças na última atualização do painel"));
   if(clients.partial)list.append(element("p","A consulta comercial está incompleta. Atualize o painel."));
   for(const c of current){
-   list.append(element("p",[String(c.app).toUpperCase(),c.mac,licenseNotice(c),date(c.expires_at)].join(" • ")));
+   list.append(element("p",[String(c.app).toUpperCase(),c.mac,licenseNotice(c,Date.now()/1000,clients.partial),date(c.expires_at)].join(" • ")));
   }
  }
  for(const r of records){
@@ -1240,7 +1269,7 @@ async function refresh(){
  const panelFailure=()=>{$("panels").replaceChildren(element("p","Não foi possível listar as revendas. Use Atualizar painel."));};
  linkedPanel=role!=="super_admin"&&clients.linked===true;
  const showMetrics=clients=>{
- $("metrics").replaceChildren(metric(linkedPanel?"Créditos do painel":"Créditos",credits.unlimited?"∞ Ilimitados":credits.balance,"∞",role==="master_revenda"?"walletSection":"transfers"),...(panelSaleRoles[role]||[]).map(r=>metric(titles[r],panelResult?panels.filter(p=>p.role===r).length:"—","♛","panelCustomers")),metric("MACs ativos",clients.filter(c=>!c.retired&&!c.blocked&&c.expires_at>Date.now()/1000).length,"▣","clientSection"),metric("Vencem em 7 dias",clients.filter(c=>!c.retired&&!c.blocked&&c.expires_at>Date.now()/1000&&c.expires_at<=Date.now()/1000+7*86400).length,"◷","clientSection"),metric("Licenças vencidas",clients.filter(c=>!c.retired&&!c.blocked&&c.expires_at&&c.expires_at<=Date.now()/1000).length,"!","clientSection"));
+ $("metrics").replaceChildren(metric(linkedPanel?"Créditos do painel":"Créditos",credits.unlimited?"∞ Ilimitados":credits.balance,"∞",role==="master_revenda"?"walletSection":"transfers"),...(panelSaleRoles[role]||[]).map(r=>metric(titles[r],panelResult?panels.filter(p=>p.role===r).length:"—","♛","panelCustomers")),metric("MACs ativos",clients.filter(c=>!c.retired&&!c.blocked&&c.expires_at>Date.now()/1000).length,"▣","clientSection"),metric("Vencem em 7 dias",clients.filter(c=>!c.retired&&!c.blocked&&c.expires_at>Date.now()/1000&&c.expires_at<=Date.now()/1000+7*86400).length,"◷","clientSection"),metric("Licenças vencidas",clients.partial?"—":clients.filter(c=>licenseNotice(c)==="Licença vencida").length,"!","clientSection"));
  renderOverviewCharts(finance,clients,panels);
  };showMetrics(clients);
  if(role!=="super_admin"&&!linkedPanel){
@@ -1255,16 +1284,23 @@ async function refresh(){
   else{panelCustomerRows=[];panelFailure();}
  }catch{panelCustomerRows=[];panelFailure();}
  const showClients=clients=>{
+ const now=Date.now()/1000;
+ const previousFilter=!!$("clients").querySelector('[data-mac-filter="unactivated"][aria-pressed="true"]');
  const clientSearch=element("input");clientSearch.type="search";clientSearch.placeholder="Buscar por nome, MAC, aplicativo ou situação";clientSearch.setAttribute("aria-label","Buscar clientes por nome, MAC, aplicativo ou situação");const previousSearch=$("clients").querySelector('input[type="search"]');if(previousSearch)clientSearch.value=previousSearch.value;
  rows("clients",[...clients].sort((a,b)=>Number(!!a.retired)-Number(!!b.retired)),(row,c)=>{
-  row.dataset.clientSearch=((c.name||"")+" "+c.mac+" "+c.app+" "+licenseNotice(c)).toLowerCase();
+  const status=licenseNotice(c,now,clients.partial);
+  row.dataset.unactivated=status.startsWith("Sem ativação")?"yes":"no";
+  row.dataset.clientSearch=((c.name||"")+" "+c.mac+" "+c.app+" "+status+(c.portal_requested_at?" portal solicitado":"")).toLowerCase();
   row.classList.add("client-card");
   const summary=element("button");summary.type="button";summary.className="client-card-summary customer-tile";
-  summary.append(element("span","▣","customer-tile-icon"),element("strong",c.name||c.mac),element("span",licenseNotice(c),"customer-tile-status"),element("small",String(c.app).replaceAll("_"," ").toUpperCase()+(c.expires_at?" • "+date(c.expires_at):"")+" • Abrir ficha"));
+  summary.append(element("span","▣","customer-tile-icon"),element("strong",c.name||c.mac),element("span",status,"customer-tile-status"),element("small",String(c.app).replaceAll("_"," ").toUpperCase()+(c.expires_at?" • "+date(c.expires_at):"")+" • Abrir ficha"));
   row.append(summary);
   summary.onclick=()=>{
-   const dialog=element("dialog");dialog.append(element("h2",c.name||"Gerenciar cliente"),element("p",c.mac+" • "+c.app),element("p",licenseNotice(c)+(c.test_until>Date.now()/1000?" • Teste até "+date(c.test_until):c.expires_at?" • Validade: "+date(c.expires_at):"")));
-   if(c.commercial)dialog.append(element("p",c.license_kind==="paid"?"Licença comercial • Consulta automática":c.license_kind==="review"?"Verifique a situação da instalação.":"Licença comercial não ativada."));
+   const dialog=element("dialog");dialog.append(element("h2",c.name||"Gerenciar cliente"),element("p",c.mac+" • "+c.app),element("p",licenseNotice(c,Date.now()/1000,clients.partial)+(c.test_until>Date.now()/1000?" • Teste até "+date(c.test_until):c.expires_at?" • Validade: "+date(c.expires_at):"")));
+   if(c.portal_requested_at)dialog.append(element("p","O app solicitou acesso ao portal de ativação em "+date(c.portal_requested_at)+". Isso não confirma pagamento nem desistência."));
+   else if(row.dataset.unactivated==="yes")dialog.append(element("p","O MAC foi registrado sem ativação confirmada. O cadastro por si só não indica uma compra."));
+   else if(c.commercial&&c.license_kind==="paid")dialog.append(element("p","Licença comercial • Consulta automática"));
+   else if(clients.partial||c.license_kind==="review")dialog.append(element("p","Atualize o painel para conferir a situação da instalação."));
    const controls=element("div");dialog.append(controls);
    if(!c.commercial&&!c.retired&&c.owner_id===me.id){
     controls.append(action("Ativar / renovar MAC",async()=>{const choice=prompt("Escolha o plano: 3 meses = R$ 5,00; 6 meses = R$ 10,00; 12 meses = R$ 20,00. Digite 3, 6 ou 12.","12");if(choice===null)return;if(!["3","6","12"].includes(choice))throw Error("Escolha 3, 6 ou 12 meses.");if(!confirm("Confirmar ativação manual de "+choice+" meses? Consome 1 crédito (exceto contas ilimitadas). Nenhum PIX será gerado."))return;await api("/api/clients/"+c.id+"/activate","POST",{request_id:requestId(),plan_months:Number(choice)});await refresh();}),action(c.blocked?"Desbloquear":"Bloquear",async()=>{if(!confirm("Alterar situação deste MAC?"))return;await api("/api/clients/"+c.id,"PATCH",{blocked:!c.blocked});await refresh();}));if(c.owner_id===me.id)controls.append(action("Contato e anotações",()=>editClientContact(c)));if(c.owner_id===me.id&&!c.blocked&&!c.retired&&c.expires_at>Date.now()/1000){if(config.seller_recovery_preview_enabled===true)controls.append(action("Transferir licença para novo MAC",()=>approveClientMacRequest(c)));else controls.append(action("Transferir licença / MAC",()=>transferClientLicense(c)));}
@@ -1276,9 +1312,7 @@ async function refresh(){
    document.body.append(dialog);dialog.addEventListener("close",()=>dialog.remove(),{once:true});dialog.showModal();
   };
  });
- const searchCount=element("p");searchCount.setAttribute("role","status");
- clientSearch.oninput=()=>{const query=clientSearch.value.trim().toLowerCase();let visible=0;for(const card of $("clients").querySelectorAll(".client-card")){card.hidden=!card.dataset.clientSearch.includes(query);if(!card.hidden)visible++;}searchCount.textContent=visible+" de "+clients.length+" registros";};
- $("clients").prepend(searchCount);$("clients").prepend(clientSearch);clientSearch.oninput();
+ clientFilters($("clients"),clients,clientSearch,previousFilter);
  $("clients").prepend(action("Exportar relatório CSV",exportClientReport));
  $("clients").prepend(action("Comprovantes de ativação",()=>showActivationReceipts(clients)));
  $("clients").prepend(action("Central de suporte",showSupport));

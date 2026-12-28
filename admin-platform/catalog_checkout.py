@@ -147,6 +147,28 @@ def prepare(repo, tx, ident, device_key, now):
     return row, writes
 
 
+def legacy_commercial_status(panel, ident, key):
+    """Read only, with the same device proof and guards as the native endpoint."""
+    from commercial_checkout_http import enabled
+    from panel_registry import customer_service
+    checkout = panel.extensions.get("iveplay_commercial_checkout")
+    if (not customer_service() or not checkout or not enabled()
+            or os.getenv("IVEPLAY_COMMERCIAL_BROWSER_MOUNT_ENABLED") != "yes"):
+        raise devices.DeviceError("Device unavailable")
+    reader = checkout.extensions.get("iveplay_catalog_status")
+    if not reader:
+        raise devices.DeviceError("Device unavailable")
+    try:
+        result = reader(ident, key)
+    except (devices.DeviceError, MacTransitionError) as exc:
+        raise devices.DeviceError("Device unavailable") from exc
+    if (not isinstance(result, dict) or result.get("app") not in devices.APPS
+            or result.get("blocked") is not False or result.get("homologation_only")
+            or result.get("license_kind") not in ("paid", "founder_permanent")):
+        raise devices.DeviceError("Device unavailable")
+    return result
+
+
 def effective_status(panel, ident, key, local):
     """Prefer verified paid access. Only a confirmed absence permits a missing first trial."""
     from commercial_checkout_http import enabled

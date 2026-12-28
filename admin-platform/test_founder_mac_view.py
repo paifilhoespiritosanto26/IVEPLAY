@@ -15,7 +15,7 @@ class FounderView(TestCase):
         col.document.return_value.get.return_value.to_dict.side_effect=[{"account_id":"F"},self.owner]
         items=[]
         for doc in docs:
-            snap=MagicMock()
+            snap=MagicMock(id=doc.get("id","mock"))
             snap.to_dict.return_value=doc
             items.append(snap)
         col.where.return_value.limit.return_value.stream.return_value=items
@@ -43,3 +43,23 @@ class FounderView(TestCase):
         for docs in [[self.paid,self.paid],[dict(self.paid,recovery_pending=True)]]:
             self.assertEqual(self.read(docs)[0]["license_kind"],"review")
         self.assertTrue(self.read([dict(self.paid,blocked=True)])[0]["blocked"])
+
+    def test_verified_portal_request_is_not_a_sale(self):
+        from catalog_checkout import SOURCE
+        pending=dict(self.pro,id="a",source=SOURCE,created_at=1720000000,license_kind="unknown")
+        row=self.read([pending])[0]
+        self.assertEqual(row["portal_requested_at"],pending["created_at"])
+        self.assertIsNone(row["expires_at"])
+        self.assertEqual(row["license_kind"],"unknown")
+        for other in [dict(pending,source=None), dict(pending,created_at="bad"),
+                      dict(pending,recovery_pending=True), dict(pending,license_kind="paid",expires_at=1)]:
+            self.assertNotIn("portal_requested_at",self.read([other])[0])
+        self.assertNotIn("portal_requested_at",self.read([pending,pending])[0])
+        trial=dict(self.pro,id="a",license_kind="trial",expires_at=1720086400)
+        self.assertEqual(self.read([pending],[trial])[0]["license_kind"],"trial")
+        self.assertEqual(self.read([pending],[dict(trial,id="b")])[0]["license_kind"],"unknown")
+
+    def test_invalid_licenses_are_never_classified_as_unactivated(self):
+        for d in [dict(self.paid,expires_at=None),dict(self.pro,expires_at=100),
+                  dict(self.pro,trial_started_at=100),dict(self.pro,license_kind="unexpected")]:
+            self.assertEqual(self.read([d])[0]["license_kind"],"review")

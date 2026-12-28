@@ -146,13 +146,14 @@ class Recovery(unittest.TestCase):
         from unittest.mock import Mock
         tree = ast.parse(Path(__file__).with_name("firestore_device_surface.py").read_text())
         status = next(n for n in ast.walk(tree) if isinstance(n,ast.FunctionDef) and n.name=="status")
+        read_status = next(n for n in ast.walk(tree) if isinstance(n,ast.FunctionDef) and n.name=="read_status")
         status.decorator_list = []
         app = Mock()
-        devices = SimpleNamespace(DeviceError=ValueError, status=Mock(side_effect=ValueError("denied")))
-        scope = dict(app=app, devices=devices, key=lambda:self.k, client=self.db,
+        devices = SimpleNamespace(DeviceError=ValueError, MissingInstallation=LookupError, status=Mock(side_effect=ValueError("denied")))
+        scope = dict(app=app, customer_service=lambda:False, devices=devices, key=lambda:self.k, client=self.db,
                      os=os, private=True, scoped_trial_mac=None, original_trial_mac=None,
                      jsonify=lambda x:x)
-        exec(compile(ast.Module(body=[status],type_ignores=[]),"status","exec"),scope)
+        exec(compile(ast.Module(body=[read_status,status],type_ignores=[]),"status","exec"),scope)
         self.assertRaisesRegex(ValueError,"denied",scope["status"],self.i)
         self.assertEqual(self.db.modes,[True])
         with patch.object(r,"preview",side_effect=RuntimeError(self.k)):
@@ -171,13 +172,14 @@ class Recovery(unittest.TestCase):
         from unittest.mock import Mock
         tree = ast.parse(Path(__file__).with_name("firestore_device_surface.py").read_text())
         status = next(n for n in ast.walk(tree) if isinstance(n,ast.FunctionDef) and n.name=="status")
+        read_status = next(n for n in ast.walk(tree) if isinstance(n,ast.FunctionDef) and n.name=="read_status")
         status.decorator_list = []
         app = Mock()
-        devices = SimpleNamespace(DeviceError=ValueError, status=Mock(side_effect=ValueError("denied")))
-        scope = dict(app=app, devices=devices, key=lambda:self.k, client=self.db,
+        devices = SimpleNamespace(DeviceError=ValueError, MissingInstallation=LookupError, status=Mock(side_effect=ValueError("denied")))
+        scope = dict(app=app, customer_service=lambda:False, devices=devices, key=lambda:self.k, client=self.db,
                      os=os, private=True, scoped_trial_mac=None, original_trial_mac=None,
                      jsonify=lambda x:x)
-        exec(compile(ast.Module(body=[status],type_ignores=[]),"status","exec"),scope)
+        exec(compile(ast.Module(body=[read_status,status],type_ignores=[]),"status","exec"),scope)
         for expiry in ("", "1800000000", "1800000901", "not-a-time"):
             os.environ["IVEPLAY_PREMIUM_TRIAL_RECOVERY_UNTIL"]=expiry
             self.assertRaisesRegex(ValueError,"denied",scope["status"],self.i)

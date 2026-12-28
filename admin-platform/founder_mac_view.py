@@ -5,6 +5,7 @@ from founder_sale_inbox import APPS
 
 
 def merge(db, seller, private):
+    from catalog_checkout import SOURCE as CATALOG_TICKET
     from commercial_resellers import owner_valid
     if not owner_valid(db,seller):
         raise ValueError("Unverified seller")
@@ -22,8 +23,10 @@ def merge(db, seller, private):
         key = app, mac
         old = rows.get(key, {})
         kind, expiry = d.get("license_kind"), d.get("expires_at")
-        if kind not in ("trial", "paid") or type(expiry) is not int or expiry <= 0:
+        if kind in (None, "unknown") and expiry is None and d.get("trial_started_at") is None:
             kind, expiry = "unknown", None
+        elif kind not in ("trial", "paid") or type(expiry) is not int or expiry <= 0:
+            kind, expiry = "review", None
         if key in seen or d.get("recovery_pending"):
             kind, expiry = "review", None
         seen.add(key)
@@ -34,6 +37,16 @@ def merge(db, seller, private):
                          blocked=d.get("blocked") is not False, retired=False,
                          license_kind=kind, expires_at=expiry,
                          test_until=old.get("test_until") if kind == "unknown" else None)
+        # Only this source is created atomically with an activation portal ticket.
+        # This establishes a request, never a successful visit, payment or refusal.
+        created = d.get("created_at")
+        if (kind == "unknown" and d.get("source") == CATALOG_TICKET
+                and type(created) is int and 0 < created < 253402300800):
+            rows[key]["portal_requested_at"] = created
+            if (old.get("id") == d.get("id") == snap.id and old.get("license_kind") == "trial"
+                    and type(old.get("expires_at")) is int and old["expires_at"] > 0):
+                rows[key].update(license_kind="trial", expires_at=old["expires_at"],
+                                 blocked=rows[key]["blocked"] or bool(old.get("blocked")))
     return list(rows.values()) + [r for r in private if r.get("retired")]
 
 

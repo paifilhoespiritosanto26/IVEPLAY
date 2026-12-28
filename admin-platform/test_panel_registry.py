@@ -62,7 +62,8 @@ class RuntimeTest(unittest.TestCase):
         device=db.collection("installations").document("one")
         device.set({"expires_at":1900000000,"license_kind":"paid"})
         initial=device.get().update_time
-        self.assertEqual(registry.check(client),"transition")
+        with self.assertRaises(RuntimeError): registry.check(client)
+        self.assertEqual(registry.check(client, transition=True),"transition")
         system.document("commercial_guard").set({"x":1})
         with patch("panel_registry.environment"):
             with self.assertRaises(RuntimeError): registry.transition_guard(client)

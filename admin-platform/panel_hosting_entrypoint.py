@@ -75,7 +75,10 @@ def _attach_mac_portal(app, client):
         return
     panel_wsgi = app.wsgi_app
     if device_app.config.get("CATALOG_FIRST_TRIAL") is True:
-        from catalog_checkout import effective_status
+        from catalog_checkout import effective_status, legacy_commercial_status
+        if registry.customer_service():
+            device_app.extensions["commercial_only_status"] = (
+                lambda ident, key: legacy_commercial_status(app, ident, key))
         app.extensions["iveplay_catalog_client"] = client
         device_app.extensions["iveplay_catalog_status"] = (
             lambda ident, key, state: effective_status(app, ident, key, state))

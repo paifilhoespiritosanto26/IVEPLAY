@@ -18,64 +18,61 @@ const context={role:'super_admin',token:'test',generation:1,
  element:(tag,text)=>new Node(tag,text),document:{body:new Node('body')},money:c=>String(c),
  FormData:class{*[Symbol.iterator](){}},
  api:async(path,method='GET')=>{requests.push([path,method]);return {pix:method==='PUT',bank:false}}};
-let status=503,receiptsDown=false,polls=0;context.setTimeout=fn=>fn();
+let status=503,receiptsDown=false;
 const nodes={};
 function $(id){if(id==="walletDestinations")return nodes[id];return nodes[id]||(nodes[id]=new Node('div'));}
 $('walletTitle').after=n=>{n.remove=()=>delete nodes[n.id];nodes[n.id]=n;};
 $('financeMetrics').nextElementSibling=new Node('small');
 context.document.querySelectorAll=()=>[];
-Object.assign(context,{$,metric:(label,v)=>new Node("div",label+" "+v),financeVersion:0,action:text=>new Node('button',text),renderOverviewCharts:()=>{},
+Object.assign(context,{$,metric:(label,v)=>new Node("div",label+" "+v),financeVersion:0,action:(text,onclick)=>Object.assign(new Node('button',text),{onclick}),
+ renderOverviewCharts:()=>{},mpConnection:()=>{},linkedPanel:false,
  api:async(path,method='GET')=>{
   assert.equal(method,'GET');
   requests.push(path);
   if(path==='/api/wallet/destination')return {pix:true};
   if(path.includes('/api/iptv/'))throw {httpStatus:404};
-  if(path.endsWith('view=sync')){
-   assert.equal(context.role,'super_admin');
-   if(status===403)throw {httpStatus:403};
-   if(!polls++)return {balance:null,statement:null};
-   return status?{balance:{error:'timeout'},statement:{error:'unavailable'}}:
-    {balance:{balance_cents:511,checked_at:123},statement:{commercial:true,activations:3,totals:{gross:1579,messages:198,net:1144}}};
+  if(path.endsWith('view=mercadopago')){
+   if(status)throw {httpStatus:status};
+   return {provider:'mercadopago',activations:3,gross:1579,deductions:435,net:1144,pending:0,review:0,receipts:[]};
   }
-  if(path.endsWith('view=receipts')&&receiptsDown)throw {httpStatus:503};
-  if(path.endsWith('view=receipts'))return {receipts_only:true,activations:3,gross:1579,pix:79,activation_days:[]};
-  assert.equal(path,'/api/finance?commercial=1');
-  if(status)throw {httpStatus:status};
-  return {commercial:true,activations:3,totals:{gross:1579}};
- },
- displayCommercial:()=>{$('walletStatus').textContent="OK";}
+  assert(path.endsWith('view=receipts'));
+  if(receiptsDown)throw {httpStatus:503};
+  return {receipts_only:true,activations:2,gross:2500};
+ }
 });
 vm.runInNewContext(part('function clearWallet','function walletTile')+
  part('function payoutBox','function displayCommercial')+
- part('function startFinance','async function loadWallet')+
+ part('function mpStatement','async function loadWallet')+
  part('async function optionalListSettings','async function loadIptvOffer'),context);
 (async()=>{
- const label='Sacar via Pix';
+ const label='Sacar via Pix', box=$('walletMetrics'),old='Consultar comprovantes anteriores';
  await context.startFinance({},[],[],1);
- const group=nodes.walletDestinations;
- assert(group.find(label));
- assert(group.find('Ativações Pix 3'));
- assert(group.find('Antes de mensageria e ajustes 1500'));
- assert(group.find('Não confirmado'));
  assert($('walletStatus').textContent.includes('indisponível'));
- assert(!$('walletMetrics').find('Tentar carregar o extrato'));
- assert($('financeMetrics').find('Abrir carteira'));
- status=0;await context.reloadFinance();
- assert.equal($('walletStatus').textContent,'OK');
- assert.equal(nodes.walletDestinations,group);assert(group.find('511'));assert(group.find('Líquido das vendas 1144'));assert(group.find('Mensageria 198'));
- assert.equal(requests.filter(p=>p==='/api/wallet/destination').length,1);
+ assert(!box.find('Ativações 0'));
+ assert(!box.find(label));
+ // Earlier receipts remain separate even if the current statement is unavailable.
+ await box.find(old).onclick();
+ assert(box.all().some(n=>n.textContent.includes('2 ativações')&&n.textContent.includes('2500')));
+ assert(!box.find('Vendas brutas 2500'));
+ status=0;await context.reloadFinance(true);
+ assert(box.find('Ativações 3'));assert(box.find('Líquido confirmado 1144'));
+ assert(box.find('Descontos confirmados 435'));
+ receiptsDown=true;
+ await assert.rejects(box.find(old).onclick(),e=>e.httpStatus===503);
+ assert(box.find('Vendas brutas 1579'));
  status=403;await context.startFinance({},[],[],1);
+ assert(!box.find('Líquido confirmado 1144'));
  assert(!nodes.walletDestinations);
- status=503;receiptsDown=true;
- await context.startFinance({},[],[],1);
- assert(nodes.walletDestinations.find('Ativações Pix Indisponível'));
- assert(nodes.walletDestinations.find(label));
- assert(!nodes.walletDestinations.find('Ativações Pix 0'));
- receiptsDown=false;await context.reloadFinance();
- assert(nodes.walletDestinations.find('Ativações Pix 3'));
+ assert(!requests.includes('/api/wallet/destination'));
+ // Legacy provider controls remain restricted, separate from the MP statement.
+ const previous=new Node('div');context.payoutBox(previous);await Promise.resolve();
+ assert(previous.find(label));assert.equal(previous.find(label).disabled,false);
+ assert.equal(requests.filter(p=>p==='/api/wallet/destination').length,1);
  context.role='ultra_master';status=503;
- await context.startFinance({},[],[],1);
- assert(!nodes.walletDestinations.find(label));
+ const other=new Node('div');context.payoutBox(other);await Promise.resolve();
+ assert(!other.find(label));
+ const before=requests.length;await context.startFinance({},[],[],1);
+ assert.equal(requests.length,before);
  await context.optionalListSettings('/api/iptv/offer','iptvOfferForm','iptvOfferStatus');
  assert($('iptvOfferForm').hidden);
  assert($('iptvOfferStatus').textContent.includes('indisponível'));

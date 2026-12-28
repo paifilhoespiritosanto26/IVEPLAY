@@ -31,7 +31,7 @@ def environment():
     return "iveplay", "(default)"
 
 
-def check(db, tx=None, *, transition=True):
+def check(db, tx=None, *, transition=False):
     if (db.project != "iveplay" or getattr(db, "_database_string", None)
             != "projects/iveplay/databases/(default)"):
         raise RuntimeError("Registry database mismatch")
@@ -61,7 +61,7 @@ def transition_guard(db):
 
     @firestore.transactional
     def move(tx):
-        if check(db, tx) == "production":
+        if check(db, tx, transition=True) == "production":
             return "already_protected"
         root = system.document("super_admin").get(transaction=tx).to_dict() or {}
         uid = root.get("account_id")
@@ -81,7 +81,6 @@ def transition_guard(db):
 
     result = move(db.transaction(max_attempts=3))
     check(db, transition=False)
-    db._ive_registry_phase = "production"
     LOG.warning("registry_cutover result=%s payments=isolated", result)
 
 

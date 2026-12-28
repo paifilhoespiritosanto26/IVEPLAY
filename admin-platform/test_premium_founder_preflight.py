@@ -135,9 +135,10 @@ class PendingStatus(unittest.TestCase):
             "firestore_devices": SimpleNamespace(state=scope["state"])}))
         os.environ.update(IVEPLAY_PREMIUM_PENDING_STATUS_ENABLED="yes",
                           IVEPLAY_PREMIUM_FOUNDER_PREFLIGHT_ENABLED="yes")
-        self.devices=SimpleNamespace(DeviceError=ValueError,status=Mock(side_effect=ValueError("denied")))
-        self.ctx=dict(app=Mock(),devices=self.devices,key=lambda:self.case.k,client=base.db,
+        self.devices=SimpleNamespace(DeviceError=ValueError,MissingInstallation=LookupError,status=Mock(side_effect=ValueError("denied")))
+        self.ctx=dict(app=Mock(),customer_service=lambda:False,devices=self.devices,key=lambda:self.case.k,client=base.db,
                       os=os,private=True,scoped_trial_mac=None,original_trial_mac=None,jsonify=lambda x:x)
+        exec(extract("firestore_device_surface.py","read_status"),self.ctx)
         exec(extract("firestore_device_surface.py","status"),self.ctx)
 
     def tearDown(self):
@@ -149,6 +150,11 @@ class PendingStatus(unittest.TestCase):
         self.assertTrue(row["blocked"] and row["trial_used"] and row["recovery_pending"])
         self.assertFalse(row["active"] or row["trial_available"])
         self.assertNotIn("key_hash",row)
+
+    def test_public_service_never_uses_preview(self):
+        self.ctx["customer_service"]=lambda:True
+        self.assertRaisesRegex(ValueError,"denied",self.ctx["status"],self.case.i)
+        self.assertFalse(self.ctx["app"].logger.mock_calls)
 
     def test_closed_by_default(self):
         for flag in ("IVEPLAY_PREMIUM_PENDING_STATUS_ENABLED","IVEPLAY_PREMIUM_FOUNDER_PREFLIGHT_ENABLED"):

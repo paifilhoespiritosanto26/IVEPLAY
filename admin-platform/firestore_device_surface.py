@@ -303,6 +303,15 @@ def _build_device_app(client, *, persistent, enrollment_hash, private=False, rec
             # Existing scoped installation only; no enrollment or license mutation.
             return jsonify(devices.private_recovery_registration(client, recovery_installation_id, key()))
 
+    def read_status(ident, secret):
+        try:
+            return devices.status(client, ident, secret)
+        except devices.MissingInstallation:
+            reader = app.extensions.get("commercial_only_status")
+            if not reader or not customer_service():
+                raise
+            return reader(ident, secret)
+
     @app.get("/api/device/<ident>")
     def status(ident):
         secret = key()
@@ -311,7 +320,7 @@ def _build_device_app(client, *, persistent, enrollment_hash, private=False, rec
                 return jsonify(devices.scoped_pilot_trial_status(client, ident, secret, scoped_trial_mac))
             if original_trial_mac is not None:
                 return jsonify(devices.scoped_original_trial_status(client, ident, secret, original_trial_mac))
-            local = devices.status(client, ident, secret)
+            local = read_status(ident, secret)
             if (app.config.get("CATALOG_FIRST_TRIAL") is True and private and persistent
                     and registration_only and app_check_verifier is not None
                     and not customer_trial_preview and not clean_install_pilot):
@@ -552,7 +561,7 @@ def _build_device_app(client, *, persistent, enrollment_hash, private=False, rec
     def offer(ident):
         if private:
             # No seller hierarchy traversal or payment offers in the first pilot.
-            devices.status(client, ident, key())
+            read_status(ident, key())
             return jsonify(enabled=False, trial_available=False, subscription_available=False)
         return jsonify(device_offer(client, ident, key()))
 
