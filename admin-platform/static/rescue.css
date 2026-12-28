@@ -52,3 +52,7 @@
 
 main > .phone-warning:not([hidden]){display:block;font-size:.92rem;margin:7px auto 0;max-width:100%;padding:9px 14px;border:1px solid #e8b864;color:#ffd478;background:#221a13;white-space:normal}
 #mobileNotificationSettings small{display:block;margin:7px 0;line-height:1.4}
+#mobileNotificationSettings.android-alerts button{width:100%;min-height:46px;margin-top:8px;white-space:normal}
+#mobileNotificationSettings.android-alerts button[hidden]{display:none}
+#mobileNotificationSettings.android-alerts p[role=status]{color:#ffdc93;line-height:1.4}
+#mobileNotificationSettings.android-alerts form{margin-top:18px}

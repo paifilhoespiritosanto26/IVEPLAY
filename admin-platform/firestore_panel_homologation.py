@@ -21,6 +21,8 @@ PANEL_RULES = {
     "/api/founder/rescue/history": {"GET"},
     "/health/monitor": {"GET"},
     "/avisos-celular": {"GET"},
+    "/api/founder/android": {"POST"},
+    "/api/founder/android/events": {"GET"},
     "/api/founder/notifications/status": {"GET"},
     "/api/founder/notifications/verify": {"POST"},
     "/api/clients/reseller-code": {"POST"},
@@ -183,6 +185,8 @@ def create_panel_homologation_app(client):
     if os.environ.get("IVEPLAY_NOTIFICATION_DEVICE_REGISTRY") == "yes":
         from notification_devices import register_device_routes
         register_device_routes(app, client)
+        from founder_android import register as register_android
+        register_android(app, client)
 
     @app.post("/api/panels/<ident>/expiry-notice")
     def manual_expiry_notice(ident):

@@ -427,7 +427,14 @@ def create_app(client):
     def activate(ident):
         actor=account_id()
         d=body()
-        return jsonify(activate_annual(client,actor,identifier(ident),d.get("request_id"),d.get("sale_cents",0),d.get("cost_cents",0),plan_months=d.get("plan_months")))
+        result=activate_annual(client,actor,identifier(ident),d.get("request_id"),d.get("sale_cents",0),d.get("cost_cents",0),plan_months=d.get("plan_months"))
+        if result.get("ok") and not result.get("replayed"):
+            try:
+                from founder_android import publish
+                publish(client,actor,"activations")
+            except Exception as exc:
+                app.logger.warning("native_activation_notice_failed type=%s",type(exc).__name__)
+        return jsonify(result)
     def scoped_read(fn, finish=jsonify):
         session=token()
         t=int(time.time())

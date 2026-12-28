@@ -1,0 +1,114 @@
+import os
+import time
+import unittest
+import uuid
+from unittest.mock import patch
+from flask import Flask
+from google.cloud import firestore
+import firestore_auth as auth
+import founder_android as mobile
+import notification_fcm as fcm
+
+
+@unittest.skipUnless(os.getenv("FIRESTORE_EMULATOR_HOST"),"Firestore emulator only")
+class Phone(unittest.TestCase):
+    def setUp(self):
+        self.enterContext(patch.dict(os.environ,IVEPLAY_NOTIFICATION_DEVICE_REGISTRY="yes",
+                                     IVEPLAY_NOTIFICATION_FCM_SEND="no"))
+        self.db=db=firestore.Client(project="demo-phone-"+uuid.uuid4().hex[:12])
+        self.addCleanup(db.close)
+        app=Flask("android")
+        app.register_error_handler(auth.AuthError,lambda e:("denied",403))
+        mobile.register(app,db)
+        self.http=app.test_client()
+        self.url="/api/founder/android"
+        self.bearer="b"*43
+        self.secret="a"*64
+        self.owner=db.document("system/super_admin")
+        self.owner.set(dict(account_id="founder"))
+        self.actor=db.document("accounts/founder")
+        self.actor.set(dict(status="active",role="super_admin",session_epoch=3))
+        self.session=db.document("sessions/"+auth.digest(self.bearer))
+        self.session.set(dict(account_id="founder",session_epoch=3,expires_at=int(time.time())+3600))
+        self.pref=db.document("notification_preferences/founder")
+        self.pref.set(dict(enabled=True,categories=dict(pix=True,sales=True,activations=True,customers=True)))
+
+    def control(self,action="authorize_90_days",secret=None):
+        return self.http.post(self.url,json=dict(action=action,device=auth.digest(secret or self.secret)),
+            headers={"Authorization":"Bearer "+self.bearer})
+
+    def feed(self,key=None):
+        return self.http.get(self.url+"/events",headers={"Authorization":"Device "+(key or self.secret)})
+
+    def test_only_founder_can_pair_and_grant_cannot_access_panel(self):
+        self.assertEqual(self.http.post(self.url,json={}).status_code,403)
+        self.assertEqual(self.feed().status_code,403)
+        self.assertFalse(self.control("refresh").json["connected"])
+        self.assertEqual(self.control("unknown").status_code,400)
+        self.assertEqual(self.control().status_code,200)
+        self.assertEqual(self.feed("c"*64).status_code,403)
+        self.assertEqual(self.http.post(self.url,headers={"Authorization":"Device "+self.secret}).status_code,403)
+        self.assertEqual(self.feed().json["events"],[])
+        self.assertTrue(self.feed().cache_control.no_store)
+        self.assertNotIn(self.secret,str(mobile.link(self.db).get().to_dict()))
+        self.owner.set(dict(account_id="other"))
+        self.assertEqual(self.control().status_code,403)
+        self.assertEqual(self.feed().status_code,403)
+
+    def test_one_grant_and_no_history_or_leaks(self):
+        self.control()
+        mobile.publish(self.db,"other","sales")
+        mobile.publish(self.db,"founder","unknown")
+        mobile.publish(self.db,"founder","test")
+        self.assertEqual(self.feed().json["events"],[])
+        for kind in ("license_pix","license_paid","stream_request","stream_trial_ready",
+                     "stream_month_ready","player_registered","activations"):
+            mobile.publish(self.db,"founder",kind)
+        alerts=self.feed().json["events"]
+        self.assertEqual(len(alerts),7)
+        self.assertTrue(all(set(a)=={"kind","id"} for a in alerts))
+        self.assertTrue(self.control("refresh","d"*64).json["other"])
+        self.assertEqual(self.control(secret="d"*64).status_code,200)
+        self.assertEqual(self.feed().status_code,403)
+        self.assertEqual(self.feed("d"*64).json["events"],[])
+        self.control("disconnect","d"*64)
+        self.assertEqual(self.feed("d"*64).status_code,403)
+
+    def test_control_expiry_and_revocation(self):
+        now=int(time.time())
+        end=self.control().json["expires_at"]
+        self.assertTrue(90*86400<=end-now<=90*86400+5)
+        self.session.update(dict(expires_at=1))
+        self.assertEqual(self.feed().status_code,200)
+        self.assertEqual(self.control("refresh").status_code,403)
+        with patch("time.time",return_value=end):
+            self.assertEqual(self.feed().status_code,403)
+        self.actor.update(dict(session_epoch=4))
+        self.assertEqual(self.feed().status_code,403)
+        self.actor.update(dict(session_epoch=3))
+        self.pref.update(dict(push_epoch=1))
+        self.assertEqual(self.feed().status_code,403)
+        self.pref.update(dict(push_epoch=0))
+        self.assertEqual(self.feed().status_code,200)
+        auth.logout(self.db,self.bearer)
+        self.assertEqual(self.feed().status_code,403)
+
+    def test_real_round_trip_without_web_push_or_sale(self):
+        self.control()
+        item=self.control("verify").json["check"]
+        self.assertEqual(self.feed().json["events"],[dict(kind="test",id=item)])
+        self.assertEqual(self.control("verify").status_code,429)
+        self.assertEqual(self.control("refresh").status_code,200)
+        self.assertEqual(self.feed().json["events"][0]["id"],item)
+        self.assertFalse(list(self.db.collection("activation_sales").stream()))
+
+    def test_one_event_for_verified_pix_and_disabled_preferences(self):
+        self.control()
+        self.pref.update(dict(categories=dict(pix=True)))
+        for kind in ("license_paid","license_pix","stream_request"):
+            fcm.send_notice(self.db,"founder","sales",notice_kind=kind)
+        self.assertEqual([i["kind"] for i in self.feed().json["events"]],["license_pix"])
+        self.pref.update(dict(categories=dict(messages=True)))
+        self.assertEqual(self.feed().json["events"],[])
+        self.pref.update(dict(enabled=False))
+        self.assertEqual(self.feed().status_code,403)

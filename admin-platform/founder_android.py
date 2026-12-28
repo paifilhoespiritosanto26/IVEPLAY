@@ -1,0 +1,168 @@
+"""Private, revocable, read-only notification feed for the founder's Android app."""
+import hashlib
+import hmac
+import os
+import re
+import secrets
+import time
+
+from flask import jsonify, request
+from google.cloud import firestore
+
+import firestore_auth as auth
+from drive_founder_access import require_drive_founder
+from firestore_contention import retry_conflict
+
+DAYS = 90
+WINDOW = 96
+RETENTION = 86400
+HEX = re.compile(r"[0-9a-f]{64}")
+TOPICS = {
+    "license_pix": ("sales", "activations", "pix"),
+    "license_paid": ("sales", "activations"),
+    "player_registered": ("customers",),
+    "stream_request": ("sales",), "stream_trial_ready": ("sales",),
+    "stream_month_ready": ("sales",), "stream_review": ("sales",),
+    "subscription_renewed": ("renewals",), "expiry_manual": ("renewals",),
+    **{f"expiry_{day}": ("renewals",) for day in (0, 1, 3, 7)},
+    **{k: (k,) for k in ("messages","credits","customers","activations","sales",
+                         "withdrawals","renewals","pix")},
+}
+
+
+def link(client):
+    return client.collection("private_integrations").document("founder_android_v1")
+
+
+def permitted(prefs, kind):
+    return prefs.get("enabled") is True and (kind == "test" or any(
+        (prefs.get("categories") or {}).get(topic) is True for topic in TOPICS.get(kind, ())))
+
+
+def active(client, tx, row, now):
+    uid, sid = row.get("owner"), row.get("session")
+    if (not uid or not isinstance(sid, str) or not HEX.fullmatch(sid)
+            or not now < row.get("until", 0) <= now + DAYS * 86400):
+        return None
+    def read(group, key):
+        return auth.ref(client, group, key).get(transaction=tx).to_dict() or {}
+    if read("system", "super_admin").get("account_id") != uid:
+        return None
+    session = read("sessions", sid)
+    actor = read("accounts", uid)
+    prefs = read("notification_preferences", uid)
+    # The push-only grant is separate from the shorter admin login. Deleting the
+    # login or changing the password/notification epoch revokes the grant.
+    if (session.get("account_id") != uid or actor.get("role") != "super_admin"
+            or actor.get("parent_id") or actor.get("status") != "active"
+            or (actor.get("expires_at") is not None and actor["expires_at"] <= now)
+            or actor.get("session_epoch",0) != row.get("epoch")
+            or session.get("session_epoch",0) != row.get("epoch")
+            or prefs.get("enabled") is not True or prefs.get("push_epoch",0) != row.get("opt_in")):
+        return None
+    return prefs
+
+
+def append(row, kind, now):
+    item = dict(id=secrets.token_hex(16), kind=kind, at=now)
+    events = [x for x in row.get("events", []) if x.get("at", 0) > now - RETENTION]
+    return (events + [item])[-WINDOW:]
+
+
+def publish(client, recipient, kind):
+    """No names, amounts, payment references, customer records, links or free text."""
+    if kind not in TOPICS or os.getenv("IVEPLAY_NOTIFICATION_DEVICE_REGISTRY") != "yes":
+        return
+    doc = link(client)
+    @firestore.transactional
+    def record(tx):
+        row = doc.get(transaction=tx).to_dict() or {}
+        if row.get("owner") != recipient:
+            return
+        now = int(time.time())
+        prefs = active(client, tx, row, now)
+        if prefs and permitted(prefs, kind):
+            tx.update(doc, {"events":append(row, kind, now)})
+    retry_conflict(lambda:record(client.transaction()))
+
+
+def register(app, client):
+    def reply(status=200, **data):
+        response = jsonify(**data)
+        response.headers["Cache-Control"] = "private, no-store"
+        return response, status
+
+    @app.post("/api/founder/android")
+    def android_control():
+        header = request.headers.get("Authorization","")
+        if not re.fullmatch(r"Bearer [a-zA-Z0-9_-]{43}", header):
+            return reply(403, error="forbidden")
+        if not 0 < (request.content_length or 0) <= 512:
+            return reply(400, error="invalid")
+        data=request.get_json(silent=True)
+        if (not isinstance(data,dict) or set(data)!={"action","device"}
+                or data["action"] not in ("authorize_90_days","refresh","verify","disconnect")
+                or not isinstance(data["device"],str) or not HEX.fullmatch(data["device"])):
+            return reply(400, error="invalid")
+        action, device = data["action"], data["device"]
+        now=int(time.time())
+        doc=link(client)
+        @firestore.transactional
+        def change(tx):
+            uid=require_drive_founder(client,tx,header[7:],now)
+            old=doc.get(transaction=tx).to_dict() or {}
+            same=old.get("owner")==uid and old.get("device")==device
+            if action=="disconnect":
+                if same:
+                    tx.delete(doc)
+                return reply(connected=False)
+            valid=same and bool(active(client,tx,old,now))
+            if action=="verify":
+                if not valid:
+                    return reply(409,error="not_paired")
+                if now - old.get("checked",0)<60:
+                    return reply(429,error="wait")
+                events=append(old,"test",now)
+                tx.update(doc,dict(events=events,checked=now))
+                return reply(connected=True, check=events[-1]["id"])
+            if action=="refresh" and not valid:
+                return reply(connected=False, other=not same and bool(active(client,tx,old,now)))
+            pref=auth.ref(client,"notification_preferences",uid).get(transaction=tx).to_dict() or {}
+            if pref.get("enabled") is not True:
+                return reply(409,error="preferences")
+            session=auth.digest(header[7:])
+            current=auth.ref(client,"sessions",session).get(transaction=tx).to_dict()
+            until=now+DAYS*86400
+            tx.set(doc,dict(owner=uid,device=device,session=session,epoch=current.get("session_epoch",0),
+                            opt_in=pref.get("push_epoch",0),until=until,
+                            checked=old.get("checked",0) if valid else 0,
+                            events=old.get("events",[]) if valid else []))
+            return reply(connected=True,expires_at=until)
+        return retry_conflict(lambda:change(client.transaction()))
+
+    @app.get("/api/founder/android/events")
+    def android_events():
+        header=request.headers.get("Authorization","")
+        if not header.startswith("Device ") or not HEX.fullmatch(header[7:]):
+            return reply(403,error="forbidden")
+        key=hashlib.sha256(header[7:].encode("ascii")).hexdigest()
+        now=int(time.time())
+        @firestore.transactional
+        def read(tx):
+            row=link(client).get(transaction=tx).to_dict() or {}
+            if not hmac.compare_digest(row.get("device",""),key):
+                return None
+            prefs=active(client,tx,row,now)
+            if not prefs:
+                return None
+            events=[dict(id=e["id"],kind=e["kind"]) for e in row.get("events",[])[-WINDOW:]
+                    if 0 <= now-e.get("at",0)<RETENTION and permitted(prefs,e.get("kind"))
+                    and isinstance(e.get("id"),str) and re.fullmatch("[0-9a-f]{32}",e["id"])]
+            return dict(expires_at=row["until"], events=events)
+        result=read(client.transaction(read_only=True))
+        if not result:
+            return reply(403,error="forbidden")
+        monitor=app.extensions.get("panel_monitor")
+        if monitor:
+            result["health"]=monitor.report()
+        return reply(**result)

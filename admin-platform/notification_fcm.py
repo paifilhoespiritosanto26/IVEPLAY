@@ -72,6 +72,14 @@ def send_notice(client, account_id, category, *, notice_kind=None):
     notice_kind = category if notice_kind is None else notice_kind
     if notice_kind not in NOTICE_TEXT or (notice_kind != category and notice_kind not in _CATEGORY_KINDS.get(category, ())):
         raise ValueError("Invalid notification kind")
+    if os.environ.get("IVEPLAY_NOTIFICATION_DEVICE_REGISTRY") == "yes":
+        _validate_recipient(account_id, category)
+        try:
+            from founder_android import publish
+            publish(client, account_id, notice_kind)
+        except Exception as exc:
+            import logging
+            logging.warning("native_notice_unavailable type=%s", type(exc).__name__)
     if os.environ.get("IVEPLAY_NOTIFICATION_FCM_SEND") != "yes":
         return {"sent": 0, "enabled": False}
     _validate_recipient(account_id, category)
