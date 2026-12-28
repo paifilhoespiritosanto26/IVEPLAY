@@ -1,4 +1,6 @@
-"""One founder-confirmed paid hold. No public route, creation, renewal or new Pix.
+"""Read-only provider reconciliation. No creation, renewal or new Pix.
+
+New automatic purchases require the exact provider ID from the create response.
 
 Legacy orders lost the Sigma customer ID on a duration mismatch. The private
 operator confirmation is bound to the creation second, final MAC pairs and
@@ -55,9 +57,7 @@ def find_customer(row, issued, expiry):
     return ident, end, link
 
 
-def payment(db, owner, key, row):
-    review = db.collection("stream_order_reviews").document(key)
-    info = review.get().to_dict()
+def payment(db, owner, row, info):
     valid(info and info["owner"]==owner and info["created"]==row["created_at"]
           and info["seller"]==os.environ["MP_PRODUCTION_SELLER_ID"])
     evidence = mp_orders.inspect_order(info["oid"],info["seller"],info["reference"],None,
@@ -66,7 +66,78 @@ def payment(db, owner, key, row):
     proof = mp_finance.resolve(evidence,mp_orders.api,info["seller"],info["reference"],2500,pix=True)
     valid(proof.get("settlement")=="verified")
     receipt = db.collection("stream_pix_receipts").document(proof["provider_payment_id"])
-    return review, info, receipt, proof
+    return receipt, proof
+
+
+def attach(db, ref, row, info, receipt, proof, issued, access, *, review=None):
+    """Close a single paid order and deliver only to its original mailbox."""
+    customer, end, link = access
+    owner, key = info["owner"], ref.id
+    desk = db.collection("stream_desks").document(owner)
+    queue = orders(db,owner)
+    target = "|".join([row["app"], row["mac"], "subscription"])
+    guard = desk.collection("sigma_claims").document(hashlib.sha256(target.encode()).hexdigest())
+
+    @firestore.transactional
+    def deliver(tx):
+        at = int(time.time())
+        valid(0 <= at-issued < 86400 and at < end)
+        valid(ref.get(transaction=tx).to_dict()==row)
+        job = db.collection("stream_automatic_jobs").document(key)
+        if review is not None:
+            valid(review.get(transaction=tx).to_dict()==info)
+            valid(not job.get(transaction=tx).exists)
+        else:
+            valid(info.get("lease") and at < info["due"] and job.get(transaction=tx).to_dict()==info)
+            valid(not db.collection("stream_order_reviews").document(key).get(transaction=tx).exists)
+        saved = receipt.get(transaction=tx).to_dict()
+        expected = dict(order=key,oid=info["oid"],reference=info["reference"],
+                        seller=info["seller"],cents=2500,**proof)
+        valid(saved and all(saved.get(k)==v for k,v in expected.items()))
+        valid(guard.get(transaction=tx).to_dict()==dict(order=key,expires_at=0))
+        for field in ("sigma_customer", "sigma_review_id"):
+            existing = queue.where(filter=firestore.FieldFilter(field,"==",customer)).limit(2)
+            valid(all(doc.id==key for doc in existing.stream(transaction=tx)))
+        box, public = stream_mobile.before_issue(db,tx,owner,row,key,at)
+        valid("sealed" not in box.get(transaction=tx).to_dict())
+        sealed = stream_mobile.envelope(public,key,link)
+        tx.update(box,dict(sealed=sealed))
+        tx.update(guard,dict(expires_at=end))
+        tx.update(ref,dict(state="done",stage="delivered",closed_at=at,expires_at=end,
+                   sigma_state="issued",sigma_customer=customer,sigma_expiry=end,
+                   sigma_error=None,sigma_step=None,review_recovered_at=at))
+        if review is None:
+            tx.delete(job)
+        else:
+            tx.update(review,dict(resolved_at=at,reason="confirmed_calendar_expiry"))
+        player_notices.record(db,tx,owner,"stream_month_ready",key,at)
+        return box, sealed
+
+    return deliver(db.transaction())
+
+
+def refresh_paid(db, ref, row, item):
+    """A bounded read after a successful POST. Never match by device or timestamp alone."""
+    owner = item["owner"]
+    valid(ref.parent.parent.id==owner and row.get("automatic") is True and row.get("mobile") is True
+          and row.get("kind")=="calendar" and row.get("cents")==2500 and row.get("paid") is True
+          and row.get("state")=="pending" and row.get("stage")=="paid"
+          and row.get("sigma_state")=="review" and row.get("sigma_http") in (200,201)
+          and row.get("sigma_step") in ("response","encrypt")
+          and row.get("sigma_review_server")==item["server"] and row.get("sigma_package")==item["package"]
+          and row.get("sigma_cost")==item["credits"] <= 1
+          and not any(k in row for k in ("sigma_customer","sigma_expiry","expires_at","closed_at")))
+    now = int(time.time())
+    valid(0 <= now-row["sigma_started"] < 3600)
+    customer = sigma_fsplay.read_customer(row["sigma_review_id"])
+    issued = created(customer)
+    valid(row["sigma_started"]-30 <= issued <= min(now+30,row["sigma_started"]+120))
+    choice = dict(kind="calendar",id=item["package"],server_id=item["server"])
+    access = sigma_issue.delivery(customer,choice,issued)
+    valid(access[0]==row["sigma_review_id"] and access[1]>now)
+    receipt, proof = payment(db,owner,row,item)
+    attach(db,ref,row,item,receipt,proof,issued,access)
+    log.warning("stream_redelivery completed payment=verified device=matched")
 
 
 def recover(db, confirmation):
@@ -81,7 +152,6 @@ def recover(db, confirmation):
         stage = "owner"
         owner = player_notices.root(db)
         valid(owner)
-        desk = db.collection("stream_desks").document(owner)
         queue = orders(db, owner)
         stage = "single_order"
         docs = list(queue.where(filter=firestore.FieldFilter("sigma_started",">=",issued-60))
@@ -103,46 +173,16 @@ def recover(db, confirmation):
                     row.get("state")=="done", row.get("sigma_state")=="issued")
         valid(paid_duration_hold(row) and 0 <= issued-row["sigma_started"] <= 12 and same_device and unfilled)
         stage = "payment"
-        review, info, receipt, proof = payment(db, owner, key, row)
-        log.warning("stream_recovery payment=verified")
+        review = db.collection("stream_order_reviews").document(key)
+        info = review.get().to_dict()
+        receipt, proof = payment(db, owner, row, info)
         stage = "supplier"
-        customer, end, link = find_customer(row, issued, expiry)
-        target = "|".join([row["app"], row["mac"], "subscription"])
-        guard = desk.collection("sigma_claims").document(hashlib.sha256(target.encode()).hexdigest())
-        log.warning("stream_recovery supplier=verified")
+        access = find_customer(row, issued, expiry)
         stage = "delivery"
-
-        @firestore.transactional
-        def deliver(tx):
-            at = int(time.time())
-            valid(0 <= at-issued < 86400 and at < end)
-            valid(snap.reference.get(transaction=tx).to_dict()==row)
-            valid(review.get(transaction=tx).to_dict()==info)
-            valid(not db.collection("stream_automatic_jobs").document(key).get(transaction=tx).exists)
-            saved = receipt.get(transaction=tx).to_dict()
-            expected = dict(order=key,oid=info["oid"],reference=info["reference"],
-                            seller=info["seller"],cents=2500,**proof)
-            valid(saved and all(saved.get(k)==v for k,v in expected.items()))
-            valid(guard.get(transaction=tx).to_dict()==dict(order=key,expires_at=0))
-            for field in ("sigma_customer", "sigma_review_id"):
-                existing = queue.where(filter=firestore.FieldFilter(field,"==",customer)).limit(2)
-                valid(all(doc.id==key for doc in existing.stream(transaction=tx)))
-            box, public = stream_mobile.before_issue(db,tx,owner,row,key,at)
-            valid("sealed" not in box.get(transaction=tx).to_dict())
-            sealed = stream_mobile.envelope(public,key,link)
-            tx.update(box,dict(sealed=sealed))
-            tx.update(guard,dict(expires_at=end))
-            tx.update(snap.reference,dict(state="done",stage="delivered",closed_at=at,expires_at=end,
-                       sigma_state="issued",sigma_customer=customer,sigma_expiry=end,
-                       sigma_error=None,sigma_step=None,review_recovered_at=at))
-            tx.update(review,dict(resolved_at=at,reason="confirmed_calendar_expiry"))
-            player_notices.record(db,tx,owner,"stream_month_ready",key,at)
-            return box, sealed
-
-        box, sealed = deliver(db.transaction())
+        box, sealed = attach(db,snap.reference,row,info,receipt,proof,issued,access,review=review)
         stage = "verify"
         saved, msg = snap.reference.get().to_dict(), box.get().to_dict()
-        valid(saved["state"]=="done" and saved["sigma_customer"]==customer and saved["expires_at"]==end
+        valid(saved["state"]=="done" and saved["sigma_customer"]==access[0] and saved["expires_at"]==access[1]
               and msg["order"]==key and msg["sealed"]==sealed and msg["owner"]==owner)
         log.warning("stream_recovery completed payment=verified device=matched sealed=True")
         return True

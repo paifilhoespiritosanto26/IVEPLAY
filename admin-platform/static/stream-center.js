@@ -167,7 +167,11 @@
    for(const row of items){
     const card=el("details");
     card.append(el("summary",row.name+" · "+labels[row.kind]),el("p","IVEPLAY "+row.app+" · "+row.mac),el("p",when(row.created_at)+(row.cents?" · R$ 25,00":" · Grátis")));
-    if(row.mobile&&row.sigma_state==="issued")card.append(el("p",row.automatic?"Lista enviada automaticamente ao app.":"Entrega pelo aplicativo."));
+    if(row.mobile&&row.sigma_state==="issued"){
+     if(row.review_recovered_at&&row.sigma_started){
+      card.append(el("p","Lista existente recuperada sem nova emissão. Solicitação ao Sigma em "+when(row.sigma_started)+". Liberada no app em "+when(row.review_recovered_at)+"."));
+     }else card.append(el("p",row.automatic?"Lista disponível no app.":"Entrega pelo aplicativo."));
+    }
     if(row.expires_at)card.append(el("p",(row.expires_at<Date.now()/1000?"Venceu em ":"Vence em ")+when(row.expires_at)));
     if(state==="pending")fulfill(card,row);
     box.append(card);
@@ -177,23 +181,42 @@
  }
  function fulfill(card,row){
   if(row.automatic && row.stage!=="review"){
+   if(row.stage==="paid"&&row.sigma_state==="review"&&row.sigma_review_id){
+    card.append(el("strong","Pix confirmado. O painel está consultando a mesma lista no Sigma."),el("p","Aguarde a entrega automática no app. Não gere outra lista."));
+    return;
+   }
    const line=({new:"Preparando o pedido.",resume:"Aguardando o cliente retomar o Pix no app.",pix:"Aguardando a confirmação do Pix de R$ 25,00.",paid:"Pix verificado. Preparando a lista."})[row.stage];
    card.append(el("p","Entrega automática no app. "+(line||"Verificando o pedido.")));
    return;
   }
-  if(row.automatic)card.append(el("p",row.kind==="trial"?"Teste grátis em verificação. Confira a emissão no Sigma antes de tentar novamente. O cliente não precisa pagar.":row.paid?"Pix confirmado. Confira a emissão no Sigma antes de concluir.":"Confira o pedido no Sigma e no Mercado Pago. Não emita outra lista nem solicite outro pagamento."));
+  const paidReview=row.automatic&&row.mobile&&row.stage==="review"&&row.paid&&row.kind==="calendar";
+  if(paidReview){
+   card.append(el("strong","Pix confirmado. Não gere outra lista nem cobre novamente."));
+   if(row.sigma_step==="response"&&[200,201].includes(row.sigma_http)&&row.sigma_error==="duration"){
+    card.append(el("p","O Sigma respondeu, mas a validade da lista ficou em revisão. A entrega no app está pendente."));
+   }
+   if(row.sigma_started)card.append(el("p","Solicitação ao Sigma em "+when(row.sigma_started)+"."));
+   card.append(el("p","Confira a emissão em Clientes no Sigma e atualize os pendentes. Se a lista já existir, preserve o acesso para recuperação."));
+  }else if(row.automatic)card.append(el("p",row.kind==="trial"?"Teste grátis em verificação. Confira a emissão no Sigma antes de tentar novamente. O cliente não precisa pagar.":row.paid?"Pix confirmado. Confira a emissão no Sigma antes de concluir.":"Confira o pedido no Sigma e no Mercado Pago. Não emita outra lista nem solicite outro pagamento."));
   if(row.sigma_state==="issuing"&&Date.now()/1000<row.sigma_started+600){card.append(el("p","Emissão em andamento. Atualize os pendentes. Se persistir, confira o Sigma antes de continuar."));return;}
+  const form=paidReview?el("details"):card;
+  if(paidReview){
+   form.append(el("summary","Registrar entrega feita fora do app"),
+    el("p","Use apenas para um acesso já existente. Colar o M3U aqui permite copiar os dados para envio manual. O link não será enviado ao aplicativo."));
+   card.append(form);
+  }
   const status=el("p");status.setAttribute("role","status");
   function field(label,type){
-   const l=el("label",label),i=el("input");i.type=type;l.prepend(i);card.append(l);return i;
+   const l=el("label",label),i=el("input");i.type=type;l.prepend(i);form.append(l);return i;
   }
   const verify=(row.automatic||["issuing","review"].includes(row.sigma_state))?field(" Conferi este pedido diretamente no Sigma","checkbox"):null;
   const paid=row.cents?field(" Conferi o pagamento de R$ 25,00","checkbox"):null;
   if(row.automatic && paid){paid.checked=!!row.paid;paid.disabled=true;}
-  card.append(el("p",row.mobile?"Ao gerar pelo Sigma, a lista fica disponível no app do cliente. Ele pode tocar no mesmo botão do pedido para abrir a lista.":"O acesso fica apenas nesta tela. Na entrega manual, cole a lista M3U abaixo."));
+  if(!paidReview)card.append(el("p",row.mobile?"A entrega pelo Sigma disponibiliza a lista no app. O campo M3U serve apenas para copiar o acesso e enviar manualmente.":"O acesso fica apenas nesta tela. Na entrega manual, cole a lista M3U abaixo."));
   const raw=el("textarea");raw.placeholder="Mensagem ou link M3U";raw.autocomplete="off";raw.spellcheck=false;
   const hint=el("small","Vencimento informado pelo fornecedor, no horário local");
-  card.append(raw,hint);
+  form.append(raw,hint);
+  if(paidReview)form.addEventListener("toggle",()=>{if(!form.open)raw.value="";});
   const expiry=field("","datetime-local");
   raw.oninput=()=>{
    const m=raw.value.match(/vence em\s*:?\s*(\d\d)\/(\d\d)\/(\d{4})\s+(\d\d:\d\d)/i);
@@ -210,7 +233,7 @@
     raw.value="";status.textContent="Acesso copiado. Envie em conversa privada ao cliente e confirme a entrega.";
    }catch{status.textContent="Confira o link M3U e a permissão de cópia. Você também pode entregar diretamente pelo fornecedor.";}
   });
-  card.append(copy);
+  form.append(copy);
   const delivered=field(" Já entreguei o acesso","checkbox");
   async function finish(action){
    if(verify&&!verify.checked){status.textContent="Confira primeiro se houve emissão no Sigma.";return;}
@@ -223,8 +246,8 @@
     card.replaceWith(el("p",action==="done"?"Entrega registrada.":"Pedido cancelado."));
    }catch{status.textContent="Confira o vencimento e atualize a lista para verificar o pedido.";done.disabled=cancel.disabled=false;}
   }
-  const done=button("Concluir entrega",()=>finish("done")),cancel=button("Cancelar pedido",()=>finish("cancelled"));
-  done.className="primary";card.append(done,cancel,status);
+  const done=button(paidReview?"Confirmar entrega externa":"Concluir entrega",()=>finish("done")),cancel=button("Cancelar pedido",()=>finish("cancelled"));
+  done.className="primary";form.append(done,cancel,status);
   if(row.automatic && row.paid)cancel.hidden=true;
   if(row.automatic && paid && !row.paid)done.hidden=copy.hidden=true;
   function issued(end){

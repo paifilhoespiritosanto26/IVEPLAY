@@ -126,6 +126,17 @@ def create_customer(package, trial):
         raise SigmaError("invalid customer", status) from None
 
 
+def read_customer(ident):
+    """Read exactly the customer ID returned by the successful creation."""
+    obj, _ = _send("/customers/" + _ident(ident))
+    if obj.get("error") or obj.get("errors") or obj.get("success") is False:
+        raise SigmaError("ambiguous customer")
+    row = customer_data(obj.get("data"))
+    if row.get("id") != ident or row.get("deleted_at"):
+        raise SigmaError("customer mismatch")
+    return row
+
+
 def _send(path, payload=None):
     global _next
 

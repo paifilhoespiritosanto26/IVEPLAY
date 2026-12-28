@@ -162,6 +162,21 @@ def _advance(db, key, email):
 
     try:
         age = now()-item["created"]
+        if not trial and stage=="paid" and row.get("sigma_review_id"):
+            # A confirmed creation can only be checked by GET. This branch
+            # precedes all package selection and reservation, also after restart.
+            if not enabled(False):
+                return update("review")
+            from stream_recovery import refresh_paid
+            try:
+                refresh_paid(db,ref,row,item)
+            except Exception as exc:
+                attempt = item.get("read_attempts",0)+1
+                log.warning("stream_redelivery check=%d failure=%s",attempt,type(exc).__name__)
+                if attempt >= 3:
+                    return update("review")
+                return update("paid",15*attempt,read_attempts=attempt)
+            return
         if row.get("sigma_state") in ("issuing","review"):
             return update("review")
         if stage in ("new", "resume") and not trial:
@@ -254,6 +269,8 @@ def _advance(db, key, email):
         response = sigma_issue.dispatch(db,*reservation,key,raw,choice)
         if response.get("status")=="issued" and response.get("mobile") is True:
             job.delete()
+        elif not trial and response.get("status")=="review" and ref.get().to_dict().get("sigma_review_id"):
+            update("paid",5,read_attempts=0)
         elif response.get("status") == "alternate_trial" and trial and not previous:
             update("new", 0)
         elif response.get("status")=="refused" and response.get("code")==429 and item["attempts"] < 3:

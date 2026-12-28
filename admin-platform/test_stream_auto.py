@@ -498,6 +498,13 @@ class Automatic(unittest.TestCase):
         self.status = "paid"
         job.update({"due":0})
         auto.advance(self.db,key)
+        with patch("sigma_fsplay._send",return_value=({"data":bad},{})) as get:
+            for _ in range(3):
+                self.assertEqual(self.call(action="status").json["status"],"paid")
+                job.update(dict(due=0))
+                auto.advance(self.db,key)
+            self.assertEqual(get.call_count,3)
+        self.assertFalse(job.get().exists)
         row = order.get().to_dict()
         self.assertTrue(stream_inspection.paid_duration_hold(row))
         self.assertEqual(row["sigma_review_id"],bad["id"])
@@ -521,6 +528,10 @@ class Automatic(unittest.TestCase):
             auto.advance(self.db,key)
         order.update(dict(sigma_review_id=firestore.DELETE_FIELD, sigma_review_server=firestore.DELETE_FIELD,
                           sigma_started=now-2))
+        # A pre-upgrade response did not retain any trusted customer ID.
+        job.update(dict(due=0))
+        auto.advance(self.db,key)
+        self.assertFalse(job.get().exists)
         suffix = self.data["mac"].replace(":","")[-4:]
         return key, order, customer, f"{now}/{suffix}/{end}"
 
@@ -578,5 +589,103 @@ class Automatic(unittest.TestCase):
             self.assertFalse(recover(self.db,confirmation))
         self.assertEqual(order.get().to_dict(),before)
         self.assertEqual(self.call(action="status").json["status"],"review")
+        self.supplier.assert_called_once()
+        self.assertEqual(len(self.creations),1)
+
+    def paid_missing_link(self, product="pro"):
+        from sigma_fsplay import CustomerRecord
+        if product!="pro":
+            self.create(product)
+            self.data["flow"]="auto1"
+        key, order, job = self.pix()
+        full = dict(self.issue(self.month,False),created_at=datetime.now(timezone.utc).isoformat())
+        self.supplier.side_effect = None
+        self.supplier.return_value = CustomerRecord(dict(full,m3u_url=None),201)
+        self.status="paid"
+        job.update(dict(due=0))
+        auto.advance(self.db,key)
+        self.assertEqual(self.call(action="status").json["status"],"paid")
+        self.assertEqual(order.get().get("sigma_review_id"),full["id"])
+        self.assertEqual(job.get().get("read_attempts"),0)
+        return key,order,job,full
+
+    def check_auto_delivery(self,product):
+        key,order,job,customer = self.paid_missing_link(product)
+        with patch("sigma_fsplay._send",side_effect=[TimeoutError(),({"data":customer},{})]) as get:
+            job.update(dict(due=0))
+            auto._process_due(self.db,self.app)
+            self.assertEqual(job.get().get("read_attempts"),1)
+            job.update(dict(due=0))
+            with ThreadPoolExecutor(3) as pool:
+                list(pool.map(lambda _:auto.advance(self.db,key),range(3)))
+            self.assertEqual(get.call_count,2)
+            for call in get.call_args_list:
+                self.assertEqual(call.args,("/customers/user",))
+                self.assertFalse(call.kwargs)
+        self.assertFalse(job.get().exists)
+        self.assertEqual(order.get().get("state"),"done")
+        self.assertTrue(order.get().get("review_recovered_at"))
+        self.assertFalse(self.db.collection("stream_order_reviews").document(key).get().exists)
+        self.assertEqual(self.call(action="status",key="f"*64).status_code,400)
+        response = self.call(action="status").json
+        self.assertEqual((response["status"],response["order"]),("ready",key))
+        self.assertEqual(self.call(email=EMAIL).json,response)
+        self.assertNotIn("secret",str([response,order.get().to_dict()]))
+        self.supplier.assert_called_once()
+        self.assertEqual(len(self.creations),1)
+
+    def test_redelivery_original(self):
+        self.check_auto_delivery("original")
+
+    def test_redelivery_pro(self):
+        self.check_auto_delivery("pro")
+
+    def test_redelivery_premium(self):
+        self.check_auto_delivery("premium")
+
+    def test_redelivery_ultra_hd(self):
+        self.check_auto_delivery("ultra_hd")
+
+    def test_redelivery_refuses_other_record_wrong_plan_or_refund(self):
+        key,order,job,customer = self.paid_missing_link()
+        with patch("sigma_fsplay._send") as get:
+            for attempt,changes in enumerate([dict(id="wrong"),dict(package_id="other"),{}]):
+                if attempt==2:
+                    self.status="refund"
+                get.return_value = ({"data":dict(customer,**changes)},{})
+                job.update(dict(due=0))
+                auto.advance(self.db,key)
+        self.assertEqual(self.call(action="status").json["status"],"review")
+        self.supplier.assert_called_once()
+        self.assertEqual(len(self.creations),1)
+        self.assertNotIn("sealed",mobile.mobile.mailbox(self.db,self.data["id"],"calendar").get().to_dict())
+
+    def test_redelivery_rechecks_original_installation_receipt_and_claim(self):
+        key,order,job,customer = self.paid_missing_link()
+        receipt = self.db.collection("stream_pix_receipts").document("456")
+        box = mobile.mobile.mailbox(self.db,self.data["id"],"calendar")
+        guard = self.db.collection("stream_desks").document(self.owner).collection(
+            "sigma_claims").document(job.get().get("guard"))
+        with patch("sigma_fsplay._send",return_value=({"data":customer},{})):
+            for ref,field,value in [(receipt,"cents",1),(guard,"order","another"),(box,"binding","f"*64)]:
+                old = ref.get().get(field)
+                ref.update({field:value})
+                job.update(dict(due=0))
+                auto.advance(self.db,key)
+                ref.update({field:old})
+                self.assertNotIn("sealed",box.get().to_dict())
+        self.assertEqual(self.call(action="status").json["status"],"review")
+        self.supplier.assert_called_once()
+
+    def test_ambiguous_paid_post_never_retried_or_guessed(self):
+        key,order,job=self.pix()
+        self.status="paid"
+        self.supplier.side_effect=TimeoutError()
+        job.update(dict(due=0))
+        with patch("sigma_fsplay._send") as get:
+            auto.advance(self.db,key)
+            self.assertEqual(self.call(action="status").json["status"],"review")
+            self.assertEqual(self.call(email=EMAIL).json["status"],"review")
+            get.assert_not_called()
         self.supplier.assert_called_once()
         self.assertEqual(len(self.creations),1)

@@ -159,7 +159,7 @@ def dispatch(db, ref, guard, target_device, key, package, choice):
     result = dict(status="review")
     changes = dict(sigma_state="review")
     step = "request"
-    failure = http = None
+    failure = http = customer = None
     try:
         time.sleep(.65)
         customer = create_customer(package,choice["kind"]=="trial")
@@ -187,15 +187,23 @@ def dispatch(db, ref, guard, target_device, key, package, choice):
             changes = dict(sigma_state=None)
     except DeliveryError as exc:
         failure = exc.code
-        if failure == "duration" and choice["kind"] == "calendar" and target_device:
-            # The authenticated create response is the only authoritative link
-            # between this order and its provider record. Never store a URL.
-            changes.update(sigma_review_id=customer["id"], sigma_review_server=choice["server_id"])
     except Exception:
         failure = "unexpected"
     if failure:
         if type(http) is not int or not 100 <= http <= 599:
             http = None
+        # A known customer may take a moment to become active or expose the
+        # link. Save only the authenticated reference. Never infer it by time.
+        if (target_device and choice["kind"]=="calendar" and http in (200,201)
+                and isinstance(customer,dict) and customer.get("package_id")==choice["id"]
+                and customer.get("server_id")==choice["server_id"] and _flag(customer.get("is_trial"))=="NO"
+                and (failure in ("expiry","duration","playlist","status") or step=="encrypt")):
+            try:
+                reference = _ident(customer.get("id"))
+            except ValueError:
+                pass
+            else:
+                changes.update(sigma_review_id=reference, sigma_review_server=choice["server_id"])
         changes.update(sigma_step=step, sigma_error=failure, sigma_http=http)
         logging.getLogger(__name__).warning("sigma_create step=%s http=%s failure=%s",
                                           step,http or "unknown",failure)

@@ -320,3 +320,23 @@ class CalendarMonthTest(unittest.TestCase):
             if end-start>31*86400:
                 self.assertFalse(sigma_issue.calendar_expiry(start,end+1))
                 self.assertFalse(sigma_issue.calendar_expiry(start,end-1))
+
+
+class CustomerReadTest(unittest.TestCase):
+    @patch("sigma_fsplay.http.client.HTTPSConnection")
+    def test_read_only_exact_customer(self,https):
+        with patch.dict(s.os.environ,SIGMA_API_TOKEN="offline"), patch.object(s,"_next",0):
+            response = https.return_value.getresponse.return_value
+            response.status=200
+            response.read.return_value=b'{"data":{"customer":{"id":"sample_1"}}}'
+            self.assertEqual(s.read_customer("sample_1"),{"id":"sample_1"})
+            self.assertEqual(https.return_value.request.call_args.args,
+                             ("GET","/api/reseller-api/v1/customers/sample_1"))
+            self.assertRaises(ValueError,s.read_customer,"../other")
+            https.return_value.request.assert_called_once()
+
+    @patch("sigma_fsplay._send")
+    def test_ambiguous_or_deleted_record_fails(self,send):
+        for data in [dict(id="other"),dict(id="sample",deleted_at="yesterday")]:
+            send.return_value=({"data":data},{})
+            self.assertRaises(s.SigmaError,s.read_customer,"sample")
