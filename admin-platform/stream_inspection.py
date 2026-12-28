@@ -132,3 +132,62 @@ def inspect_recent(order):
     link = r.get("m3u_url") or r.get("playlist") or r.get("playlist_url")
     if isinstance(link,str):
         logger.warning("stream_inspect standard_url=%s",urlsplit(link).path=="/get.php")
+
+
+def paid_duration_check(client, now):
+    """Inspect recent paid holds without logging or storing any customer data.
+
+    A nearby customer is only a diagnostic clue, never proof of ownership.
+    """
+    from sigma_fsplay import _send
+    from sigma_issue import delivery, DeliveryError
+    owner = (ref(client, "system", "super_admin").get().to_dict() or {}).get("account_id")
+    if not owner:
+        return
+    queue = orders(client, owner).where(
+        filter=firestore.FieldFilter("created_at", ">=", now-86400)).limit(80)
+    held = [s for s in queue.stream() if paid_duration_hold(s.to_dict())]
+    if len(held) != 1:
+        logger.warning("stream_duration recent_holds=%d", len(held))
+        return
+    snap = held[0]
+    order = snap.to_dict()
+    receipts = list(client.collection("stream_pix_receipts").where(
+        filter=firestore.FieldFilter("order", "==", snap.id)).limit(2).stream())
+    verified = (len(receipts) == 1 and receipts[0].get("settlement") == "verified"
+                and receipts[0].get("cents") == 2500)
+    logger.warning("stream_duration recent_holds=1 verified=%s age_min=%d reference=%s",
+                   verified, (now-order["sigma_started"])//60, bool(order.get("sigma_review_id")))
+    if not verified:
+        return
+    result, _ = _send("/customers?page=1&per_page=25")
+    rows = result.get("data")
+    if not isinstance(rows, list):
+        logger.warning("stream_duration listing_format=unknown")
+        return
+    start = order["sigma_started"]
+    options = [r for r in rows if isinstance(r, dict) and r.get("package_id")==order["sigma_package"]]
+    nearby = [r for r in options if min(abs(stamp(r.get("created_at")) + offset-start)
+                                       for offset in (0,10800,-10800)) <= 60]
+    logger.warning("stream_duration same_plan=%d near=%d",len(options),len(nearby))
+    if len(nearby) != 1:
+        return
+    row = nearby[0]
+    created, end = stamp(row.get("created_at")), stamp(row.get("expires_at"))
+    try:
+        delivery(row, dict(id=order["sigma_package"], server_id=row.get("server_id"), kind="calendar"), start)
+        validation = "valid"
+    except DeliveryError as exc:
+        validation = exc.code
+    logger.warning("stream_duration start_delta=%d seconds=%d validation=%s link=%s identifier=%s "
+                   "expiry_hour_utc=%d updated=%s",
+                   created-start, end-created, validation, bool(row.get("m3u_url") or row.get("playlist")),
+                   bool(row.get("id")), end//3600%24, stamp(row.get("updated_at")) != created)
+
+
+def paid_duration_hold(row):
+    return (row.get("state") == "pending" and row.get("stage") == "review"
+            and row.get("mobile") is True and row.get("automatic") is True
+            and row.get("kind") == "calendar" and row.get("paid") is True and row.get("cents") == 2500
+            and row.get("sigma_state") == "review" and row.get("sigma_step") == "response"
+            and row.get("sigma_http") in (200,201) and row.get("sigma_error") == "duration")

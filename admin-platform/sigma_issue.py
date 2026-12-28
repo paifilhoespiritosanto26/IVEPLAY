@@ -173,6 +173,10 @@ def dispatch(db, ref, guard, target_device, key, package, choice):
             changes = dict(sigma_state=None)
     except DeliveryError as exc:
         failure = exc.code
+        if failure == "duration" and choice["kind"] == "calendar" and target_device:
+            # The authenticated create response is the only authoritative link
+            # between this order and its provider record. Never store a URL.
+            changes.update(sigma_review_id=customer["id"], sigma_review_server=choice["server_id"])
     except Exception:
         failure = "unexpected"
     if failure:

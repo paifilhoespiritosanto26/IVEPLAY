@@ -485,3 +485,29 @@ class Automatic(unittest.TestCase):
         job.update(dict(due=0))
         self.assertEqual(self.call(action="status").json["status"],"ready")
         self.assertEqual(self.supplier.call_count,2)
+
+    def test_paid_duration_hold_diagnostic_does_not_release_or_create(self):
+        import stream_inspection
+        from sigma_fsplay import CustomerRecord
+        key, order, job = self.pix()
+        now = int(time.time())
+        bad = dict(self.issue(self.month, False), created_at=datetime.fromtimestamp(now,timezone.utc).isoformat(),
+                   expires_at=datetime.fromtimestamp(now+86400,timezone.utc).isoformat())
+        self.supplier.side_effect = None
+        self.supplier.return_value = CustomerRecord(bad, 200)
+        self.status = "paid"
+        job.update({"due":0})
+        auto.advance(self.db,key)
+        row = order.get().to_dict()
+        self.assertTrue(stream_inspection.paid_duration_hold(row))
+        self.assertEqual(row["sigma_review_id"],bad["id"])
+        self.assertNotIn("secret",str(row))
+        with patch("sigma_fsplay._send",return_value=({"data":[bad]},{})) as get, \
+                self.assertLogs("stream_inspection") as logs:
+            stream_inspection.paid_duration_check(self.db,now+60)
+        get.assert_called_once_with("/customers?page=1&per_page=25")
+        self.assertIn("seconds=86400",str(logs.output))
+        self.assertNotIn("secret",str(logs.output))
+        self.assertEqual(row,order.get().to_dict())
+        self.assertEqual(self.call(action="status").json["status"],"review")
+        self.supplier.assert_called_once()

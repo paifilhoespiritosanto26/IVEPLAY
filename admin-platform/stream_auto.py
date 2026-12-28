@@ -371,6 +371,11 @@ def start(db, app=None):
             player_notices.diagnostics(db)
         except Exception as exc:
             log.warning("player_settings unavailable=%s",type(exc).__name__)
+        try:
+            from stream_inspection import paid_duration_check
+            paid_duration_check(db, now())
+        except Exception as exc:
+            log.warning("stream_duration diagnostic_unavailable=%s",type(exc).__name__)
         while True:
             time.sleep(15)
             try:
