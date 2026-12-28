@@ -45,6 +45,8 @@ def find_customer(row, issued, expiry):
           and isinstance(rows,list) and 0 < len(rows) <= 25 and all(isinstance(r,dict) for r in rows))
     nearby = [r for r in rows if r.get("package_id") == choice["id"]
               and abs(created(r)-issued) <= 60]
+    log.warning("stream_recovery candidates=%d same_second=%s",len(nearby),
+                len(nearby)==1 and created(nearby[0])==issued)
     valid(len(nearby) == 1)
     customer = nearby[0]
     valid(created(customer)==issued and not customer.get("deleted_at"))
@@ -68,31 +70,46 @@ def payment(db, owner, key, row):
 
 
 def recover(db, confirmation):
-    stage = "scope"
+    stage = "confirmation"
     try:
         now = int(time.time())
         match = re.fullmatch(r"([0-9]{10})/([A-F0-9]{4})/([0-9]{10})",confirmation)
         valid(match)
         issued, suffix, expiry = int(match[1]), match[2], int(match[3])
+        stage = "window"
         valid(0 <= now-issued < 86400 and now < expiry)
+        stage = "owner"
         owner = player_notices.root(db)
         valid(owner)
         desk = db.collection("stream_desks").document(owner)
         queue = orders(db, owner)
+        stage = "single_order"
         docs = list(queue.where(filter=firestore.FieldFilter("sigma_started",">=",issued-60))
                     .where(filter=firestore.FieldFilter("sigma_started","<=",issued+60)).limit(3).stream())
-        valid(len(docs)==1)
+        if len(docs) != 1:
+            candidates = queue.where(filter=firestore.FieldFilter("created_at",">=",now-86400)).limit(80)
+            holds = [d.to_dict() for d in candidates.stream() if paid_duration_hold(d.to_dict())]
+            log.warning("stream_recovery window_count=%d open_reviews=%d seconds_from_start=%d",
+                        len(docs), len(holds), issued-holds[0]["sigma_started"] if len(holds)==1 else 0)
+            return False
         snap = docs[0]
         key, row = snap.id, snap.to_dict()
-        valid(paid_duration_hold(row) and 0 <= issued-row["sigma_started"] <= 12
-              and row["mac"].endswith(":"+suffix[:2]+":"+suffix[2:])
-              and not any(k in row for k in ("sigma_customer","sigma_expiry","expires_at","closed_at")))
+        stage = "order"
+        same_device = row.get("mac","").upper().endswith(":"+suffix[:2]+":"+suffix[2:])
+        unfilled = not any(k in row for k in ("sigma_customer","sigma_expiry","expires_at","closed_at"))
+        log.warning("stream_recovery open=%s device_match=%s unfilled=%s seconds_from_start=%d "
+                    "done=%s issued=%s",
+                    paid_duration_hold(row), same_device, unfilled, issued-row["sigma_started"],
+                    row.get("state")=="done", row.get("sigma_state")=="issued")
+        valid(paid_duration_hold(row) and 0 <= issued-row["sigma_started"] <= 12 and same_device and unfilled)
         stage = "payment"
         review, info, receipt, proof = payment(db, owner, key, row)
+        log.warning("stream_recovery payment=verified")
         stage = "supplier"
         customer, end, link = find_customer(row, issued, expiry)
         target = "|".join([row["app"], row["mac"], "subscription"])
         guard = desk.collection("sigma_claims").document(hashlib.sha256(target.encode()).hexdigest())
+        log.warning("stream_recovery supplier=verified")
         stage = "delivery"
 
         @firestore.transactional
