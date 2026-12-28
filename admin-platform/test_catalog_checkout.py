@@ -340,6 +340,27 @@ class CatalogCheckout(unittest.TestCase):
         self.assertFalse(self.status()["active"])
         self.assertEqual(self.marker.get().to_dict(),{"app":"premium"})
 
+    def test_trial_after_lock_conflict_rechecks_device_and_shared_marker(self):
+        from google.api_core.exceptions import Aborted
+        from catalog_trials import start_missing
+        prior=self.legacy()
+        client=self.panel.extensions["iveplay_catalog_client"]
+        original=client.transaction
+        local=devices.status(self.a,self.ident,self.key)
+        results=[]
+        def conflict():
+            results.append(True)
+            if len(results)==1:
+                raise ValueError("Commit aborted") from Aborted("Transaction lock timeout")
+            return original()
+        with patch.object(client,"transaction",side_effect=conflict):
+            trial=start_missing(client,self.ident,self.key,local)
+        self.assertEqual(len(results),2)
+        self.assertTrue(trial["active"])
+        self.assertEqual(trial["expires_at"],self.marker.get().to_dict()["trial_expires_at"])
+        self.assertEqual(start_missing(client,self.ident,self.key,local)["expires_at"],trial["expires_at"])
+        self.assertIsNone(prior.get().to_dict()["expires_at"])
+
     def test_simultaneous_consults_share_one_trial(self):
         from concurrent.futures import ThreadPoolExecutor
         old=self.legacy()

@@ -17,6 +17,7 @@ import mp_credits
 import mp_merchants
 import mp_orders
 from founder_sale_inbox import pinned
+from firestore_contention import retry_conflict
 from mac_license_transition_preflight import MacTransitionError
 
 ALPHABET = "23456789ABCDEFGHJKLMNPQRSTUVWXYZ"
@@ -199,7 +200,7 @@ def customer_choice(repo, ident, token, action, challenge):
         tx.update(session, {"seller_id":seller})
         tx.delete(old)
         return dict(choice="confirmed",seller_name=name)
-    return repo._run(apply)
+    return retry_conflict(lambda: repo._run(apply))
 
 
 def rate_limit(repo, seller, now):
@@ -248,7 +249,7 @@ def seller_action(repo, session, action, value):
         tx.update(doc,dict(seller_id=seller,panel_id=uid,label=name,merchant=merchant,match=match,
                            challenge=secrets.token_hex(16),claimed_at=now))
         return dict(result,match=match)
-    return repo._run(apply)
+    return retry_conflict(lambda: repo._run(apply))
 
 
 def register(app, client):

@@ -132,7 +132,9 @@ def start_missing(client, ident, key, local):
         tx.update(doc, grant)
         return state({**row, **grant}, now), True
 
-    result, started = apply(client.transaction())
+    # Re-authenticate and reread the shared trial marker after a lock conflict.
+    from firestore_contention import retry_conflict
+    result, started = retry_conflict(lambda: apply(client.transaction()))
     if started == "resumed":
         logger.warning("catalog_trial resumed=true")
     elif started:
