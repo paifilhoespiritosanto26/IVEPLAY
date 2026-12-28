@@ -5,6 +5,7 @@ routes. Do not remove the emulator guard to publish this rehearsal.
 """
 import hashlib
 import re
+import secrets
 import time
 from google.api_core.exceptions import Aborted
 from google.cloud import firestore
@@ -124,7 +125,9 @@ def rehearse_mac_fulfillment(client, order_id, payment, now, *, inbox=None):
     for attempt in range(3):
         try:
             return apply(client.transaction())
-        except Aborted:
-            if attempt == 2:
+        except (Aborted, ValueError) as exc:
+            # The SDK wraps its last aborted commit in ValueError. Retry only
+            # that exact cause, and stagger simultaneous duplicate events.
+            if attempt == 2 or not isinstance(exc, Aborted) and not isinstance(exc.__cause__, Aborted):
                 raise
-            time.sleep(0.1 * (2 ** attempt))
+            time.sleep((0.1 + secrets.randbelow(200) / 1000) * (2 ** attempt))

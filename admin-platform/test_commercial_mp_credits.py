@@ -138,6 +138,33 @@ class Credits(unittest.TestCase):
         self.assertEqual(len([key for name, key in self.db if name == "credit_events"]), 1)
         self.assertEqual(self.case.device["expires_at"], fixture.NOW + 90 * 86400)
 
+    def test_only_wrapped_transaction_aborts_are_retried(self):
+        from google.api_core.exceptions import Aborted
+        self.configure(1)
+        self.case.begin()
+        self.case.pay()
+        original = self.repo._run
+        for wrapped in (False, True):
+            with self.subTest(wrapped=wrapped):
+                attempts = []
+                def conflict(action):
+                    if action.__name__ == "settle":
+                        attempts.append(True)
+                        if len(attempts) == 1:
+                            if wrapped:
+                                raise ValueError("Commit refused") from Aborted("Lock timeout")
+                            raise ValueError("Invalid payment data")
+                    return original(action)
+                with patch.object(self.repo, "_run", side_effect=conflict):
+                    if not wrapped:
+                        self.assertRaisesRegex(ValueError, "Invalid payment data", self.case.verify)
+                        self.assertEqual(len(attempts), 1)
+                        self.assertEqual(self.wallet["balance"], 1)
+                    else:
+                        self.assertEqual(self.case.verify(), "fulfilled")
+                        self.assertEqual(len(attempts), 2)
+                        self.assertEqual(self.wallet["balance"], 0)
+
     def test_receipt_conflict_is_atomic(self):
         self.case.begin()
         self.case.pay()
