@@ -5,7 +5,8 @@ import tempfile
 from functools import lru_cache
 from flask import abort, send_file, render_template, make_response
 
-BASE = "https://iveplay-painel-homologacao.onrender.com/apps/"
+LEGACY = "https://iveplay-painel-homologacao.onrender.com/apps/"
+BASE = "https://github.com/paifilhoespiritosanto26/IVEPLAY/releases/download/iveplay-android/"
 RELEASES = (
     ("original", "Original", "1.0.8", "70a0759f6c2415936438be932b659d03b91f358a30a35e8c93199c2bbd47b96f"),
     ("premium", "Premium", "1.0.8", "9233a70954e25152dbdfab3b358c37ab20a93cc45409a53b2420739105437a3b"),
@@ -35,6 +36,14 @@ def catalog_defaults(rows, admin):
             continue
         row = item.copy()
         builtin = DEFAULTS.get(key)
+        # Only the previous official path for this edition is an alias.
+        # Never replace the operator's custom URL or publish a hidden entry.
+        if builtin and row.get("published") is True:
+            old_url = LEGACY + builtin["download_url"].rsplit("/",1)[1]
+            if (row.get("download_url") or "").split("?",1)[0] == old_url:
+                row["download_url"] = builtin["download_url"]
+            if row.get("name","").strip().upper() == "IVEPLAY MAC TESTE":
+                row["name"] = builtin["name"]
         if (builtin and row.get("published") is True
                 and row.get("download_url") == builtin["download_url"]):
             row["version"] = builtin["version"]
@@ -75,7 +84,7 @@ def register(app):
             filename = entry["download_url"].rsplit("/",1)[1]
             editions.append((entry["name"].removeprefix("IVEPLAY "), icon, entry["version"],
                              filename, download_name(filename)))
-        response = make_response(render_template("install.html",editions=editions))
+        response = make_response(render_template("install.html",editions=editions,download_base=BASE))
         response.headers["Cache-Control"] = "no-cache"
         response.headers["Content-Security-Policy"] = (
             "default-src 'none'; style-src 'self'; img-src 'self'; base-uri 'none'; "

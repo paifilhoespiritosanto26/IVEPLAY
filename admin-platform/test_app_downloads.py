@@ -1,7 +1,7 @@
 import hashlib
 import unittest
 from flask import Flask
-from app_downloads import DEFAULTS, FILES, register, catalog_defaults, download_name
+from app_downloads import BASE, LEGACY, DEFAULTS, FILES, register, catalog_defaults, download_name
 
 class ApkCatalog(unittest.TestCase):
     def test_public_files_and_ranges(self):
@@ -30,17 +30,28 @@ class ApkCatalog(unittest.TestCase):
         self.assertEqual(page.status_code,200)
         self.assertIn("frame-ancestors 'none'",page.headers["Content-Security-Policy"])
         html = page.get_data(as_text=True)
-        self.assertEqual(html.count('href="/apps/'),4)
+        self.assertNotIn('homologacao',html)
+        self.assertNotIn('MAC TESTE',html)
         for filename in FILES:
-            self.assertIn('href="/apps/'+filename+'?v=',html)
+            self.assertIn('href="'+BASE+filename+'"',html)
             self.assertIn('download="'+download_name(filename)+'"',html)
         self.assertIn('href="https://wa.me/5527981023984"',html)
-        self.assertIn('href="/static/IVEPLAY.pdf"',html)
+        self.assertIn('href="'+BASE+'IVEPLAY-Instalacao.pdf"',html)
         with c.get("/static/IVEPLAY.pdf") as guide:
             self.assertEqual(guide.status_code,200)
             self.assertTrue(guide.data.startswith(b"%PDF"))
         self.assertNotIn("/admin",html)
         self.assertNotIn("<script",html)
+
+    def test_old_official_links_are_upgraded_in_memory_only(self):
+        for name,key in zip(FILES,DEFAULTS):
+            prev = dict(DEFAULTS[key],download_url=LEGACY+name+"?v=1.0.1")
+            for admin in (True,False):
+                row=next(r for r in catalog_defaults([prev],admin) if r["id"]==key)
+                self.assertEqual(row["download_url"], BASE+name)
+                self.assertNotIn("homologacao",row["release_url"])
+                self.assertEqual(row["downloader_code"],prev["downloader_code"])
+            self.assertTrue(prev["download_url"].startswith(LEGACY))
 
     def test_override_and_unpublish(self):
         self.assertEqual(len(catalog_defaults([],False)),4)

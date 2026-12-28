@@ -18,14 +18,14 @@
 <main class="wrap">
 <section class="downloads" aria-label="Aplicativos para Android">
 {% for name, icon, version, filename, saved_name in editions %}
-<a class="app" href="/apps/{{ filename }}?v={{ version }}" download="{{ saved_name }}" aria-label="Baixar APK do IVEPLAY {{ name }} versão {{ version }}">
+<a class="app" href="{{ download_base }}{{ filename }}" download="{{ saved_name }}" aria-label="Baixar APK do IVEPLAY {{ name }} versão {{ version }}">
 <img src="/static/catalog/{{ icon }}.webp" alt="" width="56" height="56">
 <span><strong>{{ name }}</strong><small>v{{ version }}</small></span>
 <b>Baixar APK</b>
 </a>
 {% endfor %}
 </section>
-<a class="guide" href="/static/IVEPLAY.pdf">Abrir guia com os quatro QR Codes <span>PDF</span></a>
+<a class="guide" href="{{ download_base }}IVEPLAY-Instalacao.pdf">Abrir guia com os quatro QR Codes <span>PDF</span></a>
 <section class="steps">
 <h2>Depois de instalar</h2>
 <ol>

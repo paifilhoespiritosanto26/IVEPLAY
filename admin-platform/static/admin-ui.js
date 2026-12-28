@@ -405,7 +405,7 @@ function renderCatalog(records){
   body.append(code);
   if(a.download_url&&/^https:\/\//i.test(a.download_url)&&(a.published||founder)){
    const release=a.release_url===a.download_url+"?v="+a.version;
-   const url=release?a.release_url:a.download_url;
+   const url=a.download_url;
    const link=element("a",release?"↓  Baixar versão "+a.version:"↓  Baixar aplicativo","download");
    link.href=url;link.target="_blank";link.rel="noopener noreferrer";
    const share=element("div",undefined,"share-links");body.append(link,share);
