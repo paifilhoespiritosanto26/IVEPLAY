@@ -7,6 +7,7 @@ import time
 
 from google.cloud import firestore
 import firestore_auth as auth
+from firestore_contention import retry_conflict
 import notification_fcm as fcm
 
 log = logging.getLogger(__name__)
@@ -52,7 +53,8 @@ def dispatch(db, owner, ref):
         tx.update(ref,dict(push_pending=False, player_delivery="skipped" if skip else "claimed"))
         return None if skip else kind
 
-    kind = claim(db.transaction())
+    # Only retry aborted database claims, never the external push.
+    kind = retry_conflict(lambda: claim(db.transaction()))
     if not kind:
         return
     try:

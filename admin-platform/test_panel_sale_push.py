@@ -41,13 +41,13 @@ class PanelPushTest(unittest.TestCase):
 
     def test_founder(self):
         self.assertEqual(self.deliver()["sent"],1)
-        self.send.assert_called_once_with(self.panel,"panel","sales")
+        self.send.assert_called_once_with(self.panel,"panel","sales",notice_kind="license_pix")
 
     def test_reseller(self):
         self.db.collection().document().get().to_dict.return_value={"panel_id":"child"}
         self.inbox.panel_binding.return_value="reseller"
         self.deliver("reseller")
-        self.send.assert_called_once_with(self.panel,"child","sales")
+        self.send.assert_called_once_with(self.panel,"child","sales",notice_kind="license_pix")
 
     def test_wrong_owner(self):
         self.inbox.panel_binding.return_value="another"

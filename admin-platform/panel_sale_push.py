@@ -33,5 +33,5 @@ def deliver_panel_sale(commercial, seller, fid):
         chain = account_chain(db, None, recipient, int(time.time()))
         if panel not in chain or panel_binding(db, None, recipient, chain[recipient]) != seller:
             return {"status": "manual_review"}
-        # No token crosses databases. send_notice checks the session and sales preference.
-        return send_notice(db, recipient, "sales")
+        # No token crosses databases. send_notice checks the registration and selected payment topics.
+        return send_notice(db, recipient, "sales", notice_kind="license_pix")

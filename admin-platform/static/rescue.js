@@ -4,6 +4,52 @@
  const dialog=document.getElementById("rescue");
  const parts=["Net","Host","License","Channels"];
  let owner=-1, epoch=0, busy=false, cooldown=0, clock, inFlight, timer, resume, summary="";
+ const monitorLabels={
+  catalog:"Serviço dos aplicativos indisponível",portal:"Portal ou serviço de ativação indisponível",
+  licenses:"Falha na leitura de licenças",limited:"Consultas limitadas (HTTP 429)",
+  paused:"Consultas de licença pausadas",responses:"Falhas nas respostas dos aplicativos",
+  storage:"Histórico temporariamente indisponível"
+ };
+ const when=at=>new Date(at*1000).toLocaleString("pt-BR",{timeZone:"America/Sao_Paulo",day:"2-digit",month:"2-digit",hour:"2-digit",minute:"2-digit"});
+ let monitorRequest=0;
+ function paint(info,details){
+  const state=info.state,failed=state==="incident",ok=state==="ok";
+  by("Open").classList.toggle("attention",failed||state==="recovering");
+  by("Open").setAttribute("aria-label",failed?"Socorro, alerta ativo":"Socorro");
+  if(!details)return;
+  by("Auto").dataset.tone=failed?"bad":ok?"ok":"warn";
+  by("Signal").textContent=({ok:"Verificações normais",checking:"Confirmando possível falha",incident:"Alerta ativo",recovering:"Confirmando recuperação",starting:"Iniciando monitor",stale:"Verificação atrasada"})[state]||"Monitor sem resposta";
+  const reason=monitorLabels[info.reason];
+  by("Measurement").textContent=[reason,info.checked_at?"Última leitura em "+when(info.checked_at)+" (Brasília)":"",info.state==="stale"?"Use Verificar agora.":"A cada 2 min"].filter(Boolean).join(" • ");
+  const rows=by("Events");rows.replaceChildren();
+  for(const item of Array.isArray(info.events)?info.events.slice(0,10):[]){
+   const row=document.createElement("li"),label=document.createElement("strong");
+   label.textContent=item.kind==="gap"?"Intervalo sem medições":item.kind==="recovery"?"Serviço recuperado":"Alerta confirmado";
+   row.dataset.kind=item.kind;
+   const period=item.kind==="gap"?when(item.start)+" a "+when(item.at):when(item.at);
+   row.append(label,document.createTextNode([period,monitorLabels[item.reason]].filter(Boolean).join(" • ")));
+   rows.append(row);
+  }
+  by("Empty").hidden=!!rows.childElementCount;
+  by("Empty").textContent=Array.isArray(info.events)?"Nenhum incidente registrado.":"Histórico ainda indisponível.";
+ }
+ async function loadMonitor(){
+  if(role!=="super_admin"||!token||document.hidden)return;
+  const g=generation,seq=++monitorRequest,details=dialog.open;
+  const active=()=>g===generation&&seq===monitorRequest&&role==="super_admin"&&token&&dialog.open===details;
+  const controller=new AbortController(),tm=setTimeout(()=>controller.abort(),8000);
+  try{
+   const response=await fetch(details?"/api/founder/rescue/history":"/health/monitor",{
+    signal:controller.signal,credentials:"omit",cache:"no-store",redirect:"error",headers:details?{Authorization:"Bearer "+token}:{}});
+   if(!response.ok)throw Error();
+   const info=await response.json();
+   if(active())paint(info,details);
+  }catch{if(active())paint({state:"unavailable"},details);}
+  finally{clearTimeout(tm);}
+ }
+ window.iveMonitor=loadMonitor;
+ setInterval(loadMonitor,120000);
+ document.addEventListener("visibilitychange",()=>{if(!document.hidden)loadMonitor();});
  function valid(n){return n===epoch&&dialog.open&&role==="super_admin"&&token&&generation===owner;}
  function set(part,tone,message){
   const target=by(part);
@@ -26,14 +72,14 @@
   by("Summary").hidden=true;by("Summary").textContent="";by("Time").textContent="";
   for(const part of parts)set(part,"","Aguardando verificação");
  }
- window.iveCloseRescue=()=>{cancel();if(dialog.open)dialog.close();clear();};
+ window.iveCloseRescue=()=>{monitorRequest++;paint({},true);by("History").open=false;cancel();if(dialog.open)dialog.close();clear();};
  by("Open").onclick=()=>{
   if(role!=="super_admin"||!token||dialog.open)return;
   if(owner!==generation){
    clear();owner=generation;cooldown=0;
    by("Next").textContent="Verifique o painel e os serviços dos quatro apps.";
   }
-  dialog.showModal();dialog.scrollTop=0;
+  dialog.showModal();dialog.scrollTop=0;void loadMonitor();
   controls();if(cooldown>Date.now())clock=setInterval(controls,500);
  };
  by("Close").onclick=()=>dialog.close();

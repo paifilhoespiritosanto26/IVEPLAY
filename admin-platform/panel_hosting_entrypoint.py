@@ -183,6 +183,11 @@ def build_app():
             if app.extensions.get("iveplay_catalog_client") is not client:
                 raise RuntimeError("Production device endpoints missing")
             registry.protect(app)
+            try:
+                from service_monitor import install
+                install(app, client)
+            except Exception:
+                logger.warning("panel_monitor mount_failed")
         else:
             _attach_mac_visual(app)
         try:

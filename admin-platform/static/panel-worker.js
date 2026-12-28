@@ -29,6 +29,8 @@ self.addEventListener("push",event=>{
  const kind=payload?.data?.kind??payload?.kind;
  if(kind!=="iveplay_inbox_v1")return;
  const messages={
+  license_pix:["Pix recebido • Licença ativada","Pagamento confirmado. Consulte a licença no painel."],
+  license_paid:["Licença ativada","Pagamento confirmado. Consulte a licença no painel."],
   player_registered:["Novo aparelho","Um novo aparelho iniciou o teste do aplicativo."],
   stream_request:["Pedido de streaming","Abra a central para atender o pedido."],
   stream_trial_ready:["Teste de canais liberado","A lista de teste foi entregue ao aplicativo."],
@@ -58,6 +60,13 @@ self.addEventListener("push",event=>{
   body,
   icon:"/static/icons/super_admin-192.png",tag:"iveplay-inbox"+(valid?"-"+type:""),renotify:true,
   data:{kind:"iveplay_inbox_v1",notice_kind:valid?type:""}
+ }).then(async()=>{
+  if(type!=="test")return;
+  const windows=await self.clients.matchAll({type:"window"});
+  for(const page of windows){
+   const url=new URL(page.url);
+   if(url.origin===self.location.origin&&url.pathname==="/admin")page.postMessage({kind:"iveplay_phone_shown"});
+  }
  }));
 });
 self.addEventListener("notificationclick",event=>{

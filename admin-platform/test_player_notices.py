@@ -49,6 +49,24 @@ class PlayerNotices(unittest.TestCase):
             devices.register(self.db,"premium",key*64,registration_hint="b"*64,catalog_trial=True)
         self.check_only_once("player_registered")
 
+    def test_database_conflict_before_delivery_is_retried_once(self):
+        from google.api_core.exceptions import Aborted
+        self.flow.call()
+        ref = next(self.inbox.stream()).reference
+        original = self.db.transaction
+        attempts = []
+        def collision():
+            attempts.append(1)
+            if len(attempts) == 1:
+                raise Aborted("emulator conflict")
+            return original()
+        with patch.object(self.db, "transaction", side_effect=collision):
+            notices.dispatch(self.db,self.owner,ref)
+        self.assertEqual(len(attempts),2)
+        self.assertEqual(ref.get().to_dict()["player_delivery"],"accepted")
+        notices.dispatch(self.db,self.owner,ref)
+        self.push.assert_called_once()
+
     def test_trial_ready_only_once(self):
         self.assertEqual(self.flow.call().json["status"],"ready")
         for _ in range(2):

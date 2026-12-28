@@ -9,6 +9,8 @@ import firestore_auth as auth
 CATEGORIES = frozenset(("pix", "sales", "customers", "renewals", "withdrawals", "activations", "messages", "credits"))
 
 NOTICE_TEXT = {
+    "license_pix": ("Pix recebido • Licença ativada", "Pagamento confirmado. Consulte a licença no painel."),
+    "license_paid": ("Licença ativada", "Pagamento confirmado. Consulte a licença no painel."),
     "player_registered": ("Novo aparelho", "Um novo aparelho iniciou o teste do aplicativo."),
     "stream_trial_ready": ("Teste de canais liberado", "A lista de teste foi entregue ao aplicativo."),
     "stream_month_ready": ("Assinatura de canais liberada", "A lista mensal foi entregue ao aplicativo."),
@@ -35,7 +37,7 @@ NOTICE_TEXT = {
 
 _CATEGORY_KINDS = {
     "customers": ("player_registered",),
-    "sales": ("sandbox_payment", "test", "stream_request", "stream_trial_ready", "stream_month_ready", "stream_review"),
+    "sales": ("license_pix", "license_paid", "sandbox_payment", "test", "stream_request", "stream_trial_ready", "stream_month_ready", "stream_review"),
     "renewals": ("subscription_renewed", "expiry_manual", "expiry_7", "expiry_3", "expiry_1", "expiry_0"),
 }
 
@@ -90,8 +92,10 @@ def send_notice(client, account_id, category, *, notice_kind=None):
     return _deliver_registered_notice(client, account_id, category, notice_kind, app)
 
 
-def _registrations(client, account_id, category):
-    """Fetch credentials only for unexpired leases, rechecking every permission in a transaction."""
+def _registrations(client, account_id, category, *, info=False):
+    """Recheck device permissions in a transaction before returning a token or status."""
+    # A paid license is one event even if the owner selected several topics.
+    topics = category if isinstance(category, tuple) else (category,)
     collection = client.collection("private_notification_devices")
     devices = collection.where(filter=firestore.FieldFilter("account_id", "==", account_id))
     # Filtering both account and expiry on the server requires a composite index.
@@ -110,7 +114,8 @@ def _registrations(client, account_id, category):
         if hashlib.sha256(token.encode("ascii")).hexdigest() != candidate.id:
             return None, "token_mismatch"
         session = auth.ref(client, "sessions", key).get(transaction=tx).to_dict() or {}
-        if session.get("account_id") != account_id or session.get("expires_at", 0) <= now:
+        special = row.get("push_only") is True
+        if session.get("account_id") != account_id or (not special and session.get("expires_at", 0) <= now):
             return None, "session_expired_or_missing"
         try:
             actor = auth.account_chain(client, tx, account_id, now)[account_id]
@@ -119,8 +124,16 @@ def _registrations(client, account_id, category):
         if session.get("session_epoch", 0) != actor.get("session_epoch", 0) or row.get("session_epoch") != actor.get("session_epoch", 0):
             return None, "session_revoked"
         prefs = client.collection("notification_preferences").document(account_id).get(transaction=tx).to_dict() or {}
-        if prefs.get("enabled") is not True or (prefs.get("categories") or {}).get(category) is not True:
+        if prefs.get("enabled") is not True or not any(
+                (prefs.get("categories") or {}).get(k) is True for k in topics):
             return None, "preferences_disabled"
+        if special:
+            from notification_devices import valid_push_grant
+            if not valid_push_grant(client,tx,account_id,actor,candidate.id,row,session,prefs,now):
+                return None, "session_revoked"
+        if info:
+            until = row["expires_at"] if special else min(row["expires_at"],session["expires_at"])
+            return (key, until), None
         return token, None
 
     for candidate in devices.select(["expires_at"]).stream():
@@ -128,6 +141,24 @@ def _registrations(client, account_id, category):
             yield None, "device_expired_or_changed"
         else:
             yield verify(client.transaction(), candidate)
+
+
+def phone_status(client, account_id, session_key=None):
+    _validate_recipient(account_id,"sales")
+    devices = current = until = 0
+    reasons = set()
+    for meta, reason in _registrations(client, account_id, tuple(CATEGORIES), info=True):
+        if reason:
+            reasons.add(reason)
+            continue
+        devices += 1
+        key, expiry = meta
+        until = max(until, expiry)
+        if session_key and key == session_key:
+            current = max(current, expiry)
+    return dict(devices=devices, expires_at=until, current_until=current,
+                ready=os.getenv("IVEPLAY_NOTIFICATION_FCM_SEND")=="yes" and web_settings()["ready"],
+                reasons=sorted(reasons) if not devices else [])
 
 
 def readiness(client, account_id, category):
@@ -155,7 +186,8 @@ def _deliver_registered_notice(client, account_id, category, notice_kind, app):
     diagnostics = {}
     def count(reason):
         diagnostics[reason] = diagnostics.get(reason, 0) + 1
-    for token, reason in _registrations(client, account_id, category):
+    topics = {"license_pix": ("sales","pix","activations"), "license_paid": ("sales","activations")}.get(notice_kind,category)
+    for token, reason in _registrations(client, account_id, topics):
         candidates += 1
         if token is None:
             count(reason)

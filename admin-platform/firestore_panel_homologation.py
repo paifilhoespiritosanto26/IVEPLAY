@@ -18,6 +18,11 @@ PANEL_RULES = {
     "/oauth/mercadopago/callback": {"GET"},
     "/health": {"GET"},
     "/api/founder/rescue": {"GET"},
+    "/api/founder/rescue/history": {"GET"},
+    "/health/monitor": {"GET"},
+    "/avisos-celular": {"GET"},
+    "/api/founder/notifications/status": {"GET"},
+    "/api/founder/notifications/verify": {"POST"},
     "/api/clients/reseller-code": {"POST"},
     "/iveplay-info": {"GET"},
     "/privacy": {"GET"},
@@ -226,6 +231,37 @@ def create_panel_homologation_app(client):
             app.logger.warning("manual_expiry_push_failed type=%s",type(exc).__name__)
             return jsonify(ok=True, duplicate=False, sent=0)
 
+    @app.get("/avisos-celular")
+    def authorize_phone():
+        from flask import redirect
+        response = redirect("/admin?panel=super_admin&authorize=phone", code=302)
+        response.headers["Cache-Control"] = "no-store"
+        return response
+
+    @app.get("/api/founder/notifications/status")
+    def founder_phone_status():
+        import hashlib
+        import time
+        from google.cloud import firestore
+        from drive_founder_access import require_drive_founder
+        from notification_fcm import phone_status
+        import firestore_auth as auth
+        header = request.headers.get("Authorization","")
+        if not header.startswith("Bearer ") or len(header)!=50:
+            raise auth.AuthError("Invalid session")
+        @firestore.transactional
+        def check(tx):
+            return require_drive_founder(client, tx, header[7:], int(time.time()))
+        uid = check(client.transaction(read_only=True))
+        try:
+            result = phone_status(client,uid,hashlib.sha256(header[7:].encode()).hexdigest())
+        except Exception:
+            return jsonify(error="unavailable"),503
+        result = jsonify(result)
+        result.headers["Cache-Control"]="private, no-store"
+        return result
+
+    @app.post("/api/founder/notifications/verify")
     @app.post("/api/founder/notifications/test")
     def notification_remote_test():
         import time
@@ -236,7 +272,8 @@ def create_panel_homologation_app(client):
         header = request.headers.get("Authorization", "")
         if not header.startswith("Bearer ") or len(header) > 300:
             raise auth.AuthError("Invalid session")
-        if request.content_length is None or request.content_length > 1024 or request.get_json(silent=True) != {"confirm": "FCM_TEST"}:
+        confirmation = "VERIFY_PHONE" if request.path.endswith("/verify") else "FCM_TEST"
+        if request.content_length is None or request.content_length > 1024 or request.get_json(silent=True) != {"confirm": confirmation}:
             return jsonify(error="Explicit confirmation required"), 400
         now = int(time.time())
         @firestore.transactional
@@ -367,7 +404,9 @@ def create_panel_homologation_app(client):
             if request.method=="PUT":
                 previous=doc.get(transaction=tx).to_dict() or {}
                 updated={"enabled":payload["enabled"],"categories":{**payload["categories"],**{k:(previous.get("categories") or {}).get(k,False) is True for k in ("messages","credits") if k not in payload["categories"]}}}
-                tx.set(doc,{**updated,"updated_at":int(time.time())})
+                # Disabling notifications cancels any extended personal-device grants.
+                epoch = previous.get("push_epoch", 0) + int(not payload["enabled"])
+                tx.set(doc,{**updated,"updated_at":int(time.time()),"push_epoch":epoch})
                 return updated
             row=doc.get(transaction=tx).to_dict() or {}
             saved=row.get("categories") or {}

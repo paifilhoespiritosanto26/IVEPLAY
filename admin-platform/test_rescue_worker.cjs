@@ -29,5 +29,22 @@ async function navigation(path,mode="navigate",method="GET"){
   network=async()=>response;
   assert.equal(await navigation("/admin"),response);
  }
- console.log("Panel service worker emergency navigation and no-store checks OK");
+ const shown=[],acks=[];
+ self.registration={showNotification:async(title,details)=>shown.push([title,details])};
+ self.clients={matchAll:async()=>["/admin","/other"].map(path=>({url:origin+path,postMessage:msg=>acks.push(msg.kind)}))};
+ const push=(type,kind="iveplay_inbox_v1")=>{
+  let promise;
+  handlers.push({data:{json:()=>({data:{kind,notice_kind:type}})},waitUntil:p=>promise=p});
+  return promise;
+ };
+ await push("test","other");
+ assert.equal(shown.length,0);
+ await push("license_pix");assert.match(shown[0][0],/Pix recebido/);
+ await push("license_paid");assert.match(shown[1][0],/Licença ativada/);
+ assert.equal(acks.length,0);
+ await push("test");assert.deepEqual(acks,["iveplay_phone_shown"]);
+ self.registration.showNotification=async()=>{throw Error("permission denied")};
+ await assert.rejects(push("test"),/permission denied/);
+ assert.equal(acks.length,1);
+ console.log("Panel emergency navigation, no-store, payments and notification acknowledgement OK");
 })().catch(e=>{console.error(e);process.exitCode=1});

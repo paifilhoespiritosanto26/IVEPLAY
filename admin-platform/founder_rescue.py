@@ -88,6 +88,7 @@ def diagnose(app, client, seller):
 
 
 def register(app, client):
+    @app.get("/api/founder/rescue/history")
     @app.get("/api/founder/rescue")
     def rescue():
         header = request.headers.get("Authorization", "")
@@ -110,6 +111,10 @@ def register(app, client):
             raise
         except Exception:
             return jsonify(error="unavailable"), 503
-        response = jsonify(diagnose(app, client, seller))
+        if request.path.endswith("/history"):
+            monitor = app.extensions.get("panel_monitor")
+            response = jsonify(monitor.report(private=True) if monitor else {"state":"unavailable"})
+        else:
+            response = jsonify(diagnose(app, client, seller))
         response.headers["Cache-Control"] = "private, no-store"
         return response

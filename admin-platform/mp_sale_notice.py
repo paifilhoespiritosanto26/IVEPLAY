@@ -6,7 +6,7 @@ import os
 import time
 
 
-def deliver(db, seller, oid, now):
+def deliver(db, seller, oid, now, *, pix=False):
     if os.getenv("IVEPLAY_FOUNDER_SALE_INBOX") != "yes":
         return
     from commercial_resellers import roots, owner_valid, private_client
@@ -39,5 +39,6 @@ def deliver(db, seller, oid, now):
                                 created_at=now, read=False, push_pending=False))
             return True
         if create(private.transaction()):
-            result = send_notice(private, owner, "sales")
-            logging.info("mp_sale_push accepted=%s", result.get("sent", 0))
+            result = send_notice(private, owner, "sales", notice_kind="license_pix" if pix else "license_paid")
+            logging.warning("mp_sale_push accepted=%s reasons=%s",result.get("sent",0),
+                            sorted((result.get("diagnostics") or {}).keys()))

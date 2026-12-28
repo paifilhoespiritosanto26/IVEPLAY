@@ -109,3 +109,117 @@ class Registry(unittest.TestCase):
         self.session.update({"session_epoch":8})
         self.assertEqual(fcm.send_notice(self.db,self.owner,"customers",notice_kind="player_registered")["sent"],0)
         self.send.assert_called_once()
+
+    def test_single_pix_activation_alert_respects_matching_topics(self):
+        self.doc.set(self.row)
+        for topics,count in ((["pix"],1),(["activations"],1),(["sales"],1),
+                             (["pix","sales","activations"],1),(["messages"],0),([],0)):
+            with self.subTest(topics=topics):
+                self.prefs.set(dict(enabled=True,categories={k:True for k in topics}))
+                self.send.reset_mock()
+                out=fcm.send_notice(self.db,self.owner,"sales",notice_kind="license_pix")
+                self.assertEqual(out["sent"],count)
+                self.assertEqual(self.send.call_count,count)
+        self.prefs.set(dict(enabled=True,categories={"pix":True}))
+        self.assertEqual(fcm.send_notice(self.db,self.owner,"sales",notice_kind="license_paid")["sent"],0)
+        self.prefs.set(dict(enabled=False,categories={"pix":True}))
+        self.assertEqual(fcm.send_notice(self.db,self.owner,"sales",notice_kind="license_pix")["sent"],0)
+
+    def test_status_hides_tokens_and_rejects_expired_sessions(self):
+        self.doc.set(self.row)
+        status=fcm.phone_status(self.db,self.owner,self.row["session_key"])
+        self.assertEqual(status["devices"],1)
+        self.assertEqual(status["current_until"],self.until)
+        self.assertNotIn(self.token,str(status))
+        self.assertNotIn(self.row["session_key"],str(status))
+        self.assertEqual(fcm.phone_status(self.db,self.owner,"other")["current_until"],0)
+        self.session.delete()
+        self.assertEqual(fcm.phone_status(self.db,self.owner)["devices"],0)
+        self.doc.update({"expires_at":0})
+        self.assertIn("device_expired_or_changed",fcm.phone_status(self.db,self.owner)["reasons"])
+        self.send.assert_not_called()
+
+    def test_founder_verification_owner_only_and_rate_limited(self):
+        import firestore_panel_homologation as panel
+        self.doc.set(self.row)
+        self.db.document("system/super_admin").set(dict(account_id=self.owner))
+        token="x"*43
+        self.db.document("sessions/"+auth.digest(token)).set(dict(account_id=self.owner,session_epoch=7,expires_at=self.until))
+        headers={"Authorization":"Bearer "+token}
+        with patch.dict("os.environ",{"IVEPLAY_PRIVATE_PANEL_PREVIEW":"yes","IVEPLAY_NOTIFICATION_FCM_SEND":"yes"},clear=True), \
+             patch.object(panel,"verify_private_database"):
+            http=panel.create_panel_homologation_app(self.db).test_client()
+            route="/api/founder/notifications/"
+            self.assertEqual(http.get(route+"status").status_code,403)
+            self.assertEqual(http.get(route+"status",headers=headers).json["devices"],1)
+            self.assertEqual(http.post(route+"verify",headers=headers,json={}).status_code,400)
+            send=lambda:http.post(route+"verify",headers=headers,json={"confirm":"VERIFY_PHONE"})
+            self.assertEqual(send().json["sent"],1)
+            self.assertEqual(send().status_code,429)
+            self.db.document("system/super_admin").set(dict(account_id="new-owner"))
+            self.assertEqual(send().status_code,403)
+            self.assertEqual(http.get(route+"status",headers=headers).status_code,403)
+            self.send.assert_called_once()
+
+    def phone_controls(self):
+        from flask import Flask
+        import notification_devices
+        app = Flask("alerts")
+        app.register_error_handler(auth.AuthError, lambda err: ("denied",403))
+        notification_devices.register_device_routes(app,self.db)
+        owner = self.db.document("system/super_admin")
+        owner.set(dict(account_id=self.owner))
+        bearer="t"*43
+        session = self.db.document("sessions/"+auth.digest(bearer))
+        session.set(dict(account_id=self.owner,session_epoch=7,expires_at=self.until))
+        def put(**kw):
+            return app.test_client().put("/api/notifications/device",
+                headers={"Authorization":"Bearer "+bearer},json=dict(token=self.token,**kw))
+        return put, owner, session, bearer
+
+    def test_personal_phone_can_outlast_login_but_cannot_extend_admin_access(self):
+        put,owner,session,bearer=self.phone_controls()
+        self.assertEqual(put(push_days=900).status_code,400)
+        self.assertEqual(put(push_days=True).status_code,400)
+        with patch("time.time",return_value=self.until-600):
+            r=put(push_days=90)
+        self.assertEqual(r.status_code,200)
+        self.assertTrue(r.json["push_only"])
+        self.assertEqual(r.json["expires_at"],self.until-600+90*86400)
+        self.assertEqual(session.get().to_dict()["expires_at"],self.until)
+        self.assertTrue(put().json["push_only"])
+        session.update({"expires_at":1})
+        self.check(1,1)
+        with self.assertRaises(auth.AuthError):
+            auth.session_actor(self.db,None,bearer,self.until+1)
+        self.assertEqual(fcm.send_notice(self.db,self.owner,"sales",notice_kind="license_pix")["sent"],1)
+        self.send.assert_called_once()
+        self.get_app.reset_mock()
+        self.send.reset_mock()
+        owner.set(dict(account_id="other"))
+        self.check(1,0,session_revoked=1)
+        owner.set(dict(account_id=self.owner))
+        self.actor.update({"session_epoch":8})
+        self.check(1,0,session_revoked=1)
+        self.actor.update({"session_epoch":7})
+        auth.logout(self.db,bearer)
+        self.check(1,0,session_expired_or_missing=1)
+
+    def test_phone_holder_consent_revocation_and_deadline(self):
+        put,owner,session,bearer=self.phone_controls()
+        self.assertFalse(put().json["push_only"])
+        self.assertEqual(put().json["expires_at"],self.until)
+        owner.set(dict(account_id="other"))
+        r=put(push_days=90)
+        self.assertEqual(r.status_code,403)
+        self.assertFalse(self.doc.get().to_dict().get("push_only"))
+        owner.set(dict(account_id=self.owner))
+        end=put(push_days=90).json["expires_at"]
+        with patch("time.time",return_value=end):
+            self.check(1,0,device_expired_or_changed=1)
+        self.prefs.update({"push_epoch":1})
+        self.check(1,0,session_revoked=1)
+        self.assertFalse(put().json["push_only"])
+        self.assertTrue(put(push_days=90).json["push_only"])
+        session.update({"phone_key":"another"})
+        self.check(1,0,session_revoked=1)
