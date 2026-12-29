@@ -17,6 +17,9 @@
   const account=()=>g===generation&&role==="super_admin"&&!!token;
   const info=element("p","Conectando ao Android…"),allow=element("button","Ativar avisos do Android");
   const verify=element("button","Enviar aviso de conferência"),stop=element("button","Desvincular este celular");
+  const delayed=element("button","Testar com tela bloqueada • 5 s");
+  delayed.type="button";
+  let ticker=null;
   const settings=element("button","Abrir permissões do Android");
   const quick=element("button","Ligar monitor contínuo");
   let registered=false, permitted=false, digest="", watching=false, waiting=false, test="", timeout;
@@ -30,7 +33,7 @@
   $("top").after(banner);
   section.append(element("h3","Notificações do Android • 1.4"),info,
     element("small","Uma autorização de 90 dias para o celular do fundador. Ativar aqui substitui o outro aparelho do Chef 1.4. O Chrome continua separado."),
-    allow,settings,verify,status,quick,helper,form,stop);
+    allow,settings,verify,delayed,status,quick,helper,form,stop);
   $("settingsSection").prepend(section);window.iveRefreshMenu?.();
   function sync(){
    for(const i of Object.values(fields))i.disabled=!enabled.checked;
@@ -40,7 +43,8 @@
    quick.textContent=watching?"Pausar monitor contínuo":"Ligar monitor contínuo";
    stop.hidden=!registered;
    settings.hidden=permitted;
-   verify.disabled=!!test||waiting;
+   delayed.hidden=verify.hidden||!navigator.userAgent.includes("IVEPLAYFounderNative/1.4.2");
+   delayed.disabled=verify.disabled=!!test||waiting||ticker!==null;
    banner.hidden=registered&&permitted;
    banner.textContent=registered?"Permitir notificações no Android":"Ativar avisos do Android";
   }
@@ -90,6 +94,33 @@
   allow.onclick=()=>{if(!waiting&&digest)port.postMessage("permission");};
   settings.onclick=()=>port?.postMessage("settings");
   quick.onclick=()=>port?.postMessage(watching?"pause":"start");
+  delayed.onclick=()=>execute(async()=>{
+   if(ticker!==null||test||!registered||!permitted)return;
+   status.textContent="Agendando no servidor…";
+   let r;
+   const start=Date.now();
+   try{r=await call("verify_5s");}catch(e){
+    if(e.httpStatus!==409)throw e;
+    if(account())status.textContent="Confira a autorização e aguarde o registro do celular. Tente novamente em instantes.";
+    return;
+   }
+   if(!account()||!r.scheduled)return;
+   status.textContent="Bloqueie a tela agora. O servidor fará o envio automaticamente.";
+   const tick=()=>{
+    const left=Math.ceil((start+5000-Date.now())/1000);
+    if(left>0&&account()){
+     delayed.textContent="Aviso em "+left+" s • Bloqueie a tela";
+     return;
+    }
+    clearInterval(ticker);ticker=null;
+    delayed.textContent="Testar com tela bloqueada • 5 s";
+    if(account()){
+     sync();
+     if(registered)status.textContent="Contagem encerrada. Confira se o aviso chegou com a tela bloqueada.";
+    }
+   };
+   ticker=setInterval(tick,200);tick();
+  });
   verify.onclick=()=>execute(async()=>{
    const r=await call("verify");if(!account())return;
    test=r.check;status.textContent="Aguardando a confirmação do Android…";
@@ -118,7 +149,7 @@
     if(!port)info.textContent="Aguardando o aplicativo. Se demorar, atualize o painel.";
    }catch{status.textContent="Entre novamente para configurar os avisos.";}
   })();
-  return ()=>{clearTimeout(timeout);events=null;banner.remove();};
+  return ()=>{clearInterval(ticker);clearTimeout(timeout);events=null;banner.remove();};
  };
  window.iveAndroidExit=()=>port?.postMessage("unpaired");
 })();

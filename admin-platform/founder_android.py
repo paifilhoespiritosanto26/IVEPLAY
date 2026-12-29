@@ -6,6 +6,8 @@ import os
 import re
 import secrets
 import time
+import threading
+import logging
 
 from flask import jsonify, request
 from google.cloud import firestore
@@ -91,6 +93,30 @@ def publish(client, recipient, kind, details=None):
     return retry_conflict(lambda:record(client.transaction()))
 
 
+def delayed_check(client, device, ticket):
+    """One-shot diagnostic. Never retain the HTTP request or login token."""
+    doc = link(client)
+
+    @firestore.transactional
+    def release(tx):
+        row = doc.get(transaction=tx).to_dict() or {}
+        now = int(time.time())
+        if (row.get("pending_check") != ticket or row.get("device") != device
+                or now - row.get("checked", 0) > 30 or not row.get("fcm")
+                or not active(client, tx, row, now)):
+            return None
+        tx.update(doc, {"events": append(row, "test", now), "pending_check": None})
+        return row["fcm"]
+
+    try:
+        token = retry_conflict(lambda: release(client.transaction()))
+        if token:
+            from notification_fcm import wake_phone
+            wake_phone(token)
+    except Exception as exc:
+        logging.warning("founder_delayed_check failed=%s", type(exc).__name__)
+
+
 def register(app, client):
     def reply(status=200, **data):
         response = jsonify(**data)
@@ -126,7 +152,7 @@ def register(app, client):
             return reply(400, error="invalid")
         data=request.get_json(silent=True)
         if (not isinstance(data,dict) or set(data)!={"action","device"}
-                or data["action"] not in ("authorize_90_days","refresh","verify","disconnect")
+                or data["action"] not in ("authorize_90_days","refresh","verify","verify_5s","disconnect")
                 or not isinstance(data["device"],str) or not HEX.fullmatch(data["device"])):
             return reply(400, error="invalid")
         action, device = data["action"], data["device"]
@@ -142,11 +168,17 @@ def register(app, client):
                     tx.delete(doc)
                 return reply(connected=False)
             valid=same and bool(active(client,tx,old,now))
-            if action=="verify":
+            if action in ("verify","verify_5s"):
                 if not valid:
                     return reply(409,error="not_paired")
                 if now - old.get("checked",0)<60:
                     return reply(429,error="wait")
+                if action=="verify_5s":
+                    if not old.get("fcm") or os.getenv("IVEPLAY_NOTIFICATION_FCM_SEND")!="yes":
+                        return reply(409,error="push_not_ready")
+                    ticket=secrets.token_hex(16)
+                    tx.update(doc,dict(checked=now,pending_check=ticket))
+                    return {"timer":ticket}
                 events=append(old,"test",now)
                 tx.update(doc,dict(events=events,checked=now))
                 return {"response":reply(connected=True, check=events[-1]["id"]), "target":old.get("fcm")}
@@ -161,10 +193,16 @@ def register(app, client):
             tx.set(doc,dict(owner=uid,device=device,session=session,epoch=current.get("session_epoch",0),
                             opt_in=pref.get("push_epoch",0),until=until,
                             checked=old.get("checked",0) if valid else 0,
+                            pending_check=old.get("pending_check") if valid else None,
                             events=old.get("events",[]) if valid else [], fcm=old.get("fcm") if valid else None))
             return reply(connected=True,expires_at=until)
         result=retry_conflict(lambda:change(client.transaction()))
         if isinstance(result,dict):
+            if "timer" in result:
+                timer=threading.Timer(5,delayed_check,args=(client,device,result["timer"]))
+                timer.daemon=True
+                timer.start()
+                return reply(202,scheduled=True,delay=5)
             response,token=result["response"],result["target"]
             if token:
                 from notification_fcm import wake_phone
