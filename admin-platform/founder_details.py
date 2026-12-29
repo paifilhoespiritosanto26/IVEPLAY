@@ -65,3 +65,21 @@ def display(kind, data):
     body = f"{STATUS[kind]} • {stamp(d['at'])} (Brasília) • {payment} • Vencimento {expires}"
     return dict(title=title, body=body, at=d["at"], app=APPS[d["app"]], mac_suffix=d["suffix"],
                 payment=payment, expires_at=d.get("expires_at"), delivery=STATUS[kind])
+
+
+def phone_event(event, detailed):
+    """The 1.4.1 client accepts one restricted two-line description."""
+    kind = event["kind"]
+    result = dict(id=event["id"], kind=kind)
+    if detailed:
+        view = display(kind, event.get("details"))
+        if view:
+            label = {"ORIGINAL":"Original", "PRO":"Pro", "PREMIUM":"Premium",
+                     "ULTRA HD":"Ultra HD"}[view["app"]]
+            clock = datetime.fromtimestamp(view["at"], ZONE).strftime("%H:%M")
+            payment = view["payment"].replace(" • ", " ")
+            expiry = (datetime.fromtimestamp(view["expires_at"], ZONE).strftime("%d/%m/%Y %H:%M")
+                      if view["expires_at"] else "a definir")
+            result["detail"] = (f"{label} · MAC final {view['mac_suffix']} · {clock}\n"
+                                f"{payment}. {view['delivery']}. Vencimento {expiry}.")
+    return result

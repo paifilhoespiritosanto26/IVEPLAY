@@ -41,3 +41,18 @@ class Details(unittest.TestCase):
         for key in ("app","suffix","at"):
             self.assertEqual(display("license_pix",dict(data,**{key:"secret"})),{})
         self.assertNotIn("details",append({},"test",self.at)[0])
+
+    def test_android_141_format_and_size(self):
+        import json
+        import re
+        from founder_details import APPS, STATUS, phone_event
+        pattern = re.compile(r"(Original|Pro|Premium|Ultra HD) · MAC final [0-9A-F]{2}:[0-9A-F]{2} · [0-9]{2}:[0-9]{2}\n[A-Za-zÀ-ÿ0-9$ .,/:]+")
+        for app in APPS:
+            for kind in STATUS:
+                info = snapshot(dict(self.row,app=app,paid=True),self.at,self.at+86400,9999999)
+                row = dict(id="a"*32,kind=kind,details=info)
+                item = phone_event(row,True)
+                self.assertTrue(pattern.fullmatch(item["detail"]),item)
+                self.assertLessEqual(len(item["detail"]),190)
+                self.assertLess(len(json.dumps(dict(events=[item]*96))),64000)
+                self.assertEqual(set(phone_event(row,False)),{"kind","id"})

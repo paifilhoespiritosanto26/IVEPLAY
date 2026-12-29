@@ -151,6 +151,7 @@ def register(app, client):
             return reply(403,error="forbidden")
         key=hashlib.sha256(header[7:].encode("ascii")).hexdigest()
         now=int(time.time())
+        detailed = request.headers.get("X-Ive-Alert-Details") == "1"
         @firestore.transactional
         def read(tx):
             row=link(client).get(transaction=tx).to_dict() or {}
@@ -159,7 +160,7 @@ def register(app, client):
             prefs=active(client,tx,row,now)
             if not prefs:
                 return None
-            events=[dict(id=e["id"],kind=e["kind"], **founder_details.display(e["kind"],e.get("details"))) for e in row.get("events",[])[-WINDOW:]
+            events=[founder_details.phone_event(e, detailed) for e in row.get("events",[])[-WINDOW:]
                     if 0 <= now-e.get("at",0)<RETENTION and permitted(prefs,e.get("kind"))
                     and isinstance(e.get("id"),str) and re.fullmatch("[0-9a-f]{32}",e["id"])]
             return dict(expires_at=row["until"], events=events)

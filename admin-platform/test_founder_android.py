@@ -83,10 +83,13 @@ class Phone(unittest.TestCase):
         info.update(token="private", mac=mac, name="secret")
         for owner in ("other", "founder"):
             fcm.send_notice(self.db,owner,"sales",notice_kind="license_pix",details=info)
-        event, = self.feed().json["events"]
-        self.assertEqual(event["mac_suffix"],"12:34")
-        self.assertEqual(event["expires_at"],now+86400)
-        self.assertIn("R$ 5,00",event["body"])
+        legacy, = self.feed().json["events"]
+        self.assertEqual(set(legacy), {"kind","id"})
+        event, = self.http.get(self.url+"/events", headers={
+            "Authorization":"Device "+self.secret, "X-Ive-Alert-Details":"1"}).json["events"]
+        self.assertEqual(event["id"],legacy["id"])
+        self.assertIn("Pro · MAC final 12:34",event["detail"])
+        self.assertIn("R$ 5,00",event["detail"])
         for value in (mac, "private", "secret"):
             self.assertNotIn(value,str(event))
             self.assertNotIn(value,str(mobile.link(self.db).get().to_dict()))
