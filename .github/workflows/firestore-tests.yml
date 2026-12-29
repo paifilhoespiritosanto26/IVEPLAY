@@ -31,6 +31,10 @@ jobs:
           grep -F '<testsuite ' panel-android/build/test-results/testDebugUnitTest/TEST-*.xml
           APK=panel-android/build/outputs/apk/debug/panel-android-debug.apk
           "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify "$APK"
+          if python tools/verify_chef_release.py --apk "$APK" 2> check.err; then exit 1; fi
+          grep -F 'Assinatura diferente do Chef 1.4.1' check.err
+          if python tools/verify_chef_release.py --config panel-android/src/debug/google-services.json 2> check.err; then exit 1; fi
+          grep -F 'Projeto Firebase incorreto' check.err
           "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging "$APK" | grep -F "package: name='com.iveplay.fundador.mobile' versionCode='7' versionName='1.4.2'"
           "$ANDROID_HOME/build-tools/35.0.0/aapt" dump xmltree "$APK" AndroidManifest.xml > manifest.txt
           grep -F com.iveplay.fundador.FounderMessaging manifest.txt

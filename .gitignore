@@ -1,0 +1,10 @@
+/panel-android/**/google-services*.json
+/panel-android/**/*.jks
+/panel-android/**/*.keystore
+/panel-android/**/*.p12
+/panel-android/**/*.pem
+/panel-android/**/*.key
+/panel-android/**/*.apk
+/panel-android/**/key.properties
+/panel-android/**/signing.properties
+/panel-android/**/build/

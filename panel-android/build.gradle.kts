@@ -35,3 +35,7 @@ tasks.named("preBuild").configure { dependsOn(founderIntro) }
 dependencies { testImplementation("junit:junit:4.13.2") }
 android.testOptions.unitTests.isIncludeAndroidResources = true
 dependencies { testImplementation("org.robolectric:robolectric:4.14.1") }
+tasks.withType<Test>().configureEach {
+    systemProperty("robolectric.dependency.repo.url", "https://repo.maven.apache.org/maven2")
+    testLogging { exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL }
+}
