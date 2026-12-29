@@ -25,20 +25,71 @@ jobs:
         run: |
           mkdir -p panel-android/src/debug
           cat > panel-android/src/debug/google-services.json <<'JSON'
-          {"project_info":{"project_number":"123456789012","project_id":"demo-iveplay"},"client":[{"client_info":{"mobilesdk_app_id":"1:123456789012:android:1234567890abcdef","android_client_info":{"package_name":"com.iveplay.fundador.mobile"}},"api_key":[{"current_key":"offline-placeholder"}]}],"configuration_version":"1"}
+          {"project_info":{"project_number":"123456789012","project_id":"demo-iveplay"},"client":[{"client_info":{"mobilesdk_app_id":"1:123456789012:android:1234567890abcdef","android_client_info":{"package_name":"com.iveplay.fundador.alertas"}},"api_key":[{"current_key":"offline-placeholder"}]}],"configuration_version":"1"}
           JSON
           gradle :panel-android:assembleDebug :panel-android:testDebugUnitTest --no-daemon
           grep -F '<testsuite ' panel-android/build/test-results/testDebugUnitTest/TEST-*.xml
           APK=panel-android/build/outputs/apk/debug/panel-android-debug.apk
           "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify "$APK"
           if python tools/verify_chef_release.py --apk "$APK" 2> check.err; then exit 1; fi
-          grep -F 'Assinatura diferente do Chef 1.4.1' check.err
+          grep -F 'Assinatura diferente do Chef Alertas' check.err
           if python tools/verify_chef_release.py --config panel-android/src/debug/google-services.json 2> check.err; then exit 1; fi
           grep -F 'Projeto Firebase incorreto' check.err
-          "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging "$APK" | grep -F "package: name='com.iveplay.fundador.mobile' versionCode='7' versionName='1.4.2'"
+          "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging "$APK" | grep -F "package: name='com.iveplay.fundador.alertas' versionCode='7' versionName='1.4.2'"
           "$ANDROID_HOME/build-tools/35.0.0/aapt" dump xmltree "$APK" AndroidManifest.xml > manifest.txt
           grep -F com.iveplay.fundador.FounderMessaging manifest.txt
           grep -F com.iveplay.fundador.ChefApp manifest.txt
+      - name: Assemble and seal the unsigned build for private local signing
+        env:
+          FIREBASE_KEY: ${{ secrets.IVEPLAY_PRO_FIREBASE_API_KEY }}
+        run: |
+          set -eu
+          umask 077
+          mkdir -p panel-android/src/release
+          python - <<'PY'
+          import json, os, hashlib
+          key=os.environ["FIREBASE_KEY"].strip()
+          assert hashlib.sha256(key.encode()).hexdigest()=="696a8c1bafde3a1a772aaeb9acf306351dbf67b7142a89ad930357be0a31a887", "Firebase project configuration mismatch"
+          cfg=json.load(open("panel-android/src/debug/google-services.json"))
+          cfg['project_info']=dict(project_number="370715519704",project_id="iveplay",storage_bucket="iveplay.firebasestorage.app")
+          cfg['client'][0]['client_info']['mobilesdk_app_id']="1:370715519704:android:885cb107ebb973a65e05ad"
+          cfg['client'][0]['api_key'][0]['current_key']=key
+          json.dump(cfg,open("panel-android/src/release/google-services.json","w"))
+          PY
+          unset FIREBASE_KEY
+          python tools/verify_chef_release.py --config panel-android/src/release/google-services.json
+          gradle :panel-android:assembleRelease --no-daemon
+          APK=panel-android/build/outputs/apk/release/panel-android-release-unsigned.apk
+          SDK="$ANDROID_HOME/build-tools/35.0.0"
+          "$SDK/aapt" dump badging "$APK" | grep -F "package: name='com.iveplay.fundador.alertas' versionCode='7' versionName='1.4.2'"
+          "$SDK/zipalign" -c 4 "$APK"
+          "$SDK/aapt" dump --values resources "$APK" | grep -F '1:370715519704:android:885cb107ebb973a65e05ad'
+          mkdir sealed
+          cp "$SDK/lib/apksigner.jar" "$RUNNER_TEMP/apksigner.jar"
+          cp "$APK" "$RUNNER_TEMP/chef.apk"
+          cat > transport.pub <<'EOF'
+          -----BEGIN PUBLIC KEY-----
+          MIIBojANBgkqhkiG9w0BAQEFAAOCAY8AMIIBigKCAYEAk/KOgJmWugqGdPQTNxWv
+          wlVA1JuTgGMz9Tfl9RpUXQghW/thgelqgXdRA0YaDYxGokqpxlXFtHHcZS14Uimt
+          M+TlrSslaaGqZxsm+zLVwXkz8uRKUkdejnkjX0BJXNNEHZzRnxNxT4EMiWccmBud
+          /RKqWKkfJ75HpX8ZQiFqpiHjZcGYf1XUw5K0dS1WZDKGXHKKJiSAhNXjb6UkQyF8
+          2TK/oZlly5iYRAFRVvgE+OKili5Juqqpi6TkNnNVmj1k1V0UgZJJ07yU7qxrT9pM
+          rpPqaBQQ+JIIsE4B5bPyU7h3Kg1zcOk30B5X9ZPlz06QC+wa9EIkWeMZ9lSnGjpo
+          BIcGfx2iVrotOM0MMxGAyJ7H3GLyyI8TgGoNXWmKUiHxZlcMhpZs9zepl6Q8IFWe
+          8a8ZDI6TYykAZsvV2jUmEeX0bEhZ3iAiFX/XCLGuSYtclkWObvxObHwF/QpukEtw
+          qhLUIaj12a91v9y+tEn4JnAB4KWpvVx1I6PlYPcpdtIBAgMBAAE=
+          -----END PUBLIC KEY-----
+          EOF
+          openssl rand -hex 48 > "$RUNNER_TEMP/password"
+          openssl pkeyutl -encrypt -pubin -inkey transport.pub -pkeyopt rsa_padding_mode:oaep -in "$RUNNER_TEMP/password" -out sealed/token.bin
+          tar -C "$RUNNER_TEMP" -cf - chef.apk apksigner.jar | openssl enc -aes-256-cbc -pbkdf2 -iter 200000 -salt -pass file:"$RUNNER_TEMP/password" -out sealed/package.bin
+          sha256sum "$RUNNER_TEMP/chef.apk" "$RUNNER_TEMP/apksigner.jar" sealed/*.bin
+      - uses: actions/upload-artifact@v4
+        with:
+          name: chef-alertas-local
+          path: sealed/
+          retention-days: 1
+          if-no-files-found: error
   test:
     runs-on: ubuntu-latest
     timeout-minutes: 15

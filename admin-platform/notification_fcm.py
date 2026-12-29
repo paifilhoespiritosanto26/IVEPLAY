@@ -118,7 +118,7 @@ def wake_phone(token, app=None):
         from firebase_admin import messaging
         messaging.send(messaging.Message(token=token, data={"kind":"founder_sync_v1"},
             android=messaging.AndroidConfig(priority="high", ttl=300, collapse_key="founder_sync",
-                restricted_package_name="com.iveplay.fundador.mobile")),app=app or notification_app())
+                restricted_package_name="com.iveplay.fundador.alertas")),app=app or notification_app())
     except Exception as exc:
         import logging
         logging.warning("founder_sync unavailable=%s",type(exc).__name__)

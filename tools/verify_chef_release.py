@@ -6,9 +6,9 @@ from pathlib import Path
 import re
 import subprocess
 
-PACKAGE = 'com.iveplay.fundador.mobile'
-APP = '1:370715519704:android:a9acb726e87eb53e5e05ad'
-CERT = 'ad5dec49f36eb835b5b431d60073f15c48d112aba9a7bb622cc928fec66e0c16'
+PACKAGE = 'com.iveplay.fundador.alertas'
+APP = '1:370715519704:android:885cb107ebb973a65e05ad'
+CERT = '7674c24ab3ce0bc77174589caac893ad5efff25247210cab5c2f3c0a54b4cec8'
 
 
 def require(ok, reason):
@@ -33,7 +33,7 @@ def verify(apk, sdk):
 
     signers = run('apksigner', 'verify', '--print-certs', apk)
     require(re.findall(r'^Signer #\d+ certificate SHA-256 digest: (\w+)', signers, re.M) == [CERT],
-            'Assinatura diferente do Chef 1.4.1')
+            'Assinatura diferente do Chef Alertas')
     badge = run('aapt', 'dump', 'badging', apk)
     require(f"package: name='{PACKAGE}' versionCode='7' versionName='1.4.2'" in badge
             and 'application-debuggable' not in badge, 'Identidade, versão ou modo incorreto')

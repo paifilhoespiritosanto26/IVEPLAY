@@ -5,7 +5,7 @@ android {
     compileSdk = 35
     buildToolsVersion = "35.0.0"
     defaultConfig {
-        applicationId = "com.iveplay.fundador.mobile"
+        applicationId = "com.iveplay.fundador.alertas"
         minSdk = 23
         targetSdk = 35
         versionCode = 7

@@ -169,7 +169,7 @@ class Phone(unittest.TestCase):
             self.assertEqual(msg.token,token)
             self.assertEqual(msg.data,{"kind":"founder_sync_v1"})
             self.assertIsNone(msg.notification)
-            self.assertEqual(msg.android.restricted_package_name,"com.iveplay.fundador.mobile")
+            self.assertEqual(msg.android.restricted_package_name,"com.iveplay.fundador.alertas")
             self.assertNotIn(token,str(self.feed().json))
             self.assertEqual(self.feed().json["events"],self.feed().json["events"])
             send.side_effect=TimeoutError()
