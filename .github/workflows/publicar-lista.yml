@@ -13,6 +13,25 @@ jobs:
       GH_TOKEN: ${{ github.token }}
     steps:
       - uses: actions/checkout@v4
+      - name: Conferir catálogo publicado no Render, somente leitura
+        run: |
+          mkdir -p "${RUNNER_TEMP}/render-verify"
+          cd "${RUNNER_TEMP}/render-verify"
+          curl -fLsS --retry 3 --max-time 30 "https://iveplay-painel-homologacao.onrender.com/health/monitor" -o health.json
+          python3 -m json.tool health.json
+          curl -fLsS --retry 3 --max-time 30 "https://iveplay-painel-homologacao.onrender.com/instalar" -o instalar.html
+          grep -F "1.0.9" instalar.html >/dev/null
+          curl -fLsS --retry 3 --max-time 240 "https://iveplay-painel-homologacao.onrender.com/apps/IVEPLAY-Original.apk" -o "IVEPLAY-Original.apk"
+          echo "4939158d52333082b53e40e9c5c79ced827601868583f599c117d98b54c0351b  IVEPLAY-Original.apk" | sha256sum -c -
+          grep -F "1.0.9" instalar.html >/dev/null
+          curl -fLsS --retry 3 --max-time 240 "https://iveplay-painel-homologacao.onrender.com/apps/IVEPLAY-Premium.apk" -o "IVEPLAY-Premium.apk"
+          echo "eec413e3b3398b7be1cc8a94816b9d721dde4c30f0c91c8927c9af282967ee95  IVEPLAY-Premium.apk" | sha256sum -c -
+          grep -F "1.0.11" instalar.html >/dev/null
+          curl -fLsS --retry 3 --max-time 240 "https://iveplay-painel-homologacao.onrender.com/apps/IVEPLAY-PRO.apk" -o "IVEPLAY-PRO.apk"
+          echo "3d485a7553c375e2a1954fea62ae63038b47145cd2c7fc335ef7d259f769cabf  IVEPLAY-PRO.apk" | sha256sum -c -
+          grep -F "1.0.9" instalar.html >/dev/null
+          curl -fLsS --retry 3 --max-time 240 "https://iveplay-painel-homologacao.onrender.com/apps/IVEPLAY-Ultra-HD.apk" -o "IVEPLAY-Ultra-HD.apk"
+          echo "c10a2f80151ec8fd7c3f349654fccb10c9c65380486855bb0c4313eed5f04b87  IVEPLAY-Ultra-HD.apk" | sha256sum -c -
       - name: Atualizar arquivos públicos com reversão em caso de falha
         run: python3 .github/scripts/publicar-lista.py
       - name: Conferir bytes dos links estáveis do GitHub
