@@ -62,7 +62,7 @@ class MainActivity : Activity() {
         catalogSession++
         pendingKinds.clear(); retryingKinds.clear(); preparedCatalogs.clear(); catalogRevisions.clear()
         items.clear(); apiBase = ""; streamBase = ""; streamCredentials = ""
-        xtreamLogin()
+        xtreamLogin(auto=true)
     }
     private fun requireLicense(): Boolean {
         if (licenseValid()) return true
@@ -879,16 +879,24 @@ class MainActivity : Activity() {
         }.setNegativeButton("Cancelar",null).show()
     }
 
-    private fun saveLogin(host: String, user: String, pass: String) {
+    private fun saveLogin(host: String, user: String, pass: String, delivery: Array<String>? = null) {
         val cipher = javax.crypto.Cipher.getInstance("AES/GCM/NoPadding")
         cipher.init(javax.crypto.Cipher.ENCRYPT_MODE, loginKey())
-        val data = JSONArray().put(host).put(user).put(pass).toString()
+        val savedAccess = savedLogin()
+        val same = savedAccess != null && savedAccess.optString(0) == host &&
+            savedAccess.optString(1) == user && savedAccess.optString(2) == pass
+        // Do not rewrite existing encrypted credentials on a successful reconnect.
+        if (same && delivery == null && !addingList) return
+        val record = JSONArray().put(host).put(user).put(pass)
+        if (delivery != null && delivery[0] == host && delivery[1] == user && delivery[2] == pass) {
+            record.put(delivery[3]).put(delivery[4].toLong())
+        }
+        val data = record.toString()
         val flags = android.util.Base64.NO_WRAP
         val prefs=getPreferences(MODE_PRIVATE)
         val editor=prefs.edit()
         if(addingList) {
-            val previous=savedLogin()
-            if(previous?.toString()==data) { addingList=false; toast("Esta lista já está cadastrada."); return }
+            if(same) { addingList=false; toast("Esta lista já está cadastrada."); return }
             editor.putString("second_login_iv",prefs.getString("login_iv",null)).putString("second_login_data",prefs.getString("login_data",null))
         }
         check(editor.putString("login_iv", android.util.Base64.encodeToString(cipher.iv, flags))
@@ -1003,12 +1011,30 @@ class MainActivity : Activity() {
             if(logoId!=0) root.addView(ImageView(this).apply { setImageResource(logoId); scaleType=ImageView.ScaleType.FIT_CENTER; contentDescription="IVE PLAY PREMIUM" },LinearLayout.LayoutParams(-1,dp(100)))
             else root.addView(text("IVE PLAY PREMIUM",30f,true,Color.WHITE).apply { gravity=Gravity.CENTER })
             if (BuildConfig.LICENSE_PILOT_URL.isEmpty()) { root.addView(text("Servidor de ativação não configurado.",14f,false,muted)); return }
+            val entryRoot = root
             val controller = IveActivationController(this,
                 licensingClient(), orange) {
                 allowed, deadline ->
                 licenseUntil = if (allowed) deadline else 0L
             }
             activationController = controller
+            if (auto) controller.resumeSaved = resume@{ mac, serverTime ->
+                val access = savedLogin() ?: return@resume
+                val bound = access.length() > 3
+                if (!IveStreamDelivery.reconnect(mac, serverTime,
+                        if (bound) access.optString(3) else null,
+                        if (bound) access.optLong(4, 0L) else null,
+                        false, addingList)) return@resume
+                entryRoot.post {
+                    if (!isDestroyed && !isFinishing && root === entryRoot &&
+                        activationController === controller && licenseValid() &&
+                        savedLogin()?.toString() == access.toString()) {
+                        licenseHandler.removeCallbacks(licenseWatch)
+                        licenseHandler.postDelayed(licenseWatch, 1000L)
+                        xtreamLogin(auto=true, showEntry=false)
+                    }
+                }
+            }
             root.addView(controller.panel, LinearLayout.LayoutParams(-1,-2))
             controller.panel.addEntryAction("ADICIONAR LISTA") {
                 if (!licenseValid()) toast("Ative o MAC antes de adicionar uma lista.")
@@ -1121,7 +1147,7 @@ class MainActivity : Activity() {
                         progress.visibility = View.GONE
                         if (!status.isAttachedToWindow || isFinishing || isDestroyed || !requireLicense()) return@runOnUiThread
                         if (sorted.isEmpty()) { status.text = "Nenhum canal disponível. Confira o acesso."; return@runOnUiThread }
-                        try { saveLogin(host, username, password) } catch (_: Exception) { toast("Não foi possível salvar o acesso neste aparelho.") }
+                        try { saveLogin(host, username, password, delivered) } catch (_: Exception) { toast("Não foi possível salvar o acesso neste aparelho.") }
                         getPreferences(MODE_PRIVATE).edit().putString("profile_name",profileName).apply()
                         apiBase = "$host/player_api.php?username=$u&password=$p"
                         streamBase = host; streamCredentials = "$u/$p"
