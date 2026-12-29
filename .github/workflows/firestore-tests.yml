@@ -2,11 +2,26 @@ name: Chef 1.4.2 offline Firebase
 on:
   push:
     branches: [test/chef-142-fcm-20261229]
-    paths: ['admin-platform/**', '.github/workflows/firestore-tests.yml']
+    paths: ['chef-fcm/**', 'admin-platform/**', '.github/workflows/firestore-tests.yml']
   workflow_dispatch:
 permissions:
   contents: read
 jobs:
+  android:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+      - run: gradle -p chef-fcm assembleDebug --no-daemon
   test:
     runs-on: ubuntu-latest
     timeout-minutes: 15
