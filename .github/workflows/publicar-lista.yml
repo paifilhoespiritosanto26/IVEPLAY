@@ -1,0 +1,29 @@
+name: Publicar quatro APKs assinados mantendo os links existentes
+on:
+  push:
+    branches: [ops/catalogo-lista-publicacao-20261229]
+    paths: ['.github/workflows/publicar-lista.yml']
+permissions:
+  contents: write
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Atualizar arquivos públicos com reversão em caso de falha
+        run: python3 .github/scripts/publicar-lista.py
+      - name: Conferir bytes dos links estáveis do GitHub
+        run: |
+          mkdir -p "${RUNNER_TEMP}/public-verify"
+          cd "${RUNNER_TEMP}/public-verify"
+          curl -fLsS --retry 3 --max-time 240 "https://github.com/paifilhoespiritosanto26/IVEPLAY/releases/download/iveplay-android/IVEPLAY-Original.apk" -o "IVEPLAY-Original.apk"
+          echo "4939158d52333082b53e40e9c5c79ced827601868583f599c117d98b54c0351b  IVEPLAY-Original.apk" | sha256sum -c -
+          curl -fLsS --retry 3 --max-time 240 "https://github.com/paifilhoespiritosanto26/IVEPLAY/releases/download/iveplay-android/IVEPLAY-Premium.apk" -o "IVEPLAY-Premium.apk"
+          echo "eec413e3b3398b7be1cc8a94816b9d721dde4c30f0c91c8927c9af282967ee95  IVEPLAY-Premium.apk" | sha256sum -c -
+          curl -fLsS --retry 3 --max-time 240 "https://github.com/paifilhoespiritosanto26/IVEPLAY/releases/download/iveplay-android/IVEPLAY-PRO.apk" -o "IVEPLAY-PRO.apk"
+          echo "3d485a7553c375e2a1954fea62ae63038b47145cd2c7fc335ef7d259f769cabf  IVEPLAY-PRO.apk" | sha256sum -c -
+          curl -fLsS --retry 3 --max-time 240 "https://github.com/paifilhoespiritosanto26/IVEPLAY/releases/download/iveplay-android/IVEPLAY-Ultra-HD.apk" -o "IVEPLAY-Ultra-HD.apk"
+          echo "c10a2f80151ec8fd7c3f349654fccb10c9c65380486855bb0c4313eed5f04b87  IVEPLAY-Ultra-HD.apk" | sha256sum -c -
