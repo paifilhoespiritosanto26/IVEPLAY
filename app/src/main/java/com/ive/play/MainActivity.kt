@@ -62,7 +62,7 @@ class MainActivity : Activity() {
         catalogSession++
         pendingKinds.clear(); retryingKinds.clear(); preparedCatalogs.clear(); catalogRevisions.clear()
         items.clear(); apiBase = ""; streamBase = ""; streamCredentials = ""
-        xtreamLogin()
+        xtreamLogin(auto=true)
     }
     private fun requireLicense(): Boolean {
         if (licenseValid()) return true
@@ -607,10 +607,19 @@ class MainActivity : Activity() {
         return gen.generateKey()
     }
 
-    private fun saveLogin(host: String, user: String, pass: String) {
+    private fun saveLogin(host: String, user: String, pass: String, delivery: Array<String>? = null) {
         val cipher = javax.crypto.Cipher.getInstance("AES/GCM/NoPadding")
         cipher.init(javax.crypto.Cipher.ENCRYPT_MODE, loginKey())
-        val data = JSONArray().put(host).put(user).put(pass).toString()
+        val savedAccess = savedLogin()
+        val same = savedAccess != null && savedAccess.optString(0) == host &&
+            savedAccess.optString(1) == user && savedAccess.optString(2) == pass
+        // Do not rewrite existing encrypted credentials on a successful reconnect.
+        if (same && delivery == null) return
+        val record = JSONArray().put(host).put(user).put(pass)
+        if (delivery != null && delivery[0] == host && delivery[1] == user && delivery[2] == pass) {
+            record.put(delivery[3]).put(delivery[4].toLong())
+        }
+        val data = record.toString()
         val flags = android.util.Base64.NO_WRAP
         getPreferences(MODE_PRIVATE).edit().putString("login_iv", android.util.Base64.encodeToString(cipher.iv, flags))
             .putString("login_data", android.util.Base64.encodeToString(cipher.doFinal(data.toByteArray(Charsets.UTF_8)), flags)).apply()
@@ -645,12 +654,30 @@ class MainActivity : Activity() {
         gap(6)
         if (!licenseValid() || showEntry) {
             if (BuildConfig.LICENSE_PILOT_URL.isEmpty()) { root.addView(text("Servidor de ativação não configurado.",14f,false,muted)); return }
+            val entryRoot = root
             val controller = IveActivationController(this,
                 licensingClient(), orange) {
                 allowed, deadline ->
                 licenseUntil = if (allowed) deadline else 0L
             }
             activationController = controller
+            if (auto) controller.resumeSaved = resume@{ mac, serverTime ->
+                val access = savedLogin() ?: return@resume
+                val bound = access.length() > 3
+                if (!IveStreamDelivery.reconnect(mac, serverTime,
+                        if (bound) access.optString(3) else null,
+                        if (bound) access.optLong(4, 0L) else null,
+                        false, false)) return@resume
+                entryRoot.post {
+                    if (!isDestroyed && !isFinishing && root === entryRoot &&
+                        activationController === controller && licenseValid() &&
+                        savedLogin()?.toString() == access.toString()) {
+                        licenseHandler.removeCallbacks(licenseWatch)
+                        licenseHandler.postDelayed(licenseWatch, 1000L)
+                        xtreamLogin(auto=true, showEntry=false)
+                    }
+                }
+            }
             root.addView(controller.panel, LinearLayout.LayoutParams(-1,-2))
             controller.panel.addEntryAction("ADICIONAR LISTA") {
                 if (!licenseValid()) toast("Ative o MAC antes de adicionar uma lista.")
@@ -749,7 +776,7 @@ class MainActivity : Activity() {
                         progress.visibility = View.GONE
                         if (!status.isAttachedToWindow || isFinishing || isDestroyed || !requireLicense()) return@runOnUiThread
                         if (sorted.isEmpty()) { status.text = "Nenhum canal disponível. Confira o acesso."; return@runOnUiThread }
-                        try { saveLogin(host, username, password) } catch (_: Exception) { forgetLogin() }
+                        try { saveLogin(host, username, password, delivered) } catch (_: Exception) { forgetLogin() }
                         getPreferences(MODE_PRIVATE).edit().putString("profile_name",profileName).apply()
                         apiBase = "$host/player_api.php?username=$u&password=$p"
                         streamBase = host; streamCredentials = "$u/$p"

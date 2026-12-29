@@ -1,4 +1,4 @@
-name: IVEPLAY ULTRA streaming 1.0.8
+name: IVEPLAY ULTRA streaming 1.0.9
 on:
   push:
     branches: [streaming/ultra-sigma]
@@ -57,7 +57,7 @@ jobs:
           AAPT="$(find "$ANDROID_HOME/build-tools" -name aapt -type f | sort -V | tail -1)"
           "$AAPT" dump badging app/build/outputs/apk/release/app-release.apk > "$RUNNER_TEMP/release-check.txt"
           if grep -q "application-debuggable" "$RUNNER_TEMP/release-check.txt"; then exit 1; fi
-          grep -F "versionCode='9' versionName='1.0.8'" "$RUNNER_TEMP/release-check.txt"
+          grep -F "versionCode='10' versionName='1.0.9'" "$RUNNER_TEMP/release-check.txt"
           cp app/build/outputs/apk/release/app-release.apk pilot-output/IVEPLAY-ULTRA-HD.apk
           APK_SIGNER="$(find "$ANDROID_HOME/build-tools" -name apksigner -type f | sort -V | tail -1)"
           test -n "$APK_SIGNER"
@@ -68,7 +68,8 @@ jobs:
           sha256sum IVEPLAY-ULTRA-HD.apk > SHA256SUMS.txt
       - uses: actions/upload-artifact@v4
         with:
-          name: IVEPLAY-ULTRA-HD-INFO-1.0.8
+          name: IVEPLAY-ULTRA-HD-INFO-1.0.9
           path: pilot-output/
           if-no-files-found: error
           retention-days: 30
+

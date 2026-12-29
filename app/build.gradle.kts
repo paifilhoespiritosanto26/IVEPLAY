@@ -48,8 +48,8 @@ android {
         applicationId = "com.ive.play.ultrahd"
         minSdk = 23
         targetSdk = 35
-        versionCode = 9
-        versionName = "1.0.8"
+        versionCode = 10
+        versionName = "1.0.9"
         val pilotBuild = System.getenv("GITHUB_SHA")?.take(8)?.takeIf { it.matches(Regex("[a-f0-9]{8}")) } ?: "local"
         buildConfigField("String", "PILOT_BUILD", "\"$pilotBuild\"")
     }
