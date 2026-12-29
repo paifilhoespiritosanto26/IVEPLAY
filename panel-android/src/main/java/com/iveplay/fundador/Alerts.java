@@ -189,14 +189,23 @@ final class Alerts {
         SharedPreferences p=prefs(c);
         JSONArray events=result.getJSONArray("events");
         Set<String> prior=p.getStringSet("shown",Collections.emptySet());
-        Set<String> seen=new HashSet<>();
+        // Preserve 1.4.1 history even when the server temporarily filters events.
+        Set<String> older=p.getStringSet("shown_previous",Collections.emptySet());
+        Set<String> seen=new HashSet<>(prior);
         for(int i=0;i<events.length();i++){
             JSONObject event=events.getJSONObject(i);
             String id=event.getString("id"),kind=event.getString("kind"),title=TITLES.get(kind);
-            if(title==null||!id.matches("[a-f0-9]{32}")||!seen.add(id)||prior.contains(id))continue;
+            if(title==null||!id.matches("[a-f0-9]{32}")||older.contains(id)||seen.contains(id))continue;
+            if(!allowed(c))return;
             post(c,id,title,description(kind,event.optString("detail","")));
+            seen.add(id);
         }
-        p.edit().putStringSet("shown",seen).apply();
+        // Two bounded generations. Each server response contains at most 96 events.
+        if(seen.size()>=192){
+            p.edit().putStringSet("shown_previous",seen).remove("shown").apply();
+        }else if(!seen.equals(prior)){
+            p.edit().putStringSet("shown",seen).apply();
+        }
         JSONObject health=result.optJSONObject("health");
         if(health!=null)health(c,health.optString("state"),health.optString("service"));
         long until=result.optLong("expires_at",0);

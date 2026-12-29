@@ -28,6 +28,7 @@ jobs:
           {"project_info":{"project_number":"123456789012","project_id":"demo-iveplay"},"client":[{"client_info":{"mobilesdk_app_id":"1:123456789012:android:1234567890abcdef","android_client_info":{"package_name":"com.iveplay.fundador.mobile"}},"api_key":[{"current_key":"offline-placeholder"}]}],"configuration_version":"1"}
           JSON
           gradle :panel-android:assembleDebug :panel-android:testDebugUnitTest --no-daemon
+          grep -F '<testsuite ' panel-android/build/test-results/testDebugUnitTest/TEST-*.xml
           APK=panel-android/build/outputs/apk/debug/panel-android-debug.apk
           "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify "$APK"
           "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging "$APK" | grep -F "package: name='com.iveplay.fundador.mobile' versionCode='7' versionName='1.4.2'"
@@ -78,4 +79,4 @@ jobs:
       - name: Run isolated emulator tests
         run: |
           cd admin-platform
-          firebase emulators:exec --only firestore --project demo-iveplay --config firebase.json "python -m unittest -v test_founder_android test_founder_details test_notification_fcm_registry test_player_notices"
+          firebase emulators:exec --only firestore --project demo-iveplay --config firebase.json "python -m unittest -v"
