@@ -22,7 +22,7 @@ TOPICS = {
     "license_pix": ("sales", "activations", "pix"),
     "license_paid": ("sales", "activations"),
     "player_registered": ("customers",),
-    "stream_request": ("sales",), "stream_trial_ready": ("sales",),
+    "stream_paid": ("sales",), "stream_request": ("sales",), "stream_trial_ready": ("sales",),
     "stream_month_ready": ("sales",), "stream_review": ("sales",),
     "subscription_renewed": ("renewals",), "expiry_manual": ("renewals",),
     **{f"expiry_{day}": ("renewals",) for day in (0, 1, 3, 7)},

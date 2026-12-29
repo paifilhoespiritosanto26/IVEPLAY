@@ -13,6 +13,7 @@ NOTICE_TEXT = {
     "license_paid": ("Licença ativada", "Pagamento confirmado. Consulte a licença no painel."),
     "player_registered": ("Novo aparelho", "Um novo aparelho iniciou o teste do aplicativo."),
     "stream_trial_ready": ("Teste de canais liberado", "A lista de teste foi entregue ao aplicativo."),
+    "stream_paid": ("Pagamento de streaming confirmado", "Lista mensal em preparação. Consulte o pedido no painel."),
     "stream_month_ready": ("Assinatura de canais liberada", "A lista mensal foi entregue ao aplicativo."),
     "stream_review": ("Verificar pedido de streaming", "Abra Streaming e confira os pedidos pendentes."),
     "stream_request": ("Pedido de streaming", "Abra a central para atender o pedido."),
@@ -37,7 +38,7 @@ NOTICE_TEXT = {
 
 _CATEGORY_KINDS = {
     "customers": ("player_registered",),
-    "sales": ("license_pix", "license_paid", "sandbox_payment", "test", "stream_request", "stream_trial_ready", "stream_month_ready", "stream_review"),
+    "sales": ("license_pix", "license_paid", "sandbox_payment", "test", "stream_request", "stream_paid", "stream_trial_ready", "stream_month_ready", "stream_review"),
     "renewals": ("subscription_renewed", "expiry_manual", "expiry_7", "expiry_3", "expiry_1", "expiry_0"),
 }
 

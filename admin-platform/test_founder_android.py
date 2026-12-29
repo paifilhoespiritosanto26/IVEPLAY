@@ -74,6 +74,23 @@ class Phone(unittest.TestCase):
         self.control("disconnect","d"*64)
         self.assertEqual(self.feed("d"*64).status_code,403)
 
+    def test_paid_stream_uses_known_phone_title_and_sales_preferences(self):
+        from founder_details import snapshot
+        self.control()
+        info = snapshot(dict(app="pro",mac="02:AA:BB:CC:12:34",paid=True,
+                             kind="calendar",cents=2500),int(time.time()))
+        fcm.send_notice(self.db,"founder","sales",notice_kind="stream_paid",details=info)
+        def feed():
+            return self.http.get(self.url+"/events",headers={"Authorization":"Device "+self.secret,
+                "X-Ive-Alert-Details":"1"}).json["events"]
+        event, = feed()
+        self.assertEqual(event["kind"],"pix")
+        self.assertIn("Pro · MAC final 12:34",event["detail"])
+        self.assertIn("Pix de streaming confirmado R$ 25,00. Lista mensal em preparação. Vencimento a definir.",event["detail"])
+        self.assertNotIn("Licença",event["detail"])
+        self.pref.update(dict(categories=dict(pix=True,sales=False)))
+        self.assertEqual(feed(),[])
+
     def test_scoped_details_for_paired_phone(self):
         from founder_details import snapshot
         self.control()

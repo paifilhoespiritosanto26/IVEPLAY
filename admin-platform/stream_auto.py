@@ -243,6 +243,9 @@ def _advance(db, key, email):
                 tx.create(receipt,dict(order=key,oid=item["oid"],reference=item["reference"],
                           seller=seller,cents=2500,verified_at=now(),**proof))
                 tx.update(ref,dict(paid=True,stage="paid"))
+                # Same commit as the unique verified receipt. No push inside retries.
+                from player_notices import record
+                record(db,tx,owner,"stream_paid",key,now(),dict(order,paid=True))
                 tx.update(job,dict(code="",stage_paid_at=now(),attempts=0))
             settle(db.transaction())
             stage = "paid"

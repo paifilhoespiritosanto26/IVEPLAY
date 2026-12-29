@@ -81,7 +81,40 @@ class PlayerNotices(unittest.TestCase):
         self.flow.status = "paid"
         job.update({"due":0})
         stream_auto._process_due(self.db,self.flow.app)
-        self.check_only_once("stream_month_ready")
+        stream_auto._process_due(self.db,self.flow.app)
+        docs = list(self.inbox.stream())
+        self.assertEqual([d.get("notice_kind") for d in docs],["stream_paid","stream_month_ready"])
+        self.assertIn("R$ 25,00",docs[0].get("body"))
+        self.assertIn("em preparação",docs[0].get("body"))
+        self.assertNotIn("expires_at",docs[0].get("details"))
+        self.assertIn("expires_at",docs[1].get("details"))
+        self.assertIn("disponível",docs[1].get("body"))
+        notices.drain(self.db)
+        notices.drain(self.db)
+        self.assertEqual([c.kwargs["notice_kind"] for c in self.push.call_args_list],
+                         ["stream_paid","stream_month_ready"])
+
+    def test_paid_before_link_concurrent_dispatch(self):
+        self.flow.paid_missing_link()
+        for _ in range(2):
+            self.assertEqual(self.flow.call(action="status").json["status"],"paid")
+        doc, = self.inbox.stream()
+        self.assertEqual(doc.get("notice_kind"),"stream_paid")
+        self.assertNotIn(self.flow.device["mac"],str(doc.to_dict()))
+        with ThreadPoolExecutor(2) as pool:
+            list(pool.map(lambda _: notices.dispatch(self.db,self.owner,doc.reference),range(2)))
+        notices.drain(self.db)
+        self.push.assert_called_once()
+        self.assertEqual(self.push.call_args.kwargs["notice_kind"],"stream_paid")
+
+    def test_wrong_seller_never_notifies_payment(self):
+        _,_,job = self.flow.pix()
+        self.flow.collector = "456"
+        self.flow.status = "paid"
+        job.update({"due":0})
+        self.assertEqual(self.flow.call(action="status").json["status"],"review")
+        self.check_only_once("stream_review")
+        self.assertIn("não confirmado",next(self.inbox.stream()).get("body"))
 
     def test_uncertain_order_only_goes_to_review(self):
         self.flow.supplier.side_effect = TimeoutError()

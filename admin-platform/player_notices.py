@@ -13,7 +13,7 @@ import notification_fcm as fcm
 
 log = logging.getLogger(__name__)
 TYPES = {"player_registered":"customers", "stream_trial_ready":"sales",
-         "stream_month_ready":"sales", "stream_review":"sales"}
+         "stream_paid":"sales", "stream_month_ready":"sales", "stream_review":"sales"}
 
 
 def root(db, tx=None):
@@ -35,6 +35,9 @@ def record(db, tx, owner, kind, key, now, source=None, expiry=None):
     if view:
         body = view["title"] + " • " + view["body"]
     prefix = "player_" if kind == "player_registered" else "delivered_"
+    if kind == "stream_paid":
+        # Separate from the delivery and review IDs for this same order.
+        prefix = "confirmed_"
     event_id = ("review_" + key if kind == "stream_review" else
                 prefix + hashlib.sha256((kind+":"+key).encode()).hexdigest())
     tx.set(items(db,owner).document(event_id),dict(title=title, body=body, category=TYPES[kind],

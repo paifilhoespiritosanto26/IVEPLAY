@@ -7,6 +7,7 @@ ZONE = ZoneInfo("America/Sao_Paulo")
 APPS = {"original":"ORIGINAL", "pro":"PRO", "premium":"PREMIUM", "ultra_hd":"ULTRA HD"}
 STATUS = {"license_pix":"Licença ativa", "license_paid":"Licença ativa",
           "player_registered":"Teste do app iniciado", "stream_request":"Pedido pendente",
+          "stream_paid":"Lista mensal em preparação",
           "stream_trial_ready":"Lista de teste disponível no app",
           "stream_month_ready":"Lista mensal disponível no app",
           "stream_review":"Entrega em análise"}
@@ -50,7 +51,11 @@ def display(kind, data):
     def stamp(value):
         return datetime.fromtimestamp(value, ZONE).strftime("%d/%m/%Y %H:%M")
     expires = stamp(d["expires_at"]) if "expires_at" in d else "a definir"
-    if kind in ("license_pix","license_paid"):
+    if kind == "stream_paid":
+        if not d["paid"] or d["trial"]:
+            return {}
+        payment = "Pix de streaming confirmado"
+    elif kind in ("license_pix","license_paid"):
         payment = "Pix confirmado" if kind=="license_pix" else "Pagamento confirmado"
     elif kind in ("player_registered","stream_trial_ready") or (
             kind in ("stream_request","stream_review") and d["trial"]):
@@ -59,7 +64,7 @@ def display(kind, data):
         payment = "Pagamento confirmado"
     else:
         payment = "Pagamento não confirmado"
-    if "cents" in d and payment in ("Pix confirmado","Pagamento confirmado"):
+    if "cents" in d and payment in ("Pix confirmado","Pagamento confirmado","Pix de streaming confirmado"):
         payment += " • R$ %d,%02d" % divmod(d["cents"],100)
     title = f"IVEPLAY {APPS[d['app']]} • MAC …{d['suffix']}"
     body = f"{STATUS[kind]} • {stamp(d['at'])} (Brasília) • {payment} • Vencimento {expires}"
@@ -70,7 +75,9 @@ def display(kind, data):
 def phone_event(event, detailed):
     """The 1.4.1 client accepts one restricted two-line description."""
     kind = event["kind"]
-    result = dict(id=event["id"], kind=kind)
+    # Chef 1.4.1 has a fixed list of titles. Use "Pix recebido" only
+    # on the wire, after filtering by the actual sales subscription.
+    result = dict(id=event["id"], kind="pix" if kind=="stream_paid" else kind)
     if detailed:
         view = display(kind, event.get("details"))
         if view:

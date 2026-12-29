@@ -15,6 +15,7 @@ class NotificationKinds(unittest.TestCase):
         with patch.dict(os.environ, IVEPLAY_NOTIFICATION_FCM_SEND="no"):
             for kind, permitted in (("player_registered","customers"),
                                     ("stream_trial_ready","sales"),
+                                    ("stream_paid","sales"),
                                     ("stream_month_ready","sales"),
                                     ("stream_review","sales")):
                 for category in fcm.CATEGORIES:
