@@ -15,7 +15,7 @@ public final class WatchService extends Service {
         }
     };
     @Override public int onStartCommand(Intent intent,int flags,int startId){
-        if(intent!=null&&"pause".equals(intent.getAction())||!Alerts.paired(this)){
+        if(intent==null||"pause".equals(intent.getAction())||!Alerts.paired(this)||!Alerts.allowed(this)){
             stopSelf();return START_NOT_STICKY;
         }
         Alerts.channels(this);
@@ -24,8 +24,12 @@ public final class WatchService extends Service {
         Notification n=Alerts.base(this,Alerts.WATCH,"Chef Fundador • Monitor ativo","Consultas a cada 2 minutos enquanto o Android permitir.")
             .setOngoing(true).setShowWhen(false).setOnlyAlertOnce(true)
             .addAction(new Notification.Action.Builder(android.R.drawable.ic_media_pause,"Pausar monitor",pause).build()).build();
-        startForeground(Alerts.ONGOING,n);running=true;
-        timer.removeCallbacks(poll);timer.post(poll);return START_STICKY;
+        try{startForeground(Alerts.ONGOING,n);}
+        catch(IllegalStateException|SecurityException denied){
+            running=false;stopSelf();return START_NOT_STICKY;
+        }
+        running=true;
+        timer.removeCallbacks(poll);timer.post(poll);return START_NOT_STICKY;
     }
     @Override public void onDestroy(){running=false;timer.removeCallbacksAndMessages(null);stopForeground(true);super.onDestroy();}
     @Override public IBinder onBind(Intent intent){return null;}

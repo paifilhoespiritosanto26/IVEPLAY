@@ -7,6 +7,10 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 public final class ChefApp extends Application implements FounderMessaging.Inbox {
+    @Override public void onCreate(){
+        super.onCreate();
+        CrashNote.install(this);
+    }
     static void register(Context context) {
         // Keep polling available if WorkManager cannot schedule registration.
         try { FounderMessaging.paired(context); }
