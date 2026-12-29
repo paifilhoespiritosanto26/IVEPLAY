@@ -157,7 +157,8 @@ def register(client,product,key,referral_code=None,*,automatic_trial=False,verif
         seller=resolve_in_transaction(client,tx,referral_code,product,t) if referral_code is not None else None
         if catalog_trial and not hint_seen and not seller:
             from player_notices import root, record as notify_player
-            notify_player(client, tx, root(client,tx), "player_registered", ident, t)
+            notify_player(client, tx, root(client,tx), "player_registered", ident, t,
+                          dict(app=product, mac=mac), t+3*86400)
         tx.create(index,{"id":ident})
         tx.create(mi,{"id":ident})
         record = dict(id=ident,app=product,mac=mac,key_hash=key_hash,owner_id=seller['seller_id'] if seller else None,referral_code=seller['code'] if seller else None,created_at=t,trial_started_at=None,expires_at=None,blocked=False)

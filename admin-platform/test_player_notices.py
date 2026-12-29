@@ -41,7 +41,9 @@ class PlayerNotices(unittest.TestCase):
         else:
             notices.drain(self.db)
         notices.drain(self.db)
-        self.push.assert_called_once_with(self.db,self.owner,notices.TYPES[kind],notice_kind=kind)
+        self.push.assert_called_once_with(self.db,self.owner,notices.TYPES[kind],notice_kind=kind,details=data["details"])
+        self.assertIn("MAC …",data["body"])
+        self.assertIn("Vencimento",data["body"])
         self.assertEqual(doc.reference.get().to_dict()["player_delivery"],"accepted")
 
     def test_first_catalog_device_only(self):

@@ -1,4 +1,5 @@
 """Private, revocable, read-only notification feed for the founder's Android app."""
+import founder_details
 import hashlib
 import hmac
 import os
@@ -63,14 +64,17 @@ def active(client, tx, row, now):
     return prefs
 
 
-def append(row, kind, now):
+def append(row, kind, now, details=None):
     item = dict(id=secrets.token_hex(16), kind=kind, at=now)
+    safe = founder_details.clean(details)
+    if safe:
+        item["details"] = safe
     events = [x for x in row.get("events", []) if x.get("at", 0) > now - RETENTION]
     return (events + [item])[-WINDOW:]
 
 
-def publish(client, recipient, kind):
-    """No names, amounts, payment references, customer records, links or free text."""
+def publish(client, recipient, kind, details=None):
+    """Only allowlisted event fields, never credentials, full MACs or payment references."""
     if kind not in TOPICS or os.getenv("IVEPLAY_NOTIFICATION_DEVICE_REGISTRY") != "yes":
         return
     doc = link(client)
@@ -82,7 +86,7 @@ def publish(client, recipient, kind):
         now = int(time.time())
         prefs = active(client, tx, row, now)
         if prefs and permitted(prefs, kind):
-            tx.update(doc, {"events":append(row, kind, now)})
+            tx.update(doc, {"events":append(row, kind, now, details)})
     retry_conflict(lambda:record(client.transaction()))
 
 
@@ -155,7 +159,7 @@ def register(app, client):
             prefs=active(client,tx,row,now)
             if not prefs:
                 return None
-            events=[dict(id=e["id"],kind=e["kind"]) for e in row.get("events",[])[-WINDOW:]
+            events=[dict(id=e["id"],kind=e["kind"], **founder_details.display(e["kind"],e.get("details"))) for e in row.get("events",[])[-WINDOW:]
                     if 0 <= now-e.get("at",0)<RETENTION and permitted(prefs,e.get("kind"))
                     and isinstance(e.get("id"),str) and re.fullmatch("[0-9a-f]{32}",e["id"])]
             return dict(expires_at=row["until"], events=events)

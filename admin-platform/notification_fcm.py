@@ -67,8 +67,8 @@ def _validate_recipient(account_id, category):
         raise ValueError("Invalid notification recipient or category")
 
 
-def send_notice(client, account_id, category, *, notice_kind=None):
-    """Send a fixed event label without personal or financial details."""
+def send_notice(client, account_id, category, *, notice_kind=None, details=None):
+    """Keep web push generic. Only the paired founder feed accepts details."""
     notice_kind = category if notice_kind is None else notice_kind
     if notice_kind not in NOTICE_TEXT or (notice_kind != category and notice_kind not in _CATEGORY_KINDS.get(category, ())):
         raise ValueError("Invalid notification kind")
@@ -76,7 +76,7 @@ def send_notice(client, account_id, category, *, notice_kind=None):
         _validate_recipient(account_id, category)
         try:
             from founder_android import publish
-            publish(client, account_id, notice_kind)
+            publish(client, account_id, notice_kind, details)
         except Exception as exc:
             import logging
             logging.warning("native_notice_unavailable type=%s", type(exc).__name__)

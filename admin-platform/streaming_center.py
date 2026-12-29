@@ -3,6 +3,7 @@ import hashlib
 import re
 import secrets
 import time
+import founder_details
 
 from flask import jsonify, request
 from google.cloud import firestore
@@ -143,7 +144,8 @@ def register(app, client):
             return submit(client, tx, data, int(time.time()), key)
         owner = create(client.transaction())
         try:
-            send_notice(client, owner, "sales", notice_kind="stream_request")
+            send_notice(client, owner, "sales", notice_kind="stream_request",
+                            details=founder_details.snapshot(data, int(time.time())))
         except Exception as exc:
             app.logger.warning("stream_push_failed type=%s", type(exc).__name__)
         return jsonify(ok=True), 201

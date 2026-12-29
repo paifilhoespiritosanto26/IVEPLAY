@@ -18,8 +18,9 @@ def deliver_panel_sale(commercial, seller, fid):
     from firestore_auth import account_chain
     from notification_fcm import send_notice
 
+    snapshots = {}
     if (not panel_push_enabled() or not owner_valid(commercial, seller)
-            or fid not in dict(verified_labels(commercial, seller, [fid]))):
+            or fid not in dict(verified_labels(commercial, seller, [fid], snapshots))):
         return {"status": "manual_review"}
     panel, root = roots()
     recipient = panel
@@ -34,4 +35,5 @@ def deliver_panel_sale(commercial, seller, fid):
         if panel not in chain or panel_binding(db, None, recipient, chain[recipient]) != seller:
             return {"status": "manual_review"}
         # No token crosses databases. send_notice checks the registration and selected payment topics.
-        return send_notice(db, recipient, "sales", notice_kind="license_pix")
+        extra = {"details": snapshots[fid]} if recipient == panel and snapshots.get(fid) else {}
+        return send_notice(db, recipient, "sales", notice_kind="license_pix", **extra)

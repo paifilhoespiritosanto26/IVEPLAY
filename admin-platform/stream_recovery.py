@@ -110,7 +110,7 @@ def attach(db, ref, row, info, receipt, proof, issued, access, *, review=None):
             tx.delete(job)
         else:
             tx.update(review,dict(resolved_at=at,reason="confirmed_calendar_expiry"))
-        player_notices.record(db,tx,owner,"stream_month_ready",key,at)
+        player_notices.record(db,tx,owner,"stream_month_ready",key,at,row,end)
         return box, sealed
 
     return deliver(db.transaction())

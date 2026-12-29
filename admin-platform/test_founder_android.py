@@ -74,6 +74,25 @@ class Phone(unittest.TestCase):
         self.control("disconnect","d"*64)
         self.assertEqual(self.feed("d"*64).status_code,403)
 
+    def test_scoped_details_for_paired_phone(self):
+        from founder_details import snapshot
+        self.control()
+        now = int(time.time())
+        mac = "02:AB:CD:EF:12:34"
+        info = snapshot(dict(app="pro",mac=mac),now,now+86400,500)
+        info.update(token="private", mac=mac, name="secret")
+        for owner in ("other", "founder"):
+            fcm.send_notice(self.db,owner,"sales",notice_kind="license_pix",details=info)
+        event, = self.feed().json["events"]
+        self.assertEqual(event["mac_suffix"],"12:34")
+        self.assertEqual(event["expires_at"],now+86400)
+        self.assertIn("R$ 5,00",event["body"])
+        for value in (mac, "private", "secret"):
+            self.assertNotIn(value,str(event))
+            self.assertNotIn(value,str(mobile.link(self.db).get().to_dict()))
+        self.pref.update(dict(categories=dict(customers=True)))
+        self.assertEqual(self.feed().json["events"],[])
+
     def test_control_expiry_and_revocation(self):
         now=int(time.time())
         end=self.control().json["expires_at"]

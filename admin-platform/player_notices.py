@@ -1,4 +1,5 @@
 """Private founder inbox for verified catalog events. Never post tokens or customer data."""
+from founder_details import snapshot, display
 import hashlib
 import logging
 import os
@@ -24,16 +25,20 @@ def items(db, owner):
     return db.collection("notification_inboxes").document(owner).collection("items")
 
 
-def record(db, tx, owner, kind, key, now):
+def record(db, tx, owner, kind, key, now, source=None, expiry=None):
     """Enqueue inside the business transaction. Only the first registration counts."""
     if not owner:
         return
     title, body = fcm.NOTICE_TEXT[kind]
+    details = snapshot(source or {}, now, expiry)
+    view = display(kind, details)
+    if view:
+        body = view["title"] + " • " + view["body"]
     prefix = "player_" if kind == "player_registered" else "delivered_"
     event_id = ("review_" + key if kind == "stream_review" else
                 prefix + hashlib.sha256((kind+":"+key).encode()).hexdigest())
     tx.set(items(db,owner).document(event_id),dict(title=title, body=body, category=TYPES[kind],
-           created_at=now, read=False, notice_kind=kind, push_pending=True, player_delivery="pending"))
+           created_at=now, read=False, notice_kind=kind, details=details, push_pending=True, player_delivery="pending"))
 
 
 def dispatch(db, owner, ref):
@@ -51,14 +56,15 @@ def dispatch(db, owner, ref):
             return
         skip = current.get("read") or not 0 <= now-current.get("created_at",0) <= 600
         tx.update(ref,dict(push_pending=False, player_delivery="skipped" if skip else "claimed"))
-        return None if skip else kind
+        return None if skip else (kind, current.get("details"))
 
     # Only retry aborted database claims, never the external push.
-    kind = retry_conflict(lambda: claim(db.transaction()))
-    if not kind:
+    claimed = retry_conflict(lambda: claim(db.transaction()))
+    if not claimed:
         return
+    kind, details = claimed
     try:
-        result = fcm.send_notice(db,owner,TYPES[kind],notice_kind=kind)
+        result = fcm.send_notice(db,owner,TYPES[kind],notice_kind=kind, details=details)
         status = ("accepted" if result.get("sent",0) else
                   "undelivered" if result.get("enabled") else "disabled")
         reason = sorted((result.get("diagnostics") or {}).keys())

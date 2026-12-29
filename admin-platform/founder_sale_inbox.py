@@ -47,7 +47,7 @@ def batch(db, name, ids):
     return {doc.id: doc.to_dict() or {} for doc in db.get_all(refs, timeout=3, retry=None)}
 
 
-def verified_labels(db, seller, candidates):
+def verified_labels(db, seller, candidates, snapshots=None):
     # Join by immutable fulfillment ID, never by current MAC or display name.
     from mac_license_transition_preflight import MacTransitionError, preflight_mac_transition
     sales = batch(db, "activation_sales", candidates)
@@ -84,6 +84,11 @@ def verified_labels(db, seller, candidates):
                                      receipt, prior_event=events[fid])
         except MacTransitionError:
             continue
+        if snapshots is not None:
+            from founder_details import snapshot
+            event = events[fid]
+            snapshots[fid] = snapshot(order, event.get("created_at"), event.get("expires_at"),
+                                      order.get("amount_cents"))
         yield fid, APPS[app]
 
 
@@ -103,11 +108,15 @@ def sale_items(db, seller):
     if not candidates:
         return []
     items = {}
-    for fid, label in verified_labels(db, seller, candidates):
+    from founder_details import display
+    snapshots = {}
+    for fid, label in verified_labels(db, seller, candidates, snapshots):
+        view = display("license_pix", snapshots.get(fid))
         row = candidates[fid]
         key = PREFIX + hashlib.sha256((seller + ":" + fid).encode()).hexdigest()
         items[key] = dict(id=key, category="sales", title="Pagamento PIX confirmado",
-                          body=f"Venda de licença IVEPLAY {label} concluída.",
+                          body=(view["title"] + " • " + view["body"] if view else
+                                f"Venda de licença IVEPLAY {label} concluída."),
                           created_at=row["created_at"], read=row.get("read") is True)
     return list(items.values())
 

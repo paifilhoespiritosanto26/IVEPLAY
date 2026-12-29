@@ -229,7 +229,10 @@ def reconcile(repo, oid, seller, now, call=mp.api, event=None, *, details=None):
     if result == "fulfilled" and row["status"] != "fulfilled":
         try:
             from mp_sale_notice import deliver
-            deliver(repo.client, binding["seller_id"], oid, now, pix=pix)
+            from founder_details import snapshot as notice_snapshot
+            expiry = max(now, binding["expiry"] or 0) + days * 86400
+            deliver(repo.client, binding["seller_id"], oid, now, pix=pix,
+                    details=notice_snapshot(binding, now, expiry, cents))
         except Exception as exc:
             import logging
             logging.warning("mp_sale_notice_failed type=%s", type(exc).__name__)

@@ -6,6 +6,7 @@ import re
 import os
 import secrets
 import time
+import founder_details
 from cryptography.hazmat.primitives import serialization, hashes
 from cryptography.hazmat.primitives.asymmetric import rsa, padding
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
@@ -334,7 +335,8 @@ def register(app, db):
         if notify:
             try:
                 from notification_fcm import send_notice
-                send_notice(db, notify, "sales", notice_kind="stream_request")
+                send_notice(db, notify, "sales", notice_kind="stream_request",
+                            details=founder_details.snapshot(data, int(time.time())))
             except Exception:
                 app.logger.warning("stream_mobile_notice_failed")
         return jsonify(result)

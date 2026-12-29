@@ -148,7 +148,7 @@ def _advance(db, key, email):
                        {k:current[k] for k in ("owner","oid","seller","reference","created") if k in current})
                 tx.delete(job)
                 from player_notices import record
-                record(db,tx,owner,"stream_review",key,now())
+                record(db,tx,owner,"stream_review",key,now(),order)
             else:
                 valid(next_stage in ("pix","resume","paid","new"))
                 tx.update(ref,dict(stage=next_stage))
