@@ -2,7 +2,7 @@ name: Chef 1.4.2 offline Firebase
 on:
   push:
     branches: [test/chef-142-fcm-20261229]
-    paths: ['chef-fcm/**', 'admin-platform/**', '.github/workflows/firestore-tests.yml']
+    paths: ['panel-android/**', 'chef-fcm/**', 'admin-platform/**', '.github/workflows/firestore-tests.yml']
   workflow_dispatch:
 permissions:
   contents: read
@@ -21,7 +21,19 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.9'
-      - run: gradle -p chef-fcm assembleDebug --no-daemon
+      - name: Assemble offline debug APK with fake Firebase configuration
+        run: |
+          mkdir -p panel-android/src/debug
+          cat > panel-android/src/debug/google-services.json <<'JSON'
+          {"project_info":{"project_number":"123456789012","project_id":"demo-iveplay"},"client":[{"client_info":{"mobilesdk_app_id":"1:123456789012:android:1234567890abcdef","android_client_info":{"package_name":"com.iveplay.fundador.mobile"}},"api_key":[{"current_key":"offline-placeholder"}]}],"configuration_version":"1"}
+          JSON
+          gradle :panel-android:assembleDebug :panel-android:testDebugUnitTest --no-daemon
+          APK=panel-android/build/outputs/apk/debug/panel-android-debug.apk
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify "$APK"
+          "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging "$APK" | grep -F "package: name='com.iveplay.fundador.mobile' versionCode='7' versionName='1.4.2'"
+          "$ANDROID_HOME/build-tools/35.0.0/aapt" dump xmltree "$APK" AndroidManifest.xml > manifest.txt
+          grep -F com.iveplay.fundador.FounderMessaging manifest.txt
+          grep -F com.iveplay.fundador.ChefApp manifest.txt
   test:
     runs-on: ubuntu-latest
     timeout-minutes: 15

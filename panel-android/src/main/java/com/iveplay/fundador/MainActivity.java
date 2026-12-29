@@ -26,6 +26,81 @@ import android.view.ViewGroup;
 public final class MainActivity extends Activity {
     private static final String HOST = "iveplay-painel-homologacao.onrender.com";
     private static final String URL = "https://" + HOST + "/admin?panel=super_admin";
+    private android.webkit.WebMessagePort bridge;
+    private boolean foreground;
+    private boolean canTalk(){
+        if(bridge==null||web==null||web.getUrl()==null)return false;
+        Uri uri=Uri.parse(web.getUrl());
+        return allowed(uri)&&"/admin".equals(uri.getPath());
+    }
+    private void detach(){
+        if(bridge!=null){bridge.close();bridge=null;}
+    }
+    private void report(String kind,String id){
+        if(!canTalk())return;
+        try{
+            org.json.JSONObject data=new org.json.JSONObject();
+            data.put("kind",kind).put("id",id).put("device",Alerts.device(this))
+                .put("allowed",Alerts.allowed(this)).put("running",WatchService.running);
+            bridge.postMessage(new android.webkit.WebMessage(data.toString()));
+        }catch(Exception ignored){}
+    }
+    private void attach(){
+        detach();
+        android.webkit.WebMessagePort[] ports=web.createWebMessageChannel();
+        bridge=ports[0];
+        bridge.setWebMessageCallback(new android.webkit.WebMessagePort.WebMessageCallback(){
+            @Override public void onMessage(android.webkit.WebMessagePort sender,android.webkit.WebMessage msg){
+                if(sender!=bridge||!canTalk())return;
+                String op=msg.getData();
+                if(op==null||op.length()>60)return;
+                try{
+                    if(op.equals("status")) report("status","");
+                    else if(op.equals("unpaired"))Alerts.stop(MainActivity.this);
+                    else if(op.equals("paired")&&Alerts.allowed(MainActivity.this)){
+                        Alerts.schedule(MainActivity.this);
+                        Alerts.check(MainActivity.this,null,null);
+                    }
+                    else if(op.startsWith("check:")&&op.substring(6).matches("[0-9a-f]{32}")){
+                        String id=op.substring(6);
+                        Alerts.check(MainActivity.this,id,ok->runOnUiThread(()->{
+                            if(sender==bridge)report(ok?"shown":"error",id);
+                        }));
+                    }
+                    else if(foreground&&op.equals("permission")){
+                        if(android.os.Build.VERSION.SDK_INT>=33&&checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS)
+                                !=android.content.pm.PackageManager.PERMISSION_GRANTED){
+                            requestPermissions(new String[]{android.Manifest.permission.POST_NOTIFICATIONS},14);
+                        }else report("permission","");
+                    }
+                    else if(foreground&&op.equals("settings")){
+                        android.content.Intent i=new android.content.Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                            Uri.parse("package:"+getPackageName()));
+                        if(android.os.Build.VERSION.SDK_INT>=26){
+                            i=new android.content.Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+                                .putExtra(android.provider.Settings.EXTRA_APP_PACKAGE,getPackageName());
+                        }
+                        startActivity(i);
+                    }
+                    else if(foreground&&(op.equals("start")||op.equals("pause"))&&Alerts.paired(MainActivity.this)){
+                        android.content.Intent i=new android.content.Intent(MainActivity.this,WatchService.class);
+                        if(op.equals("pause"))stopService(i);
+                        else if(Alerts.allowed(MainActivity.this)){
+                            if(android.os.Build.VERSION.SDK_INT>=26)startForegroundService(i);else startService(i);
+                        }
+                        launchHandler.postDelayed(()->report("watch",""),750);
+                    }
+                }catch(RuntimeException failed){report("error","");}
+            }
+        });
+        web.postWebMessage(new android.webkit.WebMessage("iveplay.alerts.v1",new android.webkit.WebMessagePort[]{ports[1]}),
+            Uri.parse("https://"+HOST));
+    }
+    @Override public void onRequestPermissionsResult(int request,String[] permissions,int[] results){
+        super.onRequestPermissionsResult(request,permissions,results);
+        if(request==14)report("permission","");
+    }
+    @Override protected void onResume(){super.onResume();foreground=true;report("status","");}
     private WebView web;
     private LinearLayout root, error;
     private FrameLayout stage;
@@ -50,6 +125,17 @@ public final class MainActivity extends Activity {
             && (uri.getPort() == -1 || uri.getPort() == 443) && uri.getUserInfo() == null;
     }
     private boolean handleNavigation(Uri uri) {
+        if (uri.toString().equals(URL + "&authorize=phone") ||
+                uri.toString().equals("https://www.asaas.com/login")) {
+            android.content.Intent intent = new android.content.Intent(android.content.Intent.ACTION_VIEW, uri);
+            intent.setPackage("com.android.chrome");
+            intent.putExtra(android.provider.Browser.EXTRA_APPLICATION_ID, getPackageName());
+            try { startActivity(intent); }
+            catch (android.content.ActivityNotFoundException ignored) {
+                android.widget.Toast.makeText(this, "Abra o endereço no Chrome.", android.widget.Toast.LENGTH_LONG).show();
+            }
+            return true;
+        }
         if (allowed(uri)) return false;
         if ("https".equals(uri.getScheme()) && "wa.me".equalsIgnoreCase(uri.getHost())
                 && uri.getUserInfo() == null && (uri.getPort() == -1 || uri.getPort() == 443)) {
@@ -63,6 +149,11 @@ public final class MainActivity extends Activity {
     }
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
+        Alerts.channels(this);
+        if(Alerts.paired(this) && Alerts.allowed(this)) ChefApp.register(this);
+        if (android.os.Build.VERSION.SDK_INT >= 31) {
+            getSplashScreen().setOnExitAnimationListener(view -> view.remove());
+        }
         root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
         root.setBackgroundColor(Color.BLACK);
@@ -71,7 +162,7 @@ public final class MainActivity extends Activity {
         web.setBackgroundColor(Color.BLACK);
         WebSettings settings = web.getSettings();
         settings.setJavaScriptEnabled(true);
-        settings.setUserAgentString(settings.getUserAgentString() + " IVEPLAYFounderNative/1.2");
+        settings.setUserAgentString(settings.getUserAgentString() + " IVEPLAYFounderNative/1.4.2 IveAlerts/1");
         settings.setDomStorageEnabled(true);
         settings.setAllowFileAccess(false);
         settings.setAllowContentAccess(false);
@@ -90,8 +181,10 @@ public final class MainActivity extends Activity {
             @Override public boolean shouldOverrideUrlLoading(WebView view, String url) {
                 return handleNavigation(Uri.parse(url));
             }
+            @Override public void onPageStarted(WebView view,String url,android.graphics.Bitmap icon){detach();}
             @Override public void onPageFinished(WebView view, String url) {
                 if (!allowed(Uri.parse(url))) return;
+                if("/admin".equals(Uri.parse(url).getPath())&&url.equals(view.getUrl()))attach();
                 view.evaluateJavascript("(function(){document.querySelectorAll('.panel-intro').forEach(e=>{e.querySelectorAll('video').forEach(v=>v.pause());e.remove()});var m=document.querySelector('main');if(m)m.inert=false;})()", value -> {
                     pageReady = true;
                     revealPanel();
@@ -115,11 +208,11 @@ public final class MainActivity extends Activity {
         FrameLayout.LayoutParams videoLayout=new FrameLayout.LayoutParams(-1,-1,Gravity.CENTER);
         stage.addView(intro,videoLayout);
         setContentView(stage);
-        intro.setOnPreparedListener(player -> { if (intro != null && !introFinished) { player.setVolume(0f,0f); intro.start(); } });
+        intro.setOnPreparedListener(player -> { if (intro != null && !introFinished) { player.setVolume(0f,0f); launchHandler.removeCallbacks(introTimeout); launchHandler.postDelayed(introTimeout,Math.max(12000L,player.getDuration()+1500L)); intro.start(); } });
         intro.setOnCompletionListener(player -> finishIntro());
         intro.setOnErrorListener((player,what,extra) -> {finishIntro();return true;});
         intro.setVideoURI(Uri.parse("android.resource://"+getPackageName()+"/"+R.raw.founder_intro));
-        launchHandler.postDelayed(introTimeout,11000);
+        launchHandler.postDelayed(introTimeout,8000);
         web.loadUrl(URL);
     }
     private void showError() {
@@ -140,6 +233,6 @@ public final class MainActivity extends Activity {
         root.addView(error,new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,0,1));
         revealPanel();
     }
-    @Override protected void onPause(){super.onPause();CookieManager.getInstance().flush();}
-    @Override protected void onDestroy(){launchHandler.removeCallbacksAndMessages(null);if(intro!=null){intro.stopPlayback();intro=null;}if(web!=null){root.removeView(web);web.destroy();}super.onDestroy();}
+    @Override protected void onPause(){foreground=false;super.onPause();CookieManager.getInstance().flush();}
+    @Override protected void onDestroy(){detach();launchHandler.removeCallbacksAndMessages(null);if(intro!=null){intro.stopPlayback();intro=null;}if(web!=null){root.removeView(web);web.destroy();}super.onDestroy();}
 }

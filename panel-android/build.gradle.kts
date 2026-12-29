@@ -1,13 +1,15 @@
-plugins { id("com.android.application") }
+plugins { id("com.android.application"); id("com.google.gms.google-services") version "4.4.2" }
+dependencies { implementation(project(":chef-fcm")) }
 android {
     namespace = "com.iveplay.fundador"
     compileSdk = 35
+    buildToolsVersion = "35.0.0"
     defaultConfig {
-        applicationId = "com.iveplay.fundador"
+        applicationId = "com.iveplay.fundador.mobile"
         minSdk = 23
         targetSdk = 35
-        versionCode = 3
-        versionName = "1.2"
+        versionCode = 7
+        versionName = "1.4.2"
     }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17

@@ -1,7 +1,15 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <uses-permission android:name="android.permission.INTERNET"/>
-    <application android:label="CHEF FUNDADOR" android:allowBackup="false" android:usesCleartextTraffic="false" android:theme="@style/PanelTheme" android:icon="@drawable/panel_icon">
-        <activity android:name=".MainActivity" android:exported="true">
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED"/>
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE"/>
+    <application android:name=".ChefApp" android:label="Chef Fundador 1.4.2" android:allowBackup="false" android:usesCleartextTraffic="false" android:theme="@style/PanelTheme" android:icon="@mipmap/founder_launcher" android:roundIcon="@mipmap/founder_launcher">
+        <service android:name=".AlertJob" android:permission="android.permission.BIND_JOB_SERVICE" android:exported="true"/>
+        <service android:name=".WatchService" android:exported="false" android:foregroundServiceType="specialUse">
+            <property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE" android:value="User-enabled private service availability monitoring and time-sensitive merchant alerts with a visible pause action"/>
+        </service>
+        <activity android:name=".MainActivity" android:launchMode="singleTop" android:exported="true">
             <intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter>
         </activity>
     </application>
