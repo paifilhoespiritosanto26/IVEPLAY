@@ -81,6 +81,8 @@ internal class IveStreamOrders(private val activity: Activity, private val clien
         pending.edit().putString("kind", kind).apply()
     }
 
+    fun hasPendingOrder() = loading || pending.getString("kind", null) in setOf("trial", "calendar")
+
     fun resume() {
         if (!enabled || closed || loading) return
         val kind = pending.getString("kind", null)?.takeIf { it == "trial" || it == "calendar" } ?: return
@@ -246,7 +248,8 @@ internal class IveStreamOrders(private val activity: Activity, private val clien
                     panel.streamNote("Abrindo sua lista…")
                     if (verified.first[0].startsWith("http://")) android.widget.Toast.makeText(activity,
                         "O fornecedor usa conexão sem criptografia (HTTP).", android.widget.Toast.LENGTH_LONG).show()
-                    receive?.invoke(verified.first, verified.second, verified.third)
+                    receive?.invoke(verified.first + arrayOf(reply.getString("mac"), reply.getLong("expires").toString()),
+                        verified.second, verified.third)
                 }
             }
         }

@@ -37,6 +37,7 @@ class IveActivationController(
         streamOrders.hasList = hasList
         streamOrders.receive = callback
     }
+    var resumeSaved: ((String, Long) -> Unit)? = null
     fun onStreamFocus() = streamOrders.onFocus()
     fun resumeStream() = streamOrders.resume()
 
@@ -101,6 +102,7 @@ class IveActivationController(
             val started = android.os.SystemClock.elapsedRealtime()
             var deadline = 0L
             var allowed = false
+            var resumeTime = 0L
             var trialAvailable = false
             var canPair = false
             var message = "Não foi possível verificar a ativação. Consulte novamente."
@@ -113,7 +115,10 @@ class IveActivationController(
                 deadline = IveLicensePolicy.deadline(foundMac, state.getBoolean("active"), blocked,
                     if (state.isNull("expires_at")) 0L else state.getLong("expires_at"),
                     state.getLong("server_time"), started)
-                allowed = deadline > android.os.SystemClock.elapsedRealtime()
+                allowed = !state.optBoolean("recovery_pending", false) && deadline > android.os.SystemClock.elapsedRealtime()
+                if (allowed && !state.optBoolean("recovery_pending", false) &&
+                    !state.optBoolean("homologation_only", false) &&
+                    state.optString("license_kind") == "paid") resumeTime = state.getLong("server_time")
                 trialAvailable = foundMac != null && !blocked && !allowed && state.getBoolean("trial_available")
                 message = when {
                     blocked -> "Licença bloqueada. Procure seu revendedor."
@@ -151,6 +156,9 @@ class IveActivationController(
                 pairingAllowed = canPair
                 panel.enablePairing(pairingAllowed)
                 onVerifiedAccess(allowed, deadline)
+                if (allowed && resumeTime > 0L && !streamOrders.hasPendingOrder()) {
+                    foundMac?.let { resumeSaved?.invoke(it, resumeTime) }
+                }
             }
         }
     }
