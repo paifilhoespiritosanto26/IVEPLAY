@@ -151,3 +151,31 @@ class Phone(unittest.TestCase):
         self.assertEqual(self.feed().json["events"],[])
         self.pref.update(dict(enabled=False))
         self.assertEqual(self.feed().status_code,403)
+
+    def test_native_sync_is_scoped_and_revocable(self):
+        token="fake_phone_token_"+"a"*80
+        def bind(secret, value):
+            return self.http.post(self.url,json={"fcm":value},headers={"Authorization":"Device "+secret})
+        self.assertEqual(bind(self.secret,token).status_code,403)
+        self.control()
+        self.assertEqual(bind("c"*64,token).status_code,403)
+        self.assertEqual(bind(self.secret,"invalid").status_code,400)
+        self.assertEqual(bind(self.secret,token).status_code,200)
+        self.control("refresh")
+        with patch.dict(os.environ,IVEPLAY_NOTIFICATION_FCM_SEND="yes"), patch.object(fcm,"notification_app",return_value=object()), patch.object(fcm,"_deliver_registered_notice"), patch("firebase_admin.messaging.send") as send:
+            fcm.send_notice(self.db,"founder","sales",notice_kind="stream_paid")
+            send.assert_called_once()
+            msg=send.call_args.args[0]
+            self.assertEqual(msg.token,token)
+            self.assertEqual(msg.data,{"kind":"founder_sync_v1"})
+            self.assertIsNone(msg.notification)
+            self.assertEqual(msg.android.restricted_package_name,"com.iveplay.fundador.alertas")
+            self.assertNotIn(token,str(self.feed().json))
+            self.assertEqual(self.feed().json["events"],self.feed().json["events"])
+            send.side_effect=TimeoutError()
+            self.assertEqual(self.control("verify").status_code,200)
+            self.assertEqual(len(self.feed().json["events"]),2)
+            self.control("disconnect")
+            self.assertEqual(bind(self.secret,token).status_code,403)
+            fcm.send_notice(self.db,"founder","sales",notice_kind="stream_paid")
+            self.assertEqual(send.call_count,2)

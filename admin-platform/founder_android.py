@@ -87,7 +87,8 @@ def publish(client, recipient, kind, details=None):
         prefs = active(client, tx, row, now)
         if prefs and permitted(prefs, kind):
             tx.update(doc, {"events":append(row, kind, now, details)})
-    retry_conflict(lambda:record(client.transaction()))
+            return row.get("fcm")
+    return retry_conflict(lambda:record(client.transaction()))
 
 
 def register(app, client):
@@ -99,6 +100,26 @@ def register(app, client):
     @app.post("/api/founder/android")
     def android_control():
         header = request.headers.get("Authorization","")
+        if header.startswith("Device "):
+            if not HEX.fullmatch(header[7:]) or not request.content_length:
+                return reply(403,error="forbidden")
+            if not 0 < (request.content_length or 0) <= 4096:
+                return reply(400,error="invalid")
+            body=request.get_json(silent=True)
+            if (not isinstance(body,dict) or set(body)!={"fcm"} or
+                    not isinstance(body["fcm"],str) or not re.fullmatch(r"[A-Za-z0-9_:-]{32,3072}",body["fcm"])):
+                return reply(400,error="invalid")
+            key=hashlib.sha256(header[7:].encode("ascii")).hexdigest()
+            doc=link(client)
+            @firestore.transactional
+            def bind(tx):
+                row=doc.get(transaction=tx).to_dict() or {}
+                if not hmac.compare_digest(row.get("device",""),key) or not active(client,tx,row,int(time.time())):
+                    return reply(403,error="forbidden")
+                if row.get("fcm")!=body["fcm"]:
+                    tx.update(doc,{"fcm":body["fcm"]})
+                return reply(connected=True)
+            return retry_conflict(lambda:bind(client.transaction()))
         if not re.fullmatch(r"Bearer [a-zA-Z0-9_-]{43}", header):
             return reply(403, error="forbidden")
         if not 0 < (request.content_length or 0) <= 512:
@@ -128,7 +149,7 @@ def register(app, client):
                     return reply(429,error="wait")
                 events=append(old,"test",now)
                 tx.update(doc,dict(events=events,checked=now))
-                return reply(connected=True, check=events[-1]["id"])
+                return {"response":reply(connected=True, check=events[-1]["id"]), "target":old.get("fcm")}
             if action=="refresh" and not valid:
                 return reply(connected=False, other=not same and bool(active(client,tx,old,now)))
             pref=auth.ref(client,"notification_preferences",uid).get(transaction=tx).to_dict() or {}
@@ -140,9 +161,16 @@ def register(app, client):
             tx.set(doc,dict(owner=uid,device=device,session=session,epoch=current.get("session_epoch",0),
                             opt_in=pref.get("push_epoch",0),until=until,
                             checked=old.get("checked",0) if valid else 0,
-                            events=old.get("events",[]) if valid else []))
+                            events=old.get("events",[]) if valid else [], fcm=old.get("fcm") if valid else None))
             return reply(connected=True,expires_at=until)
-        return retry_conflict(lambda:change(client.transaction()))
+        result=retry_conflict(lambda:change(client.transaction()))
+        if isinstance(result,dict):
+            response,token=result["response"],result["target"]
+            if token:
+                from notification_fcm import wake_phone
+                wake_phone(token)
+            return response
+        return result
 
     @app.get("/api/founder/android/events")
     def android_events():
