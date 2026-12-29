@@ -16,3 +16,7 @@ manifest.parent.mkdir(parents=True,exist_ok=True)
 manifest.write_text('<manifest xmlns:android="http://schemas.android.com/apk/res/android" xmlns:tools="http://schemas.android.com/tools"><uses-permission android:name="android.permission.INTERNET" tools:node="remove"/></manifest>')
 copyfile('simulation/Fixture.kt','app/src/main/java/com/ive/play/Fixture.kt')
 copyfile('simulation/RecoveryTest.kt','app/src/androidTest/java/com/ive/play/RecoveryTest.kt')
+patch('app/build.gradle.kts','        release {','''        debug {
+            buildConfigField("String", "LICENSE_PILOT_URL", "\\"https://fixture.invalid\\"")
+        }
+        release {''')

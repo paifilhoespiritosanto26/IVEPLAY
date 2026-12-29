@@ -33,7 +33,7 @@ jobs:
           target: google_apis
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
           script: |
-            gradle --no-daemon :app:connectedDebugAndroidTest -PiveLicensePilotUrl=https://fixture.invalid -Pandroid.testInstrumentationRunnerArguments.class=com.ive.play.RecoveryTest
+            gradle --no-daemon :app:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=com.ive.play.RecoveryTest
       - name: Verify test count and show assertions
         if: always()
         run: |
