@@ -34,6 +34,30 @@ public class RecoveryTest {
         assertEquals("W1",MainActivity.exitCode(true));
         assertEquals("W2",MainActivity.exitCode(false));
     }
+    @Test public void unlockShowsLogoOnlyAndKeepsW2Local(){
+        var ctrl=Robolectric.buildActivity(MainActivity.class).create().start().resume();
+        MainActivity a=ctrl.get();a.finishIntro();
+        ctrl.pause();
+        org.robolectric.util.ReflectionHelpers.setField(a,"reason","W2");
+        int before=org.robolectric.shadows.ShadowToast.shownToastCount();
+        a.rendererLost(panel(a));ctrl.resume();
+        assertEquals("W2",a.getSharedPreferences("chef_diag",0).getString("last_renderer",""));
+        android.widget.Button retry=org.robolectric.util.ReflectionHelpers.getField(a,"recovery");
+        assertEquals(android.view.View.GONE,retry.getVisibility());
+        android.widget.FrameLayout logo=org.robolectric.util.ReflectionHelpers.getField(a,"loading");
+        assertEquals(1,logo.getChildCount());
+        assertTrue(logo.getChildAt(0) instanceof android.widget.ImageView);
+        advance(1500);assertNotNull(panel(a));
+        assertSame(logo,org.robolectric.util.ReflectionHelpers.getField(a,"loading"));
+        assertEquals(before,org.robolectric.shadows.ShadowToast.shownToastCount());
+        a.rendererLost(panel(a));
+        assertNull(org.robolectric.util.ReflectionHelpers.getField(a,"loading"));
+        retry=org.robolectric.util.ReflectionHelpers.getField(a,"recovery");
+        assertEquals(android.view.View.VISIBLE,retry.getVisibility());
+        assertEquals("Reabrir painel",retry.getText().toString());
+        assertEquals(before,org.robolectric.shadows.ShadowToast.shownToastCount());
+        ctrl.pause().stop().destroy();
+    }
     private WebView panel(MainActivity a){
         return org.robolectric.util.ReflectionHelpers.getField(a,"web");
     }

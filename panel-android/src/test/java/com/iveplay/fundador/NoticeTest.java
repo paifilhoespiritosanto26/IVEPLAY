@@ -16,6 +16,6 @@ public class NoticeTest {
             assertEquals(Alerts.description("player_registered",""),Alerts.description("player_registered",text));
     }
     @Test public void confirmationHasCurrentVersion(){
-        assertTrue(Alerts.description("test","").contains("1.4.5"));
+        assertTrue(Alerts.description("test","").contains("1.4.6"));
     }
 }

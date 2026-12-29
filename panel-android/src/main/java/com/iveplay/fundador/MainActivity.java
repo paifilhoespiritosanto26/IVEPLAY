@@ -110,7 +110,7 @@ public final class MainActivity extends Activity {
     private final Handler launchHandler = new Handler(Looper.getMainLooper());
     private boolean introFinished, pageReady;
     private final Runnable introTimeout = () -> finishIntro();
-    private TextView loading;
+    private FrameLayout loading;
     private String reason="";
     private final Runnable loadTimeout=()->{if(web!=null&&!pageReady)showError();};
     private void clearLoading(){
@@ -151,18 +151,24 @@ public final class MainActivity extends Activity {
             offerRecovery();
         }
     }
-    private void loadPanel(){
-        clearLoading();
-        root.setVisibility(android.view.View.VISIBLE);
-        pageReady=false;
-        loading=new TextView(this);
-        loading.setText("IVEPLAY  •  CHEF FUNDADOR\n\nAbrindo painel…");
-        loading.setGravity(Gravity.CENTER);
-        loading.setTextSize(18);
-        loading.setTextColor(0xffffd070);
+    private void showLogo(){
+        if(loading!=null)return;
+        loading=new FrameLayout(this);
         loading.setBackgroundColor(0xff100f12);
         loading.setClickable(true);
+        loading.setImportantForAccessibility(android.view.View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
+        android.widget.ImageView logo=new android.widget.ImageView(this);
+        logo.setImageResource(R.mipmap.founder_launcher);
+        logo.setScaleType(android.widget.ImageView.ScaleType.FIT_CENTER);
+        int size=Math.round(92*getResources().getDisplayMetrics().density);
+        loading.addView(logo,new FrameLayout.LayoutParams(size,size,Gravity.CENTER));
         stage.addView(loading,new FrameLayout.LayoutParams(-1,-1));
+    }
+    private void loadPanel(){
+        launchHandler.removeCallbacks(loadTimeout);
+        root.setVisibility(android.view.View.VISIBLE);
+        pageReady=false;
+        showLogo();
         launchHandler.postDelayed(loadTimeout,25000);
         web.loadUrl(URL);
     }
@@ -227,7 +233,7 @@ public final class MainActivity extends Activity {
         web.setBackgroundColor(Color.BLACK);
         WebSettings settings = web.getSettings();
         settings.setJavaScriptEnabled(true);
-        settings.setUserAgentString(settings.getUserAgentString() + " IVEPLAYFounderNative/1.4.2 IveAlerts/1 ChefBuild/1.4.5");
+        settings.setUserAgentString(settings.getUserAgentString() + " IVEPLAYFounderNative/1.4.2 IveAlerts/1 ChefBuild/1.4.6");
         settings.setDomStorageEnabled(true);
         settings.setAllowFileAccess(false);
         settings.setAllowContentAccess(false);
@@ -300,8 +306,15 @@ public final class MainActivity extends Activity {
         root.setVisibility(android.view.View.VISIBLE);
         root.setGravity(Gravity.CENTER);
         recovery=new Button(this);
-        recovery.setText(reason+(attempted?" • Reabrir painel":" • Reabrindo painel…"));
-        if(foreground&&!reason.isEmpty())android.widget.Toast.makeText(this,"Tela do painel • "+reason,android.widget.Toast.LENGTH_LONG).show();
+        if(!reason.isEmpty())getSharedPreferences("chef_diag",MODE_PRIVATE).edit()
+            .putString("last_renderer",reason).apply();
+        if(attempted){
+            clearLoading();
+            recovery.setText("Reabrir painel");
+        }else{
+            recovery.setVisibility(android.view.View.GONE);
+            showLogo();
+        }
         recovery.setOnClickListener(v->{if(v==recovery)recover(true);});
         root.addView(recovery);
         scheduleRecovery();
