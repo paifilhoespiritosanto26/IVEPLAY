@@ -101,7 +101,7 @@ def register(app, client):
     def android_control():
         header = request.headers.get("Authorization","")
         if header.startswith("Device "):
-            if not HEX.fullmatch(header[7:]):
+            if not HEX.fullmatch(header[7:]) or not request.content_length:
                 return reply(403,error="forbidden")
             if not 0 < (request.content_length or 0) <= 4096:
                 return reply(400,error="invalid")
@@ -149,7 +149,7 @@ def register(app, client):
                     return reply(429,error="wait")
                 events=append(old,"test",now)
                 tx.update(doc,dict(events=events,checked=now))
-                return reply(connected=True, check=events[-1]["id"]), old.get("fcm")
+                return {"response":reply(connected=True, check=events[-1]["id"]), "target":old.get("fcm")}
             if action=="refresh" and not valid:
                 return reply(connected=False, other=not same and bool(active(client,tx,old,now)))
             pref=auth.ref(client,"notification_preferences",uid).get(transaction=tx).to_dict() or {}
@@ -164,8 +164,8 @@ def register(app, client):
                             events=old.get("events",[]) if valid else [], fcm=old.get("fcm") if valid else None))
             return reply(connected=True,expires_at=until)
         result=retry_conflict(lambda:change(client.transaction()))
-        if isinstance(result,tuple):
-            response,token=result
+        if isinstance(result,dict):
+            response,token=result["response"],result["target"]
             if token:
                 from notification_fcm import wake_phone
                 wake_phone(token)
