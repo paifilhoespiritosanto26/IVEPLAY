@@ -179,3 +179,36 @@ class Phone(unittest.TestCase):
             self.assertEqual(bind(self.secret,token).status_code,403)
             fcm.send_notice(self.db,"founder","sales",notice_kind="stream_paid")
             self.assertEqual(send.call_count,2)
+
+    def test_locked_screen_timer(self):
+        self.control()
+        self.assertEqual(self.control("verify_5s").status_code,409)
+        token="fake_phone_token_"+"a"*80
+        mobile.link(self.db).update({"fcm":token})
+        with patch.dict(os.environ,IVEPLAY_NOTIFICATION_FCM_SEND="yes"), patch.object(mobile.threading,"Timer") as timer, patch.object(fcm,"wake_phone") as send:
+            self.assertEqual(self.control("verify_5s",secret="f"*64).status_code,409)
+            result=self.control("verify_5s")
+            self.assertEqual(result.status_code,202)
+            self.assertEqual(result.json,dict(scheduled=True,delay=5))
+            timer.return_value.start.assert_called_once()
+            self.assertEqual(timer.call_args.args,(5,mobile.delayed_check))
+            args=timer.call_args.kwargs["args"]
+            self.assertEqual(self.control("verify").status_code,429)
+            self.assertEqual(self.control("verify_5s").status_code,429)
+            self.control("refresh")
+            self.assertEqual(self.feed().json["events"],[])
+            send.assert_not_called()
+            mobile.delayed_check(*args)
+            mobile.delayed_check(*args)
+            send.assert_called_once_with(token)
+            self.assertEqual([e["kind"] for e in self.feed().json["events"]],["test"])
+            self.assertFalse(list(self.db.collection("activation_sales").stream()))
+
+    def test_timer_revoked_before_release(self):
+        self.control()
+        mobile.link(self.db).update({"fcm":"x"*80})
+        with patch.dict(os.environ,IVEPLAY_NOTIFICATION_FCM_SEND="yes"), patch.object(mobile.threading,"Timer") as timer, patch.object(fcm,"wake_phone") as send:
+            self.assertEqual(self.control("verify_5s").status_code,202)
+            self.control("disconnect")
+            mobile.delayed_check(*timer.call_args.kwargs["args"])
+            send.assert_not_called()
