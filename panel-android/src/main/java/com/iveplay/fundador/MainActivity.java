@@ -102,7 +102,7 @@ public final class MainActivity extends Activity {
         super.onRequestPermissionsResult(request,permissions,results);
         if(request==14)report("permission","");
     }
-    @Override protected void onResume(){super.onResume();foreground=true;report("status","");scheduleRecovery();markStableLater();}
+    @Override protected void onResume(){super.onResume();foreground=true;startIfReady();report("status","");scheduleRecovery();markStableLater();}
     private WebView web;
     private LinearLayout root, error;
     private FrameLayout stage;
@@ -110,19 +110,63 @@ public final class MainActivity extends Activity {
     private final Handler launchHandler = new Handler(Looper.getMainLooper());
     private boolean introFinished, pageReady;
     private final Runnable introTimeout = () -> finishIntro();
+    private TextView loading;
+    private String reason="";
+    private final Runnable loadTimeout=()->{if(web!=null&&!pageReady)showError();};
+    private void clearLoading(){
+        launchHandler.removeCallbacks(loadTimeout);
+        if(loading!=null){stage.removeView(loading);loading=null;}
+    }
     private void revealPanel() {
-        if(web==null)return;
-        if (!introFinished || (!pageReady && error == null)) return;
-        if (intro != null) { VideoView finished = intro; intro = null; finished.setOnCompletionListener(null); finished.setOnErrorListener(null); finished.stopPlayback(); stage.removeView(finished); }
+        if(web==null||!introFinished||(!pageReady&&error==null))return;
+        clearLoading();
         root.setVisibility(android.view.View.VISIBLE);
-        web.setFocusableInTouchMode(true);
-        web.requestFocus();
+        if(error==null){web.setFocusableInTouchMode(true);web.requestFocus();}
     }
-    private void finishIntro() {
-        introFinished = true;
+    void finishIntro() {
+        if(introFinished||isFinishing()||isDestroyed())return;
+        introFinished=true;
         launchHandler.removeCallbacks(introTimeout);
-        revealPanel();
+        if(intro!=null){
+            VideoView finished=intro;intro=null;
+            finished.setOnPreparedListener(null);finished.setOnCompletionListener(null);
+            finished.setOnErrorListener(null);
+            try{finished.stopPlayback();}catch(IllegalStateException ignored){}
+            stage.removeView(finished);
+        }
+        startIfReady();
     }
+    private void startIfReady(){
+        if(foreground&&introFinished&&web==null&&recovery==null&&!isFinishing()&&!isDestroyed())openPanel();
+    }
+    private void openPanel(){
+        try{
+            createPanel();
+            loadPanel();
+        }catch(RuntimeException unavailable){
+            clearLoading();
+            WebView failed=web;web=null;
+            if(failed!=null){root.removeView(failed);failed.destroy();}
+            reason="W3";
+            offerRecovery();
+        }
+    }
+    private void loadPanel(){
+        clearLoading();
+        root.setVisibility(android.view.View.VISIBLE);
+        pageReady=false;
+        loading=new TextView(this);
+        loading.setText("IVEPLAY  •  CHEF FUNDADOR\n\nAbrindo painel…");
+        loading.setGravity(Gravity.CENTER);
+        loading.setTextSize(18);
+        loading.setTextColor(0xffffd070);
+        loading.setBackgroundColor(0xff100f12);
+        loading.setClickable(true);
+        stage.addView(loading,new FrameLayout.LayoutParams(-1,-1));
+        launchHandler.postDelayed(loadTimeout,25000);
+        web.loadUrl(URL);
+    }
+    static String exitCode(boolean crashed){return crashed?"W1":"W2";}
     private boolean allowed(Uri uri) {
         return "https".equals(uri.getScheme()) && HOST.equals(uri.getHost())
             && (uri.getPort() == -1 || uri.getPort() == 443) && uri.getUserInfo() == null;
@@ -162,7 +206,6 @@ public final class MainActivity extends Activity {
         root.setBackgroundColor(Color.BLACK);
         root.setFitsSystemWindows(true);
         attempted=state!=null&&state.getBoolean("attempted");
-        createPanel();
         stage = new FrameLayout(this);
         stage.setBackgroundColor(Color.BLACK);
         stage.setFitsSystemWindows(true);
@@ -177,7 +220,6 @@ public final class MainActivity extends Activity {
         intro.setOnErrorListener((player,what,extra) -> {finishIntro();return true;});
         intro.setVideoURI(Uri.parse("android.resource://"+getPackageName()+"/"+R.raw.founder_intro));
         launchHandler.postDelayed(introTimeout,8000);
-        web.loadUrl(URL);
         CrashNote.show(this);
     }
     private void createPanel(){
@@ -185,7 +227,7 @@ public final class MainActivity extends Activity {
         web.setBackgroundColor(Color.BLACK);
         WebSettings settings = web.getSettings();
         settings.setJavaScriptEnabled(true);
-        settings.setUserAgentString(settings.getUserAgentString() + " IVEPLAYFounderNative/1.4.2 IveAlerts/1 ChefBuild/1.4.4");
+        settings.setUserAgentString(settings.getUserAgentString() + " IVEPLAYFounderNative/1.4.2 IveAlerts/1 ChefBuild/1.4.5");
         settings.setDomStorageEnabled(true);
         settings.setAllowFileAccess(false);
         settings.setAllowContentAccess(false);
@@ -218,6 +260,7 @@ public final class MainActivity extends Activity {
                 });
             }
             @Override public boolean onRenderProcessGone(WebView view,android.webkit.RenderProcessGoneDetail detail){
+                if(view==web)reason=exitCode(detail.didCrash());
                 return rendererLost(view);
             }
             @Override public void onReceivedSslError(WebView view, SslErrorHandler handler, SslError failure) {
@@ -251,20 +294,14 @@ public final class MainActivity extends Activity {
         root.removeView(recovery);
         recovery=null;
         root.setGravity(Gravity.TOP);
-        try{
-            createPanel();
-            web.loadUrl(URL);
-        }catch(RuntimeException unavailable){
-            WebView failed=web;
-            web=null;
-            if(failed!=null){root.removeView(failed);failed.destroy();}
-            offerRecovery();
-        }
+        openPanel();
     }
     private void offerRecovery(){
+        root.setVisibility(android.view.View.VISIBLE);
         root.setGravity(Gravity.CENTER);
         recovery=new Button(this);
-        recovery.setText(attempted?"Tela interrompida • Reabrir painel":"Reabrindo painel… Toque para abrir agora");
+        recovery.setText(reason+(attempted?" • Reabrir painel":" • Reabrindo painel…"));
+        if(foreground&&!reason.isEmpty())android.widget.Toast.makeText(this,"Tela do painel • "+reason,android.widget.Toast.LENGTH_LONG).show();
         recovery.setOnClickListener(v->{if(v==recovery)recover(true);});
         root.addView(recovery);
         scheduleRecovery();
@@ -278,6 +315,7 @@ public final class MainActivity extends Activity {
         web=null;
         detach();
         launchHandler.removeCallbacksAndMessages(null);
+        clearLoading();
         root.removeView(lost);
         lost.destroy();
         if(isFinishing()||isDestroyed())return true;
@@ -306,12 +344,12 @@ public final class MainActivity extends Activity {
         message.setGravity(Gravity.CENTER);
         Button retry=new Button(this);
         retry.setText("Tentar novamente");
-        retry.setOnClickListener(v->{root.removeView(error);error=null;web.setVisibility(android.view.View.VISIBLE);web.loadUrl(URL);});
+        retry.setOnClickListener(v->{root.removeView(error);error=null;web.setVisibility(android.view.View.VISIBLE);loadPanel();});
         error.addView(message);
         error.addView(retry);
         root.addView(error,new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,0,1));
         revealPanel();
     }
-    @Override protected void onPause(){foreground=false;launchHandler.removeCallbacks(automatic);launchHandler.removeCallbacks(stable);super.onPause();CookieManager.getInstance().flush();}
-    @Override protected void onDestroy(){detach();launchHandler.removeCallbacksAndMessages(null);if(intro!=null){intro.stopPlayback();intro=null;}if(web!=null){root.removeView(web);web.destroy();web=null;}super.onDestroy();}
+    @Override protected void onPause(){foreground=false;launchHandler.removeCallbacks(automatic);launchHandler.removeCallbacks(stable);super.onPause();if(web!=null)CookieManager.getInstance().flush();}
+    @Override protected void onDestroy(){detach();launchHandler.removeCallbacksAndMessages(null);if(intro!=null){intro.setOnCompletionListener(null);intro.setOnErrorListener(null);intro.setOnPreparedListener(null);intro.stopPlayback();intro=null;}if(web!=null){root.removeView(web);web.destroy();web=null;}super.onDestroy();}
 }

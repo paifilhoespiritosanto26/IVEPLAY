@@ -1,7 +1,7 @@
-name: Chef 1.4.4 offline Firebase
+name: Chef 1.4.5 offline Firebase
 on:
   push:
-    branches: [test/chef-144-recovery-20261229]
+    branches: [test/chef-145-startup-20261229]
     paths: ['panel-android/**', 'chef-fcm/**', 'admin-platform/**', '.github/workflows/firestore-tests.yml']
   workflow_dispatch:
 permissions:
@@ -35,7 +35,7 @@ jobs:
           grep -F 'Assinatura diferente do Chef Alertas' check.err
           if python tools/verify_chef_release.py --config panel-android/src/debug/google-services.json 2> check.err; then exit 1; fi
           grep -F 'Projeto Firebase incorreto' check.err
-          "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging "$APK" | grep -F "package: name='com.iveplay.fundador.alertas' versionCode='9' versionName='1.4.4'"
+          "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging "$APK" | grep -F "package: name='com.iveplay.fundador.alertas' versionCode='10' versionName='1.4.5'"
           "$ANDROID_HOME/build-tools/35.0.0/aapt" dump xmltree "$APK" AndroidManifest.xml > manifest.txt
           grep -F com.iveplay.fundador.FounderMessaging manifest.txt
           grep -F com.iveplay.fundador.ChefApp manifest.txt
@@ -61,7 +61,7 @@ jobs:
           gradle :panel-android:assembleRelease --no-daemon
           APK=panel-android/build/outputs/apk/release/panel-android-release-unsigned.apk
           SDK="$ANDROID_HOME/build-tools/35.0.0"
-          "$SDK/aapt" dump badging "$APK" | grep -F "package: name='com.iveplay.fundador.alertas' versionCode='9' versionName='1.4.4'"
+          "$SDK/aapt" dump badging "$APK" | grep -F "package: name='com.iveplay.fundador.alertas' versionCode='10' versionName='1.4.5'"
           "$SDK/zipalign" -c 4 "$APK"
           "$SDK/aapt" dump --values resources "$APK" | grep -F '1:370715519704:android:885cb107ebb973a65e05ad'
           mkdir sealed

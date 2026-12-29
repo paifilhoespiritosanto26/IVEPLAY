@@ -11,6 +11,29 @@ import static org.junit.Assert.*;
 @RunWith(RobolectricTestRunner.class)
 @Config(sdk=33,application=Application.class)
 public class RecoveryTest {
+    @Test public void noPanelUntilVideoReleasedAndVisible(){
+        var ctrl=Robolectric.buildActivity(MainActivity.class).create().start().resume();
+        MainActivity a=ctrl.get();
+        assertNull(panel(a));
+        ctrl.pause();a.finishIntro();assertNull(panel(a));
+        assertNull(org.robolectric.util.ReflectionHelpers.getField(a,"intro"));
+        ctrl.resume();WebView first=panel(a);assertNotNull(first);
+        a.finishIntro();assertSame(first,panel(a));
+        ctrl.pause().stop().destroy();
+    }
+    @Test public void slowStartOffersManualRetry(){
+        var ctrl=Robolectric.buildActivity(MainActivity.class).create().start().resume();
+        MainActivity a=ctrl.get();a.finishIntro();
+        assertNotNull(org.robolectric.util.ReflectionHelpers.getField(a,"loading"));
+        advance(25001);
+        assertNull(org.robolectric.util.ReflectionHelpers.getField(a,"loading"));
+        assertNotNull(org.robolectric.util.ReflectionHelpers.getField(a,"error"));
+        ctrl.pause().stop().destroy();
+    }
+    @Test public void distinguishExitSignals(){
+        assertEquals("W1",MainActivity.exitCode(true));
+        assertEquals("W2",MainActivity.exitCode(false));
+    }
     private WebView panel(MainActivity a){
         return org.robolectric.util.ReflectionHelpers.getField(a,"web");
     }
@@ -19,7 +42,7 @@ public class RecoveryTest {
     }
     @Test public void automaticOnlyOnceThenManual(){
         var ctrl=Robolectric.buildActivity(MainActivity.class).create().start().resume();
-        MainActivity a=ctrl.get();
+        MainActivity a=ctrl.get();a.finishIntro();
         WebView first=panel(a);
         Alerts.prefs(a).edit().putBoolean("paired",true).commit();
         a.rendererLost(first);
@@ -36,25 +59,25 @@ public class RecoveryTest {
     }
     @Test public void backgroundDefersUntilVisibleAndDestroyCancels(){
         var ctrl=Robolectric.buildActivity(MainActivity.class).create().start().resume();
-        MainActivity a=ctrl.get();
+        MainActivity a=ctrl.get();a.finishIntro();
         a.rendererLost(panel(a));ctrl.pause();advance(5000);assertNull(panel(a));
         ctrl.resume();advance(1500);assertNotNull(panel(a));
         ctrl.pause().stop().destroy();
         var other=Robolectric.buildActivity(MainActivity.class).create().start().resume();
-        MainActivity b=other.get();b.rendererLost(panel(b));
+        MainActivity b=other.get();b.finishIntro();b.rendererLost(panel(b));
         other.pause().stop().destroy();advance(5000);assertNull(panel(b));
     }
     @Test public void stableMinuteAllowsNewAutomaticRecovery(){
         var ctrl=Robolectric.buildActivity(MainActivity.class).create().start().resume();
-        MainActivity a=ctrl.get();a.rendererLost(panel(a));advance(1500);
+        MainActivity a=ctrl.get();a.finishIntro();a.rendererLost(panel(a));advance(1500);
         org.robolectric.util.ReflectionHelpers.setField(a,"pageReady",true);
         ctrl.pause().resume();advance(60000);
         a.rendererLost(panel(a));advance(1500);assertNotNull(panel(a));
         ctrl.pause().stop().destroy();
     }
     @Test public void rendererExitKeepsPairingAndIgnoresRepeatedCallback() throws Exception {
-        var ctrl=Robolectric.buildActivity(MainActivity.class).create();
-        MainActivity app=ctrl.get();
+        var ctrl=Robolectric.buildActivity(MainActivity.class).create().start().resume();
+        MainActivity app=ctrl.get();app.finishIntro();
         Alerts.prefs(app).edit().putBoolean("paired",true).commit();
         var field=MainActivity.class.getDeclaredField("web");field.setAccessible(true);
         WebView view=(WebView)field.get(app);
@@ -63,7 +86,7 @@ public class RecoveryTest {
         assertNull(field.get(app));
         assertTrue(app.rendererLost(view));
         assertTrue(Alerts.paired(app));
-        ctrl.destroy();
+        ctrl.pause().stop().destroy();
     }
     @Test public void noRestartLoop(){
         var ctrl=Robolectric.buildService(WatchService.class).create();
