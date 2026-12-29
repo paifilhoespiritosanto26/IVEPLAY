@@ -110,16 +110,15 @@ public final class MainActivity extends Activity {
     private final Handler launchHandler = new Handler(Looper.getMainLooper());
     private boolean introFinished, pageReady;
     private final Runnable introTimeout = () -> finishIntro();
-    private FrameLayout loading;
     private String reason="";
     private final Runnable loadTimeout=()->{if(web!=null&&!pageReady)showError();};
     private void clearLoading(){
         launchHandler.removeCallbacks(loadTimeout);
-        if(loading!=null){stage.removeView(loading);loading=null;}
     }
-    private void revealPanel() {
+    void revealPanel() {
         if(web==null||!introFinished||(!pageReady&&error==null))return;
         clearLoading();
+        releaseIntro();
         root.setVisibility(android.view.View.VISIBLE);
         if(error==null){web.setFocusableInTouchMode(true);web.requestFocus();}
     }
@@ -127,6 +126,11 @@ public final class MainActivity extends Activity {
         if(introFinished||isFinishing()||isDestroyed())return;
         introFinished=true;
         launchHandler.removeCallbacks(introTimeout);
+        revealPanel();
+    }
+    private void releaseIntro(){
+        launchHandler.removeCallbacks(introTimeout);
+        introFinished=true;
         if(intro!=null){
             VideoView finished=intro;intro=null;
             finished.setOnPreparedListener(null);finished.setOnCompletionListener(null);
@@ -134,10 +138,9 @@ public final class MainActivity extends Activity {
             try{finished.stopPlayback();}catch(IllegalStateException ignored){}
             stage.removeView(finished);
         }
-        startIfReady();
     }
     private void startIfReady(){
-        if(foreground&&introFinished&&web==null&&recovery==null&&!isFinishing()&&!isDestroyed())openPanel();
+        if(foreground&&web==null&&recovery==null&&!isFinishing()&&!isDestroyed())openPanel();
     }
     private void openPanel(){
         try{
@@ -151,24 +154,10 @@ public final class MainActivity extends Activity {
             offerRecovery();
         }
     }
-    private void showLogo(){
-        if(loading!=null)return;
-        loading=new FrameLayout(this);
-        loading.setBackgroundColor(0xff100f12);
-        loading.setClickable(true);
-        loading.setImportantForAccessibility(android.view.View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
-        android.widget.ImageView logo=new android.widget.ImageView(this);
-        logo.setImageResource(R.mipmap.founder_launcher);
-        logo.setScaleType(android.widget.ImageView.ScaleType.FIT_CENTER);
-        int size=Math.round(92*getResources().getDisplayMetrics().density);
-        loading.addView(logo,new FrameLayout.LayoutParams(size,size,Gravity.CENTER));
-        stage.addView(loading,new FrameLayout.LayoutParams(-1,-1));
-    }
     private void loadPanel(){
-        launchHandler.removeCallbacks(loadTimeout);
-        root.setVisibility(android.view.View.VISIBLE);
+        clearLoading();
+        root.setVisibility(intro==null?android.view.View.VISIBLE:android.view.View.INVISIBLE);
         pageReady=false;
-        showLogo();
         launchHandler.postDelayed(loadTimeout,25000);
         web.loadUrl(URL);
     }
@@ -233,7 +222,7 @@ public final class MainActivity extends Activity {
         web.setBackgroundColor(Color.BLACK);
         WebSettings settings = web.getSettings();
         settings.setJavaScriptEnabled(true);
-        settings.setUserAgentString(settings.getUserAgentString() + " IVEPLAYFounderNative/1.4.2 IveAlerts/1 ChefBuild/1.4.6");
+        settings.setUserAgentString(settings.getUserAgentString() + " IVEPLAYFounderNative/1.4.2 IveAlerts/1 ChefBuild/1.4.7");
         settings.setDomStorageEnabled(true);
         settings.setAllowFileAccess(false);
         settings.setAllowContentAccess(false);
@@ -303,6 +292,7 @@ public final class MainActivity extends Activity {
         openPanel();
     }
     private void offerRecovery(){
+        releaseIntro();
         root.setVisibility(android.view.View.VISIBLE);
         root.setGravity(Gravity.CENTER);
         recovery=new Button(this);
@@ -313,7 +303,6 @@ public final class MainActivity extends Activity {
             recovery.setText("Reabrir painel");
         }else{
             recovery.setVisibility(android.view.View.GONE);
-            showLogo();
         }
         recovery.setOnClickListener(v->{if(v==recovery)recover(true);});
         root.addView(recovery);
@@ -332,12 +321,7 @@ public final class MainActivity extends Activity {
         root.removeView(lost);
         lost.destroy();
         if(isFinishing()||isDestroyed())return true;
-        if(intro!=null){
-            intro.setOnCompletionListener(null);intro.setOnErrorListener(null);
-            intro.setOnPreparedListener(null);intro.stopPlayback();stage.removeView(intro);intro=null;
-        }
         root.removeAllViews();
-        introFinished=true;
         error=null;
         pageReady=false;
         root.setVisibility(android.view.View.VISIBLE);
@@ -364,5 +348,5 @@ public final class MainActivity extends Activity {
         revealPanel();
     }
     @Override protected void onPause(){foreground=false;launchHandler.removeCallbacks(automatic);launchHandler.removeCallbacks(stable);super.onPause();if(web!=null)CookieManager.getInstance().flush();}
-    @Override protected void onDestroy(){detach();launchHandler.removeCallbacksAndMessages(null);if(intro!=null){intro.setOnCompletionListener(null);intro.setOnErrorListener(null);intro.setOnPreparedListener(null);intro.stopPlayback();intro=null;}if(web!=null){root.removeView(web);web.destroy();web=null;}super.onDestroy();}
+    @Override protected void onDestroy(){detach();launchHandler.removeCallbacksAndMessages(null);releaseIntro();if(web!=null){root.removeView(web);web.destroy();web=null;}super.onDestroy();}
 }

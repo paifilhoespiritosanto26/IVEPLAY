@@ -138,7 +138,7 @@ final class Alerts {
         con.setConnectTimeout(10000);con.setReadTimeout(12000);
         con.setRequestProperty("Authorization","Device "+key);
         con.setRequestProperty("Accept","application/json");
-        con.setRequestProperty("User-Agent","IVEPLAYFounderNative/1.4.6");
+        con.setRequestProperty("User-Agent","IVEPLAYFounderNative/1.4.7");
         con.setRequestProperty("X-Ive-Alert-Details","1");
         try{
             int code=con.getResponseCode();
@@ -172,7 +172,7 @@ final class Alerts {
                 detail.matches("(Original|Pro|Premium|Ultra HD) · MAC final [0-9A-F]{2}:[0-9A-F]{2}( · [0-9]{2}:[0-9]{2})?\\n[A-Za-zÀ-ÿ0-9$ .,/:]+"))
             return detail;
         switch(kind){
-            case "test": return "Avisos ativos no Chef Fundador 1.4.6.";
+            case "test": return "Avisos ativos no Chef Fundador 1.4.7.";
             case "player_registered": return "Um aparelho iniciou o teste de 3 dias do aplicativo.";
             case "stream_month_ready": return "A lista mensal de canais está disponível no app.";
             case "stream_trial_ready": return "A lista de teste está disponível no app.";

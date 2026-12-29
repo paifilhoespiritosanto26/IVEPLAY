@@ -11,22 +11,39 @@ import static org.junit.Assert.*;
 @RunWith(RobolectricTestRunner.class)
 @Config(sdk=33,application=Application.class)
 public class RecoveryTest {
-    @Test public void noPanelUntilVideoReleasedAndVisible(){
+    private android.widget.FrameLayout stage(MainActivity a){
+        return org.robolectric.util.ReflectionHelpers.getField(a,"stage");
+    }
+    private void ready(MainActivity a){
+        org.robolectric.util.ReflectionHelpers.setField(a,"pageReady",true);
+        a.revealPanel();
+    }
+    @Test public void panelLoadsBehindIntroThenOpensDirectly(){
         var ctrl=Robolectric.buildActivity(MainActivity.class).create().start().resume();
         MainActivity a=ctrl.get();
-        assertNull(panel(a));
-        ctrl.pause();a.finishIntro();assertNull(panel(a));
-        assertNull(org.robolectric.util.ReflectionHelpers.getField(a,"intro"));
-        ctrl.resume();WebView first=panel(a);assertNotNull(first);
-        a.finishIntro();assertSame(first,panel(a));
+        WebView first=panel(a);assertNotNull(first);
+        assertEquals(2,stage(a).getChildCount());
+        assertTrue(stage(a).getChildAt(1) instanceof android.widget.VideoView);
+        ready(a);
+        assertEquals(android.view.View.INVISIBLE,stage(a).getChildAt(0).getVisibility());
+        a.finishIntro();
+        assertSame(first,panel(a));assertEquals(1,stage(a).getChildCount());
+        assertEquals(android.view.View.VISIBLE,stage(a).getChildAt(0).getVisibility());
+        ctrl.pause().resume();assertSame(first,panel(a));assertEquals(1,stage(a).getChildCount());
+        ctrl.pause().stop().destroy();
+    }
+    @Test public void latePanelKeepsIntroUntilReady(){
+        var ctrl=Robolectric.buildActivity(MainActivity.class).create().start().resume();
+        MainActivity a=ctrl.get();a.finishIntro();
+        assertTrue(stage(a).getChildAt(1) instanceof android.widget.VideoView);
+        ready(a);assertEquals(1,stage(a).getChildCount());
         ctrl.pause().stop().destroy();
     }
     @Test public void slowStartOffersManualRetry(){
         var ctrl=Robolectric.buildActivity(MainActivity.class).create().start().resume();
         MainActivity a=ctrl.get();a.finishIntro();
-        assertNotNull(org.robolectric.util.ReflectionHelpers.getField(a,"loading"));
         advance(25001);
-        assertNull(org.robolectric.util.ReflectionHelpers.getField(a,"loading"));
+        assertEquals(1,stage(a).getChildCount());
         assertNotNull(org.robolectric.util.ReflectionHelpers.getField(a,"error"));
         ctrl.pause().stop().destroy();
     }
@@ -34,7 +51,7 @@ public class RecoveryTest {
         assertEquals("W1",MainActivity.exitCode(true));
         assertEquals("W2",MainActivity.exitCode(false));
     }
-    @Test public void unlockShowsLogoOnlyAndKeepsW2Local(){
+    @Test public void unlockWithoutLogoKeepsW2Local(){
         var ctrl=Robolectric.buildActivity(MainActivity.class).create().start().resume();
         MainActivity a=ctrl.get();a.finishIntro();
         ctrl.pause();
@@ -44,14 +61,12 @@ public class RecoveryTest {
         assertEquals("W2",a.getSharedPreferences("chef_diag",0).getString("last_renderer",""));
         android.widget.Button retry=org.robolectric.util.ReflectionHelpers.getField(a,"recovery");
         assertEquals(android.view.View.GONE,retry.getVisibility());
-        android.widget.FrameLayout logo=org.robolectric.util.ReflectionHelpers.getField(a,"loading");
-        assertEquals(1,logo.getChildCount());
-        assertTrue(logo.getChildAt(0) instanceof android.widget.ImageView);
+        assertEquals(1,stage(a).getChildCount());
         advance(1500);assertNotNull(panel(a));
-        assertSame(logo,org.robolectric.util.ReflectionHelpers.getField(a,"loading"));
+        assertEquals(1,stage(a).getChildCount());
         assertEquals(before,org.robolectric.shadows.ShadowToast.shownToastCount());
         a.rendererLost(panel(a));
-        assertNull(org.robolectric.util.ReflectionHelpers.getField(a,"loading"));
+        assertEquals(1,stage(a).getChildCount());
         retry=org.robolectric.util.ReflectionHelpers.getField(a,"recovery");
         assertEquals(android.view.View.VISIBLE,retry.getVisibility());
         assertEquals("Reabrir painel",retry.getText().toString());

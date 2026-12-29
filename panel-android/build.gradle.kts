@@ -8,8 +8,8 @@ android {
         applicationId = "com.iveplay.fundador.alertas"
         minSdk = 23
         targetSdk = 35
-        versionCode = 11
-        versionName = "1.4.6"
+        versionCode = 12
+        versionName = "1.4.7"
     }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
