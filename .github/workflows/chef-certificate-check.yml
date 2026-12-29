@@ -1,0 +1,50 @@
+name: Chef certificate identity check
+on:
+  push:
+    branches: ['check/chef-certificate-20261229']
+    paths: ['.github/workflows/chef-certificate-check.yml']
+permissions: {}
+jobs:
+  identity:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Compare public certificates only
+        shell: bash
+        env:
+          GENERAL: ${{ secrets.KEYSTORE_BASE64 }}
+          GENERAL_PASS: ${{ secrets.KEYSTORE_PASSWORD }}
+          EXPERIMENTAL: ${{ secrets.IVEPLAY_PREMIUM_EXPERIMENTAL_KEYSTORE_B64 }}
+          EXPERIMENTAL_PASS: ${{ secrets.IVEPLAY_PREMIUM_EXPERIMENTAL_STORE_PASSWORD }}
+        run: |
+          set -eu
+          umask 077
+          cat > "$RUNNER_TEMP/Check.java" <<'EOF'
+          import java.io.*;
+          import java.security.*;
+          import java.util.*;
+          class Check {
+            public static void main(String[] args) {
+              String target="ad5dec49f36eb835b5b431d60073f15c48d112aba9a7bb622cc928fec66e0c16";
+              String player="94c4321f87cf493380f67344629792aafeb296bce585ab32a021a09db05b4d8f";
+              for (String label : List.of("GENERAL","EXPERIMENTAL")) {
+                try {
+                  byte[] encoded=Base64.getMimeDecoder().decode(System.getenv(label));
+                  KeyStore store=KeyStore.getInstance("PKCS12");
+                  if(encoded.length>4 && encoded[0]==(byte)0xfe && encoded[1]==(byte)0xed) store=KeyStore.getInstance("JKS");
+                  store.load(new ByteArrayInputStream(encoded),System.getenv(label+"_PASS").toCharArray());
+                  boolean chef=false,players=false,found=false;
+                  for (String alias : Collections.list(store.aliases())) {
+                    if (!store.isKeyEntry(alias) || store.getCertificate(alias)==null) continue;
+                    found=true;
+                    String id=HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(store.getCertificate(alias).getEncoded()));
+                    chef |= target.equals(id);
+                    players |= player.equals(id);
+                  }
+                  System.out.println("Certificate check "+label+" entries="+found+" chef="+chef+" players="+players);
+                } catch(Exception ignored) {System.out.println("Certificate check "+label+" unavailable");}
+              }
+            }
+          }
+          EOF
+          "$JAVA_HOME_17_X64/bin/java" "$RUNNER_TEMP/Check.java"
