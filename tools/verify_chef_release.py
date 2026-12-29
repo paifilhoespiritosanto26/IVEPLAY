@@ -1,4 +1,4 @@
-"""Read-only check for Chef 1.4.3. Never signs, installs or publishes an APK."""
+"""Read-only check for Chef 1.4.4. Never signs, installs or publishes an APK."""
 import argparse
 import json
 import os
@@ -35,7 +35,7 @@ def verify(apk, sdk):
     require(re.findall(r'^Signer #\d+ certificate SHA-256 digest: (\w+)', signers, re.M) == [CERT],
             'Assinatura diferente do Chef Alertas')
     badge = run('aapt', 'dump', 'badging', apk)
-    require(f"package: name='{PACKAGE}' versionCode='8' versionName='1.4.3'" in badge
+    require(f"package: name='{PACKAGE}' versionCode='9' versionName='1.4.4'" in badge
             and 'application-debuggable' not in badge, 'Identidade, versão ou modo incorreto')
     manifest = run('aapt', 'dump', 'xmltree', apk, 'AndroidManifest.xml')
     for name in ('ChefApp', 'FounderMessaging', 'WatchService', 'AlertJob'):

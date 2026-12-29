@@ -11,6 +11,47 @@ import static org.junit.Assert.*;
 @RunWith(RobolectricTestRunner.class)
 @Config(sdk=33,application=Application.class)
 public class RecoveryTest {
+    private WebView panel(MainActivity a){
+        return org.robolectric.util.ReflectionHelpers.getField(a,"web");
+    }
+    private void advance(long ms){
+        Shadows.shadowOf(android.os.Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(ms));
+    }
+    @Test public void automaticOnlyOnceThenManual(){
+        var ctrl=Robolectric.buildActivity(MainActivity.class).create().start().resume();
+        MainActivity a=ctrl.get();
+        WebView first=panel(a);
+        Alerts.prefs(a).edit().putBoolean("paired",true).commit();
+        a.rendererLost(first);
+        advance(1499);assertNull(panel(a));
+        advance(1);
+        WebView next=panel(a);assertNotNull(next);assertNotSame(first,next);
+        assertEquals("https://iveplay-painel-homologacao.onrender.com/admin?panel=super_admin",next.getUrl());
+        assertFalse(next.getSettings().getAllowFileAccess());
+        a.rendererLost(first);assertSame(next,panel(a));
+        a.rendererLost(next);advance(65000);assertNull(panel(a));
+        android.widget.Button button=org.robolectric.util.ReflectionHelpers.getField(a,"recovery");
+        button.performClick();assertNotNull(panel(a));assertTrue(Alerts.paired(a));
+        ctrl.pause().stop().destroy();
+    }
+    @Test public void backgroundDefersUntilVisibleAndDestroyCancels(){
+        var ctrl=Robolectric.buildActivity(MainActivity.class).create().start().resume();
+        MainActivity a=ctrl.get();
+        a.rendererLost(panel(a));ctrl.pause();advance(5000);assertNull(panel(a));
+        ctrl.resume();advance(1500);assertNotNull(panel(a));
+        ctrl.pause().stop().destroy();
+        var other=Robolectric.buildActivity(MainActivity.class).create().start().resume();
+        MainActivity b=other.get();b.rendererLost(panel(b));
+        other.pause().stop().destroy();advance(5000);assertNull(panel(b));
+    }
+    @Test public void stableMinuteAllowsNewAutomaticRecovery(){
+        var ctrl=Robolectric.buildActivity(MainActivity.class).create().start().resume();
+        MainActivity a=ctrl.get();a.rendererLost(panel(a));advance(1500);
+        org.robolectric.util.ReflectionHelpers.setField(a,"pageReady",true);
+        ctrl.pause().resume();advance(60000);
+        a.rendererLost(panel(a));advance(1500);assertNotNull(panel(a));
+        ctrl.pause().stop().destroy();
+    }
     @Test public void rendererExitKeepsPairingAndIgnoresRepeatedCallback() throws Exception {
         var ctrl=Robolectric.buildActivity(MainActivity.class).create();
         MainActivity app=ctrl.get();

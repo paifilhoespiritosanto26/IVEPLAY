@@ -4,7 +4,7 @@
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED"/>
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE"/>
-    <application android:name=".ChefApp" android:label="Chef Alertas 1.4.3" android:allowBackup="false" android:usesCleartextTraffic="false" android:theme="@style/PanelTheme" android:icon="@mipmap/founder_launcher" android:roundIcon="@mipmap/founder_launcher">
+    <application android:name=".ChefApp" android:label="Chef Alertas 1.4.4" android:allowBackup="false" android:usesCleartextTraffic="false" android:theme="@style/PanelTheme" android:icon="@mipmap/founder_launcher" android:roundIcon="@mipmap/founder_launcher">
         <service android:name=".AlertJob" android:permission="android.permission.BIND_JOB_SERVICE" android:exported="true"/>
         <service android:name=".WatchService" android:exported="false" android:foregroundServiceType="specialUse">
             <property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE" android:value="User-enabled private service availability monitoring and time-sensitive merchant alerts with a visible pause action"/>
