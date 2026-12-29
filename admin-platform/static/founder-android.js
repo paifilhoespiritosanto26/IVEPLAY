@@ -14,8 +14,11 @@
   port.postMessage("status");
  });
  window.iveAndroidSetup=({section,form,save,enabled,fields,status,g})=>{
-  const account=()=>g===generation&&role==="super_admin"&&!!token;
+  let disposed=false, confirmed=false, attempts=0, retry, deadline, fetching=false, reloadNeeded=false;
+  const account=()=>!disposed&&g===generation&&role==="super_admin"&&!!token;
   const info=element("p","Conectando ao Android…"),allow=element("button","Ativar avisos do Android");
+  const reconnect=element("button","Reconectar ao Android");
+  reconnect.type="button";reconnect.hidden=true;
   const verify=element("button","Enviar aviso de conferência"),stop=element("button","Desvincular este celular");
   const delayed=element("button","Testar com tela bloqueada • 5 s");
   delayed.type="button";
@@ -33,11 +36,15 @@
   $("top").after(banner);
   section.append(element("h3","Notificações do Android • 1.4"),info,
     element("small","Uma autorização de 90 dias para o celular do fundador. Ativar aqui substitui o outro aparelho do Chef 1.4. O Chrome continua separado."),
-    allow,settings,verify,delayed,status,quick,helper,form,stop);
+    reconnect,allow,settings,verify,delayed,status,quick,helper,form,stop);
   $("settingsSection").prepend(section);window.iveRefreshMenu?.();
   function sync(){
    for(const i of Object.values(fields))i.disabled=!enabled.checked;
-   allow.disabled=waiting||!digest||save.disabled;
+   allow.hidden=!confirmed;
+   allow.disabled=waiting||!digest||save.disabled||!confirmed;
+   reconnect.disabled=waiting||fetching;
+   stop.disabled=waiting||fetching;
+   quick.disabled=waiting||fetching;
    allow.textContent=registered?"Renovar avisos por 90 dias":"Ativar avisos do Android";
    verify.hidden=quick.hidden=!registered||!permitted;
    quick.textContent=watching?"Pausar monitor contínuo":"Ligar monitor contínuo";
@@ -45,16 +52,20 @@
    settings.hidden=permitted;
    delayed.hidden=verify.hidden||!navigator.userAgent.includes("IVEPLAYFounderNative/1.4.2");
    delayed.disabled=verify.disabled=!!test||waiting||ticker!==null;
-   banner.hidden=registered&&permitted;
+   banner.hidden=!confirmed||(registered&&permitted);
    banner.textContent=registered?"Permitir notificações no Android":"Ativar avisos do Android";
   }
   const call=action=>api("/api/founder/android","POST",{action,device:digest});
   function apply(r){
+   clearTimeout(retry);clearTimeout(deadline);
+   attempts=0;confirmed=true;reloadNeeded=false;reconnect.hidden=true;
    registered=!!r.connected;
    info.textContent=registered?(permitted?"Avisos vinculados até "+new Date(r.expires_at*1000).toLocaleDateString("pt-BR")+".":"Avisos bloqueados nas configurações do Android."):
     r.other?"Outro celular está vinculado. Ative aqui para trocar.":"Toque em Ativar avisos do Android e permita as notificações.";
-   if(registered&&permitted)port.postMessage("paired");
-   else if(!registered)port.postMessage("unpaired");
+   try{
+    if(registered&&permitted)port.postMessage("paired");
+    else if(!registered)port.postMessage("unpaired");
+   }catch{bridgeLost();}
    sync();
   }
   const execute=async fn=>{
@@ -73,16 +84,70 @@
    const r=await call("authorize_90_days");if(!account())return;
    apply(r);status.textContent="Autorização salva. Envie a conferência e ligue o monitor contínuo para receber mais rápido.";
   }
+  function bridgeLost(){
+   if(!account())return;
+   clearTimeout(retry);
+   reconnect.hidden=false;
+   reloadNeeded=attempts>=3;
+   reconnect.textContent=reloadNeeded?"Reabrir painel":"Reconectar ao Android";
+   info.textContent=reloadNeeded?"O Android não respondeu. Reabra o painel para tentar novamente.":"Verificando a comunicação com o aplicativo…";
+   if(!reloadNeeded)retry=setTimeout(probe,1500);
+   sync();
+  }
+  function probe(){
+   if(!account()||waiting||fetching||document.hidden)return;
+   clearTimeout(retry);
+   attempts++;
+   retry=setTimeout(bridgeLost,3500);
+   try{port?.postMessage("status");}catch{bridgeLost();}
+  }
+  async function bounded(promise){
+   try{
+    return await Promise.race([promise,new Promise((_,reject)=>{
+     deadline=setTimeout(()=>reject(new Error("timeout")),12000);
+    })]);
+   }finally{clearTimeout(deadline);}
+  }
+  async function refreshLink(){
+   if(!account()||waiting||fetching||save.disabled||!digest)return;
+   clearTimeout(retry);
+   fetching=true;waiting=true;sync();
+   try{
+    const r=await bounded(call("refresh"));
+    if(account()&&typeof r?.connected==="boolean")apply(r);
+    else throw new Error("response");
+   }catch(e){
+    if(!account())return;
+    reconnect.hidden=false;
+    const denied=[401,403].includes(e.httpStatus);
+    info.textContent=denied?"Entre novamente no painel para consultar os avisos.":"Não foi possível confirmar o vínculo agora. A autorização foi preservada no aplicativo.";
+    if(!denied&&attempts<3)retry=setTimeout(probe,2500);
+   }finally{waiting=false;fetching=false;if(account())sync();}
+  }
+  function resume(){
+   if(!account()||document.hidden||waiting||save.disabled)return;
+   attempts=0;clearTimeout(retry);retry=setTimeout(probe,400);
+  }
+  document.addEventListener("visibilitychange",resume);
+  window.addEventListener("pageshow",resume);
+  reconnect.onclick=()=>{
+   if(!account()||waiting)return;
+   if(reloadNeeded){window.location.reload();return;}
+   attempts=0;
+   if(save.disabled)void loadPreferences();else probe();
+  };
   events=data=>{
    if(!account())return;
    if(data.kind==="status"||data.kind==="permission"){
     if(!/^[a-f0-9]{64}$/.test(data.device))return;
+    clearTimeout(retry);
+    reloadNeeded=false;reconnect.textContent="Reconectar ao Android";
     digest=data.device;permitted=!!data.allowed;watching=!!data.running;
     sync();
     if(data.kind==="permission"){
      if(permitted)void execute(pair);
      else status.textContent="Permita notificações do Chef Fundador nas configurações do Android.";
-    }else if(!save.disabled)void execute(async()=>{const r=await call("refresh");if(account())apply(r);});
+    }else if(!save.disabled)void refreshLink();
    }else if(data.kind==="watch"){
     watching=!!data.running;
     status.textContent=watching?"Monitor contínuo ligado. Pode fechar o painel.":"Monitor contínuo pausado. As consultas agendadas continuam.";
@@ -138,18 +203,26 @@
    status.textContent=r.enabled?"Preferências salvas.":"Avisos desativados.";
   });};
   sync();
-  void (async()=>{
+  async function loadPreferences(){
+   if(!account()||fetching)return;
+   fetching=true;sync();
    try{
-    const r=await api("/api/notifications/preferences");
+    const r=await bounded(api("/api/notifications/preferences"));
     if(!account())return;
     enabled.checked=r.enabled;
     for(const [k,i] of Object.entries(fields))i.checked=r.categories?.[k]===true;
     save.disabled=false;status.textContent="";sync();
-    port?.postMessage("status");
-    if(!port)info.textContent="Aguardando o aplicativo. Se demorar, atualize o painel.";
-   }catch{status.textContent="Entre novamente para configurar os avisos.";}
-  })();
-  return ()=>{clearInterval(ticker);clearTimeout(timeout);events=null;banner.remove();};
+   }catch{
+    if(account()){
+     info.textContent="Não foi possível consultar as preferências. Toque em Reconectar ao Android.";
+     reconnect.hidden=false;
+    }
+    return;
+   }finally{fetching=false;if(account())sync();}
+   if(digest)void refreshLink();else probe();
+  }
+  void loadPreferences();
+  return ()=>{disposed=true;clearTimeout(deadline);clearTimeout(retry);document.removeEventListener("visibilitychange",resume);window.removeEventListener("pageshow",resume);clearInterval(ticker);clearTimeout(timeout);events=null;banner.remove();};
  };
  window.iveAndroidExit=()=>port?.postMessage("unpaired");
 })();
