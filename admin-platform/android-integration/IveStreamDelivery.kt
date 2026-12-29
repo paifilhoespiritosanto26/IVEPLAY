@@ -4,6 +4,16 @@ package com.ive.play
 internal object IveStreamDelivery {
     enum class Action { REJECT, CONFIRM_REPLACEMENT, VERIFY_LICENSE }
 
+    // Only reconnect a saved list. An older login has no delivery metadata;
+    // its provider must still return live channels before the player opens.
+    fun reconnect(mac: String?, now: Long, savedMac: String?, expiry: Long?,
+                  pending: Boolean, adding: Boolean): Boolean {
+        if (pending || adding || now <= 0L || mac == null ||
+            !mac.matches(Regex("02(?::[0-9A-F]{2}){5}"))) return false
+        if (savedMac == null && expiry == null) return true
+        return savedMac == mac && expiry != null && expiry > now
+    }
+
     fun trialHours(raw: Any?): Int? = when (raw) {
         3, 3L -> 3
         4, 4L -> 4

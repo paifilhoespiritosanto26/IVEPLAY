@@ -8,6 +8,22 @@ class IveStreamDeliveryTest {
     private val mac = "02:11:22:33:44:55"
     private val order = "a".repeat(32)
 
+    @Test fun paidMacNeverExtendsStreamingOrReplacesAnOrder() {
+        fun canResume(saved: String? = mac, expiry: Long? = 2001L,
+                      pending: Boolean = false, adding: Boolean = false) =
+            IveStreamDelivery.reconnect(mac, 2000L, saved, expiry, pending, adding)
+        assertTrue(canResume())
+        assertTrue(canResume(null, null))
+        assertFalse(canResume(expiry = 2000L))
+        assertFalse(canResume(expiry = 1999L))
+        assertFalse(canResume(saved = "02:11:22:33:44:56"))
+        assertFalse(canResume(expiry = null))
+        assertFalse(canResume(saved = null))
+        assertFalse(canResume(pending = true))
+        assertFalse(canResume(adding = true))
+        assertFalse(IveStreamDelivery.reconnect(null, 2000L, null, null, false, false))
+    }
+
     @Test fun firstListAndReplacementBothRequireFreshVerification() {
         assertEquals(Action.VERIFY_LICENSE, IveStreamDelivery.action(order, false, null))
         assertEquals(Action.CONFIRM_REPLACEMENT, IveStreamDelivery.action(order, true, null))

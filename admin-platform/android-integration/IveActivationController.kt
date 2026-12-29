@@ -47,6 +47,7 @@ class IveActivationController(
         streamOrders.hasList = hasList
         streamOrders.receive = callback
     }
+    var resumeSaved: ((String, Long) -> Unit)? = null
     fun onStreamFocus() = streamOrders.onFocus()
     fun resumeStream() = streamOrders.resume()
 
@@ -227,6 +228,7 @@ class IveActivationController(
             var foundAddress: String? = null
             var deadline = 0L
             var allowed = false
+            var resumeTime = 0L
             var activeTrial = false
             var trialAvailable = false
             var trialExpired = false
@@ -275,6 +277,9 @@ class IveActivationController(
                     !state.isNull("expires_at") && state.getLong("expires_at") <= state.getLong("server_time")
                 val sandbox = state.optBoolean("homologation_only", false)
                 val kind = state.optString("license_kind", "unknown")
+                if (allowed && !state.optBoolean("recovery_pending", false) &&
+                    !state.optBoolean("homologation_only", false) &&
+                    kind in setOf("paid", "trial", "founder_permanent")) resumeTime = state.getLong("server_time")
                 activeTrial = allowed && kind == "trial"
                 trialExpired = expired && kind == "trial"
                 paidExpired = expired && kind == "paid"
@@ -357,6 +362,10 @@ class IveActivationController(
                 if (entry != null) {
                     if (allowed) { entry(); return@runOnUiThread }
                     if (!trialExpired && !paidExpired && !otherExpired) Toast.makeText(activity,message,Toast.LENGTH_LONG).show()
+                }
+
+                if (allowed && resumeTime > 0L && !streamOrders.hasPendingOrder()) {
+                    foundMac?.let { resumeSaved?.invoke(it, resumeTime) }
                 }
                 // Only verified server status can trigger this notice, never a network failure.
                 if ((trialExpired || paidExpired || otherExpired) && (!expiryNoticeShown || entry != null)) {

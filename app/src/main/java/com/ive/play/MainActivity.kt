@@ -40,15 +40,9 @@ class MainActivity : Activity() {
                 val generation = licenseGeneration
                 licenseWorker.execute {
                     val started = android.os.SystemClock.elapsedRealtime()
-                    var confirmedTrialExpiry = false
                     var renewedTrial = false
                     val deadline = try {
                         val state = licensingClient().status()
-                        confirmedTrialExpiry = !state.getBoolean("blocked") &&
-                            !state.getBoolean("active") &&
-                            state.optString("license_kind", "unknown") == "trial" &&
-                            !state.isNull("expires_at") &&
-                            state.getLong("expires_at") <= state.getLong("server_time")
                         renewedTrial = state.getBoolean("active") &&
                             !state.getBoolean("blocked") && state.optString("license_kind", "unknown") == "trial"
                         val recoveryPending = state.optBoolean("recovery_pending", false)
@@ -66,16 +60,15 @@ class MainActivity : Activity() {
                         licenseChecking = false
                         licenseUntil = deadline
                         activeAppTrial = licenseValid() && renewedTrial
-                        if (!licenseValid()) revokeLicense(confirmedTrialExpiry)
+                        if (!licenseValid()) revokeLicense()
                     }
                 }
             }
             licenseHandler.postDelayed(this, 1000L)
         }
     }
-    private fun revokeLicense(confirmedTrialExpiry: Boolean = false) {
-        // Only confirmed expiration clears remembered login; a network failure merely closes the session.
-        if (confirmedTrialExpiry) forgetLogin()
+    private fun revokeLicense() {
+        // Stop playback but keep the encrypted login through the MAC activation.
         activeAppTrial = false
         episodeQueue = emptyList()
         playbackReturnPage = null
@@ -87,7 +80,7 @@ class MainActivity : Activity() {
         catalogSession++
         pendingKinds.clear(); retryingKinds.clear(); preparedCatalogs.clear(); catalogRevisions.clear()
         items.clear(); apiBase = ""; streamBase = ""; streamCredentials = ""
-        xtreamLogin()
+        xtreamLogin(auto=true)
     }
     private fun requireLicense(): Boolean {
         if (licenseValid()) return true
@@ -660,10 +653,19 @@ class MainActivity : Activity() {
         return gen.generateKey()
     }
 
-    private fun saveLogin(host: String, user: String, pass: String) {
+    private fun saveLogin(host: String, user: String, pass: String, delivery: Array<String>? = null) {
         val cipher = javax.crypto.Cipher.getInstance("AES/GCM/NoPadding")
         cipher.init(javax.crypto.Cipher.ENCRYPT_MODE, loginKey())
-        val data = JSONArray().put(host).put(user).put(pass).toString()
+        val savedAccess = savedLogin()
+        val same = savedAccess != null && savedAccess.optString(0) == host &&
+            savedAccess.optString(1) == user && savedAccess.optString(2) == pass
+        // Do not rewrite existing encrypted credentials on a successful reconnect.
+        if (same && delivery == null) return
+        val record = JSONArray().put(host).put(user).put(pass)
+        if (delivery != null && delivery[0] == host && delivery[1] == user && delivery[2] == pass) {
+            record.put(delivery[3]).put(delivery[4].toLong())
+        }
+        val data = record.toString()
         val flags = android.util.Base64.NO_WRAP
         getPreferences(MODE_PRIVATE).edit().putString("login_iv", android.util.Base64.encodeToString(cipher.iv, flags))
             .putString("login_data", android.util.Base64.encodeToString(cipher.doFinal(data.toByteArray(Charsets.UTF_8)), flags)).apply()
@@ -707,26 +709,33 @@ class MainActivity : Activity() {
             var initialVerification = true
             val controller = IveActivationController(this,
                 licensingClient(), orange) {
-                allowed, deadline, trialActive, trialExpired ->
-                if (trialExpired) forgetLogin()
+                allowed, deadline, trialActive, _ ->
                 licenseUntil = if (allowed) deadline else 0L
                 activeAppTrial = allowed && trialActive
                 // Resume saved lists only after fresh server authorization.
-                if (silentResume && !initialVerification && (!allowed || savedLogin() == null)) {
+                if (silentResume && !initialVerification) {
                     startupNotice.visibility = View.GONE
                     activationController?.panel?.visibility = View.VISIBLE
                 }
-                if (auto && allowed && savedLogin() != null) {
-                    entryRoot.post {
-                        if (!isDestroyed && !isFinishing && root === entryRoot && activationController != null && licenseValid()) {
-                            licenseHandler.removeCallbacks(licenseWatch)
-                            licenseHandler.postDelayed(licenseWatch, 1000L)
-                            xtreamLogin(auto=true, showEntry=false)
-                        }
+            }
+            activationController = controller
+            if (auto) controller.resumeSaved = resume@{ mac, serverTime ->
+                val access = savedLogin() ?: return@resume
+                val bound = access.length() > 3
+                if (!IveStreamDelivery.reconnect(mac, serverTime,
+                        if (bound) access.optString(3) else null,
+                        if (bound) access.optLong(4, 0L) else null,
+                        false, false)) return@resume
+                entryRoot.post {
+                    if (!isDestroyed && !isFinishing && root === entryRoot &&
+                        activationController === controller && licenseValid() &&
+                        savedLogin()?.toString() == access.toString()) {
+                        licenseHandler.removeCallbacks(licenseWatch)
+                        licenseHandler.postDelayed(licenseWatch, 1000L)
+                        xtreamLogin(auto=true, showEntry=false)
                     }
                 }
             }
-            activationController = controller
             root.addView(controller.panel, LinearLayout.LayoutParams(-1,-2))
             if (silentResume) {
                 controller.panel.visibility = View.GONE
@@ -839,7 +848,7 @@ class MainActivity : Activity() {
                         progress.visibility = View.GONE
                         if (!status.isAttachedToWindow || isFinishing || isDestroyed || !requireLicense()) return@runOnUiThread
                         if (sorted.isEmpty()) { status.text = "Nenhum canal disponível. Confira o acesso."; return@runOnUiThread }
-                        try { saveLogin(host, username, password) } catch (_: Exception) { forgetLogin() }
+                        try { saveLogin(host, username, password, delivered) } catch (_: Exception) { forgetLogin() }
                         getPreferences(MODE_PRIVATE).edit().putString("profile_name",profileName).apply()
                         apiBase = "$host/player_api.php?username=$u&password=$p"
                         streamBase = host; streamCredentials = "$u/$p"
