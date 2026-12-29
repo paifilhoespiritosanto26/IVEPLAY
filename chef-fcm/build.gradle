@@ -6,6 +6,6 @@ android {
     compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
 }
 dependencies {
-    implementation 'com.google.firebase:firebase-messaging:24.1.2'
+    api 'com.google.firebase:firebase-messaging:24.1.2'
     implementation 'androidx.work:work-runtime:2.10.0'
 }
