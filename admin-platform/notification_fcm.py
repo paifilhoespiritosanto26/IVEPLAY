@@ -73,17 +73,26 @@ def send_notice(client, account_id, category, *, notice_kind=None, details=None)
     notice_kind = category if notice_kind is None else notice_kind
     if notice_kind not in NOTICE_TEXT or (notice_kind != category and notice_kind not in _CATEGORY_KINDS.get(category, ())):
         raise ValueError("Invalid notification kind")
+    native_target = None
     if os.environ.get("IVEPLAY_NOTIFICATION_DEVICE_REGISTRY") == "yes":
         _validate_recipient(account_id, category)
         try:
             from founder_android import publish
-            publish(client, account_id, notice_kind, details)
+            native_target = publish(client, account_id, notice_kind, details)
         except Exception as exc:
             import logging
             logging.warning("native_notice_unavailable type=%s", type(exc).__name__)
     if os.environ.get("IVEPLAY_NOTIFICATION_FCM_SEND") != "yes":
         return {"sent": 0, "enabled": False}
     _validate_recipient(account_id, category)
+    app = notification_app()
+    if native_target:
+        wake_phone(native_target, app)
+    return _deliver_registered_notice(client, account_id, category, notice_kind, app)
+
+
+
+def notification_app():
     import firebase_admin
     from firebase_admin import credentials
     try:
@@ -98,7 +107,21 @@ def send_notice(client, account_id, category, *, notice_kind=None, details=None)
             app = firebase_admin.get_app("iveplay-notifications")
     if app.project_id != "iveplay":
         raise RuntimeError("Unexpected FCM project")
-    return _deliver_registered_notice(client, account_id, category, notice_kind, app)
+    return app
+
+
+def wake_phone(token, app=None):
+    """No notification payload: the authenticated inbox owns content and deduplication."""
+    if not token or os.getenv("IVEPLAY_NOTIFICATION_FCM_SEND") != "yes":
+        return
+    try:
+        from firebase_admin import messaging
+        messaging.send(messaging.Message(token=token, data={"kind":"founder_sync_v1"},
+            android=messaging.AndroidConfig(priority="high", ttl=300, collapse_key="founder_sync",
+                restricted_package_name="com.iveplay.fundador.mobile")),app=app or notification_app())
+    except Exception as exc:
+        import logging
+        logging.warning("founder_sync unavailable=%s",type(exc).__name__)
 
 
 def _registrations(client, account_id, category, *, info=False):
