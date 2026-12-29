@@ -32,3 +32,4 @@ val founderIntro = tasks.register<Copy>("prepareFounderIntro") {
 }
 android.sourceSets.getByName("main").res.srcDir(layout.buildDirectory.dir("generated/founder-intro"))
 tasks.named("preBuild").configure { dependsOn(founderIntro) }
+dependencies { testImplementation("junit:junit:4.13.2") }
