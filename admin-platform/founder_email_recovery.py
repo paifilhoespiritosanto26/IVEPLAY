@@ -116,7 +116,11 @@ def register(app, db):
                     user=auth.account_chain(db,tx,ident,now)[ident]
                 except auth.AuthError:
                     return False
-                if user.get("email")!=email or user.get("email_verified") is not True:
+                # The unique buyer address is reserved during registration. A first
+                # reset can prove possession. Never use seller-editable contact_email.
+                if user.get("email")!=email:
+                    return False
+                if user["role"]=="super_admin" and user.get("email_verified") is not True:
                     return False
             elif entry!=({"account_id":ident} if user.get("email") else None):
                 return False
@@ -138,7 +142,7 @@ def register(app, db):
             if purpose=="verify" and not user.get("email"):
                 tx.create(index,{"account_id":ident})
             changes={"email_verified":True,"email":email} if purpose=="verify" else {
-                "password_hash":generate_password_hash(data["password"]),
+                "email_verified":True,"password_hash":generate_password_hash(data["password"]),
                 "session_epoch":user.get("session_epoch",0)+1}
             tx.update(auth.ref(db,"accounts",ident),changes)
             tx.delete(doc)

@@ -49,6 +49,40 @@ class ApiTests(unittest.TestCase):
         self.assertEqual(post("login",dict(credentials,remember=False)).status_code,200)
         self.assertEqual(post("session/resume",{}).status_code,403)
 
+    def test_external_first_reset_for_registered_resellers(self):
+        import founder_email_recovery as recovery
+        import firestore_auth as auth
+        from unittest.mock import patch
+        app=create_app(self.db)
+        recovery.register(app,self.db)
+        http=app.test_client()
+        def reset(email,**extra):
+            return http.post("/api/founder/email-recovery",headers={"Origin":"https://iveplay-painel-homologacao.onrender.com"},
+                environ_overrides={"REMOTE_ADDR":f"192.0.2.{i+1}"},json=dict(purpose="reset",email=email,**extra))
+        parent=self.chef
+        for i,role in enumerate(("chef_master","ultra_master","master_revenda")):
+            name=f"external-{i}"
+            uid,token=self.panel(parent,name,role)
+            email=f"buyer{i}@example.invalid"
+            contact=f"seller{i}@example.invalid"
+            account=auth.ref(self.db,"accounts",uid)
+            account.update(dict(email=email,email_verified=False,contact_email=contact))
+            auth.ref(self.db,"account_emails",auth.digest(email)).set(dict(account_id=uid))
+            new="fresh-password-12345"
+            with patch.object(recovery,"ready",return_value=True),patch.object(recovery,"deliver") as send:
+                self.assertEqual(reset(contact).status_code,200)
+                send.assert_not_called()
+                self.assertEqual(reset(email.upper()).status_code,200)
+                self.assertEqual(send.call_args.args[0],email)
+                code=send.call_args.args[1]
+                self.assertEqual(reset(email,code="invalid",password=new).status_code,400)
+                self.assertFalse(account.get().to_dict()["email_verified"])
+                self.assertEqual(reset(email,code=code,password=new).status_code,200)
+                self.assertTrue(account.get().to_dict()["email_verified"])
+                self.assertEqual(reset(email,code=code,password=new).status_code,400)
+                self.assertEqual(self.call("GET","/api/me",token).status_code,403)
+                parent=self.login(name,new)
+
     def test_panel_verified_recovery_all_roles(self):
         from unittest.mock import patch
         import founder_email_recovery as recovery
@@ -74,7 +108,7 @@ class ApiTests(unittest.TestCase):
                 old="test-password-123456"
                 send.reset_mock()
                 with self.assertLogs("iveplay.panel_mail",level="INFO") as trace:
-                    self.assertEqual(submit("reset",email).status_code,200)
+                    self.assertEqual(submit("reset",email if i!=1 else "unknown@example.invalid").status_code,200)
                 self.assertIn("result=not_sent",trace.output[0])
                 self.assertNotIn(email,trace.output[0])
                 send.assert_not_called()
