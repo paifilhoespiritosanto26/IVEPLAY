@@ -73,7 +73,7 @@
    const buyerButton=document.createElement("button");buyerButton.type="button";buyerButton.textContent="Cadastrar comprador de teste";
    const buyerStatus=document.createElement("p");buyerStatus.setAttribute("role","status");
    form.parentElement.append(buyerButton,buyerStatus);
-   buyerStatus.textContent="Nesta prévia, os dados ficam no navegador. O acesso de teste usa credenciais geradas pelo sistema.";
+   buyerStatus.textContent="Use dados fictícios. O servidor só valida os campos e gera um acesso de teste separado.";
    const storageKey="iveplay-hosted-demo:"+id;
    let buyerKey="",buyerBusy=false,buyerDone=false;
    const pixButton=document.createElement("button");pixButton.type="button";pixButton.textContent="Gerar PIX de teste";pixButton.hidden=true;
@@ -128,7 +128,8 @@
    if(!/^[a-f0-9]{64}$/.test(buyerKey))buyerKey="";
    const buyer=async(action)=>{
     if(buyerBusy||buyerDone||closed)return;
-    if(action==="stage"&&!readBuyer())return;
+    const fields=action==="stage"?readBuyer():null;
+    if(action==="stage"&&!fields)return;
     buyerBusy=true;buyerButton.disabled=true;
     try{
      if(!buyerKey){
@@ -136,7 +137,7 @@
       buyerKey=Array.from(crypto.getRandomValues(new Uint8Array(32)),v=>v.toString(16).padStart(2,"0")).join("");
       try{sessionStorage.setItem(storageKey,buyerKey);}catch(_){}
      }
-     const response=await fetch("/api/panel-sale/offers/"+encodeURIComponent(id)+"/buyer-demo",{method:"POST",credentials:"omit",cache:"no-store",headers:{"Content-Type":"application/json"},signal:AbortSignal.timeout(10000),body:JSON.stringify({request_id:buyerKey,action,confirm:"SANDBOX_ONLY"})});
+     const response=await fetch("/api/panel-sale/offers/"+encodeURIComponent(id)+"/buyer-demo",{method:"POST",credentials:"omit",cache:"no-store",headers:{"Content-Type":"application/json"},signal:AbortSignal.timeout(10000),body:JSON.stringify({request_id:buyerKey,action,confirm:"SANDBOX_ONLY",...(fields?{buyer:fields}:{})})});
      if(!response.ok)throw Error();
      const r=await response.json();
      if(r.offer_id!==id||r.environment!=="sandbox"||r.payment_enabled!==false||r.access_granted!==false||r.wallet_credited!==false||r.amount_cents!==o.price_cents||r.role!==o.role)throw Error();

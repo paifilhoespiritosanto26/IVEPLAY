@@ -151,7 +151,7 @@ const crypto=require('node:crypto').webcrypto;
   }else if(body.action==='stage'||body.action==='status'){
    r=paid?{...base,...receipt,status:'registered_demo_only',demo_created:true}:{...base,status:'awaiting_payment_sandbox',demo_created:false};
   }else if(body.action==='prepare-pix'){
-   assert.equal(prepared,false);prepared=true;r={...base,status:'pending_sandbox'};
+   assert.equal(body.buyer,undefined);assert.equal(prepared,false);prepared=true;r={...base,status:'pending_sandbox'};
   }else if(body.action==='activate-demo'){
    assert.equal(paid,true);assert.ok(body.password.length>=12);
    r={...base,...receipt,status:'registered_demo_only',demo_created:true,demo_login_enabled:true,username:'demo_'+'c'.repeat(24)};
@@ -180,6 +180,8 @@ const crypto=require('node:crypto').webcrypto;
   assert.equal(calls.length,1);field.value=old;
  }
  get('Cadastrar comprador de teste').onclick();await drain();
+ assert.equal(calls[1].body.buyer.username,'comprador');
+ assert.equal(Object.keys(calls[1].body.buyer).length,6);
  assert.equal(calls.filter(c=>c.body?.action==='activate-demo').length,0);
  assert.equal(get('Gerar PIX de teste').hidden,false);
  await get('Gerar PIX de teste').onclick();await drain();

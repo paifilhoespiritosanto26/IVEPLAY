@@ -140,7 +140,15 @@ class PanelHomologationTests(unittest.TestCase):
                 self.assertEqual(http.post(path,json=dict(payload,confirm="REAL"),headers=origin).status_code,400)
                 buyer.assert_not_called()
                 buyer.return_value={"status":"awaiting_payment_sandbox","payment_enabled":False}
-                self.assertEqual(http.post(path,json=payload,headers=origin).status_code,200)
+                self.assertEqual(http.post(path,json=payload,headers=origin).status_code,400)
+                fields=dict(full_name="Nome Teste",email="teste@example.invalid",whatsapp="11999999999",username="comprador",password="Teste123!",confirm_password="Teste123!")
+                for field in fields:
+                    for invalid in ({k:v for k,v in fields.items() if k!=field},dict(fields,**{field:"   "})):
+                        self.assertEqual(http.post(path,json=dict(payload,buyer=invalid),headers=origin).status_code,400)
+                for invalid in (dict(fields,confirm_password="diferente"),dict(fields,email="invalido"),dict(fields,whatsapp="123")):
+                    self.assertEqual(http.post(path,json=dict(payload,buyer=invalid),headers=origin).status_code,400)
+                buyer.assert_not_called()
+                self.assertEqual(http.post(path,json=dict(payload,buyer=fields),headers=origin).status_code,200)
                 buyer.assert_called_once_with(db,"a"*32,"b"*64,"stage",password=None)
                 self.assertEqual(http.post(path,json=dict(payload,action="prepare-pix"),headers=origin).status_code,403)
                 self.assertEqual(http.post(path,json=dict(payload,action="activate-demo"),headers=origin).status_code,400)

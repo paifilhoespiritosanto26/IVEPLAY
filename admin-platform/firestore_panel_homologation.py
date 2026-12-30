@@ -1015,16 +1015,29 @@ def create_panel_homologation_app(client):
         if (os.environ.get("IVEPLAY_HOSTED_PANEL_SANDBOX_ENABLED")!="yes"
                 or request.headers.get("Origin")!="https://"+request.host):
             return jsonify(error="Unavailable"),403
-        if request.content_length is None or not 1<=request.content_length<=1024:
+        if request.content_length is None or not 1<=request.content_length<=16384:
             return jsonify(error="Invalid request"),400
         data=request.get_json(silent=True)
         if not isinstance(data,dict):
             return jsonify(error="Invalid request"),400
         allowed={"request_id","action","confirm"}
-        if data.get("action")=="activate-demo":
+        if data.get("action")=="stage":
+            allowed.add("buyer")
+        elif data.get("action")=="activate-demo":
             allowed.add("password")
         if set(data)!=allowed or data["confirm"]!="SANDBOX_ONLY":
             return jsonify(error="Explicit Sandbox action required"),400
+        if data["action"]=="stage":
+            from firestore_panel_sale_registration import validate_buyer
+            from firestore_auth import AuthError
+            buyer=data["buyer"]
+            if not isinstance(buyer,dict) or set(buyer)!={"full_name","email","whatsapp","username","password","confirm_password"}:
+                return jsonify(error="Invalid registration fields"),400
+            try:
+                validate_buyer(**buyer)
+            except (ValueError,AuthError):
+                return jsonify(error="Invalid registration fields"),400
+            # The hosted sandbox stores synthetic identities only.
         try:
             if data["action"] in ("prepare-pix","refresh-pix"):
                 from asaas_hosted_panel_preview import operate

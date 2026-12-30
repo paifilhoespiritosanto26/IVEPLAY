@@ -7,12 +7,8 @@ from firestore_auth import AuthError, ref, digest, username_key, require_passwor
 from firestore_permissions import can_create_panel
 from firestore_wallet_simulation import _guard
 
-def stage_registration(client, offer_id, request_id, full_name, email, whatsapp, username, password, confirm_password):
-    _guard(client)
-    if not isinstance(offer_id,str) or not re.fullmatch(r"[A-Za-z0-9_-]{32}",offer_id):
-        raise ValueError("Invalid offer")
-    if not isinstance(request_id,str) or not re.fullmatch(r"[a-f0-9]{32}",request_id):
-        raise ValueError("Invalid request")
+def validate_buyer(full_name, email, whatsapp, username, password, confirm_password):
+    """Validate the six buyer fields without storing credentials or creating an account."""
     if not isinstance(full_name,str) or not 2<=len(full_name.strip())<=120:
         raise ValueError("Invalid name")
     if not isinstance(email,str) or len(email)>254 or not re.fullmatch(r"[^\s@]+@[^\s@]+\.[^\s@]+",email):
@@ -23,6 +19,15 @@ def stage_registration(client, offer_id, request_id, full_name, email, whatsapp,
     require_password(password,6)
     if not password.strip() or password!=confirm_password:
         raise ValueError("Passwords do not match")
+    return key
+
+def stage_registration(client, offer_id, request_id, full_name, email, whatsapp, username, password, confirm_password):
+    _guard(client)
+    if not isinstance(offer_id,str) or not re.fullmatch(r"[A-Za-z0-9_-]{32}",offer_id):
+        raise ValueError("Invalid offer")
+    if not isinstance(request_id,str) or not re.fullmatch(r"[a-f0-9]{32}",request_id):
+        raise ValueError("Invalid request")
+    key=validate_buyer(full_name, email, whatsapp, username, password, confirm_password)
     hashed=generate_password_hash(password)
     order_id=digest("panel-sale:"+offer_id+":"+request_id)
     @firestore.transactional
