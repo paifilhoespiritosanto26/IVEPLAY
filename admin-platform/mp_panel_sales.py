@@ -25,14 +25,16 @@ SALES = "mp_panel_sales"
 ORDERS = "mp_panel_orders"
 DAY = 86400
 CREDIT_FLOOR = 10
-# PIX invitations have a single retail tariff. Manual transfers retain their own terms.
-PIX_UNIT_CENTS = 250
+# Seller-selected PIX tariff in cents, independent of manual transfer terms.
+MIN_UNIT = 250
+MAX_UNIT = 100_000_000
 MAX_QUANTITY = 1_000_000
 
 
-def credit_total(quantity):
+def credit_total(quantity,unit):
     require(type(quantity) is int and 1 <= quantity <= MAX_QUANTITY)
-    return quantity * PIX_UNIT_CENTS
+    require(type(unit) is int and MIN_UNIT<=unit<=MAX_UNIT)
+    return quantity * unit
 
 
 class StockUnavailable(ValueError):
@@ -74,8 +76,7 @@ def read(doc, tx=None):
 
 def options(db,tx,ident,actor,now,unit=None):
     role=actor["role"]
-    require(unit is None or (type(unit) is int and unit==PIX_UNIT_CENTS))
-    unit=PIX_UNIT_CENTS
+    unit=credit_total(1, MIN_UNIT if unit is None else unit)
     wallet=read(ref(db,"credit_wallets",ident),tx)
     intrinsic=actor.get("mode")!="credits" and has_intrinsic_unlimited_credits(role,actor)
     until=wallet.get("unlimited_until") or 0
@@ -98,8 +99,7 @@ def total(row):
     if row["mode"]=="monthly":
         return MONTHLY[row["role"]]
     require(row["mode"]=="credits")
-    require(row["unit"]==PIX_UNIT_CENTS)
-    return credit_total(row["quantity"])
+    return credit_total(row["quantity"],row["unit"])
 
 
 def check_seller(db, tx, row, now, margin=0):
@@ -143,7 +143,7 @@ def quote(db,tx,row,selection,now):
         require(plan["credits"] and 1<=n)
         if n>menu["max"]:
             raise StockUnavailable()
-        amount=credit_total(n)
+        amount=credit_total(n,menu["unit"])
         if menu["limited"]:
             held=n
     require(selection["total"]==amount)
@@ -467,9 +467,13 @@ def register(app,db):
         try:
             if data.get("action") in ("invite","recover-invite"):
                 header = request.headers.get("Authorization","")
-                require(header.startswith("Bearer ") and set(data)=={"action","role"})
+                fields={"action","role"}
+                if data.get("role")=="choice" and data["action"]=="invite" and "unit" in data:
+                    credit_total(1,data["unit"])
+                    fields.add("unit")
+                require(header.startswith("Bearer ") and set(data)==fields)
                 require("panel_pix_monitor" in app.extensions and "iveplay_commercial_checkout" in app.extensions)
-                return jsonify(invite(db,header[7:],data["role"],resume=data["action"]=="recover-invite"))
+                return jsonify(invite(db,header[7:],data["role"],resume=data["action"]=="recover-invite",unit=data.get("unit")))
             if data.get("action")=="start":
                 require("panel_pix_monitor" in app.extensions and "iveplay_commercial_checkout" in app.extensions)
             return jsonify(checkout(db,data))

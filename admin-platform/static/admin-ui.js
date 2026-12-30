@@ -1630,27 +1630,37 @@ function setupPanelPixSales(){
  if(!allowed.length)return;
  const g=generation,box=element("div"),result=element("div"),plan=element("input");
  box.id="panelPixSales";
- const label=element("label","Preço por crédito (R$)");
- plan.type="number";plan.step="0.01";plan.inputMode="decimal";
- plan.readOnly=true;plan.value="2.50";
+ const label=element("label","Valor por crédito neste convite (mínimo R$ 2,50)");
+ plan.type="text";plan.inputMode="decimal";plan.maxLength=10;plan.value="2,50";
+ plan.autocomplete="off";
  label.append(plan);
  result.setAttribute("role","status");
  plan.oninput=()=>result.replaceChildren();
  const make=async kind=>{
   if(g!==generation||!token||plan.disabled)return;
+  const payload={action:kind,role:"choice"};
+  if(kind==="invite"){
+   const match=/^(\d{1,7})(?:[.,](\d{1,2}))?$/.exec(plan.value.trim());
+   const cents=match?Number(match[1])*100+Number((match[2]||"").padEnd(2,"0")):0;
+   if(cents<250||cents>100000000){
+    result.textContent="Informe um preço de pelo menos R$ 2,50 com até duas casas decimais.";
+    plan.focus();return;
+   }
+   payload.unit=cents;
+  }
   plan.disabled=true;
   result.textContent="Conferindo o Mercado Pago do vendedor...";
   try{
-   const payload={action:kind,role:"choice"};
    const data=await api("/api/panel-pix","POST",payload);
-   if(data.unit)plan.value=(data.unit/100).toFixed(2);
+   if(!Number.isSafeInteger(data.unit)||data.unit<250||(kind==="invite"&&data.unit!==payload.unit))throw Error();
+   plan.value=(data.unit/100).toFixed(2).replace(".",",");
    if(g!==generation||!token)return;
    if(!/^[A-Za-z0-9_-]{43}$/.test(data.invite))throw Error();
    const url=new URL("/static/panel-sale.html",location.origin);url.hash="venda="+data.invite;
    const link=element("a","Abrir convite");link.href=url.href;link.target="_blank";link.rel="noopener noreferrer";
-   const message="IVEPLAY • Escolha seu painel. Consulte as opções mensais ou por créditos a R$ 2,50 cada e pague por PIX pelo Mercado Pago.";
+   const message="IVEPLAY • Escolha seu painel e consulte as modalidades disponíveis. Cada crédito custa "+money(data.unit)+". Confira o total antes de pagar por PIX.";
    const field=element("input");field.value=url.href;field.readOnly=true;field.setAttribute("aria-label","Link individual de venda");
-   result.replaceChildren(element("p","Convite individual válido até "+new Date(data.expires*1000).toLocaleString("pt-BR")+". Envie apenas ao comprador indicado."),field,
+   result.replaceChildren(element("p",money(data.unit)+" por crédito • Convite individual válido até "+new Date(data.expires*1000).toLocaleString("pt-BR")+". Envie apenas ao comprador indicado."),field,
      action("Copiar link de venda",async()=>{try{await copy(url.href);}catch{field.select();}}),
      whatsappSaleLink(url.href,message),link);
   }catch(e){

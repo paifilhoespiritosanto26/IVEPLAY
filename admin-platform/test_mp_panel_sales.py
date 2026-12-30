@@ -153,8 +153,10 @@ class PanelPixTests(unittest.TestCase):
             self.assertEqual(http.post(path,json=data).status_code,403)
             self.assertEqual(http.post(path,json=data,headers={"Origin":"https://localhost"}).status_code,409)
             self.assertEqual(http.post(path,json=dict(data,price=1),headers=headers).status_code,409)
-            for unit in (200,250,300):
+            for unit in (200,249,None,True,"300",250.5,100000001):
                 self.assertEqual(http.post(path,json=dict(action="invite",role="choice",unit=unit),headers=headers).status_code,409)
+            custom=http.post(path,json=dict(action="invite",role="choice",unit=325),headers=headers)
+            self.assertEqual(custom.json["unit"],325)
             token=http.post(path,json=data,headers=headers).json["invite"]
             req=dict(action="status",invite=token,secret="c"*64)
             self.assertEqual(http.post(path,json=req,headers=headers).json["price_cents"],10000)
@@ -316,3 +318,22 @@ class PanelPixTests(unittest.TestCase):
         sales.notification(self.db,self.oid,"12345")
         self.assertEqual(sales.read(auth.ref(self.db,"credit_wallets",seller))["balance"],0)
         self.assertEqual(self.buyer_account()[1]["balance"],200)
+
+    def test_per_invite_price_is_immutable_and_buyer_cannot_override(self):
+        self.assertEqual(self.choice(unit=300)["unit"],300)
+        first=self.req.copy()
+        self.assertEqual(self.choice(unit=425)["unit"],425)
+        self.assertEqual(sales.invite(self.db,self.session,"choice",resume=True)["unit"],425)
+        self.req=first
+        self.assertEqual(sales.checkout(self.db,first)["unit"],300)
+        with self.assertRaises(ValueError):
+            self.choose("master_revenda","credits",40,10000)
+        with self.assertRaises(ValueError):
+            sales.checkout(self.db,dict(first,action="start",confirm="PIX_PANEL_CHOICE",buyer=self.buyer,
+                  selection=dict(role="master_revenda",mode="credits",quantity=40,total=10000,unit=250)))
+        self.assertEqual(self.posts,0)
+        self.choose("master_revenda","credits",40,12000)
+        self.assertEqual(self.order["total_amount"],"120.00")
+        self.pay()
+        self.assertEqual(sales.checkout(self.db,first)["status"],"active")
+        self.assertEqual(self.buyer_account()[1]["balance"],40)

@@ -80,15 +80,20 @@ const vm=require("node:vm"),fs=require("node:fs"),assert=require("node:assert/st
 const vm=require("node:vm"),fs=require("node:fs"),assert=require("node:assert/strict");
 const src=fs.readFileSync('static/admin-ui.js','utf8');
 let box,stored;
-const el=(tag,text)=>({tag,text,children:[],append(...args){this.children.push(...args)},replaceChildren(...args){this.children=args},setAttribute(){},before(x){box=x}});
-const ctx={unitCents:v=>Math.round(Number(v)*100),generation:1,role:'super_admin',token:'fake',element:el,$:key=>key==='panelForm'?el('form'):null,action:(t,cb)=>({t,cb}),api:async(path,m,body)=>{assert.equal(path,'/api/panel-pix');assert.equal(m,'POST');stored=body;return {invite:'a'.repeat(43),expires:2222222222}},titles:{master_revenda:'MASTER REVENDAS',ultra_master:'ULTRA MASTER',chef_master:'CHEF ULTRA MASTER'},money:n=>String(n),whatsappSaleLink:(url,message)=>({url,message}),URL,location:{origin:'https://example.invalid'}};
+const el=(tag,text)=>({tag,text,children:[],focus(){},append(...args){this.children.push(...args)},replaceChildren(...args){this.children=args},setAttribute(){},before(x){box=x}});
+const ctx={unitCents:v=>Math.round(Number(v)*100),generation:1,role:'super_admin',token:'fake',element:el,$:key=>key==='panelForm'?el('form'):null,action:(t,cb)=>({t,cb}),api:async(path,m,body)=>{assert.equal(path,'/api/panel-pix');assert.equal(m,'POST');stored=body;return {invite:'a'.repeat(43),unit:body.unit??325,expires:2222222222}},titles:{master_revenda:'MASTER REVENDAS',ultra_master:'ULTRA MASTER',chef_master:'CHEF ULTRA MASTER'},money:n=>String(n),whatsappSaleLink:(url,message)=>({url,message}),URL,location:{origin:'https://example.invalid'}};
 vm.runInNewContext(src.slice(src.indexOf('const panelSaleRoles='),src.indexOf('const founderMonthlyPanelPrices=')).split('\n')[0]+'\n'+src.split('\n').find(x=>x.startsWith("const founderMonthlyPanelPrices="))+'\n'+src.slice(src.indexOf('function setupPanelPixSales()'),src.indexOf('function setupResaleTerms()'))+'\nsetupPanelPixSales();',ctx);
 (async()=>{let [,,label,issue,resume,result]=box.children;
-assert.ok(label.children[0].readOnly);assert.equal(label.children[0].value,"2.50");
-await issue.cb();assert.equal(stored.role,'choice');assert.equal(stored.unit,undefined);
+const input=label.children[0];assert.ok(!input.readOnly);assert.equal(input.value,"2,50");
+for(const val of ["","2,49","-4","2.345","2e3"]){
+ input.value=val;await issue.cb();assert.equal(stored,undefined);
+}
+input.value="3,25";
+await issue.cb();assert.equal(stored.role,'choice');assert.equal(stored.unit,325);assert.ok(result.children[3].message.includes('325'));
 assert.ok(result.children[3].url.includes('#venda='));
 assert.ok(!result.children[3].message.includes('CHEF'));
-await resume.cb();assert.equal(stored.action,'recover-invite');
+input.value="4.00";input.oninput();assert.equal(result.children.length,0);
+await resume.cb();assert.equal(stored.action,'recover-invite');assert.equal(input.value,'3,25');
 })().catch(e=>{console.error(e);process.exit(1)})
 """
         subprocess.run(["node","-e",script],cwd=Path(__file__).resolve().parent,check=True)
