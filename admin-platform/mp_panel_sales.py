@@ -18,13 +18,21 @@ from firestore_auth import ref, digest, AuthError
 from firestore_permissions import can_create_panel, has_intrinsic_unlimited_credits
 from firestore_panel_sale_registration import validate_buyer
 from founder_sale_inbox import panel_binding
-from resale_prices import MONTHLY, validate_offer, credit_terms
+from resale_prices import MONTHLY, validate_offer
 
 FLAG = "IVEPLAY_MP_PANEL_SALES"
 SALES = "mp_panel_sales"
 ORDERS = "mp_panel_orders"
 DAY = 86400
 CREDIT_FLOOR = 10
+# PIX invitations have a single retail tariff. Manual transfers retain their own terms.
+PIX_UNIT_CENTS = 250
+MAX_QUANTITY = 1_000_000
+
+
+def credit_total(quantity):
+    require(type(quantity) is int and 1 <= quantity <= MAX_QUANTITY)
+    return quantity * PIX_UNIT_CENTS
 
 
 class StockUnavailable(ValueError):
@@ -66,7 +74,8 @@ def read(doc, tx=None):
 
 def options(db,tx,ident,actor,now,unit=None):
     role=actor["role"]
-    unit=credit_terms(role,1,unit)["unit_price_cents"]
+    require(unit is None or (type(unit) is int and unit==PIX_UNIT_CENTS))
+    unit=PIX_UNIT_CENTS
     wallet=read(ref(db,"credit_wallets",ident),tx)
     intrinsic=actor.get("mode")!="credits" and has_intrinsic_unlimited_credits(role,actor)
     until=wallet.get("unlimited_until") or 0
@@ -75,7 +84,7 @@ def options(db,tx,ident,actor,now,unit=None):
     balance=wallet.get("balance",0)
     require(type(balance) is int and balance>=0)
     unlimited=unlimited_sales(actor,wallet,now)
-    maximum=1000000 if unlimited else min(max(balance-CREDIT_FLOOR,0),1000000)
+    maximum=MAX_QUANTITY if unlimited else min(max(balance-CREDIT_FLOOR,0),MAX_QUANTITY)
     if not maximum and not monthly:
         raise StockUnavailable()
     plans=[dict(role=r,monthly=MONTHLY[r] if monthly else None,credits=bool(maximum))
@@ -89,7 +98,8 @@ def total(row):
     if row["mode"]=="monthly":
         return MONTHLY[row["role"]]
     require(row["mode"]=="credits")
-    return credit_terms(row["seller_role"],row["quantity"],row["unit"])["total_price_cents"]
+    require(row["unit"]==PIX_UNIT_CENTS)
+    return credit_total(row["quantity"])
 
 
 def check_seller(db, tx, row, now, margin=0):
@@ -133,7 +143,7 @@ def quote(db,tx,row,selection,now):
         require(plan["credits"] and 1<=n)
         if n>menu["max"]:
             raise StockUnavailable()
-        amount=credit_terms(row["seller_role"],n,menu["unit"])["total_price_cents"]
+        amount=credit_total(n)
         if menu["limited"]:
             held=n
     require(selection["total"]==amount)
@@ -457,9 +467,9 @@ def register(app,db):
         try:
             if data.get("action") in ("invite","recover-invite"):
                 header = request.headers.get("Authorization","")
-                require(header.startswith("Bearer ") and set(data) in ({"action","role"},{"action","role","unit"}))
+                require(header.startswith("Bearer ") and set(data)=={"action","role"})
                 require("panel_pix_monitor" in app.extensions and "iveplay_commercial_checkout" in app.extensions)
-                return jsonify(invite(db,header[7:],data["role"],resume=data["action"]=="recover-invite",unit=data.get("unit")))
+                return jsonify(invite(db,header[7:],data["role"],resume=data["action"]=="recover-invite"))
             if data.get("action")=="start":
                 require("panel_pix_monitor" in app.extensions and "iveplay_commercial_checkout" in app.extensions)
             return jsonify(checkout(db,data))

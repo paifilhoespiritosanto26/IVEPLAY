@@ -241,7 +241,7 @@
    form.parentElement.append(result);
    form.onsubmit=event=>event.preventDefault();
    status.textContent="Prévia local. Nenhum dado é enviado ou salvo pelo IVEPLAY.";
-   const menu=choose([{role:"master_revenda",monthly:5000,credits:true},{role:"ultra_master",monthly:10000,credits:true},{role:"chef_master",monthly:15000,credits:true}],200,1000000,button,true,()=>{result.textContent="";});
+   const menu=choose([{role:"master_revenda",monthly:5000,credits:true},{role:"ultra_master",monthly:10000,credits:true},{role:"chef_master",monthly:15000,credits:true}],250,1000000,button,true,()=>{result.textContent="";});
    button.hidden=false;
    button.onclick=()=>{
     if(!menu.selected()||!readBuyer())return;

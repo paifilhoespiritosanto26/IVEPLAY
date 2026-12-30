@@ -21,17 +21,17 @@ const vm=require("node:vm"),fs=require("node:fs"),assert=require("node:assert/st
  form.elements=Object.fromEntries(Object.entries({full_name:'Nome Teste',email:'teste@example.invalid',whatsapp:'11999999999',username:'comprador',password:'Teste123!',confirm_password:'Teste123!'}).map(([k,value])=>[k,{value,setCustomValidity(m){this.error=m;}}]));
  form.reportValidity=()=>Object.values(form.elements).every(x=>!x.error);
  form.reset=()=>{};
- const offer={role:'master_revenda',price_cents:825,mode:'credits',quantity:3};
- const fetch=async(path,o)=>{assert.equal(path,'/api/panel-pix');const d=JSON.parse(o.body);calls.push(d);return {ok:true,json:async()=>({...offer,plans:[{role:'master_revenda',monthly:5000,credits:true}],unit:275,max:100,status:['','open','pending','active'][calls.length],pix_code:'FAKE'})}};
+ const offer={role:'master_revenda',price_cents:750,mode:'credits',quantity:3};
+ const fetch=async(path,o)=>{assert.equal(path,'/api/panel-pix');const d=JSON.parse(o.body);calls.push(d);return {ok:true,json:async()=>({...offer,plans:[{role:'master_revenda',monthly:5000,credits:true}],unit:250,max:100,status:['','open','pending','active'][calls.length],pix_code:'FAKE'})}};
  const context={document,fetch,location:{pathname:'/static/panel-sale.html',search:'',hash:'#venda='+'a'.repeat(43)},crypto:require('crypto').webcrypto,AbortSignal,localStorage:{getItem:k=>storage.get(k),setItem:(k,v)=>storage.set(k,v)},window:{addEventListener(){}},setTimeout:f=>{next=f;},clearTimeout(){},confirm:()=>allow};
  await vm.runInNewContext(fs.readFileSync('static/panel-sale.js','utf8'),context);
  const button=root.children[0];assert.equal(button.hidden,false);
  const [plans,heading,modes,label]=root.inserted.children;
 modes.children[1].onclick();const count=label.children[0];count.value="3";count.oninput();
-assert.ok(button.textContent.includes("8,25"));
+assert.ok(button.textContent.includes("7,50"));
 button.onclick();assert.equal(calls.length,1);
  allow=true;button.onclick();await new Promise(r=>setImmediate(r));
- assert.equal(calls[1].selection.total,825);assert.equal(calls[1].selection.quantity,3);assert.equal(calls[1].confirm,'PIX_PANEL_CHOICE');assert.equal(calls[1].action,'start');assert.equal(calls[1].buyer.username,'comprador');
+ assert.equal(calls[1].selection.total,750);assert.equal(calls[1].selection.quantity,3);assert.equal(calls[1].confirm,'PIX_PANEL_CHOICE');assert.equal(calls[1].action,'start');assert.equal(calls[1].buyer.username,'comprador');
  assert.equal(form.hidden,true);
  assert.ok(get('status').textContent.includes('Aguardando'));
  await next();
@@ -84,8 +84,8 @@ const el=(tag,text)=>({tag,text,children:[],append(...args){this.children.push(.
 const ctx={unitCents:v=>Math.round(Number(v)*100),generation:1,role:'super_admin',token:'fake',element:el,$:key=>key==='panelForm'?el('form'):null,action:(t,cb)=>({t,cb}),api:async(path,m,body)=>{assert.equal(path,'/api/panel-pix');assert.equal(m,'POST');stored=body;return {invite:'a'.repeat(43),expires:2222222222}},titles:{master_revenda:'MASTER REVENDAS',ultra_master:'ULTRA MASTER',chef_master:'CHEF ULTRA MASTER'},money:n=>String(n),whatsappSaleLink:(url,message)=>({url,message}),URL,location:{origin:'https://example.invalid'}};
 vm.runInNewContext(src.slice(src.indexOf('const panelSaleRoles='),src.indexOf('const founderMonthlyPanelPrices=')).split('\n')[0]+'\n'+src.split('\n').find(x=>x.startsWith("const founderMonthlyPanelPrices="))+'\n'+src.slice(src.indexOf('function setupPanelPixSales()'),src.indexOf('function setupResaleTerms()'))+'\nsetupPanelPixSales();',ctx);
 (async()=>{let [,,label,issue,resume,result]=box.children;
-assert.ok(label.children[0].readOnly);
-await issue.cb();assert.equal(stored.role,'choice');assert.equal(stored.unit,200);
+assert.ok(label.children[0].readOnly);assert.equal(label.children[0].value,"2.50");
+await issue.cb();assert.equal(stored.role,'choice');assert.equal(stored.unit,undefined);
 assert.ok(result.children[3].url.includes('#venda='));
 assert.ok(!result.children[3].message.includes('CHEF'));
 await resume.cb();assert.equal(stored.action,'recover-invite');
@@ -125,7 +125,7 @@ const vm=require('node:vm'),fs=require('node:fs'),assert=require('node:assert/st
   count.value=val;count.oninput();assert.equal(button.disabled,true);
  }
  count.value="12";count.oninput();assert.equal(button.disabled,false);
- assert.ok(get("offerPrice").textContent.includes("24,00"));
+ assert.ok(get("offerPrice").textContent.includes("30,00"));
  button.onclick();assert.equal(resets,0);
  form.elements.confirm_password.value='Teste123!';
  button.onclick();assert.equal(resets,1);assert.ok(result.textContent.includes('Dados válidos'));

@@ -153,6 +153,8 @@ class PanelPixTests(unittest.TestCase):
             self.assertEqual(http.post(path,json=data).status_code,403)
             self.assertEqual(http.post(path,json=data,headers={"Origin":"https://localhost"}).status_code,409)
             self.assertEqual(http.post(path,json=dict(data,price=1),headers=headers).status_code,409)
+            for unit in (200,250,300):
+                self.assertEqual(http.post(path,json=dict(action="invite",role="choice",unit=unit),headers=headers).status_code,409)
             token=http.post(path,json=data,headers=headers).json["invite"]
             req=dict(action="status",invite=token,secret="c"*64)
             self.assertEqual(http.post(path,json=req,headers=headers).json["price_cents"],10000)
@@ -197,17 +199,17 @@ class PanelPixTests(unittest.TestCase):
 
     def test_open_invitation_credit_delivery_once(self):
         menu=self.choice()
-        self.assertEqual(menu["unit"],200)
+        self.assertEqual(menu["unit"],250)
         self.assertEqual([x["monthly"] for x in menu["plans"]],[5000,10000,15000])
         self.assertEqual(self.posts,0)
         for n,total in [(True,200),(0,0),(-1,-200),(1.5,300),(1000001,200000200),(12,200)]:
             with self.assertRaises(ValueError):
                 self.choose("chef_master","credits",n,total)
         self.assertEqual(self.posts,0)
-        out=self.choose("chef_master","credits",12,2400)
+        out=self.choose("chef_master","credits",12,3000)
         self.assertEqual(out["status"],"pending")
-        self.assertEqual(self.order["total_amount"],"24.00")
-        self.assertEqual(self.order["transactions"]["payments"][0]["amount"],"24.00")
+        self.assertEqual(self.order["total_amount"],"30.00")
+        self.assertEqual(self.order["transactions"]["payments"][0]["amount"],"30.00")
         self.assertFalse(self.buyer_account()[0])
         self.pay()
         self.assertEqual(sales.notification(self.db,self.oid,"12345"),"active")
@@ -243,16 +245,17 @@ class PanelPixTests(unittest.TestCase):
         token=auth.login(self.db,"reseller",self.password)["token"]
         with self.assertRaises(ValueError):
             sales.invite(self.db,token,"choice",unit=249)
-        menu=self.choice(token,unit=275)
+        menu=self.choice(token)
+        self.assertEqual(menu["unit"],250)
         self.assertEqual(menu["plans"],[dict(role="master_revenda",monthly=None,credits=True)])
         self.assertEqual(menu["max"],10)
-        for role,mode,n,cents in [("ultra_master","credits",1,275),("master_revenda","credits",11,3025),
+        for role,mode,n,cents in [("ultra_master","credits",1,250),("master_revenda","credits",11,2750),
                                    ("master_revenda","monthly",0,5000)]:
             with self.assertRaises(ValueError):
                 self.choose(role,mode,n,cents)
         self.assertEqual(self.posts,0)
-        self.choose("master_revenda","credits",3,825)
-        self.assertEqual(self.order["total_amount"],"8.25")
+        self.choose("master_revenda","credits",3,750)
+        self.assertEqual(self.order["total_amount"],"7.50")
         wallet=auth.ref(self.db,"credit_wallets",seller)
         self.assertEqual(sales.read(wallet)["balance"],17)
         return wallet
@@ -287,6 +290,7 @@ class PanelPixTests(unittest.TestCase):
             self.choose("master_revenda","credits",41,10250)
         self.assertEqual(self.posts,0)
         self.choose("master_revenda","credits",40,10000)
+        self.assertEqual(self.order["total_amount"],"100.00")
         wallet=auth.ref(self.db,"credit_wallets",seller)
         self.assertEqual(sales.read(wallet)["balance"],10)
         with self.assertRaises(sales.StockUnavailable):
