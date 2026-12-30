@@ -92,7 +92,7 @@ async function api(path,method="GET",data){
 }
 function previewTheme(){const hint=new URLSearchParams(location.search).get("panel");const previewRole=Object.hasOwn(titles,hint)?hint:"super_admin";$("roleTitle").textContent=titles[previewRole];document.title=titles[previewRole]+" • IVEPLAY";$("founderSetupLink").hidden=previewRole!=="super_admin";document.body.classList.toggle("master",hint==="master_revenda");document.body.classList.toggle("ultra",hint==="ultra_master");const logo=$("panelLogo");const file=({chef_master:"super-admin.png",ultra_master:"ultra-master.png",master_revenda:"master-revenda.png"})[hint]||"chef-fundador.png";logo.onload=()=>{if(!role)logo.hidden=false;};logo.onerror=()=>{logo.hidden=true;};logo.hidden=true;logo.src="/static/logos/"+file;}
 previewTheme();
-function reset(){$("panelPixSales")?.remove();window.iveAndroidExit?.();window.iveClearSellerCode?.();window.iveCloseRescue?.();window.iveCompact?.(null);$("apps").replaceChildren();$("appForm").reset();setPanelMenu(false);for(const d of document.querySelectorAll("dialog[data-payout]"))d.close();linkedPanel=false;$("financeMetrics").replaceChildren();$("storeLink").replaceChildren();for(const id of ["activationChart","revenueChart","marginChart","clientChart","resellerChart"])$(id)?.remove();reloadFinance=null;financeVersion++;reloadMacs=null;clearNotificationInbox();$("mobileNotificationSettings")?.remove();closePanelHelp();window.clearPanelMessages?.();$("clients").replaceChildren();panelCustomerRows=[];panelCustomerActorId="";$("panels").replaceChildren();$("panelCustomerSearch").value="";for(const d of document.querySelectorAll("dialog.panel-customer-detail"))d.close();clearIptvOffer();clearPanelSale();clearWallet();operationalRows=[];if($("operationsForm"))$("operationsForm").reset();if($("revokeForm"))$("revokeForm").reset();$("panelLogo").hidden=true;$("panelLogo").removeAttribute("src");generation++;token="";role="";delete document.body.dataset.authenticatedRole;$("operationsSection").hidden=true;$("dashboard").hidden=true;$("login").hidden=false;$("roleTitle").textContent="ADMIN";previewTheme();$("roleSubtitle").textContent="Central administrativa";}
+function reset(){$("panelPixSales")?.remove();window.iveAndroidExit?.();window.iveClearSellerCode?.();window.iveCloseRescue?.();window.iveCompact?.(null);$("apps").replaceChildren();$("appForm").reset();setPanelMenu(false);for(const d of document.querySelectorAll("dialog[data-payout],dialog[data-csv-report]"))d.close();linkedPanel=false;$("financeMetrics").replaceChildren();$("storeLink").replaceChildren();for(const id of ["activationChart","revenueChart","marginChart","clientChart","resellerChart"])$(id)?.remove();reloadFinance=null;financeVersion++;reloadMacs=null;clearNotificationInbox();$("mobileNotificationSettings")?.remove();closePanelHelp();window.clearPanelMessages?.();$("clients").replaceChildren();panelCustomerRows=[];panelCustomerActorId="";$("panels").replaceChildren();$("panelCustomerSearch").value="";for(const d of document.querySelectorAll("dialog.panel-customer-detail"))d.close();clearIptvOffer();clearPanelSale();clearWallet();operationalRows=[];if($("operationsForm"))$("operationsForm").reset();if($("revokeForm"))$("revokeForm").reset();$("panelLogo").hidden=true;$("panelLogo").removeAttribute("src");generation++;token="";role="";delete document.body.dataset.authenticatedRole;$("operationsSection").hidden=true;$("dashboard").hidden=true;$("login").hidden=false;$("roleTitle").textContent="ADMIN";previewTheme();$("roleSubtitle").textContent="Central administrativa";}
 function element(tag,text,cls){const el=document.createElement(tag);if(text!==undefined)el.textContent=text;if(cls)el.className=cls;return el;}
 function action(label,fn){const b=element("button",label);b.type="button";b.addEventListener("click",()=>run(fn));return b;}
 async function run(fn){if(busy)return;busy=true;$("notice").textContent="";try{await fn();}catch(e){$("notice").textContent=e.message;}finally{busy=false;}}
@@ -841,14 +841,70 @@ function csvCell(value){
  return '"'+s.replace(/"/g,'""')+'"';
 }
 async function exportClientReport(){
- const g=generation;
- const clients=await api("/api/clients");
- if(g!==generation)return;
- const now=Date.now()/1000;
- const records=[["Aplicativo","MAC virtual","Situação","Validade (UTC)"],...clients.map(c=>[c.app,c.mac,licenseNotice(c,now,clients.partial),c.expires_at?new Date(c.expires_at*1000).toISOString():""])];
- const blob=new Blob(["\uFEFF",records.map(row=>row.map(csvCell).join(";")).join("\r\n")],{type:"text/csv;charset=utf-8"});
- const url=URL.createObjectURL(blob),link=element("a");
- link.href=url;link.download="iveplay-clientes.csv";document.body.append(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);
+ const g=generation,dialog=element("dialog"),body=element("div"),status=element("p","Preparando relatório…");
+ dialog.dataset.csvReport="true";
+ dialog.style.cssText="width:min(92vw,34rem);box-sizing:border-box;max-height:85vh;overflow:auto";
+ status.setAttribute("role","status");
+ const close=element("button","Fechar");close.type="button";close.onclick=()=>dialog.close();
+ dialog.append(element("h2","Relatório de clientes"),body,status,close);
+ dialog.addEventListener("close",()=>dialog.remove(),{once:true});
+ document.body.append(dialog);dialog.showModal();
+ function button(label,handler){
+  const b=element("button",label);b.type="button";b.onclick=()=>{if(g===generation&&dialog.open)return handler();};body.append(b);
+ }
+ async function copyField(field,success){
+  field.focus();field.select();
+  try{await navigator.clipboard.writeText(field.value);status.textContent=success;}
+  catch(_){
+   let copied=false;
+   try{copied=document.execCommand("copy");}catch(_){}
+   status.textContent=copied?success:"Texto selecionado. Toque e segure para copiar.";
+  }
+ }
+ async function prepare(){
+  body.replaceChildren();status.textContent="Preparando relatório…";
+  try{
+   const clients=await api("/api/clients");
+   if(g!==generation||!dialog.open)return;
+   if(clients.partial)throw Error("Consulta incompleta. Atualize os registros antes de exportar.");
+   if(!clients.length){status.textContent="Nenhum cliente na lista para exportar.";return;}
+   const now=Date.now()/1000;
+   const records=[["Aplicativo","MAC virtual","Situação","Validade (UTC)"],...clients.map(c=>[c.app,c.mac,licenseNotice(c,now,false),c.expires_at?new Date(c.expires_at*1000).toISOString():""])];
+   const csv=records.map(row=>row.map(csvCell).join(";")).join("\r\n"),filename="iveplay-clientes.csv";
+   const preview=element("textarea");preview.readOnly=true;preview.value=csv;preview.rows=6;
+   preview.style.cssText="width:100%;box-sizing:border-box;font:13px monospace;white-space:pre;overflow:auto";
+   preview.setAttribute("aria-label","Conteúdo do relatório CSV");
+   body.append(element("p",clients.length+" registro(s) • Todos os clientes da lista"),preview);
+   status.textContent="";
+   let file;
+   try{
+    const candidate=new File(["\uFEFF",csv],filename,{type:"text/csv"});
+    if(navigator.share&&navigator.canShare?.({files:[candidate]}))file=candidate;
+   }catch(_){}
+   if(file)button("Compartilhar arquivo CSV",async()=>{
+    try{await navigator.share({files:[file],title:"Clientes IVEPLAY"});status.textContent="Compartilhamento concluído.";}
+    catch(e){status.textContent=e.name==="AbortError"?"Compartilhamento cancelado.":"Não foi possível compartilhar. Use Copiar CSV.";}
+   });
+   button("Copiar CSV",()=>copyField(preview,"CSV copiado. Cole em uma planilha ou em um arquivo de texto."));
+   if(/; wv\)|IVEPLAYFounderNative|IVEPLAYPanel/i.test(navigator.userAgent)){
+    const address=element("input");address.readOnly=true;address.value=location.origin+"/admin?panel="+encodeURIComponent(role);
+    address.setAttribute("aria-label","Endereço do painel");address.onclick=()=>address.select();
+    body.append(element("p","Para baixar o arquivo, abra o painel no Chrome, entre na sua conta e escolha Exportar relatório CSV em Clientes e MACs."),address);
+    button("Copiar endereço do painel",()=>copyField(address,"Endereço copiado. Abra no Chrome."));
+   }else button("Baixar arquivo CSV",()=>{
+    try{
+     const url=URL.createObjectURL(file||new Blob(["\uFEFF",csv],{type:"text/csv;charset=utf-8"})),link=element("a");
+     link.href=url;link.download=filename;document.body.append(link);
+     try{link.click();}finally{link.remove();setTimeout(()=>URL.revokeObjectURL(url),60000);}
+     status.textContent="Confira iveplay-clientes.csv em Downloads. Se não aparecer, use Copiar CSV.";
+    }catch(_){status.textContent="Download indisponível. Use Copiar CSV.";}
+   });
+  }catch(e){
+   if(g!==generation||!dialog.open)return;
+   body.replaceChildren();status.textContent=e.message||"Erro ao gerar relatório.";button("Tentar novamente",prepare);
+  }
+ }
+ await prepare();
 }
 async function showActivationReceipts(clients){
  const g=generation;
@@ -994,7 +1050,8 @@ async function showSupport(){
  if(g!==generation)return;
  const dialog=element("dialog"),list=element("div"),status=element("p","");
  status.setAttribute("role","status");
- dialog.append(element("h2","Central de suporte"),element("p","Comunicação com o responsável direto pelo painel."));
+ const founder=role==="super_admin";
+ dialog.append(element("h2",founder?"Chamados das revendas":"Central de suporte"),element("p",founder?"Aqui você recebe e responde aos chamados das revendas vinculadas diretamente a você.":"Abra um chamado com o responsável pelo seu painel ou responda aos chamados recebidos."));
  if(role!=="super_admin"){
   const create=element("form"),subject=element("input"),message=element("textarea"),send=element("button","Abrir chamado");
   subject.required=true;subject.maxLength=120;subject.placeholder="Assunto";subject.setAttribute("aria-label","Assunto");
@@ -1505,7 +1562,7 @@ async function refresh(){
  clientFilters($("clients"),clients,clientSearch,previousFilter);
  $("clients").prepend(action("Excluídos",showExcluded),action("Exportar relatório CSV",exportClientReport));
  $("clients").prepend(action("Comprovantes de ativação",()=>showActivationReceipts(clients)));
- $("clients").prepend(action("Central de suporte",showSupport));
+ $("clients").prepend(action(role==="super_admin"?"Chamados das revendas":"Central de suporte",showSupport));
  if(role!=="master_revenda")$("clients").prepend(action("Clientes de painéis",()=>openPanelView("panelCustomers")));
  if(clients.partial)$("clients").prepend(element("p","Consulta comercial indisponível. A lista está incompleta."));
  };
