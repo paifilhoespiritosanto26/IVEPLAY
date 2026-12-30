@@ -123,7 +123,7 @@ def defer_commercial_runtime(app):
     original = app.wsgi_app
     app.extensions["iveplay_commercial_deferred"] = True
     state = {"pid": None, "lock": None, "dispatch": None}
-    panel_keys = ("stream_pix_wake", "iveplay_catalog_client")
+    panel_keys = ("stream_pix_wake", "iveplay_catalog_client", "panel_pix_notice", "panel_pix_start")
     runtime_keys = ("iveplay_commercial_scheduler", "iveplay_commercial_checkout")
 
     def dispatch(environ, start_response):

@@ -157,3 +157,27 @@ class PanelPixTests(unittest.TestCase):
             req=dict(action="status",invite=token,secret="c"*64)
             self.assertEqual(http.post(path,json=req,headers=headers).json["price_cents"],10000)
             self.assertEqual(self.posts,0)
+
+    def test_deferred_runtime_preserves_panel_webhook_and_recovery(self):
+        from flask import Flask
+        import commercial_inbox_scheduler as scheduler
+        app=Flask(__name__)
+        def notify(*args):
+            return False
+        calls=[]
+        app.extensions.update(panel_pix_notice=notify,panel_pix_start=lambda:calls.append("start"))
+        def attach(target):
+            target.extensions["iveplay_commercial_scheduler"]=object()
+            return True
+        def mount(target):
+            self.assertIs(target.extensions["panel_pix_notice"],notify)
+            target.extensions["panel_pix_start"]()
+            target.extensions["iveplay_commercial_checkout"]=object()
+            return True
+        with patch.object(scheduler,"enabled",return_value=True),patch.object(scheduler,"attach_commercial_runtime",side_effect=attach),patch.dict(os.environ,IVEPLAY_COMMERCIAL_BROWSER_MOUNT_ENABLED="yes"),patch("commercial_checkout_mount.attach_commercial_checkout",side_effect=mount):
+            self.assertTrue(scheduler.defer_commercial_runtime(app))
+            http=app.test_client()
+            http.get("/")
+            http.get("/")
+            self.assertIn("iveplay_commercial_checkout",app.extensions)
+            self.assertEqual(calls,["start"])
