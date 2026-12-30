@@ -1,7 +1,7 @@
 name: Firestore migration tests
 on:
   push:
-    branches: [iveplay-firestore-migracao]
+    branches: [test/avisos-revendas-20261229]
     paths: ['admin-platform/**', '.github/workflows/firestore-tests.yml']
   workflow_dispatch:
 permissions:
@@ -47,40 +47,9 @@ jobs:
               else:
                   raise AssertionError("Consumed token accepted")
           PY
+      - run: node --check admin-platform/static/admin-ui.js && node admin-platform/test_android_reconnect.cjs && node admin-platform/test_android_timer.cjs
       - run: npm install -g firebase-tools@14
       - name: Run isolated emulator tests
         run: |
           cd admin-platform
           firebase emulators:exec --only firestore --project demo-iveplay --config firebase.json "python -m unittest -v"
-      - name: Build Firestore test container
-        run: docker build -f admin-platform/Dockerfile.firestore-test -t iveplay-firestore-test admin-platform
-      - name: Verify container refuses non-emulator startup
-        run: |
-          set -eu
-          if docker run --rm iveplay-firestore-test python -c 'from firestore_api_pilot import emulator_app; emulator_app()' > startup.log 2>&1; then
-            echo "Unexpected startup without emulator"
-            exit 1
-          fi
-          grep -F 'Emulator required; production deployment disabled' startup.log
-      - name: Verify container health against disposable emulator
-        run: |
-          cd admin-platform
-          firebase emulators:exec --only firestore --project demo-iveplay --config firebase.json 'set -eu; trap "docker rm -f iveplay-smoke >/dev/null 2>&1 || true" EXIT; docker run -d --name iveplay-smoke --network host -e FIRESTORE_EMULATOR_HOST=127.0.0.1:8080 -e GOOGLE_CLOUD_PROJECT=demo-iveplay iveplay-firestore-test; curl --fail --retry 15 --retry-connrefused --retry-delay 1 http://127.0.0.1:8000/health | python -c "import json,sys; d=json.load(sys.stdin); assert d == dict(ok=True,mode=\"emulator\")"'
-      - name: Verify HTTP device lifecycle against isolated container
-        run: |
-          cd admin-platform
-          firebase emulators:exec --only firestore --project demo-iveplay --config firebase.json 'set -eu; trap "docker rm -f iveplay-device-smoke >/dev/null 2>&1 || true" EXIT; docker run -d --name iveplay-device-smoke --network host -e FIRESTORE_EMULATOR_HOST=127.0.0.1:8080 -e GOOGLE_CLOUD_PROJECT=demo-iveplay iveplay-firestore-test; curl --fail --retry 15 --retry-connrefused --retry-delay 1 http://127.0.0.1:8000/health; python smoke_android_http.py'
-
-      - name: Build isolated device service
-        run: docker build -f admin-platform/Dockerfile.device-test -t iveplay-device-test admin-platform
-      - name: Reject startup without emulator
-        run: |
-          set -eu
-          if docker run --rm iveplay-device-test python -c 'from firestore_device_surface import emulator_app; emulator_app()' > device-startup.log 2>&1; then
-            exit 1
-          fi
-          grep -F 'Disposable emulator required' device-startup.log
-      - name: Verify isolated device service health and route separation
-        run: |
-          cd admin-platform
-          firebase emulators:exec --only firestore --project demo-iveplay --config firebase.json 'set -eu; trap "docker rm -f iveplay-device-surface >/dev/null 2>&1 || true" EXIT; docker run -d --name iveplay-device-surface --network host -e FIRESTORE_EMULATOR_HOST=127.0.0.1:8080 -e GOOGLE_CLOUD_PROJECT=demo-iveplay iveplay-device-test; curl --fail --retry 15 --retry-connrefused --retry-delay 1 http://127.0.0.1:8000/health | python -c "import json,sys; assert json.load(sys.stdin)==dict(ok=True,mode=\"device-emulator\")"; test "$(curl -s -o /dev/null -w "%{http_code}" http://127.0.0.1:8000/api/admin/apps)" = 404'

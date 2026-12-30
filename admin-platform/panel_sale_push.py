@@ -35,5 +35,5 @@ def deliver_panel_sale(commercial, seller, fid):
         if panel not in chain or panel_binding(db, None, recipient, chain[recipient]) != seller:
             return {"status": "manual_review"}
         # No token crosses databases. send_notice checks the registration and selected payment topics.
-        extra = {"details": snapshots[fid]} if recipient == panel and snapshots.get(fid) else {}
+        extra = {"details": snapshots[fid]} if snapshots.get(fid) else {}
         return send_notice(db, recipient, "sales", notice_kind="license_pix", **extra)

@@ -21,6 +21,9 @@ PANEL_RULES = {
     "/api/founder/rescue/history": {"GET"},
     "/health/monitor": {"GET"},
     "/avisos-celular": {"GET"},
+    "/api/notifications/android": {"POST"},
+    "/api/notifications/status": {"GET"},
+    "/api/notifications/verify": {"POST"},
     "/api/founder/android": {"POST"},
     "/api/founder/android/events": {"GET"},
     "/api/founder/notifications/status": {"GET"},
@@ -242,6 +245,7 @@ def create_panel_homologation_app(client):
         response.headers["Cache-Control"] = "no-store"
         return response
 
+    @app.get("/api/notifications/status")
     @app.get("/api/founder/notifications/status")
     def founder_phone_status():
         import hashlib
@@ -255,6 +259,9 @@ def create_panel_homologation_app(client):
             raise auth.AuthError("Invalid session")
         @firestore.transactional
         def check(tx):
+            if request.path=="/api/notifications/status":
+                from panel_push_scope import seller
+                return seller(client,tx,header[7:],int(time.time()))
             return require_drive_founder(client, tx, header[7:], int(time.time()))
         uid = check(client.transaction(read_only=True))
         try:
@@ -265,6 +272,7 @@ def create_panel_homologation_app(client):
         result.headers["Cache-Control"]="private, no-store"
         return result
 
+    @app.post("/api/notifications/verify")
     @app.post("/api/founder/notifications/verify")
     @app.post("/api/founder/notifications/test")
     def notification_remote_test():
@@ -282,8 +290,11 @@ def create_panel_homologation_app(client):
         now = int(time.time())
         @firestore.transactional
         def reserve(tx):
-            ident = require_drive_founder(client, tx, header[7:], now)
-            doc = client.collection("private_integrations").document("founder_fcm_test_limit")
+            from panel_push_scope import seller
+            reseller=request.path=="/api/notifications/verify"
+            ident=(seller if reseller else require_drive_founder)(client,tx,header[7:],now)
+            key="phone_test_"+auth.digest(ident) if reseller else "founder_fcm_test_limit"
+            doc = client.collection("private_integrations").document(key)
             row = doc.get(transaction=tx).to_dict() or {}
             if now - row.get("last", 0) < 60:
                 return None
@@ -659,6 +670,9 @@ def create_panel_homologation_app(client):
             return jsonify(error="Invalid request"), 400
         @firestore.transactional
         def authorize(tx):
+            if request.path=="/api/notifications/status":
+                from panel_push_scope import seller
+                return seller(client,tx,header[7:],int(time.time()))
             return require_drive_founder(client, tx, header[7:], int(time.time()))
         ident = authorize(client.transaction())
         try:

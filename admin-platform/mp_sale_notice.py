@@ -26,7 +26,7 @@ def deliver(db, seller, oid, now, *, pix=False, details=None):
         return
     from founder_details import display
     kind = "license_pix" if pix else "license_paid"
-    view = display(kind, details) if owner == root else {}
+    view = display(kind, details)
     body = (view["title"] + " • " + view["body"] if view else
             "Licença ativada pelo Mercado Pago. Consulte sua carteira.")
     key = "mp_" + hashlib.sha256(oid.encode()).hexdigest()
@@ -44,6 +44,6 @@ def deliver(db, seller, oid, now, *, pix=False, details=None):
                                 created_at=now, read=False, push_pending=False))
             return True
         if create(private.transaction()):
-            result = send_notice(private, owner, "sales", notice_kind=kind, details=details if owner == root else None)
+            result = send_notice(private, owner, "sales", notice_kind=kind, details=details)
             logging.warning("mp_sale_push accepted=%s reasons=%s",result.get("sent",0),
                             sorted((result.get("diagnostics") or {}).keys()))

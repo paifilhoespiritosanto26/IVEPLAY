@@ -507,11 +507,11 @@ async function setupNotificationPreferences(){
  const enabled=field("Ativar notificações no celular");
  for(const [k,label] of Object.entries(labels))fields[k]=field(label);
  const save=element("button","Salvar preferências");save.type="submit";save.disabled=true;f.append(save);
- if(role==="super_admin"&&window.iveAndroidSetup){
+ if(window.iveAndroidSetup){
   notificationRegistrationCleanup=window.iveAndroidSetup({section,form:f,save,enabled,fields,status,g});
   return;
  }
- const device=element("button","Autorizar este aparelho");device.type="button";device.disabled=true;
+ const device=element("button","Autorizar avisos por 90 dias");device.type="button";device.disabled=true;
  const deviceStatus=element("p","Ative os avisos e salve as preferências para autorizar este aparelho.");deviceStatus.setAttribute("role","status");
  const sync=()=>{for(const i of Object.values(fields))i.disabled=!enabled.checked;device.disabled=!savedEnabled||!enabled.checked||save.disabled||registering;};
  enabled.onchange=sync;
@@ -520,12 +520,12 @@ async function setupNotificationPreferences(){
  const expiryText=value=>new Date(value*1000).toLocaleString("pt-BR",{dateStyle:"short",timeStyle:"short"});
  const warning=element("button");warning.type="button";warning.hidden=true;warning.className="phone-warning";
  warning.onclick=()=>{openPanelView("settingsSection");window.iveReveal?.("mobileNotificationSettings");section.scrollIntoView({block:"start"});};
- if(role==="super_admin")$("top").after(warning);
+ $("top").after(warning);
  const inspectPhone=async()=>{
-  if(g!==generation||role!=="super_admin")return;
+  if(g!==generation)return;
   const checkNumber=++inspection;
   try{
-   const details=await api("/api/founder/notifications/status");
+   const details=await api(role==="super_admin"?"/api/founder/notifications/status":"/api/notifications/status");
    if(g!==generation||checkNumber!==inspection)return;
    let message;
    if(!savedEnabled)message="Avisos desligados. Ative e salve as preferências.";
@@ -588,17 +588,14 @@ async function setupNotificationPreferences(){
     const deviceToken=await fcm.getToken(messaging,{vapidKey:settings.vapidKey,serviceWorkerRegistration:reg});
     if(g!==generation)return;
     if(!deviceToken)throw Error("Não foi possível obter o registro do aparelho.");
-    const personal=role==="super_admin"&&interactive;
+    const personal=interactive;
     const result=await api("/api/notifications/device","PUT",personal?{token:deviceToken,push_days:90}:{token:deviceToken});
     if(g!==generation)return;
     lastRegistration=Date.now();validUntil=result.expires_at||0;
-    device.textContent=role==="super_admin"?(result.push_only?"Renovar avisos por 90 dias":"Autorizar avisos por 90 dias"):"Renovar autorização";
+    device.textContent=result.push_only?"Renovar avisos por 90 dias":"Autorizar avisos por 90 dias";
     deviceStatus.textContent=result.push_only?
        "Avisos autorizados por 90 dias. Pode fechar a aba. Ao tocar em Sair, os avisos param.":
-       role==="super_admin"?"Os avisos duram até o fim da sessão. Para continuar recebendo depois, autorize por 90 dias.":
-       validUntil&&validUntil*1000-Date.now()<86400000?
-       "Sessão curta. Para receber por até 30 dias, entre novamente no Chrome e marque Manter conectado.":
-       "Autorização salva. Pode fechar a aba sem tocar em Sair.";
+       "Os avisos duram até o fim da sessão. Para continuar recebendo depois, autorize por 90 dias.";
     await inspectPhone();
    }catch(e){
     if(g===generation)deviceStatus.textContent=e.httpStatus===409?"Este navegador está vinculado a outro painel ou os avisos estão desligados.":e.message;
@@ -609,7 +606,7 @@ async function setupNotificationPreferences(){
  const refreshDevice=()=>{
    if(g!==generation||document.hidden)return;
    if(validUntil&&Date.now()>=validUntil*1000){
-    if(role==="super_admin"){warning.hidden=false;warning.textContent="Confira a autorização dos avisos";}
+    {warning.hidden=false;warning.textContent="Confira a autorização dos avisos";}
     phoneStatus.textContent="Autorização vencida. Entre novamente no Chrome para continuar recebendo.";
     return;
    }
@@ -624,18 +621,16 @@ async function setupNotificationPreferences(){
  notificationRegistrationCleanup=()=>{controller.abort();clearInterval(leaseTimer);warning.remove();};
  const instructions=founder13
   ?"O Chef Fundador 1.3 usa o Chrome para avisar com o painel fechado. Salve suas preferências e abra o link no Chrome."
-  :role==="super_admin"?"Escolha os avisos e salve. No seu celular, toque em Autorizar avisos por 90 dias e permita as notificações do Chrome."
-  :"Escolha os avisos e salve as preferências. No Chrome, toque em Autorizar este aparelho e permita as notificações. Confira também se o Android permite avisos do Chrome.";
+  :"Escolha os avisos e salve. No seu celular, toque em Autorizar avisos por 90 dias e permita as notificações do Chrome. Ao sair da conta, a autorização termina.";
  section.append(element("h3","🔔 Notificações no celular"),phoneStatus,element("p",instructions));
  if(browserMissing()&&role==="super_admin"){
   const open=element("a","Abrir autorização no navegador");
   open.href="/avisos-celular";open.className="phone-authorize";section.append(open);
  }
  section.append(f);
- if(role==="super_admin"&&!browserMissing())section.append(element("small","Somente avisos. O acesso ao painel mantém a validade original. Abra o painel neste Chrome antes dos 90 dias para renovar automaticamente."));
+ if(!browserMissing())section.append(element("small","Somente avisos. O acesso ao painel mantém a validade original. Abra o painel neste Chrome antes dos 90 dias para renovar automaticamente."));
  section.append(device,deviceStatus,phoneHelp);
- if(role!=="super_admin")section.append(element("small","Mantenha a sessão conectada no Chrome. Ela dura 8 horas ou até 30 dias se marcar Manter conectado ao entrar. Quando vencer, entre novamente."));
- if(role==="super_admin"){
+ {
   const check=element("button","Enviar aviso de conferência");check.type="button";
   if("serviceWorker" in navigator)navigator.serviceWorker.addEventListener("message",event=>{
    if(g===generation&&event.source===navigator.serviceWorker.controller&&event.data?.kind==="iveplay_phone_shown"&&lastCheck&&Date.now()-lastCheck<90000){
@@ -648,7 +643,7 @@ async function setupNotificationPreferences(){
    check.disabled=true;status.textContent="Enviando aviso…";
    try{
     lastCheck=Date.now();
-    const r=await api("/api/founder/notifications/verify","POST",{confirm:"VERIFY_PHONE"});
+    const r=await api(role==="super_admin"?"/api/founder/notifications/verify":"/api/notifications/verify","POST",{confirm:"VERIFY_PHONE"});
     if(g!==generation||lastCheck===-1)return;
     const d=r.diagnostics||{};
     status.textContent=!r.enabled?"Envio desativado no servidor.":r.sent?"Firebase aceitou o envio. Confira a barra do Android. O recebimento ainda não foi confirmado neste navegador.":d.preferences_disabled?"Salve os avisos de vendas.":d.session_expired_or_missing||d.session_revoked?"Entre novamente pelo Chrome e autorize o aparelho.":d.no_registered_devices||d.device_expired_or_changed?"Autorize este aparelho no Chrome.":"Envio recusado. Atualize o registro do aparelho.";

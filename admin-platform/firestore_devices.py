@@ -170,6 +170,10 @@ def register(client,product,key,referral_code=None,*,automatic_trial=False,verif
                 record.update(trial_started_at=t, expires_at=t+3*86400, license_kind='trial')
         if automatic_trial:
             record.update(trial_started_at=t,expires_at=t+3*86400,license_kind="trial")
+        if seller and record.get("license_kind")=="trial":
+            from player_notices import record as notify_player
+            notify_player(client,tx,seller["seller_id"],"player_registered",ident,t,
+                          record,record["expires_at"],attributed=True)
         tx.create(ref(client,"installations",ident),record)
         if customer_grant:
             tx.set(customer_guard,{"count":customer_count+1})
@@ -629,6 +633,10 @@ def trial(client,ident,key):
         if row.get("license_kind") == "founder_permanent" or row.get("trial_restricted") is True or row.get("recovery_pending") is True or row.get("trial_started_at") is not None or row["blocked"] or (row.get("expires_at") or 0)>t:
             raise DeviceError("Trial unavailable")
         update={"trial_started_at":t,"expires_at":t+3*86400,"license_kind":"trial"}
+        if row.get("owner_id"):
+            from player_notices import record as notify_player
+            notify_player(client,tx,row["owner_id"],"player_registered",ident,t,
+                          row,update["expires_at"],attributed=True)
         tx.update(doc,update)
         return state({**row,**update},t)
     return apply(client.transaction())
