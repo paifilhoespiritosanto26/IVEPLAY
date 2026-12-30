@@ -4,7 +4,7 @@ import re
 from founder_sale_inbox import APPS
 
 
-def merge(db, seller, private):
+def merge(db, seller, private, *, sources=None):
     from catalog_checkout import SOURCE as CATALOG_TICKET
     from commercial_resellers import owner_valid
     if not owner_valid(db,seller):
@@ -29,6 +29,8 @@ def merge(db, seller, private):
             kind, expiry = "review", None
         if key in seen or d.get("recovery_pending"):
             kind, expiry = "review", None
+        if sources is not None:
+            sources[key] = None if key in seen else (snap.id,d)
         seen.add(key)
         if kind == "unknown" and old.get("license_kind") == "paid" and old.get("expires_at"):
             continue
@@ -54,3 +56,55 @@ def combined(seller, rows):
     from mac_commercial_client import create_commercial_client
     with closing(create_commercial_client()) as db:
         return merge(db, seller, rows)
+
+
+def _payment_check(db, seller, ident, device):
+    """Read local order evidence only. Never initiate a checkout or call a bank."""
+    pending = db.collection("mp_mac_pending").document(ident).get(timeout=3, retry=None).to_dict()
+    if pending:
+        ref = pending.get("reference")
+        if not isinstance(ref, str) or not ref or "/" in ref:
+            return "review"
+        order = db.collection("mp_mac_orders").document(ref).get(timeout=3, retry=None).to_dict() or {}
+        binding = order.get("binding") or {}
+        if (binding.get("seller_id") != seller or binding.get("installation_id") != ident
+                or binding.get("app") != device["app"] or binding.get("mac") != device["mac"]
+                or order.get("review_required")):
+            return "review"
+        return {"reserved":"started","bound":"pending"}.get(order.get("status"), "review")
+    query = db.collection("mp_mac_receipts").where("installation_id","==",ident).limit(51)
+    found = []
+    for i,snap in enumerate(query.stream(timeout=3, retry=None)):
+        if i >= 50:
+            return "review"
+        r = snap.to_dict()
+        if (r.get("seller_id") == seller and r.get("installation_id") == ident
+                and r.get("provider") == "mercadopago" and r.get("environment") == "production"
+                and type(r.get("verified_at")) is int and r["verified_at"] > 0):
+            found.append(r)
+    if not found:
+        return "none"
+    last = max(found, key=lambda r:r["verified_at"])
+    if (last.get("settlement")=="review" or device.get("license_kind")!="paid"
+            or not device.get("expires_at") or last.get("expires_at")!=device["expires_at"]):
+        return "review"
+    return "recorded"
+
+
+def diagnose(seller, private, client_id):
+    from mac_commercial_client import create_commercial_client
+    sources = {}
+    with closing(create_commercial_client()) as db:
+        rows = merge(db,seller,private,sources=sources)
+        row = next((r for r in rows if r["id"]==client_id),None)
+        if not row or not row.get("commercial"):
+            return row
+        source = sources.get((row["app"],row["mac"]))
+        if not source:
+            return dict(row,payment="review")
+        ident,device = source
+        try:
+            payment = _payment_check(db,seller,ident,device)
+        except Exception:
+            payment = "unavailable"
+        return dict(row,payment=payment,recovery_pending=bool(device.get("recovery_pending")))

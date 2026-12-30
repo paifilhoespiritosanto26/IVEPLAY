@@ -29,6 +29,28 @@ class ApiTests(unittest.TestCase):
         r=self.call("POST","/api/panels",token,{"username":name,"password":"test-password-123456","role":role,"mode":mode,"days":365 if mode=="monthly" else None})
         self.assertEqual(r.status_code,201)
         return r.json["id"],self.login(name,"test-password-123456")
+    def test_mac_diagnosis_read_only(self):
+        from unittest.mock import patch
+        a,at=self.panel(self.chef,"check-chef","chef_master")
+        b,bt=self.panel(at,"check-ultra","ultra_master")
+        c,ct=self.panel(bt,"check-master","master_revenda")
+        with patch("founder_sale_inbox.panel_binding",return_value=None):
+            for owner,tok in [(self.root,self.chef),(a,at),(b,bt),(c,ct)]:
+                key=uuid.uuid4().hex
+                doc=self.db.collection("installations").document(key)
+                data=dict(owner_id=owner,app="premium",mac="02:00:00:00:00:01",blocked=False,key_hash="private")
+                doc.set(data)
+                path="/api/clients/"+key+"/diagnosis"
+                self.assertEqual(self.call("GET",path,ct if tok==self.chef else self.chef).status_code,403)
+                result=self.call("GET",path,tok)
+                self.assertEqual(result.status_code,200)
+                self.assertEqual(result.json["mac"],data["mac"])
+                self.assertNotIn("key_hash",result.json)
+                self.assertNotIn("owner_id",result.json)
+                self.assertEqual(doc.get().to_dict(),data)
+                doc.update({"license_kind":"paid","expires_at":1900000000})
+                self.assertEqual(self.call("GET",path,tok).json["license_kind"],"paid")
+
     def test_mac_list_exclusion_per_seller_and_level(self):
         from unittest.mock import patch
         a,at=self.panel(self.chef,"mac-chef","chef_master")

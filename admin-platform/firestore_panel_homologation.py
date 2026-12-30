@@ -51,6 +51,7 @@ PANEL_RULES = {
     "/api/panels/<ident>/contact": {"PUT"},
     "/api/panels/<ident>/expiry-notice": {"POST"},
     "/api/clients": {"GET"},
+    "/api/clients/<client_id>/diagnosis": {"GET"},
     "/api/clients/<client_id>/visibility": {"POST"},
     "/api/clients/<ident>": {"DELETE"},
     "/api/clients/<ident>/reactivation-preview": {"POST"},

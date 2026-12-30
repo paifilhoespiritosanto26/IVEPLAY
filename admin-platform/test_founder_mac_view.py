@@ -63,3 +63,50 @@ class FounderView(TestCase):
         for d in [dict(self.paid,expires_at=None),dict(self.pro,expires_at=100),
                   dict(self.pro,trial_started_at=100),dict(self.pro,license_kind="unexpected")]:
             self.assertEqual(self.read([d])[0]["license_kind"],"review")
+
+    def test_diagnosis_order_and_receipt_scope(self):
+        from founder_mac_view import _payment_check
+        db=MagicMock()
+        doc=db.collection.return_value.document.return_value
+        read=doc.get.return_value.to_dict
+        binding=dict(seller_id="F",installation_id="inst",app=self.pro["app"],mac=self.pro["mac"])
+        def check(device):
+            return _payment_check(db,"F","inst",device)
+        for state,expected in [("bound","pending"),("reserved","started"),("closed","review")]:
+            read.side_effect=[dict(reference="order"),dict(status=state,binding=binding)]
+            self.assertEqual(check(self.pro),expected)
+        read.side_effect=[dict(reference="order"),dict(status="bound",binding=dict(binding,seller_id="other"))]
+        self.assertEqual(check(self.pro),"review")
+        read.side_effect=None
+        read.return_value=None
+        receipt=MagicMock()
+        db.collection.return_value.where.return_value.limit.return_value.stream.return_value=[receipt]
+        data=dict(provider="mercadopago",environment="production",installation_id="inst",seller_id="F",
+                  verified_at=1700000000,expires_at=self.paid["expires_at"])
+        receipt.to_dict.return_value=data
+        self.assertEqual(check(self.paid),"recorded")
+        self.assertEqual(check(self.pro),"review")
+        receipt.to_dict.return_value=dict(data,seller_id="other")
+        self.assertEqual(check(self.paid),"none")
+
+    def test_commercial_diagnosis_uses_only_owned_installation(self):
+        from founder_mac_view import diagnose
+        from unittest.mock import patch
+        client_id="commercial:pro:"+self.pro["mac"]
+        def prepare(record):
+            col=self.db.collection.return_value
+            col.document.return_value.get.return_value.to_dict.side_effect=[{"account_id":"F"},self.owner]
+            snap=MagicMock(id="inst")
+            snap.to_dict.return_value=record
+            col.where.return_value.limit.return_value.stream.return_value=[snap]
+        with patch("mac_commercial_client.create_commercial_client",return_value=self.db),patch("founder_mac_view._payment_check",return_value="pending") as check:
+            prepare(dict(self.pro,owner_id="other"))
+            self.assertIsNone(diagnose("F",[],client_id))
+            check.assert_not_called()
+            prepare(dict(self.pro,key_hash="private"))
+            row=diagnose("F",[],client_id)
+            self.assertEqual(row["payment"],"pending")
+            self.assertNotIn("key_hash",row)
+            check.side_effect=RuntimeError()
+            prepare(self.pro)
+            self.assertEqual(diagnose("F",[],client_id)["payment"],"unavailable")

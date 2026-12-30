@@ -472,7 +472,7 @@ def create_app(client):
     @app.get("/api/panels")
     def panels_list():
         return scoped_read(lambda tx,ident,actor:list(descendants(tx,ident,actor).values()))
-    def client_scope(tx,ident,actor):
+    def client_scope(tx,ident,actor,diagnostic_id=None):
         import founder_sale_inbox as sales
         seller=sales.panel_binding(client,tx,ident,actor)
         now=int(time.time())
@@ -487,6 +487,10 @@ def create_app(client):
             contact=auth.ref(client,"client_contacts",doc.id).get(transaction=tx).to_dict() or {}
             name=contact.get("name","") if contact.get("owner_id")==ident else ""
             rows.append({"id":doc.id,"name":name,**{k:d.get(k) for k in ("app","mac","owner_id","expires_at","blocked","retired","transferred_to","transferred_from","license_kind")}})
+            if diagnostic_id==doc.id:
+                rows[-1]["recovery_pending"]=bool(d.get("recovery_pending"))
+                if d.get("license_kind")=="founder_permanent":
+                    rows[-1]["permanent"]=devices.state(d,now)["active"]
             if seller and d.get("app")=="pro" and not d.get("retired"):
                 state=devices._hosted_sandbox_test_state(client,tx,doc.id,d,now,devices.state(d,now))
                 if state.get("homologation_only"):
@@ -527,6 +531,27 @@ def create_app(client):
                 response.headers["X-Commercial-Macs"]=status
             return response
         return scoped_read(read,finish)
+
+    @app.get("/api/clients/<client_id>/diagnosis")
+    def client_diagnosis(client_id):
+        import founder_mac_view
+        def finish(result):
+            seller,rows=result
+            if seller:
+                try:
+                    row=founder_mac_view.diagnose(seller,rows,client_id)
+                except Exception:
+                    return jsonify(error="Incomplete diagnosis"),503
+            else:
+                row=next((r for r in rows if r["id"]==client_id),None)
+            if not row:
+                raise auth.AuthError("Forbidden")
+            fields=("app","mac","license_kind","blocked","retired","expires_at","test_until",
+                    "portal_requested_at","commercial","recovery_pending","payment","permanent")
+            response=jsonify(checked_at=int(time.time()),**{k:row[k] for k in fields if k in row})
+            response.headers["Cache-Control"]="no-store"
+            return response
+        return scoped_read(lambda tx,ident,actor:client_scope(tx,ident,actor,client_id),finish)
 
     @app.post("/api/clients/<client_id>/visibility")
     def client_visibility(client_id):

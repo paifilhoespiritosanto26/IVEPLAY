@@ -765,6 +765,53 @@ function licenseNotice(c,now=Date.now()/1000,partial=false){
  if(remaining<=7*86400)return "Vence em até 7 dias";
  return "Licença ativa";
 }
+function macReport(c){
+ const now=c.checked_at,stamp=n=>new Date(n*1000).toLocaleString("pt-BR");
+ const until=c.test_until||c.expires_at;
+ let state=licenseNotice(c,now),step;
+ if(c.retired)step="Confira o novo MAC na ficha de transferência. Este registro é histórico.";
+ else if(c.blocked)step="Confira o motivo do bloqueio com o responsável pelo painel antes de liberar o acesso.";
+ else if(c.recovery_pending){state="Recuperação pendente";step="Confira o pedido de recuperação antes de transferir ou renovar.";}
+ else if(c.permanent||c.test_until>now||(["trial","paid"].includes(c.license_kind)&&c.expires_at>now)){
+  if(c.permanent)state="Licença permanente";
+  step="Confira o MAC e a edição na tela do cliente. Com internet, feche e reabra o app sem desinstalar. Se abrir sem canais, confira a lista e a assinatura de conteúdo separadamente.";
+ }else if(c.license_kind==="review"||c.license_kind==="founder_permanent"||(!["paid","trial","unknown",null,undefined].includes(c.license_kind))||(c.expires_at&&!["paid","trial"].includes(c.license_kind))||(!until&&["paid","trial"].includes(c.license_kind))){
+  state="Licença em verificação";step="Confira o cadastro com o suporte antes de alterar o acesso.";
+ }else if(until)step="O período terminou. Confira se houve renovação para esta edição e este MAC.";
+ else step="Nenhuma ativação consta para este MAC. Confira a edição e o MAC no app. Se o cliente já pagou, confira o comprovante antes de gerar outro Pix.";
+ const payment={started:"Pedido iniciado, sem confirmação de emissão",pending:"Pedido aberto, sem confirmação de pagamento no painel",recorded:"Pagamento registrado para esta validade",review:"Conferência necessária",none:"Nenhum comprovante localizado para esta instalação",unavailable:"Consulta indisponível"};
+ if(["started","pending","review","unavailable"].includes(c.payment)){
+  step="Confira o pedido no Mercado Pago e atualize o diagnóstico. Se o pagamento estiver aprovado e o acesso continuar bloqueado, procure o suporte. Evite cobrar novamente.";
+ }
+ const lines=["Licença • "+state];
+ if(until)lines.push("Validade • "+stamp(until));
+ if(c.portal_requested_at)lines.push("Portal solicitado em "+stamp(c.portal_requested_at)+". A solicitação não confirma pagamento.");
+ lines.push("Mercado Pago • "+(payment[c.payment]||"Sem consulta vinculada a este registro"));
+ return {lines,step,checked:"Consulta de "+stamp(now)};
+}
+function showMacDiagnosis(c){
+ const session=generation,dialog=element("dialog"),body=element("div"),again=element("button","Atualizar diagnóstico"),close=element("button","Fechar");
+ again.type=close.type="button";
+ body.setAttribute("aria-live","polite");
+ dialog.append(element("h2","Diagnóstico do MAC"),element("p",c.mac+" • "+c.app.toUpperCase()),body,again,close);
+ close.onclick=()=>dialog.close();
+ dialog.addEventListener("close",()=>dialog.remove(),{once:true});
+ document.body.append(dialog);dialog.showModal();
+ again.onclick=async()=>{
+  if(session!==generation||again.disabled)return;
+  again.disabled=true;body.replaceChildren(element("p","Consultando o painel…"));
+  try{
+   const data=await api("/api/clients/"+encodeURIComponent(c.id)+"/diagnosis");
+   if(session!==generation||!dialog.open)return;
+   if(data.app!==c.app||data.mac!==c.mac)throw Error();
+   const report=macReport(data);
+   body.replaceChildren(...report.lines.map(line=>element("p",line)),element("strong","Próximo passo"),element("p",report.step),element("small",report.checked+" • O painel não testa a conexão, o aparelho nem a reprodução dos canais."));
+  }catch(e){
+   body.replaceChildren(element("p",e.httpStatus===403?"Registro indisponível para esta conta. Atualize a lista.":"Não foi possível concluir a consulta. Tente novamente."));
+  }finally{again.disabled=false;}
+ };
+ return again.onclick();
+}
 function clientFilters(box,clients,search,previousFilter){
  const count=element("p");count.setAttribute("role","status");
  const cards=[...box.querySelectorAll(".client-card")];
@@ -1440,6 +1487,7 @@ async function refresh(){
    else if(c.commercial&&c.license_kind==="paid")dialog.append(element("p","Licença comercial • Consulta automática"));
    else if(clients.partial||c.license_kind==="review")dialog.append(element("p","Atualize o painel para conferir a situação da instalação."));
    const controls=element("div");dialog.append(controls);
+   controls.append(action("Diagnóstico do MAC",()=>showMacDiagnosis(c)));
    if(!c.commercial&&!c.retired&&c.owner_id===me.id){
     controls.append(action("Ativar / renovar MAC",async()=>{const choice=prompt("Escolha o plano: 3 meses = R$ 5,00; 6 meses = R$ 10,00; 12 meses = R$ 20,00. Digite 3, 6 ou 12.","12");if(choice===null)return;if(!["3","6","12"].includes(choice))throw Error("Escolha 3, 6 ou 12 meses.");if(!confirm("Confirmar ativação manual de "+choice+" meses? Consome 1 crédito (exceto contas ilimitadas). Nenhum PIX será gerado."))return;await api("/api/clients/"+c.id+"/activate","POST",{request_id:requestId(),plan_months:Number(choice)});await refresh();}),action(c.blocked?"Desbloquear":"Bloquear",async()=>{if(!confirm("Alterar situação deste MAC?"))return;await api("/api/clients/"+c.id,"PATCH",{blocked:!c.blocked});await refresh();}));if(c.owner_id===me.id)controls.append(action("Contato e anotações",()=>editClientContact(c)));if(c.owner_id===me.id&&!c.blocked&&!c.retired&&c.expires_at>Date.now()/1000){if(config.seller_recovery_preview_enabled===true)controls.append(action("Transferir licença para novo MAC",()=>approveClientMacRequest(c)));else controls.append(action("Transferir licença / MAC",()=>transferClientLicense(c)));}
    }else if(c.retired){dialog.append(element("p","MAC substituído. Registro mantido para histórico."));const next=clients.find(x=>x.id===c.transferred_to&&x.owner_id===me.id);if(next)dialog.append(element("p","Transferido para: "+next.mac));}
