@@ -1,5 +1,6 @@
 """Panel recovery using a verified, unique address. Contact metadata is never a credential."""
 import os
+import logging
 import re
 import hmac
 import time
@@ -41,6 +42,9 @@ def register(app, db):
     import firestore_auth as auth
     from google.cloud import firestore
     from werkzeug.security import generate_password_hash, check_password_hash
+
+    mail_log=logging.getLogger("iveplay.panel_mail")
+    mail_log.setLevel(logging.INFO)
 
     @app.post("/api/founder/email-recovery")
     def recovery():
@@ -125,7 +129,7 @@ def register(app, db):
             ticket=doc.get(transaction=tx).to_dict() or {}
             if not submitted:
                 if now-ticket.get("issued",0)<180:
-                    return False
+                    return None
                 tx.set(doc,dict(purpose=purpose,issued=now,expires=now+600,proof=auth.digest(code),
                                  address=auth.digest(email),epoch=user.get("session_epoch",0)))
                 return email
@@ -141,13 +145,23 @@ def register(app, db):
             return True
 
         result=action(db.transaction())
+        if result is None and purpose=="verify":
+            return jsonify(error="retry_later"),429
         if isinstance(result,str):
             try:
                 deliver(result,code,purpose)
-            except Exception:
-                app.logger.warning("Panel recovery mail unavailable")
+                mail_log.info("panel_mail purpose=%s result=accepted",purpose)
+            except Exception as exc:
+                # SMTP exceptions can contain addresses and server responses.
+                reason=("authentication" if isinstance(exc,smtplib.SMTPAuthenticationError)
+                        else "recipient" if isinstance(exc,smtplib.SMTPRecipientsRefused)
+                        else "timeout" if isinstance(exc,TimeoutError)
+                        else "connection" if isinstance(exc,OSError) else "other")
+                mail_log.warning("panel_mail purpose=%s result=failed reason=%s",purpose,reason)
                 if purpose=="verify":
                     return jsonify(error="mail_unavailable"),503
+        elif not submitted:
+            mail_log.info("panel_mail purpose=%s result=not_sent",purpose)
         if not submitted and purpose=="reset":
             return jsonify(ok=True)
         return (jsonify(ok=True) if result else (jsonify(error="invalid"),400))

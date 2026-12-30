@@ -73,10 +73,15 @@ class ApiTests(unittest.TestCase):
                     auth.ref(self.db,"account_emails",auth.digest(email)).set(dict(account_id=uid))
                 old="test-password-123456"
                 send.reset_mock()
-                self.assertEqual(submit("reset",email).status_code,200)
+                with self.assertLogs("iveplay.panel_mail",level="INFO") as trace:
+                    self.assertEqual(submit("reset",email).status_code,200)
+                self.assertIn("result=not_sent",trace.output[0])
+                self.assertNotIn(email,trace.output[0])
                 send.assert_not_called()
                 self.assertEqual(submit("verify",email,tok,password=old).status_code,200)
                 self.assertEqual(send.call_args.args[0],email)
+                self.assertEqual(submit("verify",email,tok,password=old).status_code,429)
+                self.assertEqual(send.call_count,1)
                 self.assertEqual(submit("verify",email,tok,code=send.call_args.args[1]).status_code,200)
                 self.assertEqual(submit("reset",email).status_code,200)
                 self.assertEqual(send.call_args.args[2],"reset")
