@@ -511,19 +511,33 @@ async function setupNotificationPreferences(){
   notificationRegistrationCleanup=window.iveAndroidSetup({section,form:f,save,enabled,fields,status,g});
   return;
  }
+ const reseller=["chef_master","ultra_master","master_revenda"].includes(role);
  const device=element("button","Autorizar avisos por 90 dias");device.type="button";device.disabled=true;
  const deviceStatus=element("p","Ative os avisos e salve as preferências para autorizar este aparelho.");deviceStatus.setAttribute("role","status");
- const sync=()=>{for(const i of Object.values(fields))i.disabled=!enabled.checked;device.disabled=!savedEnabled||!enabled.checked||save.disabled||registering;};
+ const sync=()=>{for(const i of Object.values(fields))i.disabled=!enabled.checked;device.disabled=(!savedEnabled&&!reseller)||!enabled.checked||save.disabled||registering;
+   if(reseller&&browserMissing())device.textContent=nativeChrome?"Autorizar pelo Chrome":"Copiar endereço para o Chrome";
+   else if(reseller&&!validUntil)device.textContent=savedEnabled?"Autorizar avisos por 90 dias":"Salvar e autorizar avisos por 90 dias";
+ };
  enabled.onchange=sync;
  let registering=false, savedEnabled=false, lastRegistration=0, validUntil=0, lastCheck=0, inspection=0;
  const phoneStatus=element("p");phoneStatus.setAttribute("role","status");
  const expiryText=value=>new Date(value*1000).toLocaleString("pt-BR",{dateStyle:"short",timeStyle:"short"});
  const warning=element("button");warning.type="button";warning.hidden=true;warning.className="phone-warning";
- warning.onclick=()=>{openPanelView("settingsSection");window.iveReveal?.("mobileNotificationSettings");section.scrollIntoView({block:"start"});};
+ warning.onclick=()=>{
+  if(g!==generation)return;
+  if(reseller&&!savedEnabled&&!save.disabled){enabled.checked=true;sync();}
+  openPanelView("settingsSection");window.iveReveal?.("mobileNotificationSettings");section.scrollIntoView({block:"start"});};
  $("top").after(warning);
  const inspectPhone=async()=>{
   if(g!==generation)return;
   const checkNumber=++inspection;
+  if(reseller&&!savedEnabled){
+   validUntil=0;
+   warning.textContent="🔔 Configurar avisos no celular";
+   warning.hidden=false;
+   phoneStatus.textContent="Avisos desligados. Escolha as categorias e autorize apenas no seu celular.";
+   return;
+  }
   try{
    const details=await api(role==="super_admin"?"/api/founder/notifications/status":"/api/notifications/status");
    if(g!==generation||checkNumber!==inspection)return;
@@ -549,7 +563,7 @@ async function setupNotificationPreferences(){
  const browserMissing=()=>founder13||!window.isSecureContext||!("Notification" in window)||!("serviceWorker" in navigator)||!("PushManager" in window);
  const phoneHelp=element("input");phoneHelp.readOnly=true;phoneHelp.value=phoneURL;phoneHelp.setAttribute("aria-label","Endereço para abrir no Chrome");phoneHelp.hidden=true;
  phoneHelp.onclick=()=>phoneHelp.select();
- const renewDevice=async(interactive=false)=>{if(g!==generation||!savedEnabled||registering||(!interactive&&Date.now()-lastRegistration<300000))return;if(browserMissing()){
+ const renewDevice=async(interactive=false)=>{if(g!==generation||(!savedEnabled&&!(interactive&&reseller&&enabled.checked))||registering||(!interactive&&Date.now()-lastRegistration<300000))return;if(browserMissing()){
    device.textContent=nativeChrome?"Autorizar pelo Chrome":"Copiar endereço para o Chrome";
    phoneHelp.hidden=nativeChrome;
    deviceStatus.textContent=nativeChrome?"O Chrome abrirá o painel. Entre e autorize os avisos.":"Este aplicativo usa um navegador interno. Abra o endereço no Chrome, entre no painel e autorize o aparelho.";
@@ -564,12 +578,22 @@ async function setupNotificationPreferences(){
     deviceStatus.textContent=!("Notification" in window)?"Abra o painel no Chrome para autorizar avisos.":Notification.permission==="denied"?"Avisos bloqueados. Permita notificações deste site no Chrome e nas configurações do Android.":"Toque no botão de autorização e permita os avisos do site.";
     return;
    }
+   const firstConsent=reseller&&interactive&&!savedEnabled;
    registering=true;device.disabled=true;
+   if(firstConsent)save.disabled=true;
    try{
     if(!window.isSecureContext||!("Notification" in window)||!("serviceWorker" in navigator)||!("PushManager" in window))throw Error("Use o Chrome para autorizar o aparelho.");
     const permission=interactive?await Notification.requestPermission():Notification.permission;
     if(g!==generation)return;
     if(permission!=="granted")throw Error("Autorize as notificações deste site no Chrome e nas configurações do Android.");
+    if(firstConsent){
+     if(!enabled.checked)return;
+     const prefs=await api("/api/notifications/preferences","PUT",{enabled:true,categories:Object.fromEntries(Object.entries(fields).map(([k,i])=>[k,i.checked]))});
+     if(g!==generation)return;
+     if(!prefs.enabled)throw Error("Não foi possível ativar os avisos.");
+     savedEnabled=true;device.textContent="Autorizar avisos por 90 dias";status.textContent="Preferências salvas.";
+     void inspectPhone();
+    }
     let reg=await navigator.serviceWorker.getRegistration("/admin");
     if(!reg?.active)reg=await Promise.race([navigator.serviceWorker.ready,new Promise(resolve=>setTimeout(()=>resolve(null),8000))]);
     if(g!==generation)return;
@@ -599,7 +623,7 @@ async function setupNotificationPreferences(){
     await inspectPhone();
    }catch(e){
     if(g===generation)deviceStatus.textContent=e.httpStatus===409?"Este navegador está vinculado a outro painel ou os avisos estão desligados.":e.message;
-   }finally{registering=false;if(g===generation)sync();}
+   }finally{registering=false;if(firstConsent)save.disabled=false;if(g===generation)sync();}
  };
  device.onclick=()=>renewDevice(true);
  const controller=new AbortController();
@@ -619,7 +643,9 @@ async function setupNotificationPreferences(){
  document.addEventListener("visibilitychange",refreshDevice,{signal:controller.signal});
  const leaseTimer=setInterval(refreshDevice,30*60*1000);
  notificationRegistrationCleanup=()=>{controller.abort();clearInterval(leaseTimer);warning.remove();};
- const instructions=founder13
+ const instructions=reseller
+  ?(browserMissing()?"Abra o endereço no Chrome do seu celular e entre na sua conta para autorizar os avisos.":"Marque Ativar notificações no celular, escolha os avisos e toque no botão de autorização por 90 dias. Permita as notificações no Chrome. Ao sair da conta, os avisos param.")
+  :founder13
   ?"O Chef Fundador 1.3 usa o Chrome para avisar com o painel fechado. Salve suas preferências e abra o link no Chrome."
   :"Escolha os avisos e salve. No seu celular, toque em Autorizar avisos por 90 dias e permita as notificações do Chrome. Ao sair da conta, a autorização termina.";
  section.append(element("h3","🔔 Notificações no celular"),phoneStatus,element("p",instructions));
