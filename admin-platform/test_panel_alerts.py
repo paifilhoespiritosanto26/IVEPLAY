@@ -16,7 +16,10 @@ class PanelAlerts(unittest.TestCase):
         self.addCleanup(db.close)
         self.enterContext(patch.dict(os.environ,IVEPLAY_NOTIFICATION_FCM_SEND="no",
             IVEPLAY_NOTIFICATION_DEVICE_REGISTRY="yes",IVEPLAY_PRIVATE_PANEL_PREVIEW="yes"))
-        with patch.object(panel,"verify_private_database"):
+        # The factory rejects emulator environments. Pass only the already-bound
+        # demo client and mock the production preflight during route assembly.
+        self.assertTrue(db.project.startswith("demo-"))
+        with patch.object(panel,"verify_private_database"), patch.dict(os.environ, FIRESTORE_EMULATOR_HOST=""):
             self.http=panel.create_panel_homologation_app(db).test_client()
         self.now=int(time.time())
         db.document("system/super_admin").set({"account_id":"root"})
