@@ -29,6 +29,44 @@ class ApiTests(unittest.TestCase):
         r=self.call("POST","/api/panels",token,{"username":name,"password":"test-password-123456","role":role,"mode":mode,"days":365 if mode=="monthly" else None})
         self.assertEqual(r.status_code,201)
         return r.json["id"],self.login(name,"test-password-123456")
+    def test_mac_list_exclusion_per_seller_and_level(self):
+        from unittest.mock import patch
+        a,at=self.panel(self.chef,"mac-chef","chef_master")
+        b,bt=self.panel(at,"mac-ultra","ultra_master")
+        c,ct=self.panel(bt,"mac-master","master_revenda")
+        path="/api/clients"
+        def change(token,key,hidden):
+            return self.call("POST",path+"/"+key+"/visibility",token,{"hidden":hidden}).status_code
+        def listing(token,hidden=False):
+            return self.call("GET",path+("?archived=1" if hidden else ""),token).json
+        with patch("founder_sale_inbox.panel_binding",return_value=None):
+            for owner,tok in [(self.root,self.chef),(a,at),(b,bt),(c,ct)]:
+                key=uuid.uuid4().hex
+                doc=self.db.collection("installations").document(key)
+                data=dict(owner_id=owner,app="premium",mac="02:00:00:00:00:01",blocked=False)
+                doc.set(data)
+                self.assertEqual(change(ct if tok==self.chef else self.chef,key,True),403)
+                self.assertEqual(change(tok,key,True),200)
+                self.assertEqual(listing(tok),[])
+                self.assertEqual(listing(tok,True)[0]["id"],key)
+                self.assertEqual(doc.get().to_dict(),data)
+                self.assertEqual(change(tok,key,False),200)
+                self.assertEqual(listing(tok)[0]["id"],key)
+        key="commercial:pro:02:00:00:00:00:02"
+        row=dict(id=key,commercial=True,license_kind="unknown",blocked=False)
+        with patch("founder_sale_inbox.panel_binding",return_value="seller"), patch("founder_mac_view.combined",return_value=[row]) as merge:
+            self.assertEqual(change(at,key,"true"),400)
+            self.assertEqual(change(at,key,True),200)
+            self.assertEqual(listing(at),[])
+            self.assertEqual(listing(bt),[row])
+            for kind in ("trial","paid","review"):
+                row["license_kind"]=kind
+                self.assertEqual(listing(at),[row])
+                self.assertEqual(listing(at,True),[])
+                self.assertEqual(change(at,key,True),400)
+            merge.side_effect=RuntimeError()
+            self.assertEqual(change(at,key,True),400)
+
     def test_private_direct_messages(self):
         child,ct=self.panel(self.chef,"chat-child","chef_master")
         grandchild,gt=self.panel(ct,"chat-grandchild","ultra_master")

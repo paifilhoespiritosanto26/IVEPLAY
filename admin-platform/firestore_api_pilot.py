@@ -472,45 +472,83 @@ def create_app(client):
     @app.get("/api/panels")
     def panels_list():
         return scoped_read(lambda tx,ident,actor:list(descendants(tx,ident,actor).values()))
+    def client_scope(tx,ident,actor):
+        import founder_sale_inbox as sales
+        seller=sales.panel_binding(client,tx,ident,actor)
+        now=int(time.time())
+        col=client.collection("installations")
+        # Customer service is a direct-seller responsibility at every tier.
+        docs=col.where("owner_id","==",ident).limit(5001).stream(transaction=tx)
+        rows=[]
+        for doc in docs:
+            d=doc.to_dict()
+            if d.get("archived_at"):
+                continue
+            contact=auth.ref(client,"client_contacts",doc.id).get(transaction=tx).to_dict() or {}
+            name=contact.get("name","") if contact.get("owner_id")==ident else ""
+            rows.append({"id":doc.id,"name":name,**{k:d.get(k) for k in ("app","mac","owner_id","expires_at","blocked","retired","transferred_to","transferred_from","license_kind")}})
+            if seller and d.get("app")=="pro" and not d.get("retired"):
+                state=devices._hosted_sandbox_test_state(client,tx,doc.id,d,now,devices.state(d,now))
+                if state.get("homologation_only"):
+                    rows[-1]["test_until"]=state["expires_at"]
+            if len(rows)>5000:
+                raise ValueError("Client scope exceeds pilot limit")
+        return seller,rows
+
+    def unactivated(row):
+        return (not any(row.get(k) for k in ("blocked","retired","expires_at","test_until"))
+                and row.get("license_kind") in (None,"unknown"))
+
+    def visible_scope(seller,rows):
+        if not seller:
+            return rows,None
+        import founder_mac_view
+        try:
+            return founder_mac_view.combined(seller,rows),"linked"
+        except Exception:
+            app.logger.warning("Commercial MAC list unavailable")
+            return rows,"unavailable"
+
     @app.get("/api/clients")
     def clients_list():
-        import founder_sale_inbox as sales
-        import founder_mac_view
+        archived=request.args.get("archived")=="1"
         def read(tx,ident,actor):
-            seller=sales.panel_binding(client,tx,ident,actor)
-            now=int(time.time())
-            col=client.collection("installations")
-            # Customer service is a direct-seller responsibility at every tier.
-            docs=col.where("owner_id","==",ident).limit(5001).stream(transaction=tx)
-            rows=[]
-            for doc in docs:
-                d=doc.to_dict()
-                if d.get("archived_at"):
-                    continue
-                contact=auth.ref(client,"client_contacts",doc.id).get(transaction=tx).to_dict() or {}
-                name=contact.get("name","") if contact.get("owner_id")==ident else ""
-                rows.append({"id":doc.id,"name":name,**{k:d.get(k) for k in ("app","mac","owner_id","expires_at","blocked","retired","transferred_to","transferred_from","license_kind")}})
-                if seller and d.get("app")=="pro" and not d.get("retired"):
-                    state=devices._hosted_sandbox_test_state(client,tx,doc.id,d,now,devices.state(d,now))
-                    if state.get("homologation_only"):
-                        rows[-1]["test_until"]=state["expires_at"]
-                if len(rows)>5000:
-                    raise ValueError("Client scope exceeds pilot limit")
-            return seller,rows
+            seller,rows=client_scope(tx,ident,actor)
+            prefs=client.collection("mac_list_exclusions").where("owner_id","==",ident)
+            hidden={doc.to_dict()["client_id"] for doc in prefs.stream(transaction=tx)}
+            return seller,rows,hidden
         def finish(result):
-            seller,rows=result
-            if not seller:
-                return jsonify(rows)
-            try:
-                response=jsonify(founder_mac_view.combined(seller,rows))
-                response.headers["X-Commercial-Macs"]="linked"
-                return response
-            except Exception:
-                app.logger.warning("Founder commercial MAC list unavailable")
-                response=jsonify(rows)
-                response.headers["X-Commercial-Macs"]="unavailable"
-                return response
+            seller,rows,hidden=result
+            rows,status=visible_scope(seller,rows)
+            # Paid, trial and uncertain records always stay in the main list.
+            response=jsonify([r for r in rows if archived == (
+                status!="unavailable" and r["id"] in hidden and unactivated(r))])
+            if status:
+                response.headers["X-Commercial-Macs"]=status
+            return response
         return scoped_read(read,finish)
+
+    @app.post("/api/clients/<client_id>/visibility")
+    def client_visibility(client_id):
+        hidden=body().get("hidden")
+        if type(hidden) is not bool:
+            raise ValueError("Expected hidden flag")
+        def apply(tx,ident,actor):
+            rows,status=visible_scope(*client_scope(tx,ident,actor))
+            if status=="unavailable":
+                raise ValueError("Incomplete MAC list")
+            row=next((r for r in rows if r["id"]==client_id),None)
+            if not row:
+                raise auth.AuthError("Forbidden")
+            if hidden and not unactivated(row):
+                raise ValueError("MAC is not eligible")
+            pref=auth.ref(client,"mac_list_exclusions",auth.digest(ident+":"+client_id))
+            if hidden:
+                tx.set(pref,{"owner_id":ident,"client_id":client_id,"created_at":int(time.time())})
+            else:
+                tx.delete(pref)
+            return {"ok":True}
+        return scoped_read(apply)
     @app.route("/api/clients/<client_id>/contact",methods=["GET","PUT"])
     def client_contact(client_id):
         identifier(client_id)

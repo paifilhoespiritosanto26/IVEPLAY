@@ -82,10 +82,10 @@ const requestId=()=>crypto.randomUUID();
 async function api(path,method="GET",data){
  const res=await fetch(path,{method,cache:"no-store",headers:{...(token?{Authorization:"Bearer "+token}:{}),...(data?{"Content-Type":"application/json"}:{})},...(data?{body:JSON.stringify(data)}:{})});
  if(!res.ok){if(res.status===409&&path==="/api/panel-pix"&&(await res.json().catch(()=>({}))).error==="stock_unavailable")throw Object.assign(Error("Saldo insuficiente."),{stock:true});if(res.status===409&&path==="/api/wallet/mercadopago"){const result=await res.json().catch(()=>null);if(result?.error==="registration_conflict")throw Object.assign(Error("Cadastro comercial incompleto ou divergente."),{httpStatus:409,registrationConflict:true});}if(res.status===401&&token) reset();const error=Error("Operação não concluída (HTTP "+res.status+").");if(res.status===429&&path==="/api/founder/foguetinho/chat"){const info=await res.json().catch(()=>null);if(["interval","personal_daily","platform_daily"].includes(info?.reason))error.quotaReason=info.reason;}if(method==="POST"&&path==="/api/panels"&&res.status===403){const info=await res.json().catch(()=>null);if(typeof info?.reason==="string")error.creationReason=info.reason;}error.httpStatus=res.status;throw error;}
- if(path==="/api/clients"&&res.headers?.get?.("X-Commercial-Macs")==="linked"){
+ if((path==="/api/clients"||path==="/api/clients?archived=1")&&res.headers?.get?.("X-Commercial-Macs")==="linked"){
   const data=await res.json();data.linked=true;return data;
  }
- if(path==="/api/clients"&&res.headers?.get?.("X-Commercial-Macs")==="unavailable"){
+ if((path==="/api/clients"||path==="/api/clients?archived=1")&&res.headers?.get?.("X-Commercial-Macs")==="unavailable"){
   const data=await res.json();data.partial=true;return data;
  }
  return res.status===204?null:res.json();
@@ -1398,6 +1398,29 @@ async function refresh(){
   if(panelResult)renderPanelCustomers(panels);
   else{panelCustomerRows=[];panelFailure();}
  }catch{panelCustomerRows=[];panelFailure();}
+ const setMacHidden=async(c,hidden)=>{
+  if(g!==generation)return;
+  await api("/api/clients/"+encodeURIComponent(c.id)+"/visibility","POST",{hidden});
+  if(g!==generation)return;
+  await refresh();
+  if(g===generation)$("notice").textContent=hidden?"MAC excluído da lista. Você pode restaurá-lo em Excluídos.":"MAC restaurado na lista.";
+ };
+ const showExcluded=async()=>{
+  const excluded=await api("/api/clients?archived=1");
+  if(g!==generation)return;
+  if(excluded.partial)throw Error("Consulta incompleta. Tente novamente.");
+  const dialog=element("dialog");
+  dialog.append(element("h2","MACs excluídos da lista"));
+  if(!excluded.length)dialog.append(element("p","Nenhum MAC excluído."));
+  for(const c of excluded){
+   const item=element("div");
+   item.append(element("p",[c.name,c.mac,c.app].filter(Boolean).join(" • ")),action("Restaurar",()=>{dialog.close();return setMacHidden(c,false);}));
+   dialog.append(item);
+  }
+  dialog.append(action("Fechar",()=>dialog.close()));
+  dialog.addEventListener("close",()=>dialog.remove(),{once:true});
+  document.body.append(dialog);dialog.showModal();
+ };
  const showClients=clients=>{
  const now=Date.now()/1000;
  const previousFilter=!!$("clients").querySelector('[data-mac-filter="unactivated"][aria-pressed="true"]');
@@ -1422,13 +1445,17 @@ async function refresh(){
    }else if(c.retired){dialog.append(element("p","MAC substituído. Registro mantido para histórico."));const next=clients.find(x=>x.id===c.transferred_to&&x.owner_id===me.id);if(next)dialog.append(element("p","Transferido para: "+next.mac));}
    const close=element("button","Fechar");close.type="button";close.onclick=()=>dialog.close();dialog.append(close);
    const deleteStatus=element("p","");deleteStatus.setAttribute("role","status");
-   if(!c.commercial&&c.owner_id===me.id){const remove=element("button","Excluir cliente MAC");remove.type="button";remove.dataset.keepDialog="true";remove.style.cssText="background:#9b2323;color:white;border-color:#c44343";remove.onclick=async()=>{if(g!==generation||remove.disabled||!confirm("Excluir este cliente e revogar o acesso deste MAC? O histórico financeiro será preservado."))return;remove.disabled=true;deleteStatus.textContent="Excluindo cliente MAC...";try{const result=await api("/api/clients/"+encodeURIComponent(c.id),"DELETE");if(result.ok!==true)throw Error("Exclusão não confirmada.");if(g!==generation)return;deleteStatus.textContent="Cliente MAC excluído. Acesso revogado.";try{await refresh();}catch(_){deleteStatus.textContent="Cliente MAC excluído. Atualize a lista.";return;}if(g===generation){dialog.close();$("notice").textContent="Cliente MAC excluído. Acesso revogado.";}}catch(e){if(g===generation){deleteStatus.textContent=e.message;remove.disabled=false;}}};controls.append(remove,deleteStatus);}
+   if(!clients.partial&&row.dataset.unactivated==="yes"){
+    controls.append(action("Excluir da lista",async()=>{
+     if(confirm("Excluir "+c.mac+" ("+c.app+") da lista e da contagem? O MAC voltará se for ativado. Você também pode restaurá-lo em Excluídos."))await setMacHidden(c,true);
+    }));
+   }else if(!clients.partial&&!c.commercial&&c.owner_id===me.id){const remove=element("button","Excluir cliente MAC");remove.type="button";remove.dataset.keepDialog="true";remove.style.cssText="background:#9b2323;color:white;border-color:#c44343";remove.onclick=async()=>{if(g!==generation||remove.disabled||!confirm("Excluir este cliente e revogar o acesso deste MAC? O histórico financeiro será preservado."))return;remove.disabled=true;deleteStatus.textContent="Excluindo cliente MAC...";try{const result=await api("/api/clients/"+encodeURIComponent(c.id),"DELETE");if(result.ok!==true)throw Error("Exclusão não confirmada.");if(g!==generation)return;deleteStatus.textContent="Cliente MAC excluído. Acesso revogado.";try{await refresh();}catch(_){deleteStatus.textContent="Cliente MAC excluído. Atualize a lista.";return;}if(g===generation){dialog.close();$("notice").textContent="Cliente MAC excluído. Acesso revogado.";}}catch(e){if(g===generation){deleteStatus.textContent=e.message;remove.disabled=false;}}};controls.append(remove,deleteStatus);}
     controls.addEventListener("click",event=>{const button=event.target.closest("button");if(button&&!button.dataset.keepDialog)dialog.close();},true);
    document.body.append(dialog);dialog.addEventListener("close",()=>dialog.remove(),{once:true});dialog.showModal();
   };
  });
  clientFilters($("clients"),clients,clientSearch,previousFilter);
- $("clients").prepend(action("Exportar relatório CSV",exportClientReport));
+ $("clients").prepend(action("Excluídos",showExcluded),action("Exportar relatório CSV",exportClientReport));
  $("clients").prepend(action("Comprovantes de ativação",()=>showActivationReceipts(clients)));
  $("clients").prepend(action("Central de suporte",showSupport));
  if(role!=="master_revenda")$("clients").prepend(action("Clientes de painéis",()=>openPanelView("panelCustomers")));
