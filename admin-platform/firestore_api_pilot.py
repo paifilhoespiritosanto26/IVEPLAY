@@ -1079,8 +1079,7 @@ def create_app(client):
         d = body()
         fields = ("offer_id", "request_id", "full_name", "email", "whatsapp",
                   "username", "password", "confirm_password")
-        required = set(fields) - {"full_name", "whatsapp"}
-        if not required <= set(d) <= set(fields):
+        if set(d) != set(fields):
             raise ValueError("Invalid registration fields")
         response = jsonify(stage_registration(client, *(d.get(k) for k in fields)))
         response.headers["Cache-Control"] = "no-store"

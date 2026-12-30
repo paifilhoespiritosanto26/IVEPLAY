@@ -46,7 +46,24 @@
   title.textContent=names[o.role];
   document.getElementById("offerPlan").textContent=o.mode==="monthly"?"Plano mensal — "+o.days+" dias":"Plano por créditos";
   document.getElementById("offerPrice").textContent=(o.price_cents/100).toLocaleString("pt-BR",{style:"currency",currency:"BRL"});
-  document.getElementById("previewForm").hidden=false;
+  const form=document.getElementById("previewForm");
+  form.hidden=false;
+  const readBuyer=()=>{
+   const f=form.elements;
+   const data={};
+   for(const key of ["full_name","email","whatsapp","username","password","confirm_password"]){
+    data[key]=key.includes("password")?f[key].value:f[key].value.trim();
+    f[key].setCustomValidity("");
+   }
+   if(data.full_name.length<2)f.full_name.setCustomValidity("Informe seu nome completo.");
+   if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(data.email))f.email.setCustomValidity("Informe um e-mail válido.");
+   if(!/^\+?[0-9 ()-]{10,25}$/.test(data.whatsapp)||!/^\d{10,15}$/.test(data.whatsapp.replace(/\D/g,"")))f.whatsapp.setCustomValidity("Informe o telefone com DDD, de 10 a 15 dígitos.");
+   if(!/^[A-Za-z0-9_.@-]{1,80}$/.test(data.username))f.username.setCustomValidity("Use letras sem acento, números, ponto, @, hífen ou sublinhado.");
+   if(!data.password.trim()||data.password.length<6)f.password.setCustomValidity("Use pelo menos 6 caracteres.");
+   if(data.password!==data.confirm_password)f.confirm_password.setCustomValidity("As senhas não conferem.");
+   return form.reportValidity()?data:null;
+  };
+  const finishForm=()=>{form.reset();form.hidden=true;};
   const button=document.getElementById("simulatePurchase");
   if(o.preview_only===true){
    status.textContent="Oferta de homologação: nenhum cadastro real ou pagamento real.";
@@ -55,7 +72,8 @@
    let timer=null,closed=false,busy=false,received=false,attempts=0,extras=[];
    const buyerButton=document.createElement("button");buyerButton.type="button";buyerButton.textContent="Cadastrar comprador de teste";
    const buyerStatus=document.createElement("p");buyerStatus.setAttribute("role","status");
-   const form=document.getElementById("previewForm");form.parentElement.append(buyerButton,buyerStatus);
+   form.parentElement.append(buyerButton,buyerStatus);
+   buyerStatus.textContent="Nesta prévia, os dados ficam no navegador. O acesso de teste usa credenciais geradas pelo sistema.";
    const storageKey="iveplay-hosted-demo:"+id;
    let buyerKey="",buyerBusy=false,buyerDone=false;
    const pixButton=document.createElement("button");pixButton.type="button";pixButton.textContent="Gerar PIX de teste";pixButton.hidden=true;
@@ -110,6 +128,7 @@
    if(!/^[a-f0-9]{64}$/.test(buyerKey))buyerKey="";
    const buyer=async(action)=>{
     if(buyerBusy||buyerDone||closed)return;
+    if(action==="stage"&&!readBuyer())return;
     buyerBusy=true;buyerButton.disabled=true;
     try{
      if(!buyerKey){
@@ -122,10 +141,12 @@
      const r=await response.json();
      if(r.offer_id!==id||r.environment!=="sandbox"||r.payment_enabled!==false||r.access_granted!==false||r.wallet_credited!==false||r.amount_cents!==o.price_cents||r.role!==o.role)throw Error();
      if(r.status==="awaiting_payment_sandbox"&&r.demo_created===false){
+      finishForm();
       buyerStatus.textContent=o.hosted_buyer_pix_available===true?"Cadastro reservado. Gere o PIX de teste desta oferta.":"Cadastro de teste reservado. O Fundador deve preparar o PIX desta oferta.";
       if(o.hosted_buyer_pix_available===true&&!received){pixButton.hidden=!!o.hosted_sandbox;pixRefresh.hidden=false;}
       buyerButton.textContent="Consultar meu cadastro de teste";
      }else if(r.status==="registered_demo_only"&&r.demo_created===true&&r.gross_cents===o.price_cents&&Number.isSafeInteger(r.net_cents)&&r.net_cents>=0&&r.net_cents<=r.gross_cents&&r.provider_fee_cents===r.gross_cents-r.net_cents){
+      finishForm();
       buyerDone=true;buyerStatus.textContent="Cadastro de demonstração concluído após PIX confirmado. Nenhum login ou saldo real foi liberado.";
       if(o.hosted_buyer_login_available===true)await activateDemoLogin();
       pixButton.hidden=true;pixRefresh.hidden=true;
@@ -134,8 +155,8 @@
     }catch(_){buyerStatus.textContent="Não foi possível concluir o cadastro de teste. Tente consultar a mesma oferta; não gere novo PIX.";}
     finally{buyerBusy=false;buyerButton.disabled=buyerDone;}
    };
-   buyerButton.onclick=()=>{if(buyerKey&&received)return buyer("status");return buyer("stage");};
-   if(!buyerKey&&o.hosted_sandbox){buyerButton.hidden=true;buyerStatus.textContent="Esta cobrança já foi preparada. Solicite uma nova oferta para testar o cadastro antes do PIX.";}
+   buyerButton.onclick=()=>{if(buyerKey&&(received||form.hidden))return buyer("status");return buyer("stage");};
+   if(!buyerKey&&o.hosted_sandbox){form.hidden=true;buyerButton.hidden=true;buyerStatus.textContent="Esta cobrança já foi preparada. Solicite uma nova oferta para testar o cadastro antes do PIX.";}
    else if(buyerKey){buyerButton.textContent="Consultar meu cadastro de teste";buyer("status");}
 
    const clearExtras=()=>{extras.forEach(el=>el.remove());extras=[];};
@@ -183,6 +204,8 @@
   }
   button.hidden=false;
   button.addEventListener("click",async()=>{
+   const data=readBuyer();
+   if(!data)return;
    button.disabled=true;
    status.textContent="Preparando demonstração...";
    try{
@@ -197,8 +220,10 @@
     };
     const order=await post("orders",request);
     if(order.offer_id!==id||order.price_cents!==o.price_cents||order.currency!=="BRL"||order.status!=="awaiting_payment_simulation")throw Error("Pedido divergente");
-    const password=crypto.randomUUID()+crypto.randomUUID();
-    const registration=await post("registrations",{...request,email:random+"@example.invalid",username:"demo_"+random,password,confirm_password:password});
+    const registration=await post("registrations",{...request,...data});
+    finishForm();
+    delete data.password;
+    delete data.confirm_password;
     if(registration.order_id!==order.order_id||registration.account_created!==false||registration.status!=="registration_staged_simulation")throw Error("Cadastro divergente");
     const charge=await post("charges",request);
     if(charge.order_id!==order.order_id||charge.amount_cents!==o.price_cents||charge.currency!=="BRL"||charge.status!=="unpaid_simulation"||!/^[a-f0-9]{64}$/.test(charge.charge_id))throw Error("Cobrança divergente");
@@ -287,10 +312,10 @@
          access.querySelector("a").href=login;
          access.hidden=false;
          const credentials=document.createElement("p");
-         credentials.textContent="Usuário de teste: demo_"+random+" — Senha de teste: "+password;
+         credentials.textContent="Usuário de teste: "+data.username;
          access.append(credentials);
          emailDemo.hidden=true;
-         status.textContent="Painel de demonstração liberado. Copie os dados de teste e abra o login. Nenhum acesso real foi criado.";
+         status.textContent="Painel de demonstração liberado. Use o usuário e a senha cadastrados. Nenhum acesso real foi criado.";
          try{
           const receipt=await post("receipt",request);
           if(receipt.order_id!==order.order_id||receipt.status!=="active_simulation"||receipt.amount_cents!==charge.amount_cents||receipt.role!==o.role)throw Error();

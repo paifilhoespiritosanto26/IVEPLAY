@@ -61,7 +61,7 @@ const vm=require('node:vm'), fs=require('node:fs'), assert=require('node:assert/
   let result;
   if(url.includes('/offers/'))result={...common,offer_id:offer,environment:'simulation',role:'master_revenda',mode:'credits',days:null,price_cents:2000};
   else if(url.endsWith('/orders'))result={...common,offer_id:offer,order_id:order,price_cents:2000,status:'awaiting_payment_simulation'};
-  else if(url.endsWith('/registrations')){assert.equal(Object.hasOwn(body,'full_name'),false);assert.equal(Object.hasOwn(body,'whatsapp'),false);result={...common,order_id:order,account_created:false,status:'registration_staged_simulation'};}
+  else if(url.endsWith('/registrations')){assert.equal(body.full_name,'Nome Teste');assert.equal(body.whatsapp,'11999999999');assert.equal(body.username,'comprador');result={...common,order_id:order,account_created:false,status:'registration_staged_simulation'};}
   else if(url.endsWith('/charges'))result={...common,order_id:order,charge_id:charge,amount_cents:2000,status:'unpaid_simulation',expires_at:Math.floor(Date.now()/1000)+600};
   else if(url.endsWith('/charge-status')){
    if(++count<=3)throw Error('network');
@@ -79,6 +79,20 @@ const vm=require('node:vm'), fs=require('node:fs'), assert=require('node:assert/
   window:{addEventListener(name,fn){if(name==='pagehide')pagehide=fn;}},
   setTimeout(fn){const key=++nextTimer;timers.set(key,fn);return key;},clearTimeout(key){timers.delete(key);}};
  await vm.runInNewContext(fs.readFileSync(process.argv[1],'utf8'),context);
+ const form=document.getElementById('previewForm');
+ form.elements=Object.fromEntries(Object.entries({full_name:'Nome Teste',email:'teste@example.invalid',whatsapp:'11999999999',username:'comprador',password:'Teste123!',confirm_password:'Teste123!'}).map(([key,value])=>[key,{value,setCustomValidity(msg){this.error=msg;}}]));
+ form.reportValidity=()=>Object.values(form.elements).every(el=>!el.error);
+ form.reset=()=>{};
+ for(const field of Object.values(form.elements)){
+  const old=field.value;field.value='';
+  await document.getElementById('simulatePurchase').click();
+  assert.equal(calls.length,1);field.value=old;
+ }
+ for(const [key,bad] of Object.entries({full_name:'   ',email:'a@a',whatsapp:'123',username:'a b',password:'      ',confirm_password:'diferente'})){
+  const field=form.elements[key],old=field.value;field.value=bad;
+  await document.getElementById('simulatePurchase').click();
+  assert.equal(calls.length,1);field.value=old;
+ }
  await document.getElementById('simulatePurchase').click();
  assert.ok(retry);
  for(let i=0;i<3;i++){const [id,fn]=timers.entries().next().value;timers.delete(id);await fn();}
@@ -151,6 +165,20 @@ const crypto=require('node:crypto').webcrypto;
  const drain=()=>new Promise(resolve=>setTimeout(resolve,30));
  await vm.runInNewContext(fs.readFileSync(process.argv[1],'utf8'),context);
  const get=label=>all.find(el=>el.textContent===label);
+ const form=document.getElementById('previewForm');
+ form.elements=Object.fromEntries(Object.entries({full_name:'Nome Teste',email:'teste@example.invalid',whatsapp:'11999999999',username:'comprador',password:'Teste123!',confirm_password:'Teste123!'}).map(([key,value])=>[key,{value,setCustomValidity(msg){this.error=msg;}}]));
+ form.reportValidity=()=>Object.values(form.elements).every(el=>!el.error);
+ form.reset=()=>{};
+ for(const field of Object.values(form.elements)){
+  const old=field.value;field.value='';
+  get('Cadastrar comprador de teste').onclick();
+  assert.equal(calls.length,1);field.value=old;
+ }
+ for(const [key,bad] of Object.entries({full_name:'   ',email:'a@a',whatsapp:'123',username:'a b',password:'      ',confirm_password:'diferente'})){
+  const field=form.elements[key],old=field.value;field.value=bad;
+  get('Cadastrar comprador de teste').onclick();
+  assert.equal(calls.length,1);field.value=old;
+ }
  get('Cadastrar comprador de teste').onclick();await drain();
  assert.equal(calls.filter(c=>c.body?.action==='activate-demo').length,0);
  assert.equal(get('Gerar PIX de teste').hidden,false);
