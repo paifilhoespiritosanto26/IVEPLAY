@@ -35,6 +35,8 @@ def attach_commercial_checkout(app):
     except Exception as exc:
         logger.warning("Commercial checkout mount refused (%s)",type(exc).__name__)
         return False
+    if "panel_pix_notice" in app.extensions:
+        commercial.extensions["panel_pix_notice"]=app.extensions["panel_pix_notice"]
     if "stream_pix_wake" in app.extensions:
         commercial.extensions["stream_pix_wake"]=app.extensions["stream_pix_wake"]
     previous=app.wsgi_app

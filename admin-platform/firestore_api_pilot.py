@@ -993,7 +993,10 @@ def create_app(client):
     @app.get("/api/panel-sale/offers")
     def panel_sale_offers_list():
         from firestore_panel_sale_offer import list_seller_offers
-        response = jsonify(list_seller_offers(client, token()))
+        result = list_seller_offers(client, token())
+        if "panel_pix_notice" in app.extensions:
+            result["panel_pix_invites"] = True
+        response = jsonify(result)
         response.headers["Cache-Control"] = "no-store"
         return response
 

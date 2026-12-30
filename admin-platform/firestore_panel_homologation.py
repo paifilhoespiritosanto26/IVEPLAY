@@ -125,6 +125,8 @@ def create_panel_homologation_app(client):
     register_downloads(app)
     from mp_wallet import register as register_mp_wallet
     register_mp_wallet(app,client)
+    from mp_panel_sales import register as register_panel_checkout
+    register_panel_checkout(app,client)
     from panel_access_code import register as register_panel_codes
     register_panel_codes(app, client)
     from streaming_center import register as register_streaming
@@ -1077,6 +1079,9 @@ def create_panel_homologation_app(client):
         # Never allow original-MAC recovery or emulator-only request routes here.
         if (rule.rule == "/api/clients/<ident>/transfer-license" and method == "POST"
                 and os.environ.get("IVEPLAY_PANEL_MAC_TRANSFER_ENABLED") == "yes"):
+            return None
+        if (not live and rule.rule=="/api/panel-sale/mp" and method=="POST"
+                and "panel_pix_notice" in app.extensions):
             return None
         # Hosted offer preview only. Never expose registration or checkout mutations.
         if os.environ.get("IVEPLAY_HOSTED_PANEL_OFFER_PREVIEW")=="yes":

@@ -12,6 +12,10 @@ STREAM_CENTS = 2500
 
 
 def validate(data, seller, ref, months, *, streaming=False):
+    return validate_amount(data, seller, ref, STREAM_CENTS if streaming else PLANS[months])
+
+
+def validate_amount(data, seller, ref, expected):
     # Authenticated Orders responses may omit the user and currency on creation.
     oid = data.get("id")
     require(isinstance(oid,str) and re.fullmatch(r"ORD(?!TST)[A-Z0-9]{20,48}",oid)
@@ -19,11 +23,15 @@ def validate(data, seller, ref, months, *, streaming=False):
             and data.get("live_mode", True) is True and data.get("external_reference") == ref
             and str(data.get("user_id",seller)) == seller and data.get("currency","BRL") == "BRL"
             and data.get("country_code","BRA") == "BRA"
-            and money(data.get("total_amount")) == (STREAM_CENTS if streaming else PLANS[months]))
+            and money(data.get("total_amount")) == expected)
     return oid
 
 
 def display(data, months, *, streaming=False):
+    return display_amount(data, STREAM_CENTS if streaming else PLANS[months])
+
+
+def display_amount(data, expected):
     if data.get("status") != "action_required" or data.get("status_detail") != "waiting_transfer":
         return {}
     payments = (data.get("transactions") or {}).get("payments") or []
@@ -33,7 +41,7 @@ def display(data, months, *, streaming=False):
     p = payments[0]
     method = p.get("payment_method") or {}
     require(p.get("status") == "action_required" and p.get("status_detail") == "waiting_transfer"
-            and money(p.get("amount")) == (STREAM_CENTS if streaming else PLANS[months]) and method.get("id") == "pix"
+            and money(p.get("amount")) == expected and method.get("id") == "pix"
             and method.get("type") == "bank_transfer")
     code = method.get("qr_code")
     if not code:

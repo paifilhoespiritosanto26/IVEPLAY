@@ -1787,6 +1787,18 @@ async function loadPanelOffers(){
   rows("panelOffersList",out.offers,(box,r)=>{
    box.append(element("strong",titles[r.role]+" • "+money(r.price_cents)),element("p",(r.active?"Ativo":"Desativado")+" • "+(r.mode==="monthly"?"Mensal — "+r.days+" dias":"Créditos")),element("small","Criado em "+date(r.created_at)));
    if(!r.active)return;
+   if(out.panel_pix_invites===true&&r.mode==="monthly"){
+    const info=element("p");
+    box.append(action("Criar convite PIX de venda • 30 dias",async()=>{
+     if(g!==generation||!token)return;
+     const response=await api("/api/panel-sale/mp","POST",{action:"invite",offer_id:r.offer_id});
+     if(g!==generation||!token||!/^[A-Za-z0-9_-]{43}$/.test(response.invite))return;
+     const url=new URL("/static/panel-sale.html",location.origin);
+     url.hash="venda="+response.invite;
+     const link=element("a","Convite individual • válido por 24 horas");link.href=url.href;
+     info.replaceChildren(link,action("Copiar convite de venda",async()=>{await navigator.clipboard.writeText(url.href);}));
+    }),info);
+   }
    const choice=element("input");choice.type="checkbox";choice.style.width="auto";
    const choose=element("label");choose.append(choice,document.createTextNode(" Incluir no convite de cadastro"));box.append(choose);selection.push({id:r.offer_id,choice});
    const url=new URL("/panel-sale/"+r.offer_id,location.origin).href;

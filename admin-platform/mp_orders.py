@@ -96,6 +96,11 @@ def inspect_order(oid,seller,reference,months,call=api,*,pix=False,streaming=Fal
     else:
         require(check(data,seller,reference,months)==oid)
     expected=mp_pix.STREAM_CENTS if streaming else PLANS[months]
+    return payment_state(data,expected,pix=pix)
+
+
+def payment_state(data,expected,*,pix):
+    import mp_pix
     tx=data.get("transactions") or {}
     if data.get("status") in ("refunded","charged_back","partially_refunded","in_mediation"):
         return {"status":"review"}
@@ -108,7 +113,7 @@ def inspect_order(oid,seller,reference,months,call=api,*,pix=False,streaming=Fal
                     and money(p.get("paid_amount",0))==0 for p in payments)):
         return {"status":"closed"}
     if data.get("status")!="processed":
-        return {"status":"pending", **(mp_pix.display(data,months,streaming=streaming) if pix else {})}
+        return {"status":"pending", **(mp_pix.display_amount(data,expected) if pix else {})}
     require(data.get("status_detail")=="accredited" and money(data["total_paid_amount"])==expected
             and len(payments)==1)
     p=payments[0]

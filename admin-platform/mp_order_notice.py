@@ -77,6 +77,11 @@ def receive(repo,request,env,now):
         repo._run(enqueue)
         if topic == "order" and env.get("IVEPLAY_MP_FOUNDER_CHECKOUT") == "yes":
             from flask import current_app
+            panel=current_app.extensions.get("panel_pix_notice")
+            if panel and env.get("IVEPLAY_MP_PANEL_SALES")=="yes":
+                outcome=panel(resource,seller)
+                if outcome:
+                    return "",503 if outcome=="pending" and body.get("action")=="order.processed" else 200
             wake=current_app.extensions.get("stream_pix_wake")
             if seller==primary and wake and wake(resource,seller):
                 return "",200

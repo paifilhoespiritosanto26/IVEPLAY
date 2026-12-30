@@ -4,7 +4,8 @@
  const names={chef_master:"CHEF ULTRA MASTER",ultra_master:"ULTRA MASTER",master_revenda:"MASTER REVENDAS"};
  try{
   const sample=location.pathname==="/static/panel-sale.html"&&location.search==="?previa=1";
-  if(!sample&&!/^[A-Za-z0-9_-]{32}$/.test(id))throw Error();
+  const sale=location.pathname==="/static/panel-sale.html"&&!location.search&&/^#venda=[A-Za-z0-9_-]{43}$/.test(location.hash);
+  if(!sale&&!sample&&!/^[A-Za-z0-9_-]{32}$/.test(id))throw Error();
   // A shared invitation lists existing offers; checkout still validates each offer server-side.
   if(!sample&&location.hash.startsWith("#convite=")){
    const ids=location.hash.slice("#convite=".length).split(",");
@@ -58,6 +59,87 @@
   };
   const finishForm=()=>{form.reset();form.hidden=true;};
   const button=document.getElementById("simulatePurchase");
+  if(sale){
+   const invite=location.hash.slice(7);
+   const storage="iveplay-panel-sale:"+invite;
+   const secret=sessionStorage.getItem(storage)||Array.from(crypto.getRandomValues(new Uint8Array(32)),n=>n.toString(16).padStart(2,"0")).join("");
+   sessionStorage.setItem(storage,secret);
+   const area=document.querySelector(".payment-placeholder");
+   const notice=document.querySelector(".notice");
+   notice.textContent="Venda de painel • Pagamento único por PIX via Mercado Pago";
+   status.textContent="Consultando convite...";
+   area.replaceChildren();
+   area.hidden=true;
+   form.onsubmit=e=>e.preventDefault();
+   const submit=document.createElement("button");
+   submit.type="button";submit.hidden=true;
+   form.parentElement.append(submit);
+   const refresh=document.createElement("button");
+   refresh.type="button";refresh.textContent="Consultar o mesmo pedido";refresh.hidden=true;
+   area.parentElement.append(refresh);
+   let busy=false,timer,amount,attempts=0;
+   const update=async buyer=>{
+    if(busy)return;
+    clearTimeout(timer);busy=true;submit.disabled=true;refresh.disabled=true;
+    try{
+     const body={invite,secret,action:"status"};
+     if(buyer)Object.assign(body,{action:"start",buyer,confirm:"PIX_PANEL_30_DAYS"});
+     const res=await fetch("/api/panel-sale/mp",{method:"POST",credentials:"omit",cache:"no-store",
+        headers:{"Content-Type":"application/json"},body:JSON.stringify(body),signal:AbortSignal.timeout(30000)});
+     if(!res.ok)throw Error();
+     const out=await res.json();
+     if(!Object.hasOwn(names,out.role))throw Error();
+     title.textContent=names[out.role];
+     document.getElementById("offerPlan").textContent="Acesso por 30 dias";
+     refresh.hidden=true;
+     if(out.status==="open"){
+      if(!Number.isSafeInteger(out.price_cents)||out.price_cents<=0)throw Error();
+      amount=(out.price_cents/100).toLocaleString("pt-BR",{style:"currency",currency:"BRL"});
+      document.getElementById("offerPrice").textContent=amount;
+      form.hidden=false;submit.hidden=false;submit.textContent="Gerar PIX de "+amount;
+      status.textContent="Confira o plano e os seus dados antes de gerar o PIX.";
+      return;
+     }
+     submit.hidden=true;finishForm();area.hidden=false;
+     if(out.status==="pending"){
+      status.textContent="Aguardando confirmação. Mantenha esta aba aberta e não pague duas vezes.";
+      refresh.hidden=false;
+      if(out.pix_code&&!area.querySelector("textarea")){
+       if(out.pix_image){
+        const img=document.createElement("img");img.alt="QR Code PIX";
+        img.src="data:image/"+(out.pix_image.startsWith("/9j/")?"jpeg":"png")+";base64,"+out.pix_image;
+        area.append(img);
+       }
+       const code=document.createElement("textarea");code.readOnly=true;code.value=out.pix_code;
+       code.setAttribute("aria-label","PIX Copia e Cola");
+       const copy=document.createElement("button");copy.type="button";copy.textContent="Copiar código PIX";
+       copy.onclick=async()=>{try{await navigator.clipboard.writeText(code.value);copy.textContent="Código copiado";}catch{code.select();}};
+       area.append(code,copy);
+      }
+      if(++attempts<=60)timer=setTimeout(()=>update(),10000);
+      return;
+     }
+     area.replaceChildren();
+     if(out.status==="active"){
+      status.textContent="Pagamento confirmado. Painel ativado por 30 dias.";
+      const login=document.createElement("a");login.href="/admin?panel="+out.role;login.textContent="Entrar no painel";
+      area.append(login);
+     }else if(out.status==="closed")status.textContent="Pedido encerrado sem pagamento. Solicite outro convite.";
+     else status.textContent="Pedido em análise. Fale com o vendedor antes de qualquer novo pagamento.";
+    }catch{
+     refresh.hidden=false;
+     status.textContent="Não foi possível confirmar o pedido. Consulte novamente nesta aba. Não faça outro pagamento.";
+    }finally{busy=false;submit.disabled=false;refresh.disabled=false;}
+   };
+   submit.onclick=()=>{
+    const buyer=readBuyer();
+    if(buyer&&confirm("Gerar cobrança PIX real de "+amount+" para 30 dias de painel?"))update(buyer);
+   };
+   refresh.onclick=()=>update();
+   window.addEventListener("pagehide",()=>clearTimeout(timer));
+   await update();
+   return;
+  }
   if(sample){
    form.hidden=false;
    const plans=[["master_revenda",50],["ultra_master",100],["chef_master",150]];
