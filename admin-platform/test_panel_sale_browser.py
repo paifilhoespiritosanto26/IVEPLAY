@@ -7,6 +7,37 @@ from pathlib import Path
 
 @unittest.skipUnless(shutil.which("node"), "Node required")
 class PanelSaleBrowserTests(unittest.TestCase):
+    def test_local_preview_never_contacts_checkout(self):
+        script = r"""
+const vm=require('node:vm'),fs=require('node:fs'),assert=require('node:assert/strict');
+(async()=>{
+ let requests=0,resets=0;
+ const nodes=new Map();
+ function node(){return {children:[],append(x){this.children.push(x);},setAttribute(k,v){this[k]=v;}};}
+ const root=node();
+ function get(id){if(!nodes.has(id))nodes.set(id,{...node(),parentElement:root});return nodes.get(id);}
+ const document={getElementById:get,createElement:node,querySelector:get};
+ const form=get('previewForm');
+ form.elements=Object.fromEntries(Object.entries({full_name:'Nome Teste',email:'teste@example.invalid',whatsapp:'11999999999',username:'comprador',password:'Teste123!',confirm_password:'diferente'}).map(([k,value])=>[k,{value,setCustomValidity(m){this.error=m;}}]));
+ form.reportValidity=()=>Object.values(form.elements).every(x=>!x.error);
+ form.reset=()=>resets++;
+ await vm.runInNewContext(fs.readFileSync(process.argv[1],'utf8'),{document,location:{pathname:'/static/panel-sale.html',search:'?previa=1',hash:''},fetch:()=>{requests++;}});
+ const [plans,result]=root.children;
+ assert.equal(plans.children.length,3);
+ const button=get('simulatePurchase');
+ for(const plan of plans.children){
+  plan.onclick();
+  assert.equal(plan['aria-pressed'],'true');
+  assert.equal(plans.children.filter(p=>p['aria-pressed']==='true').length,1);
+ }
+ button.onclick();assert.equal(resets,0);
+ form.elements.confirm_password.value='Teste123!';
+ button.onclick();assert.equal(resets,1);assert.ok(result.textContent.includes('Dados válidos'));
+ assert.equal(requests,0);
+})().catch(e=>{console.error(e);process.exit(1);});
+"""
+        subprocess.run(["node","-e",script,str(Path(__file__).resolve().parent/"static"/"panel-sale.js")],check=True)
+
     def test_invitation_shows_three_choices_before_registration(self):
         script = r"""
 const vm=require('node:vm'),fs=require('node:fs'),assert=require('node:assert/strict');

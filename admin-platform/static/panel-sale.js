@@ -3,9 +3,10 @@
  const id=location.pathname.split("/").pop(), title=document.getElementById("offerTitle"), status=document.getElementById("status");
  const names={chef_master:"CHEF ULTRA MASTER",ultra_master:"ULTRA MASTER",master_revenda:"MASTER REVENDAS"};
  try{
-  if(!/^[A-Za-z0-9_-]{32}$/.test(id))throw Error();
+  const sample=location.pathname==="/static/panel-sale.html"&&location.search==="?previa=1";
+  if(!sample&&!/^[A-Za-z0-9_-]{32}$/.test(id))throw Error();
   // A shared invitation lists existing offers; checkout still validates each offer server-side.
-  if(location.hash.startsWith("#convite=")){
+  if(!sample&&location.hash.startsWith("#convite=")){
    const ids=location.hash.slice("#convite=".length).split(",");
    if(ids.length<1||ids.length>20||ids[0]!==id||new Set(ids).size!==ids.length||ids.some(x=>!/^[A-Za-z0-9_-]{32}$/.test(x)))throw Error();
    document.querySelector(".checkout-registration").hidden=true;
@@ -39,15 +40,7 @@
    return;
   }
 
-  const response=await fetch("/api/panel-sale/offers/"+encodeURIComponent(id),{cache:"no-store",credentials:"omit"});
-  if(!response.ok)throw Error();
-  const o=await response.json();
-  if(o.offer_id!==id||o.environment!=="simulation"||o.payment_enabled!==false||!Object.hasOwn(names,o.role)||o.currency!=="BRL"||!Number.isSafeInteger(o.price_cents)||o.price_cents<1||o.price_cents>100000000||!["monthly","credits"].includes(o.mode))throw Error();
-  title.textContent=names[o.role];
-  document.getElementById("offerPlan").textContent=o.mode==="monthly"?"Plano mensal — "+o.days+" dias":"Plano por créditos";
-  document.getElementById("offerPrice").textContent=(o.price_cents/100).toLocaleString("pt-BR",{style:"currency",currency:"BRL"});
   const form=document.getElementById("previewForm");
-  form.hidden=false;
   const readBuyer=()=>{
    const f=form.elements;
    const data={};
@@ -65,6 +58,48 @@
   };
   const finishForm=()=>{form.reset();form.hidden=true;};
   const button=document.getElementById("simulatePurchase");
+  if(sample){
+   form.hidden=false;
+   const plans=[["master_revenda",50],["ultra_master",100],["chef_master",150]];
+   const choices=document.createElement("div");
+   choices.className="sample-plans";
+   title.textContent="Escolha seu painel";
+   title.parentElement.append(choices);
+   document.querySelector(".payment-placeholder").hidden=true;
+   const result=document.createElement("p");
+   result.setAttribute("role","status");
+   form.parentElement.append(result);
+   form.onsubmit=event=>event.preventDefault();
+   status.textContent="Prévia local. Nenhum dado é enviado ou salvo pelo IVEPLAY.";
+   for(const [role,value] of plans){
+    const option=document.createElement("button");
+    option.type="button";
+    option.textContent=names[role]+" • "+value.toLocaleString("pt-BR",{style:"currency",currency:"BRL"})+"/mês";
+    option.onclick=()=>{
+     for(const item of choices.children)item.setAttribute("aria-pressed",String(item===option));
+     result.textContent="";
+     button.textContent="Validar cadastro • "+names[role];
+    };
+    choices.append(option);
+   }
+   choices.children[0].onclick();
+   button.hidden=false;
+   button.onclick=()=>{
+    if(!readBuyer())return;
+    form.reset();
+    result.textContent="Dados válidos. Na venda, a próxima etapa será o pagamento. Esta prévia não cria conta nem gera PIX.";
+   };
+   form.oninput=()=>{result.textContent="";};
+   return;
+  }
+  const response=await fetch("/api/panel-sale/offers/"+encodeURIComponent(id),{cache:"no-store",credentials:"omit"});
+  if(!response.ok)throw Error();
+  const o=await response.json();
+  if(o.offer_id!==id||o.environment!=="simulation"||o.payment_enabled!==false||!Object.hasOwn(names,o.role)||o.currency!=="BRL"||!Number.isSafeInteger(o.price_cents)||o.price_cents<1||o.price_cents>100000000||!["monthly","credits"].includes(o.mode))throw Error();
+  title.textContent=names[o.role];
+  document.getElementById("offerPlan").textContent=o.mode==="monthly"?"Plano mensal — "+o.days+" dias":"Plano por créditos";
+  document.getElementById("offerPrice").textContent=(o.price_cents/100).toLocaleString("pt-BR",{style:"currency",currency:"BRL"});
+  form.hidden=false;
   if(o.preview_only===true){
    status.textContent="Oferta de homologação: nenhum cadastro real ou pagamento real.";
    const area=document.getElementById("chargePreview");
