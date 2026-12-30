@@ -19,7 +19,8 @@ class PanelPixTests(unittest.TestCase):
         self.password="Fake-Pass-Test-123"
         self.root=auth.bootstrap(self.db,"founder",self.password)
         self.session=auth.login(self.db,"founder",self.password)["token"]
-        self.enterContext(patch.dict(os.environ,IVEPLAY_FOUNDER_SALE_INBOX="yes",
+        from cryptography.fernet import Fernet
+        self.enterContext(patch.dict(os.environ,IVEPLAY_FOUNDER_SALE_INBOX="yes",MP_WALLET_KEY=Fernet.generate_key().decode(),
             IVEPLAY_INBOX_PANEL_FOUNDER_ID=self.root,IVEPLAY_INBOX_COMMERCIAL_FOUNDER_ID="c"*32))
         self.enterContext(patch.object(sales,"merchant_api",return_value=("12345",self.provider)))
         self.enterContext(patch.object(mp,"api",side_effect=AssertionError("network")))
@@ -28,12 +29,6 @@ class PanelPixTests(unittest.TestCase):
         self.oid="ORD"+"B"*24
         self.buyer=dict(full_name="Nome Teste",email="teste@example.invalid",whatsapp="11999999999",
                         username="comprador",password=self.password,confirm_password=self.password)
-
-    def offer(self,role="master_revenda",seller=None):
-        oid=uuid.uuid4().hex
-        auth.ref(self.db,"hosted_panel_offer_previews",oid).create(dict(seller_id=seller or self.root,
-            active=True,role=role,mode="monthly",days=30,price_cents=MONTHLY[role]))
-        return oid
 
     def provider(self,path,payload=None,key=None):
         if payload is not None:
@@ -51,7 +46,7 @@ class PanelPixTests(unittest.TestCase):
         return self.order
 
     def start(self,role="master_revenda",session=None,seller=None):
-        token=sales.invite(self.db,session or self.session,self.offer(role,seller))
+        token=sales.invite(self.db,session or self.session,role)["invite"]
         self.req=dict(action="status",invite=token,secret="a"*64)
         self.assertEqual(sales.checkout(self.db,self.req)["price_cents"],MONTHLY[role])
         self.start_req=dict(self.req,action="start",confirm="PIX_PANEL_30_DAYS",buyer=self.buyer)
@@ -114,13 +109,51 @@ class PanelPixTests(unittest.TestCase):
 
     def test_seller_and_offer_are_not_client_controlled(self):
         seller=auth.create_panel(self.db,self.session,"seller",self.password,"ultra_master",90)["id"]
-        with self.assertRaises(mp.Unavailable):
-            sales.invite(self.db,self.session,self.offer(seller=seller))
         session=auth.login(self.db,"seller",self.password)["token"]
         with self.assertRaises(mp.Unavailable):
-            sales.invite(self.db,session,self.offer("chef_master",seller))
+            sales.invite(self.db,session,"chef_master")
         self.start(session=session,seller=seller)
         self.pay()
         self.assertEqual(sales.checkout(self.db,self.req)["status"],"active")
         row=next(r.to_dict() for r in self.db.collection("accounts").stream() if r.get("username")=="comprador")
         self.assertEqual(row["parent_id"],seller)
+
+    def test_invite_recovery_does_not_duplicate_or_reopen(self):
+        first=sales.invite(self.db,self.session,"master_revenda")
+        second=sales.invite(self.db,self.session,"master_revenda",resume=True)
+        self.assertEqual(first["invite"],second["invite"])
+        self.assertEqual(self.posts,0)
+        self.start()
+        self.assertNotEqual(first["invite"],self.req["invite"])
+        with self.assertRaises(mp.Unavailable):
+            sales.invite(self.db,self.session,"master_revenda",resume=True)
+        self.assertEqual(self.posts,1)
+
+    def test_no_browser_or_webhook_after_payment(self):
+        self.start()
+        self.pay()
+        doc=auth.ref(self.db,sales.SALES,auth.digest(self.req["invite"]))
+        now=sales.read(doc)["next_check"]
+        self.assertIsNone(sales.recover(self.db,doc,now-1))
+        self.assertEqual(sales.recover(self.db,doc,now),"active")
+        self.assertIsNone(sales.recover(self.db,doc,now+500))
+        self.assertEqual(self.posts,1)
+        auth.login(self.db,"comprador",self.password)
+
+    def test_real_endpoint_requires_same_origin_and_session(self):
+        from flask import Flask
+        app=Flask(__name__)
+        with patch.object(sales,"enabled",return_value=True):
+            sales.register(app,self.db)
+            app.extensions.update(panel_pix_monitor=True,iveplay_commercial_checkout=True)
+            http=app.test_client()
+            path="/api/panel-pix"
+            headers={"Origin":"https://localhost","Authorization":"Bearer "+self.session}
+            data=dict(action="invite",role="ultra_master")
+            self.assertEqual(http.post(path,json=data).status_code,403)
+            self.assertEqual(http.post(path,json=data,headers={"Origin":"https://localhost"}).status_code,409)
+            self.assertEqual(http.post(path,json=dict(data,price=1),headers=headers).status_code,409)
+            token=http.post(path,json=data,headers=headers).json["invite"]
+            req=dict(action="status",invite=token,secret="c"*64)
+            self.assertEqual(http.post(path,json=req,headers=headers).json["price_cents"],10000)
+            self.assertEqual(self.posts,0)

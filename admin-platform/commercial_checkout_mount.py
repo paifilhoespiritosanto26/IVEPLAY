@@ -50,4 +50,9 @@ def attach_commercial_checkout(app):
         return previous(environ,start_response)
     app.wsgi_app=dispatch
     app.extensions["iveplay_commercial_checkout"]=commercial
+    if "panel_pix_start" in app.extensions:
+        try:
+            app.extensions["panel_pix_start"]()
+        except Exception as exc:
+            logger.warning("panel_pix monitor_failed type=%s",type(exc).__name__)
     return True

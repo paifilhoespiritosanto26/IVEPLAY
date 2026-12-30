@@ -62,8 +62,8 @@
   if(sale){
    const invite=location.hash.slice(7);
    const storage="iveplay-panel-sale:"+invite;
-   const secret=sessionStorage.getItem(storage)||Array.from(crypto.getRandomValues(new Uint8Array(32)),n=>n.toString(16).padStart(2,"0")).join("");
-   sessionStorage.setItem(storage,secret);
+   const secret=localStorage.getItem(storage)||Array.from(crypto.getRandomValues(new Uint8Array(32)),n=>n.toString(16).padStart(2,"0")).join("");
+   localStorage.setItem(storage,secret);
    const area=document.querySelector(".payment-placeholder");
    const notice=document.querySelector(".notice");
    notice.textContent="Venda de painel • Pagamento único por PIX via Mercado Pago";
@@ -71,6 +71,7 @@
    area.replaceChildren();
    area.hidden=true;
    form.onsubmit=e=>e.preventDefault();
+   form.querySelector("small").textContent="Use um e-mail pessoal ao qual você tenha acesso.";
    const submit=document.createElement("button");
    submit.type="button";submit.hidden=true;
    form.parentElement.append(submit);
@@ -84,7 +85,7 @@
     try{
      const body={invite,secret,action:"status"};
      if(buyer)Object.assign(body,{action:"start",buyer,confirm:"PIX_PANEL_30_DAYS"});
-     const res=await fetch("/api/panel-sale/mp",{method:"POST",credentials:"omit",cache:"no-store",
+     const res=await fetch("/api/panel-pix",{method:"POST",credentials:"omit",cache:"no-store",
         headers:{"Content-Type":"application/json"},body:JSON.stringify(body),signal:AbortSignal.timeout(30000)});
      if(!res.ok)throw Error();
      const out=await res.json();
@@ -128,7 +129,7 @@
      else status.textContent="Pedido em análise. Fale com o vendedor antes de qualquer novo pagamento.";
     }catch{
      refresh.hidden=false;
-     status.textContent="Não foi possível confirmar o pedido. Consulte novamente nesta aba. Não faça outro pagamento.";
+     status.textContent="Não foi possível confirmar o pedido. Confira os dados ou reabra o mesmo link neste navegador. Não faça outro pagamento.";
     }finally{busy=false;submit.disabled=false;refresh.disabled=false;}
    };
    submit.onclick=()=>{

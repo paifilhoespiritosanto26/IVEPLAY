@@ -1080,7 +1080,7 @@ def create_panel_homologation_app(client):
         if (rule.rule == "/api/clients/<ident>/transfer-license" and method == "POST"
                 and os.environ.get("IVEPLAY_PANEL_MAC_TRANSFER_ENABLED") == "yes"):
             return None
-        if (not live and rule.rule=="/api/panel-sale/mp" and method=="POST"
+        if (live and rule.rule=="/api/panel-pix" and method=="POST"
                 and "panel_pix_notice" in app.extensions):
             return None
         # Hosted offer preview only. Never expose registration or checkout mutations.

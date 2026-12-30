@@ -92,7 +92,7 @@ async function api(path,method="GET",data){
 }
 function previewTheme(){const hint=new URLSearchParams(location.search).get("panel");const previewRole=Object.hasOwn(titles,hint)?hint:"super_admin";$("roleTitle").textContent=titles[previewRole];document.title=titles[previewRole]+" • IVEPLAY";$("founderSetupLink").hidden=previewRole!=="super_admin";document.body.classList.toggle("master",hint==="master_revenda");document.body.classList.toggle("ultra",hint==="ultra_master");const logo=$("panelLogo");const file=({chef_master:"super-admin.png",ultra_master:"ultra-master.png",master_revenda:"master-revenda.png"})[hint]||"chef-fundador.png";logo.onload=()=>{if(!role)logo.hidden=false;};logo.onerror=()=>{logo.hidden=true;};logo.hidden=true;logo.src="/static/logos/"+file;}
 previewTheme();
-function reset(){window.iveAndroidExit?.();window.iveClearSellerCode?.();window.iveCloseRescue?.();window.iveCompact?.(null);$("apps").replaceChildren();$("appForm").reset();setPanelMenu(false);for(const d of document.querySelectorAll("dialog[data-payout]"))d.close();linkedPanel=false;$("financeMetrics").replaceChildren();$("storeLink").replaceChildren();for(const id of ["activationChart","revenueChart","marginChart","clientChart","resellerChart"])$(id)?.remove();reloadFinance=null;financeVersion++;reloadMacs=null;clearNotificationInbox();$("mobileNotificationSettings")?.remove();closePanelHelp();window.clearPanelMessages?.();$("clients").replaceChildren();panelCustomerRows=[];panelCustomerActorId="";$("panels").replaceChildren();$("panelCustomerSearch").value="";for(const d of document.querySelectorAll("dialog.panel-customer-detail"))d.close();clearIptvOffer();clearPanelSale();clearWallet();operationalRows=[];if($("operationsForm"))$("operationsForm").reset();if($("revokeForm"))$("revokeForm").reset();$("panelLogo").hidden=true;$("panelLogo").removeAttribute("src");generation++;token="";role="";delete document.body.dataset.authenticatedRole;$("operationsSection").hidden=true;$("dashboard").hidden=true;$("login").hidden=false;$("roleTitle").textContent="ADMIN";previewTheme();$("roleSubtitle").textContent="Central administrativa";}
+function reset(){$("panelPixSales")?.remove();window.iveAndroidExit?.();window.iveClearSellerCode?.();window.iveCloseRescue?.();window.iveCompact?.(null);$("apps").replaceChildren();$("appForm").reset();setPanelMenu(false);for(const d of document.querySelectorAll("dialog[data-payout]"))d.close();linkedPanel=false;$("financeMetrics").replaceChildren();$("storeLink").replaceChildren();for(const id of ["activationChart","revenueChart","marginChart","clientChart","resellerChart"])$(id)?.remove();reloadFinance=null;financeVersion++;reloadMacs=null;clearNotificationInbox();$("mobileNotificationSettings")?.remove();closePanelHelp();window.clearPanelMessages?.();$("clients").replaceChildren();panelCustomerRows=[];panelCustomerActorId="";$("panels").replaceChildren();$("panelCustomerSearch").value="";for(const d of document.querySelectorAll("dialog.panel-customer-detail"))d.close();clearIptvOffer();clearPanelSale();clearWallet();operationalRows=[];if($("operationsForm"))$("operationsForm").reset();if($("revokeForm"))$("revokeForm").reset();$("panelLogo").hidden=true;$("panelLogo").removeAttribute("src");generation++;token="";role="";delete document.body.dataset.authenticatedRole;$("operationsSection").hidden=true;$("dashboard").hidden=true;$("login").hidden=false;$("roleTitle").textContent="ADMIN";previewTheme();$("roleSubtitle").textContent="Central administrativa";}
 function element(tag,text,cls){const el=document.createElement(tag);if(text!==undefined)el.textContent=text;if(cls)el.className=cls;return el;}
 function action(label,fn){const b=element("button",label);b.type="button";b.addEventListener("click",()=>run(fn));return b;}
 async function run(fn){if(busy)return;busy=true;$("notice").textContent="";try{await fn();}catch(e){$("notice").textContent=e.message;}finally{busy=false;}}
@@ -1624,7 +1624,43 @@ function creditSummary(id,quantity){
   if(Number.isInteger(n)&&n>0&&n<=1000000)out.textContent=n+" × "+money(unit)+" = "+money(n*unit)+" • Sem cobrança automática.";
  }catch{out.textContent=role==="super_admin"?"Preço fixo de R$ 2,00.":"Mínimo de R$ 2,50 por crédito.";}
 }
+function setupPanelPixSales(){
+ $("panelPixSales")?.remove();
+ const allowed=panelSaleRoles[role]||[];
+ if(!allowed.length)return;
+ const g=generation,box=element("div"),result=element("div"),plan=element("select");
+ box.id="panelPixSales";plan.setAttribute("aria-label","Painel para venda por PIX");
+ result.setAttribute("role","status");
+ for(const key of allowed){
+  const item=element("option",titles[key]+" • "+money(founderMonthlyPanelPrices[key]*100)+" • 30 dias");
+  item.value=key;plan.append(item);
+ }
+ plan.onchange=()=>result.replaceChildren();
+ const make=async kind=>{
+  if(g!==generation||!token||plan.disabled)return;
+  plan.disabled=true;
+  result.textContent="Conferindo o Mercado Pago do vendedor...";
+  try{
+   const data=await api("/api/panel-pix","POST",{action:kind,role:plan.value});
+   if(g!==generation||!token)return;
+   if(!/^[A-Za-z0-9_-]{43}$/.test(data.invite))throw Error();
+   const url=new URL("/static/panel-sale.html",location.origin);url.hash="venda="+data.invite;
+   const link=element("a","Abrir convite");link.href=url.href;link.target="_blank";link.rel="noopener noreferrer";
+   const message="IVEPLAY • "+titles[plan.value]+" por 30 dias. Cadastro e pagamento pelo Mercado Pago:";
+   const field=element("input");field.value=url.href;field.readOnly=true;field.setAttribute("aria-label","Link individual de venda");
+   result.replaceChildren(element("p","Convite individual válido até "+new Date(data.expires*1000).toLocaleString("pt-BR")+". Envie apenas ao comprador indicado."),field,
+     action("Copiar link de venda",async()=>{try{await copy(url.href);}catch{field.select();}}),
+     whatsappSaleLink(url.href,message),link);
+  }catch{
+   if(g===generation)result.textContent=kind==="recover-invite"?"Nenhum convite aberto recuperado. Confira o plano e a conexão com o Mercado Pago.":"Não foi possível criar o convite. Confira a conexão com o Mercado Pago e a validade do seu painel.";
+  }finally{plan.disabled=false;}
+ };
+ box.append(element("h3","Vender painel por PIX"),element("p","Um convite por comprador. O PIX só é gerado quando o comprador confirma o valor."),plan,
+  action("Gerar link de venda",()=>make("invite")),action("Recuperar último convite aberto",()=>make("recover-invite")),result,element("h3","Cadastro manual"));
+ $("panelForm").before(box);
+}
 function setupResaleTerms(){
+ setupPanelPixSales();
  const founder=role==="super_admin";
  for(const id of ["initial","transfer"]){
   const input=$(id+"Unit").querySelector("input");
@@ -1787,18 +1823,6 @@ async function loadPanelOffers(){
   rows("panelOffersList",out.offers,(box,r)=>{
    box.append(element("strong",titles[r.role]+" • "+money(r.price_cents)),element("p",(r.active?"Ativo":"Desativado")+" • "+(r.mode==="monthly"?"Mensal — "+r.days+" dias":"Créditos")),element("small","Criado em "+date(r.created_at)));
    if(!r.active)return;
-   if(out.panel_pix_invites===true&&r.mode==="monthly"){
-    const info=element("p");
-    box.append(action("Criar convite PIX de venda • 30 dias",async()=>{
-     if(g!==generation||!token)return;
-     const response=await api("/api/panel-sale/mp","POST",{action:"invite",offer_id:r.offer_id});
-     if(g!==generation||!token||!/^[A-Za-z0-9_-]{43}$/.test(response.invite))return;
-     const url=new URL("/static/panel-sale.html",location.origin);
-     url.hash="venda="+response.invite;
-     const link=element("a","Convite individual • válido por 24 horas");link.href=url.href;
-     info.replaceChildren(link,action("Copiar convite de venda",async()=>{await navigator.clipboard.writeText(url.href);}));
-    }),info);
-   }
    const choice=element("input");choice.type="checkbox";choice.style.width="auto";
    const choose=element("label");choose.append(choice,document.createTextNode(" Incluir no convite de cadastro"));box.append(choose);selection.push({id:r.offer_id,choice});
    const url=new URL("/panel-sale/"+r.offer_id,location.origin).href;
