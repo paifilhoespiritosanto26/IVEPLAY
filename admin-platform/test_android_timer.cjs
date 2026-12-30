@@ -2,7 +2,7 @@ const vm=require('vm'),fs=require('fs'),assert=require('assert/strict');
 const code=fs.readFileSync(__dirname+'/static/founder-android.js','utf8');
 async function run(version,role="super_admin"){
  let receive,tick,now=1000,actions=[],sent=[],buttons={},next=()=>new Promise(setImmediate);
- let element=(tag,text)=>{let e={textContent:text,classList:{add(){}},setAttribute(){},after(){},prepend(){},append(){},remove(){}};if(tag==='button')buttons[text]=e;return e};
+ let element=(tag,text)=>{let e={textContent:text,classList:{add(){}},setAttribute(){},after(){assert.equal(role,"super_admin")},prepend(){},append(){},remove(){}};if(tag==='button')buttons[text]=e;return e};
  const w={addEventListener:(kind,fn)=>{if(kind==="message")receive=fn}},port={start(){},postMessage:s=>sent.push(s)};
  let ctx={window:w,document:{addEventListener(){}},navigator:{userAgent:'IVEPLAYFounderNative/'+version+' IveAlerts/1'},generation:1,role,token:true,element,$:()=>element(),Date:class extends Date {static now(){return now}},setInterval:f=>(tick=f,1),clearInterval(){},clearTimeout(){},setTimeout(){},api:async(path,m,d)=>{if(!d)return {enabled:true};assert.equal(path,role==="super_admin"?"/api/founder/android":"/api/notifications/android");actions.push(d.action);return {connected:true,scheduled:true,expires_at:1800000000}}};
  vm.runInNewContext(code,ctx);receive({data:'iveplay.alerts.v1',ports:[port]});let status={};

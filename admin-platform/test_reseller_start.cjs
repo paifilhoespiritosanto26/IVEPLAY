@@ -5,6 +5,7 @@ async function exercise(role,permission,mode='chrome'){
  let prompts=0,visits=0;
  function element(tag,textContent){const e={tag,textContent,style:{},append(){},prepend(){},setAttribute(){},after(){},scrollIntoView(){},remove(){}};elements.push(e);return e}
  const top=element('header'),settings=element('section');
+ top.after=()=>{top.attached=true};settings.prepend=e=>{settings.child=e};
  const Notification={permission:'default',requestPermission:async()=>{prompts++;return permission}};
  const ctx={token:'session',role,generation:1,notificationRegistrationCleanup:null,element,
   $:id=>({top,settingsSection:settings})[id],openPanelView:()=>visits++,AbortController,
@@ -24,7 +25,9 @@ async function exercise(role,permission,mode='chrome'){
  const banner=elements.find(e=>e.className==='phone-warning');
  assert.equal(prompts,0);assert.equal(writes.length,0);
  if(role==='super_admin'){assert.equal(banner.hidden,true);return}
- assert.equal(banner.hidden,false);banner.onclick();assert.equal(visits,1);assert.equal(writes.length,0);
+ assert.equal(top.attached,undefined);assert.equal(settings.child.id,'mobileNotificationSettings');
+ const enabled=elements.find(e=>e.type==='checkbox');assert.equal(enabled.checked,false);
+ enabled.checked=true;enabled.onchange();assert.equal(visits,0);assert.equal(writes.length,0);
  const button=elements.find(e=>e.tag==='button'&&/Salvar e autorizar|Copiar endereço/.test(e.textContent));
  assert.equal(button.disabled,false);await button.onclick();
  if(mode==='wrapper'){assert.equal(ctx.link,'https://example.invalid/admin?panel='+role+'&authorize=phone');assert.equal(writes.length,0);return}

@@ -35,7 +35,7 @@
   const banner=element("button","Configurar avisos do Android");
   banner.type="button";banner.className="phone-warning";banner.hidden=true;
   banner.onclick=()=>{openPanelView("settingsSection");window.iveReveal?.("mobileNotificationSettings");section.scrollIntoView({block:"start"});};
-  $("top").after(banner);
+  if(panelRole==="super_admin")$("top").after(banner);
   section.append(element("h3","Notificações do Android • 1.4"),info,
     element("small","Autorize por 90 dias apenas no seu celular. A ativação substitui o aparelho anterior desta conta. O Chrome continua separado."),
     reconnect,allow,settings,verify,delayed,status,quick,helper,form,stop);

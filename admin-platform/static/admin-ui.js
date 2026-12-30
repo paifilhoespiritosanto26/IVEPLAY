@@ -525,16 +525,13 @@ async function setupNotificationPreferences(){
  const warning=element("button");warning.type="button";warning.hidden=true;warning.className="phone-warning";
  warning.onclick=()=>{
   if(g!==generation)return;
-  if(reseller&&!savedEnabled&&!save.disabled){enabled.checked=true;sync();}
   openPanelView("settingsSection");window.iveReveal?.("mobileNotificationSettings");section.scrollIntoView({block:"start"});};
- $("top").after(warning);
+ if(!reseller)$("top").after(warning);
  const inspectPhone=async()=>{
   if(g!==generation)return;
   const checkNumber=++inspection;
   if(reseller&&!savedEnabled){
    validUntil=0;
-   warning.textContent="🔔 Configurar avisos no celular";
-   warning.hidden=false;
    phoneStatus.textContent="Avisos desligados. Escolha as categorias e autorize apenas no seu celular.";
    return;
   }
