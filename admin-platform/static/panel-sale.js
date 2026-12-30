@@ -60,7 +60,7 @@
   const finishForm=()=>{form.reset();form.hidden=true;};
   const button=document.getElementById("simulatePurchase");
   const brl=cents=>(cents/100).toLocaleString("pt-BR",{style:"currency",currency:"BRL"});
-  function choose(plans,unit,max,button,preview,changed){
+  function choose(plans,unit,max,button,preview,changed,limited=false){
    const section=document.createElement("div");
    section.className="buyer-choice";
    const roles=document.createElement("div"),modes=document.createElement("div");
@@ -87,7 +87,7 @@
     changed();
     const credits=mode==="credits",choice=selected();
     label.hidden=!credits;count.disabled=!credits;hint.hidden=!credits;
-    hint.textContent=brl(unit)+" por crédito • Sem mensalidade";
+    hint.textContent=brl(unit)+" por crédito • Sem mensalidade"+(limited?" • Máximo de "+max.toLocaleString("pt-BR")+" créditos":"");
     for(const [key,el] of Object.entries(options))el.setAttribute("aria-pressed",String(mode===key));
     summary.textContent=choice?(credits?choice.quantity+" × "+brl(unit):"Acesso mensal • 30 dias"):(credits?"Informe entre 1 e "+max.toLocaleString("pt-BR")+" créditos.":"Escolha a modalidade.");
     price.textContent=choice?"Total "+brl(choice.total):"";
@@ -157,13 +157,22 @@
      }
      const res=await fetch("/api/panel-pix",{method:"POST",credentials:"omit",cache:"no-store",
         headers:{"Content-Type":"application/json"},body:JSON.stringify(body),signal:AbortSignal.timeout(30000)});
+     if(res.status===409&&(await res.json()).error==="stock_unavailable"){
+      if(menu){menu.section.remove();menu=null;}
+      title.textContent="Quantidade indisponível";
+      document.getElementById("offerPrice").textContent="";
+      document.getElementById("offerPlan").textContent="Consulte as opções atualizadas ou fale com o vendedor.";
+      status.textContent="Nenhum PIX foi gerado nesta tentativa.";
+      submit.hidden=true;refresh.hidden=false;refresh.textContent="Atualizar opções";return;
+     }
      if(!res.ok)throw Error();
      const out=await res.json();
      if(out.status==="open"&&out.plans){
+      refresh.hidden=true;refresh.textContent="Consultar o mesmo pedido";
       if(menu)menu.section.remove();
       form.hidden=false;submit.hidden=false;
       status.textContent="Confira o plano e seus dados antes de gerar o PIX.";
-      menu=choose(out.plans,out.unit,out.max,submit,false,()=>{});
+      menu=choose(out.plans,out.unit,out.max,submit,false,()=>{},out.limited);
       return;
      }
      if(!Object.hasOwn(names,out.role))throw Error();

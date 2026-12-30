@@ -24,6 +24,18 @@ FLAG = "IVEPLAY_MP_PANEL_SALES"
 SALES = "mp_panel_sales"
 ORDERS = "mp_panel_orders"
 DAY = 86400
+CREDIT_FLOOR = 10
+
+
+class StockUnavailable(ValueError):
+    pass
+
+
+def unlimited_sales(actor,wallet,now):
+    return (actor["role"]=="super_admin" or
+            (actor.get("mode")!="credits" and has_intrinsic_unlimited_credits(actor["role"],actor)) or
+            (wallet.get("unlimited_until") or 0)>now)
+
 
 
 def enabled():
@@ -56,18 +68,21 @@ def options(db,tx,ident,actor,now,unit=None):
     role=actor["role"]
     unit=credit_terms(role,1,unit)["unit_price_cents"]
     wallet=read(ref(db,"credit_wallets",ident),tx)
-    intrinsic=has_intrinsic_unlimited_credits(role,actor)
+    intrinsic=actor.get("mode")!="credits" and has_intrinsic_unlimited_credits(role,actor)
     until=wallet.get("unlimited_until") or 0
     expires=actor.get("expires_at")
     monthly=(not expires or expires>=now+30*DAY+3600) and (intrinsic or until>=now+30*DAY+3600)
     balance=wallet.get("balance",0)
     require(type(balance) is int and balance>=0)
-    maximum=1000000 if intrinsic or until>now else min(balance,1000000)
+    unlimited=unlimited_sales(actor,wallet,now)
+    maximum=1000000 if unlimited else min(max(balance-CREDIT_FLOOR,0),1000000)
+    if not maximum and not monthly:
+        raise StockUnavailable()
     plans=[dict(role=r,monthly=MONTHLY[r] if monthly else None,credits=bool(maximum))
            for r in ("master_revenda","ultra_master","chef_master")
            if can_create_panel(role,r) and (monthly or maximum)]
     require(plans)
-    return dict(plans=plans,unit=unit,max=maximum)
+    return dict(plans=plans,unit=unit,max=maximum,limited=not unlimited)
 
 
 def total(row):
@@ -115,11 +130,11 @@ def quote(db,tx,row,selection,now):
         require(n==0 and plan["monthly"])
         amount=plan["monthly"]
     else:
-        require(plan["credits"] and 1<=n<=menu["max"])
+        require(plan["credits"] and 1<=n)
+        if n>menu["max"]:
+            raise StockUnavailable()
         amount=credit_terms(row["seller_role"],n,menu["unit"])["total_price_cents"]
-        wallet=read(ref(db,"credit_wallets",row["seller_id"]),tx)
-        actor=auth.account_chain(db,tx,row["seller_id"],now)[row["seller_id"]]
-        if not has_intrinsic_unlimited_credits(actor["role"],actor) and (wallet.get("unlimited_until") or 0)<=now:
+        if menu["limited"]:
             held=n
     require(selection["total"]==amount)
     return dict(role=role,mode=mode,quantity=n,price_cents=amount,days=30 if mode=="monthly" else None,
@@ -127,7 +142,7 @@ def quote(db,tx,row,selection,now):
 
 
 def invite(db, session, role, *, resume=False, unit=None):
-    """The authenticated seller selects a role, never an amount or a payee."""
+    """Issue a buyer-choice invitation or recover a legacy monthly invitation."""
     from mp_wallet import vault
     require(isinstance(role,str) and (role in MONTHLY or role=="choice"))
     @firestore.transactional
@@ -448,6 +463,8 @@ def register(app,db):
             if data.get("action")=="start":
                 require("panel_pix_monitor" in app.extensions and "iveplay_commercial_checkout" in app.extensions)
             return jsonify(checkout(db,data))
+        except StockUnavailable:
+            return jsonify(error="stock_unavailable"),409
         except (AuthError,ValueError,TypeError):
             return jsonify(error="panel_unavailable"),409
         except Exception as exc:

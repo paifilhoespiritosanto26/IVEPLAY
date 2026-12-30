@@ -7,6 +7,42 @@ from pathlib import Path
 
 @unittest.skipUnless(shutil.which("node"), "Node required")
 class PanelSaleBrowserTests(unittest.TestCase):
+    def test_buyer_selects_credit_quantity_and_confirms_exact_total(self):
+        script = r"""
+
+const vm=require("node:vm"),fs=require("node:fs"),assert=require("node:assert/strict");
+(async()=>{
+ const nodes=new Map(),calls=[],storage=new Map();let allow=false,next;
+ function node(){return {children:[],insertBefore(x){this.inserted=x},focus(){},remove(){},append(...x){this.children.push(...x)},replaceChildren(...x){this.children=x},setAttribute(){},querySelector(x){return x==='small'?{}:null}}}
+ const root=node();
+ function get(k){if(!nodes.has(k))nodes.set(k,{...node(),parentElement:root});return nodes.get(k)}
+ const document={getElementById:get,createElement:node,querySelector:get};
+ const form=get('previewForm');
+ form.elements=Object.fromEntries(Object.entries({full_name:'Nome Teste',email:'teste@example.invalid',whatsapp:'11999999999',username:'comprador',password:'Teste123!',confirm_password:'Teste123!'}).map(([k,value])=>[k,{value,setCustomValidity(m){this.error=m;}}]));
+ form.reportValidity=()=>Object.values(form.elements).every(x=>!x.error);
+ form.reset=()=>{};
+ const offer={role:'master_revenda',price_cents:825,mode:'credits',quantity:3};
+ const fetch=async(path,o)=>{assert.equal(path,'/api/panel-pix');const d=JSON.parse(o.body);calls.push(d);return {ok:true,json:async()=>({...offer,plans:[{role:'master_revenda',monthly:5000,credits:true}],unit:275,max:100,status:['','open','pending','active'][calls.length],pix_code:'FAKE'})}};
+ const context={document,fetch,location:{pathname:'/static/panel-sale.html',search:'',hash:'#venda='+'a'.repeat(43)},crypto:require('crypto').webcrypto,AbortSignal,localStorage:{getItem:k=>storage.get(k),setItem:(k,v)=>storage.set(k,v)},window:{addEventListener(){}},setTimeout:f=>{next=f;},clearTimeout(){},confirm:()=>allow};
+ await vm.runInNewContext(fs.readFileSync('static/panel-sale.js','utf8'),context);
+ const button=root.children[0];assert.equal(button.hidden,false);
+ const [plans,heading,modes,label]=root.inserted.children;
+modes.children[1].onclick();const count=label.children[0];count.value="3";count.oninput();
+assert.ok(button.textContent.includes("8,25"));
+button.onclick();assert.equal(calls.length,1);
+ allow=true;button.onclick();await new Promise(r=>setImmediate(r));
+ assert.equal(calls[1].selection.total,825);assert.equal(calls[1].selection.quantity,3);assert.equal(calls[1].confirm,'PIX_PANEL_CHOICE');assert.equal(calls[1].action,'start');assert.equal(calls[1].buyer.username,'comprador');
+ assert.equal(form.hidden,true);
+ assert.ok(get('status').textContent.includes('Aguardando'));
+ await next();
+ assert.equal(calls[2].action,'status');assert.equal(calls[2].buyer,undefined);
+ assert.equal(calls[2].secret,calls[1].secret);
+ assert.equal(get('.payment-placeholder').children[0].href,'/admin?panel=master_revenda');
+ assert.ok(get('status').textContent.includes('3 créditos'));console.log('PIX simulated browser: cancel/confirm/pending/active passed');
+})().catch(e=>{console.error(e);process.exit(1)});
+"""
+        subprocess.run(["node","-e",script],cwd=Path(__file__).resolve().parent,check=True)
+
     def test_panel_pix_pending_and_confirmed(self):
         script = r"""
 const vm=require("node:vm"),fs=require("node:fs"),assert=require("node:assert/strict");

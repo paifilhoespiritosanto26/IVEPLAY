@@ -81,7 +81,7 @@ const date=n=>n?new Date(n*1000).toLocaleDateString("pt-BR"):"—";
 const requestId=()=>crypto.randomUUID();
 async function api(path,method="GET",data){
  const res=await fetch(path,{method,cache:"no-store",headers:{...(token?{Authorization:"Bearer "+token}:{}),...(data?{"Content-Type":"application/json"}:{})},...(data?{body:JSON.stringify(data)}:{})});
- if(!res.ok){if(res.status===409&&path==="/api/wallet/mercadopago"){const result=await res.json().catch(()=>null);if(result?.error==="registration_conflict")throw Object.assign(Error("Cadastro comercial incompleto ou divergente."),{httpStatus:409,registrationConflict:true});}if(res.status===401&&token) reset();const error=Error("Operação não concluída (HTTP "+res.status+").");if(res.status===429&&path==="/api/founder/foguetinho/chat"){const info=await res.json().catch(()=>null);if(["interval","personal_daily","platform_daily"].includes(info?.reason))error.quotaReason=info.reason;}if(method==="POST"&&path==="/api/panels"&&res.status===403){const info=await res.json().catch(()=>null);if(typeof info?.reason==="string")error.creationReason=info.reason;}error.httpStatus=res.status;throw error;}
+ if(!res.ok){if(res.status===409&&path==="/api/panel-pix"&&(await res.json().catch(()=>({}))).error==="stock_unavailable")throw Object.assign(Error("Saldo insuficiente."),{stock:true});if(res.status===409&&path==="/api/wallet/mercadopago"){const result=await res.json().catch(()=>null);if(result?.error==="registration_conflict")throw Object.assign(Error("Cadastro comercial incompleto ou divergente."),{httpStatus:409,registrationConflict:true});}if(res.status===401&&token) reset();const error=Error("Operação não concluída (HTTP "+res.status+").");if(res.status===429&&path==="/api/founder/foguetinho/chat"){const info=await res.json().catch(()=>null);if(["interval","personal_daily","platform_daily"].includes(info?.reason))error.quotaReason=info.reason;}if(method==="POST"&&path==="/api/panels"&&res.status===403){const info=await res.json().catch(()=>null);if(typeof info?.reason==="string")error.creationReason=info.reason;}error.httpStatus=res.status;throw error;}
  if(path==="/api/clients"&&res.headers?.get?.("X-Commercial-Macs")==="linked"){
   const data=await res.json();data.linked=true;return data;
  }
@@ -1654,11 +1654,11 @@ function setupPanelPixSales(){
    result.replaceChildren(element("p","Convite individual válido até "+new Date(data.expires*1000).toLocaleString("pt-BR")+". Envie apenas ao comprador indicado."),field,
      action("Copiar link de venda",async()=>{try{await copy(url.href);}catch{field.select();}}),
      whatsappSaleLink(url.href,message),link);
-  }catch{
-   if(g===generation)result.textContent=kind==="recover-invite"?"Nenhum convite aberto recuperado. Confira o plano e a conexão com o Mercado Pago.":"Não foi possível criar o convite. Confira a conexão com o Mercado Pago e a validade do seu painel.";
+  }catch(e){
+   if(g===generation)result.textContent=e.stock?"Os últimos 10 créditos ficam reservados para você. Recarregue o saldo ou assine o plano mensal para continuar vendendo.":kind==="recover-invite"?"Nenhum convite aberto recuperado. Confira o plano e a conexão com o Mercado Pago.":"Não foi possível criar o convite. Confira a conexão com o Mercado Pago e a validade do seu painel.";
   }finally{plan.disabled=false;}
  };
- box.append(element("h3","Vender painel por PIX"),element("p","O comprador escolhe o painel e a modalidade. Gere um convite por pessoa."),label,
+ box.append(element("h3","Vender painel por PIX"),element("p","O comprador escolhe o painel e a modalidade. Gere um convite por pessoa."+(role==="super_admin"?"":" No plano por créditos, os últimos 10 ficam com você.")),label,
   action("Gerar convite com escolha de painel",()=>make("invite")),action("Recuperar último convite aberto",()=>make("recover-invite")),result,element("h3","Cadastro manual"));
  $("panelForm").before(box);
 }
