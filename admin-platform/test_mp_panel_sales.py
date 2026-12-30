@@ -349,3 +349,19 @@ class PanelPixTests(unittest.TestCase):
         self.pay()
         self.assertEqual(sales.checkout(self.db,self.req)["status"],"active")
         self.assertEqual(self.buyer_account()[1]["balance"],40)
+
+    def test_monthly_seller_promotes_credits_at_one_real(self):
+        seller=auth.create_panel(self.db,self.session,"promo",self.password,"ultra_master",90)["id"]
+        token=auth.login(self.db,"promo",self.password)["token"]
+        wallet=auth.ref(self.db,"credit_wallets",seller)
+        self.assertEqual(sales.read(wallet)["balance"],0)
+        menu=self.choice(token,unit=100)
+        self.assertFalse(menu["limited"])
+        self.assertEqual(menu["unit"],100)
+        self.choose("master_revenda","credits",40,4000)
+        self.assertEqual(self.order["total_amount"],"40.00")
+        self.assertEqual(self.order["transactions"]["payments"][0]["amount"],"40.00")
+        self.pay()
+        self.assertEqual(sales.notification(self.db,self.oid,"12345"),"active")
+        self.assertEqual(sales.read(wallet)["balance"],0)
+        self.assertEqual(self.buyer_account()[1]["balance"],40)
