@@ -85,8 +85,13 @@ const ctx={unitCents:v=>Math.round(Number(v)*100),generation:1,role:'super_admin
 vm.runInNewContext(src.slice(src.indexOf('const panelSaleRoles='),src.indexOf('const founderMonthlyPanelPrices=')).split('\n')[0]+'\n'+src.split('\n').find(x=>x.startsWith("const founderMonthlyPanelPrices="))+'\n'+src.slice(src.indexOf('function setupPanelPixSales()'),src.indexOf('function setupResaleTerms()'))+'\nsetupPanelPixSales();',ctx);
 (async()=>{let [,,label,issue,resume,result]=box.children;
 const input=label.children[0];assert.ok(!input.readOnly);assert.equal(input.value,"2,50");
-for(const val of ["","2,49","-4","2.345","2e3"]){
+for(const val of ["","0","0,00","-4","2.345","2e3"]){
  input.value=val;await issue.cb();assert.equal(stored,undefined);
+}
+for(const [value,unit] of [["2",200],["2,00",200],["2.00",200],["0,01",1],["2,49",249]]){
+ input.value=value;input.oninput();await issue.cb();assert.equal(stored.unit,unit);
+ assert.equal(input.value,(unit/100).toFixed(2).replace(".",","));
+ assert.ok(result.children[3].message.includes(String(unit)));
 }
 input.value="3,25";
 await issue.cb();assert.equal(stored.role,'choice');assert.equal(stored.unit,325);assert.ok(result.children[3].message.includes('325'));

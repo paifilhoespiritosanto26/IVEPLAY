@@ -26,14 +26,14 @@ ORDERS = "mp_panel_orders"
 DAY = 86400
 CREDIT_FLOOR = 10
 # Seller-selected PIX tariff in cents, independent of manual transfer terms.
-MIN_UNIT = 250
+DEFAULT_UNIT = 250
 MAX_UNIT = 100_000_000
 MAX_QUANTITY = 1_000_000
 
 
 def credit_total(quantity,unit):
     require(type(quantity) is int and 1 <= quantity <= MAX_QUANTITY)
-    require(type(unit) is int and MIN_UNIT<=unit<=MAX_UNIT)
+    require(type(unit) is int and 0<unit<=MAX_UNIT)
     return quantity * unit
 
 
@@ -76,7 +76,7 @@ def read(doc, tx=None):
 
 def options(db,tx,ident,actor,now,unit=None):
     role=actor["role"]
-    unit=credit_total(1, MIN_UNIT if unit is None else unit)
+    unit=credit_total(1, DEFAULT_UNIT if unit is None else unit)
     wallet=read(ref(db,"credit_wallets",ident),tx)
     intrinsic=actor.get("mode")!="credits" and has_intrinsic_unlimited_credits(role,actor)
     until=wallet.get("unlimited_until") or 0

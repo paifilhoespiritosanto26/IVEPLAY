@@ -1630,7 +1630,7 @@ function setupPanelPixSales(){
  if(!allowed.length)return;
  const g=generation,box=element("div"),result=element("div"),plan=element("input");
  box.id="panelPixSales";
- const label=element("label","Valor por crédito neste convite (mínimo R$ 2,50)");
+ const label=element("label","Valor por crédito neste convite (R$)");
  plan.type="text";plan.inputMode="decimal";plan.maxLength=10;plan.value="2,50";
  plan.autocomplete="off";
  label.append(plan);
@@ -1642,8 +1642,8 @@ function setupPanelPixSales(){
   if(kind==="invite"){
    const match=/^(\d{1,7})(?:[.,](\d{1,2}))?$/.exec(plan.value.trim());
    const cents=match?Number(match[1])*100+Number((match[2]||"").padEnd(2,"0")):0;
-   if(cents<250||cents>100000000){
-    result.textContent="Informe um preço de pelo menos R$ 2,50 com até duas casas decimais.";
+   if(cents<=0||cents>100000000){
+    result.textContent="Informe um preço maior que zero com até duas casas decimais.";
     plan.focus();return;
    }
    payload.unit=cents;
@@ -1652,7 +1652,7 @@ function setupPanelPixSales(){
   result.textContent="Conferindo o Mercado Pago do vendedor...";
   try{
    const data=await api("/api/panel-pix","POST",payload);
-   if(!Number.isSafeInteger(data.unit)||data.unit<250||(kind==="invite"&&data.unit!==payload.unit))throw Error();
+   if(!Number.isSafeInteger(data.unit)||data.unit<=0||(kind==="invite"&&data.unit!==payload.unit))throw Error();
    plan.value=(data.unit/100).toFixed(2).replace(".",",");
    if(g!==generation||!token)return;
    if(!/^[A-Za-z0-9_-]{43}$/.test(data.invite))throw Error();
