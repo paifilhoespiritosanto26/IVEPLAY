@@ -29,6 +29,66 @@ class ApiTests(unittest.TestCase):
         r=self.call("POST","/api/panels",token,{"username":name,"password":"test-password-123456","role":role,"mode":mode,"days":365 if mode=="monthly" else None})
         self.assertEqual(r.status_code,201)
         return r.json["id"],self.login(name,"test-password-123456")
+    def test_panel_remember_cookie_restores_only_matching_role(self):
+        origin="https://iveplay-painel-homologacao.onrender.com"
+        def post(path,body,token=None):
+            headers={"Origin":origin}
+            if token:
+                headers["Authorization"]="Bearer "+token
+            return self.http.post("/api/"+path,base_url=origin,headers=headers,json=body)
+        credentials=dict(username="chef",password="test-password-123456",remember=True)
+        login=post("login",credentials)
+        self.assertEqual(login.status_code,200)
+        for attr in ("HttpOnly","Secure","Max-Age=2592000","SameSite=Strict"):
+            self.assertIn(attr,login.headers["Set-Cookie"])
+        token=login.json["token"]
+        self.assertEqual(post("session/resume",{"panel":"master_revenda"}).status_code,403)
+        self.assertEqual(post("session/resume",{"panel":"super_admin"}).json["token"],token)
+        self.assertEqual(post("logout",{},token).status_code,204)
+        self.assertEqual(post("session/resume",{}).status_code,403)
+        self.assertEqual(post("login",dict(credentials,remember=False)).status_code,200)
+        self.assertEqual(post("session/resume",{}).status_code,403)
+
+    def test_panel_verified_recovery_all_roles(self):
+        from unittest.mock import patch
+        import founder_email_recovery as recovery
+        import firestore_auth as auth
+        app=create_app(self.db)
+        recovery.register(app,self.db)
+        http=app.test_client()
+        origin="https://iveplay-painel-homologacao.onrender.com"
+        def submit(purpose,email,token=None,**extra):
+            headers={"Origin":origin}
+            if token:
+                headers["Authorization"]="Bearer "+token
+            return http.post("/api/founder/email-recovery",environ_overrides={"REMOTE_ADDR":f"192.0.2.{i+1}"},headers=headers,json=dict(purpose=purpose,email=email,**extra))
+        a,at=self.panel(self.chef,"mail-chief","chef_master")
+        b,bt=self.panel(at,"mail-ultra","ultra_master")
+        c,ct=self.panel(bt,"mail-master","master_revenda")
+        with patch.object(recovery,"ready",return_value=True),patch.object(recovery,"deliver") as send:
+            for i,(uid,tok) in enumerate([(self.root,self.chef),(a,at),(b,bt),(c,ct)]):
+                email=f"mail{i}@example.invalid"
+                if i<2:
+                    auth.ref(self.db,"accounts",uid).update(dict(email=email,email_verified=False))
+                    auth.ref(self.db,"account_emails",auth.digest(email)).set(dict(account_id=uid))
+                old="test-password-123456"
+                send.reset_mock()
+                self.assertEqual(submit("reset",email).status_code,200)
+                send.assert_not_called()
+                self.assertEqual(submit("verify",email,tok,password=old).status_code,200)
+                self.assertEqual(send.call_args.args[0],email)
+                self.assertEqual(submit("verify",email,tok,code=send.call_args.args[1]).status_code,200)
+                self.assertEqual(submit("reset",email).status_code,200)
+                self.assertEqual(send.call_args.args[2],"reset")
+                code=send.call_args.args[1]
+                new="new-password-123456"
+                self.assertEqual(submit("reset",email,code=code,password=new).status_code,200)
+                self.assertEqual(self.call("GET","/api/me",tok).status_code,403)
+                row=auth.ref(self.db,"accounts",uid).get().to_dict()
+                self.assertEqual(self.call("GET","/api/me",self.login(row["username"],new)).status_code,200)
+                if i==0:
+                    self.assertEqual(submit("reset",email,code=code,password=new).status_code,400)
+
     def test_mac_diagnosis_read_only(self):
         from unittest.mock import patch
         a,at=self.panel(self.chef,"check-chef","chef_master")

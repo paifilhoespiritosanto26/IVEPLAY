@@ -1,4 +1,4 @@
-"""Founder recovery. Only an authenticated founder may enroll the fixed bootstrap address."""
+"""Panel recovery using a verified, unique address. Contact metadata is never a credential."""
 import os
 import re
 import hmac
@@ -21,7 +21,7 @@ def deliver(address, code, purpose):
     message["To"] = address
     action = "confirmar seu e-mail" if purpose == "verify" else "redefinir sua senha"
     message["Subject"] = "IVEPLAY • Código para " + action
-    message.set_content(f"Use este código no Chef Fundador para {action}. Ele expira em 10 minutos.\n\n{code}\n\nNunca compartilhe o código. Se você não solicitou, ignore esta mensagem.")
+    message.set_content(f"Use este código no painel IVEPLAY para {action}. Ele expira em 10 minutos.\n\n{code}\n\nNunca compartilhe o código. Se você não solicitou, ignore esta mensagem.")
     with smtplib.SMTP_SSL(os.environ["IVEPLAY_SMTP_HOST"],465,timeout=6,
                           context=ssl.create_default_context()) as smtp:
         smtp.login(os.environ["IVEPLAY_SMTP_USER"],os.environ["IVEPLAY_SMTP_PASSWORD"])
@@ -81,23 +81,44 @@ def register(app, db):
         def action(tx):
             def read(col,key):
                 return auth.ref(db,col,key).get(transaction=tx).to_dict() or {}
-            ident=read("system","super_admin").get("account_id")
-            if not ident:
+            value=data.get("email","")
+            if not isinstance(value,str):
                 return False
-            user=auth.account_chain(db,tx,ident,now)[ident]
-            email=user.get("email")
-            if (user.get("role")!="super_admin" or user.get("parent_id") is not None
-                    or not email or not re.fullmatch(r"[^\s@,;<>]+@[^\s@,;<>]+\.[^\s@,;<>]+",email)
-                    or read("account_emails",auth.digest(email))!={"account_id":ident}):
-                return False
+            email=value.strip().lower()
             if purpose=="verify":
                 head=request.headers.get("Authorization","")
-                if not head.startswith("Bearer ") or auth.session_actor(db,tx,head[7:],now)[0]!=ident:
+                if not head.startswith("Bearer "):
                     return False
+                ident,user=auth.session_actor(db,tx,head[7:],now)
                 if not submitted and not check_password_hash(user["password_hash"],data["password"]):
                     return False
-            elif (user.get("email_verified") is not True or not isinstance(data.get("email"),str)
-                  or data["email"].strip().lower()!=email):
+                # Existing login addresses cannot be changed through enrollment.
+                if user.get("email"):
+                    if email and email!=user["email"]:
+                        return False
+                    email=user["email"]
+                elif user["role"]=="super_admin":
+                    return False
+            if (not email or len(email)>254 or not re.fullmatch(
+                    r"[^\s@,;<>]+@[^\s@,;<>]+\.[^\s@,;<>]+",email)):
+                return False
+            index=auth.ref(db,"account_emails",auth.digest(email))
+            entry=index.get(transaction=tx).to_dict()
+            if purpose=="reset":
+                ident=(entry or {}).get("account_id")
+                if not ident or entry!={"account_id":ident}:
+                    return False
+                try:
+                    user=auth.account_chain(db,tx,ident,now)[ident]
+                except auth.AuthError:
+                    return False
+                if user.get("email")!=email or user.get("email_verified") is not True:
+                    return False
+            elif entry!=({"account_id":ident} if user.get("email") else None):
+                return False
+            if user.get("source")=="hosted_panel_sandbox_login":
+                return False
+            if user["role"]=="super_admin" and read("system","super_admin").get("account_id")!=ident:
                 return False
             key=ident+"_"+purpose
             doc=auth.ref(db,"founder_email_challenges",key)
@@ -108,9 +129,11 @@ def register(app, db):
                 tx.set(doc,dict(purpose=purpose,issued=now,expires=now+600,proof=auth.digest(code),
                                  address=auth.digest(email),epoch=user.get("session_epoch",0)))
                 return email
-            if not valid(ticket,user,purpose,data["code"],now,auth.digest):
+            if not valid(ticket,dict(user,email=email),purpose,data["code"],now,auth.digest):
                 return False
-            changes={"email_verified":True} if purpose=="verify" else {
+            if purpose=="verify" and not user.get("email"):
+                tx.create(index,{"account_id":ident})
+            changes={"email_verified":True,"email":email} if purpose=="verify" else {
                 "password_hash":generate_password_hash(data["password"]),
                 "session_epoch":user.get("session_epoch",0)+1}
             tx.update(auth.ref(db,"accounts",ident),changes)
@@ -122,7 +145,7 @@ def register(app, db):
             try:
                 deliver(result,code,purpose)
             except Exception:
-                app.logger.warning("Founder recovery mail unavailable")
+                app.logger.warning("Panel recovery mail unavailable")
                 if purpose=="verify":
                     return jsonify(error="mail_unavailable"),503
         if not submitted and purpose=="reset":

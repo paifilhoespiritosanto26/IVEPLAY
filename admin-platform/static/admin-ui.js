@@ -1677,7 +1677,7 @@ async function checkedAccount(out,expected){
  }
  return account;
 }
-async function enterPanel(out,account){confirmFounder.hidden=out.role!=="super_admin";token=out.token;role=out.role;generation++;closePanelHelp();window.clearPanelMessages?.();const logo={super_admin:"chef-fundador.png",chef_master:"super-admin.png",ultra_master:"ultra-master.png",master_revenda:"master-revenda.png"}[role];if(logo){const img=$("panelLogo");img.onerror=()=>{img.hidden=true;};img.onload=()=>{if(role===out.role)img.hidden=false;};img.alt=titles[role]||"Painel administrativo";img.hidden=true;img.src="/static/logos/"+logo;}$("loginForm").reset();$("roleTitle").textContent=titles[role]||"ADMIN";document.title=(titles[role]||"IVEPLAY")+" • IVEPLAY";document.body.classList.toggle("master",role==="master_revenda");document.body.classList.toggle("ultra",role==="ultra_master");$("roleSubtitle").textContent="Usuário conectado • "+account.username;for(const a of document.querySelectorAll("[data-roles]"))a.hidden=!a.dataset.roles.split(" ").includes(role);document.body.dataset.authenticatedRole=role;$("operationsSection").hidden=role!=="super_admin";const roleSelect=$("panelForm").elements.role;roleSelect.replaceChildren();for(const key of (panelSaleRoles[role]||[])){const opt=element("option",titles[key]);opt.value=key;roleSelect.append(opt);}setupResaleTerms();$("appForm").hidden=role!=="super_admin";$("login").hidden=true;$("dashboard").hidden=false;openPanelView("top");setupNotificationInbox();void window.iveMonitor?.();await setupNotificationPreferences();await refresh();if(new URLSearchParams(location.search).get("authorize")==="phone"){openPanelView("settingsSection");window.iveReveal?.("mobileNotificationSettings");$("mobileNotificationSettings")?.scrollIntoView({block:"start"});history.replaceState(null,"",location.pathname+"?panel="+encodeURIComponent(role));}if(["#streaming","#streaming-done"].includes(location.hash)){window.ivePending?.(location.hash==="#streaming-done");history.replaceState(null,"",location.pathname+location.search);}if(location.hash==="#messages"&&window.openNotificationChat?.())history.replaceState(null,"",location.pathname+location.search);}
+async function enterPanel(out,account){confirmFounder.hidden=false;token=out.token;role=out.role;generation++;closePanelHelp();window.clearPanelMessages?.();const logo={super_admin:"chef-fundador.png",chef_master:"super-admin.png",ultra_master:"ultra-master.png",master_revenda:"master-revenda.png"}[role];if(logo){const img=$("panelLogo");img.onerror=()=>{img.hidden=true;};img.onload=()=>{if(role===out.role)img.hidden=false;};img.alt=titles[role]||"Painel administrativo";img.hidden=true;img.src="/static/logos/"+logo;}$("loginForm").reset();$("roleTitle").textContent=titles[role]||"ADMIN";document.title=(titles[role]||"IVEPLAY")+" • IVEPLAY";document.body.classList.toggle("master",role==="master_revenda");document.body.classList.toggle("ultra",role==="ultra_master");$("roleSubtitle").textContent="Usuário conectado • "+account.username;for(const a of document.querySelectorAll("[data-roles]"))a.hidden=!a.dataset.roles.split(" ").includes(role);document.body.dataset.authenticatedRole=role;$("operationsSection").hidden=role!=="super_admin";const roleSelect=$("panelForm").elements.role;roleSelect.replaceChildren();for(const key of (panelSaleRoles[role]||[])){const opt=element("option",titles[key]);opt.value=key;roleSelect.append(opt);}setupResaleTerms();$("appForm").hidden=role!=="super_admin";$("login").hidden=true;$("dashboard").hidden=false;openPanelView("top");setupNotificationInbox();void window.iveMonitor?.();await setupNotificationPreferences();await refresh();if(new URLSearchParams(location.search).get("authorize")==="phone"){openPanelView("settingsSection");window.iveReveal?.("mobileNotificationSettings");$("mobileNotificationSettings")?.scrollIntoView({block:"start"});history.replaceState(null,"",location.pathname+"?panel="+encodeURIComponent(role));}if(["#streaming","#streaming-done"].includes(location.hash)){window.ivePending?.(location.hash==="#streaming-done");history.replaceState(null,"",location.pathname+location.search);}if(location.hash==="#messages"&&window.openNotificationChat?.())history.replaceState(null,"",location.pathname+location.search);}
 const loginPassword=$("loginForm").elements.password;
 if(new URLSearchParams(location.search).get("authorize")==="phone"){
  const help=element("p","Para receber avisos com o painel fechado, entre no Chrome do seu celular e autorize os avisos. A opção Manter conectado vale apenas para o acesso ao painel.");
@@ -1695,17 +1695,19 @@ function founderEmail(purpose){
  const input=(caption,type,autocomplete)=>{
   const l=element("label",caption),i=element("input");i.type=type;i.required=true;i.autocomplete=autocomplete;l.append(i);f.append(l);return i;
  };
- f.append(element("h2",verify?"Confirmar e-mail do Fundador":"Recuperar senha do Fundador"));
+ f.append(element("h2",verify?"Confirmar e-mail de recuperação":"Recuperar senha do painel"));
  const first=verify?input("Senha atual","password","current-password"):input("E-mail confirmado","email","email");
+ const address=verify&&role!=="super_admin"?input("Seu e-mail de recuperação","email","email"):null;
  const send=element("button","Enviar código");send.type="submit";
  const close=element("button","Cancelar");close.type="button";close.onclick=()=>d.close();
- msg.setAttribute("role","status");msg.textContent=verify?"Use o e-mail cadastrado na criação da conta.":"O código é válido por 10 minutos.";
+ msg.setAttribute("role","status");msg.textContent=verify?"Confirme o e-mail de cadastro. Se sua revenda ainda não tiver um, informe seu próprio endereço.":"Use o e-mail confirmado em Configurações. O código vale por 10 minutos.";
  f.append(msg,send,close);d.append(f);document.body.append(d);d.addEventListener("close",()=>{f.reset();d.remove();},{once:true});d.showModal();
  let code,pass,again;
  f.onsubmit=async e=>{
   e.preventDefault();if(send.disabled)return;
   const body={purpose};
   if(!verify)body.email=first.value.trim();
+  if(address)body.email=address.value.trim();
   if(code){
    body.code=code.value.trim();
    if(!verify){
@@ -1718,7 +1720,7 @@ function founderEmail(purpose){
    await api("/api/founder/email-recovery","POST",body);
    if(!d.open)return;
    if(code){f.reset();f.replaceChildren(element("p",verify?"E-mail confirmado.":"Senha atualizada. Entre com a nova senha."),close);close.textContent="Fechar";return;}
-   first.readOnly=true;if(verify)first.value="";
+   first.readOnly=true;if(address)address.readOnly=true;if(verify){first.value="";first.required=false;}
    code=input("Código recebido","text","one-time-code");code.maxLength=24;
    if(!verify){pass=input("Nova senha (mínimo 12 caracteres)","password","new-password");pass.minLength=12;again=input("Repita a nova senha","password","new-password");}
    msg.textContent="Se o e-mail estiver habilitado, confira a caixa de entrada e o spam.";send.textContent=verify?"Confirmar e-mail":"Redefinir senha";f.append(msg,send,close);code.focus();
@@ -1726,7 +1728,7 @@ function founderEmail(purpose){
   finally{send.disabled=false;}
  };
 }
-const forgotFounder=element("button","Esqueci minha senha • Chef Fundador");
+const forgotFounder=element("button","Esqueci minha senha");
 forgotFounder.type="button";forgotFounder.onclick=()=>founderEmail("reset");$("loginForm").after(forgotFounder);
 const recoverPanel=element("button","Tenho um código de recuperação");
 recoverPanel.type="button";recoverPanel.onclick=()=>panelRecovery();$("loginForm").after(recoverPanel);
