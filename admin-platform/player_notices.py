@@ -1,4 +1,4 @@
-"""Private founder inbox for verified catalog events. Never post tokens or customer data."""
+"""Private account inbox for verified catalog events. Never post tokens or customer data."""
 from founder_details import snapshot, display
 import hashlib
 import logging
@@ -25,7 +25,7 @@ def items(db, owner):
     return db.collection("notification_inboxes").document(owner).collection("items")
 
 
-def record(db, tx, owner, kind, key, now, source=None, expiry=None):
+def record(db, tx, owner, kind, key, now, source=None, expiry=None, *, attributed=False):
     """Enqueue inside the business transaction. Only the first registration counts."""
     if not owner:
         return
@@ -40,22 +40,41 @@ def record(db, tx, owner, kind, key, now, source=None, expiry=None):
         prefix = "confirmed_"
     event_id = ("review_" + key if kind == "stream_review" else
                 prefix + hashlib.sha256((kind+":"+key).encode()).hexdigest())
+    if attributed:
+        tx.set(db.collection("panel_trial_push_queue").document(event_id),
+               {"owner":owner,"created_at":now})
     tx.set(items(db,owner).document(event_id),dict(title=title, body=body, category=TYPES[kind],
            created_at=now, read=False, notice_kind=kind, details=details, push_pending=True, player_delivery="pending"))
 
 
-def dispatch(db, owner, ref):
+def dispatch(db, owner, ref, *, marker=None):
     """Claim before sending, without replaying an uncertain delivery."""
     @firestore.transactional
     def claim(tx):
         current = ref.get(transaction=tx).to_dict() or {}
         kind = current.get("notice_kind")
         now = int(time.time())
-        if (current.get("player_delivery") != "pending" or kind not in TYPES
-                or current.get("category") != TYPES[kind] or root(db,tx) != owner):
+        if ref.path!=items(db,owner).document(ref.id).path:
             return
-        actor = auth.account_chain(db,tx,owner,now)[owner]
-        if actor.get("role") != "super_admin":
+        if marker is not None:
+            source=marker.get(transaction=tx).to_dict() or {}
+            if source.get("owner")!=owner or marker.id!=ref.id or kind!="player_registered":
+                return
+        elif root(db,tx)!=owner:
+            return
+        if (current.get("player_delivery")!="pending" or kind not in TYPES
+                or current.get("category")!=TYPES[kind]):
+            return
+        from panel_push_scope import authorized
+        try:
+            actor=auth.account_chain(db,tx,owner,now)[owner]
+            eligible=authorized(db,tx,owner,actor,now)
+        except auth.AuthError:
+            eligible=False
+        if marker is not None:
+            tx.delete(marker)
+        if not eligible:
+            tx.update(ref,dict(push_pending=False,player_delivery="skipped"))
             return
         skip = current.get("read") or not 0 <= now-current.get("created_at",0) <= 600
         tx.update(ref,dict(push_pending=False, player_delivery="skipped" if skip else "claimed"))
@@ -79,6 +98,13 @@ def dispatch(db, owner, ref):
 
 
 def drain(db):
+    # Only a server-created trial marker can schedule a seller delivery.
+    for entry in db.collection("panel_trial_push_queue").order_by("created_at").limit(20).stream():
+        try:
+            recipient=entry.to_dict()["owner"]
+            dispatch(db,recipient,items(db,recipient).document(entry.id),marker=entry.reference)
+        except Exception as exc:
+            log.warning("panel_trial_push unavailable=%s",type(exc).__name__)
     owner = root(db)
     if not owner:
         return

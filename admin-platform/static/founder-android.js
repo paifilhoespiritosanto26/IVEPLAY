@@ -15,7 +15,9 @@
  });
  window.iveAndroidSetup=({section,form,save,enabled,fields,status,g})=>{
   let disposed=false, confirmed=false, attempts=0, retry, deadline, fetching=false, reloadNeeded=false;
-  const account=()=>!disposed&&g===generation&&role==="super_admin"&&!!token;
+  const panelRole=role;
+  const endpoint=panelRole==="super_admin"?"/api/founder/android":"/api/notifications/android";
+  const account=()=>!disposed&&g===generation&&role===panelRole&&!!token;
   const info=element("p","Conectando ao Android…"),allow=element("button","Ativar avisos do Android");
   const reconnect=element("button","Reconectar ao Android");
   reconnect.type="button";reconnect.hidden=true;
@@ -35,7 +37,7 @@
   banner.onclick=()=>{openPanelView("settingsSection");window.iveReveal?.("mobileNotificationSettings");section.scrollIntoView({block:"start"});};
   $("top").after(banner);
   section.append(element("h3","Notificações do Android • 1.4"),info,
-    element("small","Uma autorização de 90 dias para o celular do fundador. Ativar aqui substitui o outro aparelho do Chef 1.4. O Chrome continua separado."),
+    element("small","Autorize por 90 dias apenas no seu celular. A ativação substitui o aparelho anterior desta conta. O Chrome continua separado."),
     reconnect,allow,settings,verify,delayed,status,quick,helper,form,stop);
   $("settingsSection").prepend(section);window.iveRefreshMenu?.();
   function sync(){
@@ -55,7 +57,7 @@
    banner.hidden=!confirmed||(registered&&permitted);
    banner.textContent=registered?"Permitir notificações no Android":"Ativar avisos do Android";
   }
-  const call=action=>api("/api/founder/android","POST",{action,device:digest});
+  const call=action=>api(endpoint,"POST",{action,device:digest});
   function apply(r){
    clearTimeout(retry);clearTimeout(deadline);
    attempts=0;confirmed=true;reloadNeeded=false;reconnect.hidden=true;
@@ -146,7 +148,7 @@
     sync();
     if(data.kind==="permission"){
      if(permitted)void execute(pair);
-     else status.textContent="Permita notificações do Chef Fundador nas configurações do Android.";
+     else status.textContent="Permita notificações do Chef Alertas nas configurações do Android.";
     }else if(!save.disabled)void refreshLink();
    }else if(data.kind==="watch"){
     watching=!!data.running;

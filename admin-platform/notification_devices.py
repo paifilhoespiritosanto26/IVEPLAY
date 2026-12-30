@@ -12,11 +12,10 @@ PUSH_SECONDS = 90 * 86400
 
 
 def valid_push_grant(client, tx, ident, actor, key, row, session, pref, now):
-    """An explicit personal-device grant applies only to push and one pinned founder."""
+    """An explicit personal-device grant applies only to push and one verified panel account."""
     until = row.get("expires_at")
     if (row.get("push_only") is not True or type(until) is not int
             or not now < until <= now + PUSH_SECONDS
-            or actor.get("role") != "super_admin" or actor.get("parent_id")
             or session.get("account_id") != ident or row.get("account_id") != ident
             or session.get("phone_key") != key or session.get("phone_until") != until
             or session.get("session_epoch", 0) != actor.get("session_epoch", 0)
@@ -24,8 +23,8 @@ def valid_push_grant(client, tx, ident, actor, key, row, session, pref, now):
             or row.get("push_epoch") != pref.get("push_epoch", 0)
             or pref.get("enabled") is not True):
         return False
-    root = auth.ref(client, "system", "super_admin").get(transaction=tx).to_dict() or {}
-    return root.get("account_id") == ident
+    from panel_push_scope import authorized
+    return authorized(client,tx,ident,actor,now)
 
 
 
@@ -77,8 +76,9 @@ def register_device_routes(app, client):
                 return False
             scoped = False
             if extended:
-                from drive_founder_access import require_drive_founder
-                require_drive_founder(client, tx, session_token, now)
+                from panel_push_scope import authorized
+                if not authorized(client,tx,ident,actor,now):
+                    raise auth.AuthError("Forbidden")
                 scoped = True
             elif existing.get("account_id") == ident and existing.get("push_only") is True:
                 previous = existing.get("session_key", "")
