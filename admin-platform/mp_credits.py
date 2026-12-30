@@ -17,7 +17,7 @@ def wallet(repo, tx, owner, now):
             and (until is None or type(until) is int and until >= 0))
     expiry = account.get("expires_at")
     require(expiry is None or type(expiry) is int and expiry > now)
-    unlimited = has_intrinsic_unlimited_credits(role)
+    unlimited = has_intrinsic_unlimited_credits(role,account)
     if not unlimited:
         if account.get("mode") == "monthly":
             require(until == expiry and until is not None and until > now)

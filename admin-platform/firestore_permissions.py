@@ -42,7 +42,10 @@ def require_founder_capability(role,capability):
         raise PermissionError("Founder-only operation")
 
 # Commercial CHEF has unlimited credit issuance, restricted to its own network.
-def has_intrinsic_unlimited_credits(role):
+def has_intrinsic_unlimited_credits(role, account=None):
+    # Only new metered sales override the legacy Chef entitlement.
+    if role==CHEF and account and account.get("metered_panel") is True:
+        return False
     return role in (FOUNDER,CHEF)
 
 def can_view_network(actor_id,actor_role,owner_id,owner_ancestors):

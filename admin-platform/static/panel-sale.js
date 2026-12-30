@@ -59,6 +59,68 @@
   };
   const finishForm=()=>{form.reset();form.hidden=true;};
   const button=document.getElementById("simulatePurchase");
+  const brl=cents=>(cents/100).toLocaleString("pt-BR",{style:"currency",currency:"BRL"});
+  function choose(plans,unit,max,button,preview,changed){
+   const section=document.createElement("div");
+   section.className="buyer-choice";
+   const roles=document.createElement("div"),modes=document.createElement("div");
+   roles.className="sample-plans";modes.className="mode-buttons";
+   const heading=document.createElement("h3");heading.textContent="Como deseja contratar?";
+   const label=document.createElement("label");label.textContent="Quantidade de créditos";
+   const count=document.createElement("input");
+   count.type="number";count.inputMode="numeric";count.min="1";count.max=String(max);count.step="1";count.required=true;count.placeholder="Digite a quantidade";
+   label.append(count);
+   const hint=document.createElement("p"),price=document.getElementById("offerPrice"),summary=document.getElementById("offerPlan");
+   hint.className="unit-hint";
+   section.append(roles,heading,modes,label,hint);
+   title.textContent="Escolha seu painel";
+   title.parentElement.insertBefore(section,summary);
+   let current,mode;
+   const options={};
+   const selected=()=>{
+    if(!current||!mode)return null;
+    const qty=mode==="credits"?Number(count.value):0;
+    if(mode==="credits"&&(!/^[1-9][0-9]*$/.test(count.value)||!Number.isSafeInteger(qty)||qty>max))return null;
+    return {role:current.role,mode,quantity:qty,total:mode==="monthly"?current.monthly:qty*unit};
+   };
+   function render(){
+    changed();
+    const credits=mode==="credits",choice=selected();
+    label.hidden=!credits;count.disabled=!credits;hint.hidden=!credits;
+    hint.textContent=brl(unit)+" por crédito • Sem mensalidade";
+    for(const [key,el] of Object.entries(options))el.setAttribute("aria-pressed",String(mode===key));
+    summary.textContent=choice?(credits?choice.quantity+" × "+brl(unit):"Acesso mensal • 30 dias"):(credits?"Informe entre 1 e "+max.toLocaleString("pt-BR")+" créditos.":"Escolha a modalidade.");
+    price.textContent=choice?"Total "+brl(choice.total):"";
+    button.disabled=!choice;
+    button.textContent=preview?"Validar cadastro":choice?"Gerar PIX de "+brl(choice.total):"Gerar PIX";
+   }
+   for(const [key,text] of [["monthly","Por mês"],["credits","Por créditos"]]){
+    const option=document.createElement("button");option.type="button";option.textContent=text;
+    option.onclick=()=>{mode=key;render();if(key==="credits")count.focus();};
+    modes.append(option);options[key]=option;
+   }
+   for(const plan of plans){
+    if(!Object.hasOwn(names,plan.role)||(!plan.monthly&&!plan.credits))throw Error();
+    const item=document.createElement("button");item.type="button";
+    item.textContent=names[plan.role]+(plan.monthly?" • "+brl(plan.monthly)+"/mês":" • Por créditos");
+    item.onclick=()=>{
+     for(const el of roles.children)el.setAttribute("aria-pressed",String(el===item));
+     current=plan;options.monthly.hidden=!plan.monthly;options.credits.hidden=!plan.credits;
+     mode=plan.monthly&&plan.credits?null:plan.monthly?"monthly":"credits";
+     render();
+    };
+    roles.append(item);
+   }
+   count.oninput=render;
+   heading.hidden=modes.hidden=label.hidden=hint.hidden=true;
+   for(const item of roles.children){
+    const select=item.onclick;
+    item.onclick=()=>{heading.hidden=modes.hidden=false;select();};
+   }
+   if(roles.children.length===1)roles.children[0].onclick();
+   else{button.disabled=true;summary.textContent="Selecione o painel para ver as modalidades.";price.textContent="";}
+   return {section,selected,render};
+  }
   if(sale){
    const invite=location.hash.slice(7);
    const storage="iveplay-panel-sale:"+invite;
@@ -78,20 +140,37 @@
    const refresh=document.createElement("button");
    refresh.type="button";refresh.textContent="Consultar o mesmo pedido";refresh.hidden=true;
    area.parentElement.append(refresh);
-   let busy=false,timer,amount,attempts=0;
+   let busy=false,timer,amount,attempts=0,menu;
    const update=async buyer=>{
     if(busy)return;
     clearTimeout(timer);busy=true;submit.disabled=true;refresh.disabled=true;
     try{
      const body={invite,secret,action:"status"};
-     if(buyer)Object.assign(body,{action:"start",buyer,confirm:"PIX_PANEL_30_DAYS"});
+     if(buyer){
+      Object.assign(body,{action:"start",buyer,confirm:"PIX_PANEL_30_DAYS"});
+      if(menu){
+       const choice=menu.selected();
+       if(!choice)throw Error();
+       body.confirm="PIX_PANEL_CHOICE";body.selection=choice;
+       menu.section.inert=true;
+      }
+     }
      const res=await fetch("/api/panel-pix",{method:"POST",credentials:"omit",cache:"no-store",
         headers:{"Content-Type":"application/json"},body:JSON.stringify(body),signal:AbortSignal.timeout(30000)});
      if(!res.ok)throw Error();
      const out=await res.json();
+     if(out.status==="open"&&out.plans){
+      if(menu)menu.section.remove();
+      form.hidden=false;submit.hidden=false;
+      status.textContent="Confira o plano e seus dados antes de gerar o PIX.";
+      menu=choose(out.plans,out.unit,out.max,submit,false,()=>{});
+      return;
+     }
      if(!Object.hasOwn(names,out.role))throw Error();
+     if(menu){menu.section.remove();menu=null;}
      title.textContent=names[out.role];
-     document.getElementById("offerPlan").textContent="Acesso por 30 dias";
+     document.getElementById("offerPlan").textContent=out.mode==="credits"?out.quantity+" créditos • Sem mensalidade":"Acesso por 30 dias";
+     if(out.price_cents)document.getElementById("offerPrice").textContent="Total "+brl(out.price_cents);
      refresh.hidden=true;
      if(out.status==="open"){
       if(!Number.isSafeInteger(out.price_cents)||out.price_cents<=0)throw Error();
@@ -122,7 +201,7 @@
      }
      area.replaceChildren();
      if(out.status==="active"){
-      status.textContent="Pagamento confirmado. Painel ativado por 30 dias.";
+      status.textContent=out.mode==="credits"?"Pagamento confirmado. Painel ativado com "+out.quantity+" créditos.":"Pagamento confirmado. Painel ativado por 30 dias.";
       const login=document.createElement("a");login.href="/admin?panel="+out.role;login.textContent="Entrar no painel";
       area.append(login);
      }else if(out.status==="closed")status.textContent="Pedido encerrado sem pagamento. Solicite outro convite.";
@@ -130,11 +209,15 @@
     }catch{
      refresh.hidden=false;
      status.textContent="Não foi possível confirmar o pedido. Confira os dados ou reabra o mesmo link neste navegador. Não faça outro pagamento.";
-    }finally{busy=false;submit.disabled=false;refresh.disabled=false;}
+    }finally{busy=false;if(menu)menu.section.inert=false;submit.disabled=!!menu&&!menu.selected();refresh.disabled=false;}
    };
    submit.onclick=()=>{
     const buyer=readBuyer();
-    if(buyer&&confirm("Gerar cobrança PIX real de "+amount+" para 30 dias de painel?"))update(buyer);
+    if(!buyer)return;
+    const selection=menu?.selected();
+    if(menu&&!selection)return;
+    const detail=selection?brl(selection.total)+" • "+names[selection.role]+" • "+(selection.mode==="credits"?selection.quantity+" créditos":"30 dias"):amount+" para 30 dias de painel";
+    if(confirm("Gerar cobrança PIX real de "+detail+"?"))update(buyer);
    };
    refresh.onclick=()=>update();
    window.addEventListener("pagehide",()=>clearTimeout(timer));
@@ -143,32 +226,16 @@
   }
   if(sample){
    form.hidden=false;
-   const plans=[["master_revenda",50],["ultra_master",100],["chef_master",150]];
-   const choices=document.createElement("div");
-   choices.className="sample-plans";
-   title.textContent="Escolha seu painel";
-   title.parentElement.append(choices);
    document.querySelector(".payment-placeholder").hidden=true;
    const result=document.createElement("p");
    result.setAttribute("role","status");
    form.parentElement.append(result);
    form.onsubmit=event=>event.preventDefault();
    status.textContent="Prévia local. Nenhum dado é enviado ou salvo pelo IVEPLAY.";
-   for(const [role,value] of plans){
-    const option=document.createElement("button");
-    option.type="button";
-    option.textContent=names[role]+" • "+value.toLocaleString("pt-BR",{style:"currency",currency:"BRL"})+"/mês";
-    option.onclick=()=>{
-     for(const item of choices.children)item.setAttribute("aria-pressed",String(item===option));
-     result.textContent="";
-     button.textContent="Validar cadastro • "+names[role];
-    };
-    choices.append(option);
-   }
-   choices.children[0].onclick();
+   const menu=choose([{role:"master_revenda",monthly:5000,credits:true},{role:"ultra_master",monthly:10000,credits:true},{role:"chef_master",monthly:15000,credits:true}],200,1000000,button,true,()=>{result.textContent="";});
    button.hidden=false;
    button.onclick=()=>{
-    if(!readBuyer())return;
+    if(!menu.selected()||!readBuyer())return;
     form.reset();
     result.textContent="Dados válidos. Na venda, a próxima etapa será o pagamento. Esta prévia não cria conta nem gera PIX.";
    };

@@ -45,11 +45,15 @@ const vm=require("node:vm"),fs=require("node:fs"),assert=require("node:assert/st
 const src=fs.readFileSync('static/admin-ui.js','utf8');
 let box,stored;
 const el=(tag,text)=>({tag,text,children:[],append(...args){this.children.push(...args)},replaceChildren(...args){this.children=args},setAttribute(){},before(x){box=x}});
-const ctx={generation:1,role:'super_admin',token:'fake',element:el,$:key=>key==='panelForm'?el('form'):null,action:(t,cb)=>({t,cb}),api:async(path,m,body)=>{assert.equal(path,'/api/panel-pix');assert.equal(m,'POST');stored=body;return {invite:'a'.repeat(43),expires:2222222222}},titles:{master_revenda:'MASTER REVENDAS',ultra_master:'ULTRA MASTER',chef_master:'CHEF ULTRA MASTER'},money:n=>String(n),whatsappSaleLink:(url,message)=>({url,message}),URL,location:{origin:'https://example.invalid'}};
+const ctx={unitCents:v=>Math.round(Number(v)*100),generation:1,role:'super_admin',token:'fake',element:el,$:key=>key==='panelForm'?el('form'):null,action:(t,cb)=>({t,cb}),api:async(path,m,body)=>{assert.equal(path,'/api/panel-pix');assert.equal(m,'POST');stored=body;return {invite:'a'.repeat(43),expires:2222222222}},titles:{master_revenda:'MASTER REVENDAS',ultra_master:'ULTRA MASTER',chef_master:'CHEF ULTRA MASTER'},money:n=>String(n),whatsappSaleLink:(url,message)=>({url,message}),URL,location:{origin:'https://example.invalid'}};
 vm.runInNewContext(src.slice(src.indexOf('const panelSaleRoles='),src.indexOf('const founderMonthlyPanelPrices=')).split('\n')[0]+'\n'+src.split('\n').find(x=>x.startsWith("const founderMonthlyPanelPrices="))+'\n'+src.slice(src.indexOf('function setupPanelPixSales()'),src.indexOf('function setupResaleTerms()'))+'\nsetupPanelPixSales();',ctx);
-(async()=>{let [,,plan,issue,resume,result]=box.children;assert.equal(plan.children.length,3);
-for(let role of plan.children){plan.value=role.value;await issue.cb();assert.equal(stored.role,role.value);assert.equal(stored.action,'invite');assert.ok(result.children[3].url.includes('#venda='));await resume.cb();assert.equal(stored.action,'recover-invite')}
-console.log('3 plans: invitation and recovery OK')})().catch(e=>{console.error(e);process.exit(1)})
+(async()=>{let [,,label,issue,resume,result]=box.children;
+assert.ok(label.children[0].readOnly);
+await issue.cb();assert.equal(stored.role,'choice');assert.equal(stored.unit,200);
+assert.ok(result.children[3].url.includes('#venda='));
+assert.ok(!result.children[3].message.includes('CHEF'));
+await resume.cb();assert.equal(stored.action,'recover-invite');
+})().catch(e=>{console.error(e);process.exit(1)})
 """
         subprocess.run(["node","-e",script],cwd=Path(__file__).resolve().parent,check=True)
 
@@ -59,7 +63,7 @@ const vm=require('node:vm'),fs=require('node:fs'),assert=require('node:assert/st
 (async()=>{
  let requests=0,resets=0;
  const nodes=new Map();
- function node(){return {children:[],append(x){this.children.push(x);},setAttribute(k,v){this[k]=v;}};}
+ function node(){return {children:[],append(...items){this.children.push(...items);},insertBefore(x){this.children.unshift(x)},focus(){},setAttribute(k,v){this[k]=v;}};}
  const root=node();
  function get(id){if(!nodes.has(id))nodes.set(id,{...node(),parentElement:root});return nodes.get(id);}
  const document={getElementById:get,createElement:node,querySelector:get};
@@ -68,7 +72,8 @@ const vm=require('node:vm'),fs=require('node:fs'),assert=require('node:assert/st
  form.reportValidity=()=>Object.values(form.elements).every(x=>!x.error);
  form.reset=()=>resets++;
  await vm.runInNewContext(fs.readFileSync(process.argv[1],'utf8'),{document,location:{pathname:'/static/panel-sale.html',search:'?previa=1',hash:''},fetch:()=>{requests++;}});
- const [plans,result]=root.children;
+ const [section,result]=root.children;
+ const [plans,heading,modes,label]=section.children;
  assert.equal(plans.children.length,3);
  const button=get('simulatePurchase');
  for(const plan of plans.children){
@@ -76,6 +81,15 @@ const vm=require('node:vm'),fs=require('node:fs'),assert=require('node:assert/st
   assert.equal(plan['aria-pressed'],'true');
   assert.equal(plans.children.filter(p=>p['aria-pressed']==='true').length,1);
  }
+ modes.children[0].onclick();
+ assert.ok(get("offerPrice").textContent.includes("150,00"));
+ modes.children[1].onclick();
+ const count=label.children[0];
+ for(const val of ["","-1","0","2.5","1e2","1000001"]){
+  count.value=val;count.oninput();assert.equal(button.disabled,true);
+ }
+ count.value="12";count.oninput();assert.equal(button.disabled,false);
+ assert.ok(get("offerPrice").textContent.includes("24,00"));
  button.onclick();assert.equal(resets,0);
  form.elements.confirm_password.value='Teste123!';
  button.onclick();assert.equal(resets,1);assert.ok(result.textContent.includes('Dados válidos'));

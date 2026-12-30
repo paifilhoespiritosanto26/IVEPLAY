@@ -45,7 +45,7 @@ def transfer_credits(client, actor_id, target_id, quantity, request_id, timestam
         tb=tw.get("balance",0)
         if any(type(v) is not int or v<0 for v in (sb,tb)):
             raise ActivationError("Invalid balance")
-        unlimited=has_intrinsic_unlimited_credits(a["role"]) or (a["role"]=="ultra_master" and (sw.get("unlimited_until") or 0)>t)
+        unlimited=has_intrinsic_unlimited_credits(a["role"],a) or (a["role"] in ("ultra_master","chef_master") and (sw.get("unlimited_until") or 0)>t)
         if not unlimited and sb<quantity:
             raise ActivationError("Insufficient credits")
         if not unlimited:

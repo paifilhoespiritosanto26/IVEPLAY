@@ -27,3 +27,9 @@ img,textarea{max-width:100%}textarea{width:100%;font:inherit}footer{padding:12px
 
 .sample-plans button{border:2px solid #78502d;background:transparent;color:#f8f3ec;font-weight:700}
 .sample-plans [aria-pressed=true]{background:#40270e;border-color:#ffb647;color:#ffb647}
+.buyer-choice h3{font-size:17px;margin-top:20px}
+.mode-buttons{display:flex;gap:8px}
+.mode-buttons button{flex:1;min-width:0;padding:12px 5px;font-size:15px;font-weight:700}
+.mode-buttons button[aria-pressed=true]{color:#211309;background:#ffb647}
+.buyer-choice .unit-hint{font-size:14px;color:#ffce92}
+.buyer-choice+#offerPlan{margin-top:18px}

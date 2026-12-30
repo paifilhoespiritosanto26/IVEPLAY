@@ -60,7 +60,7 @@ def grant_monthly_plan(client, seller_id, buyer_id, request_id, monthly_price_ce
         monthly_account=buyer.get("mode")=="monthly"
         expiry=max(t,bw.get("unlimited_until") or 0,(buyer.get("expires_at") or 0) if monthly_account else 0)+30*86400
         # A superior cannot sell unlimited access beyond its own entitlement.
-        if not has_intrinsic_unlimited_credits(seller["role"]) and (sw.get("unlimited_until") or 0)<expiry:
+        if not has_intrinsic_unlimited_credits(seller["role"],seller) and (sw.get("unlimited_until") or 0)<expiry:
             raise ActivationError("Seller plan does not cover requested period")
         for ident, account in chain.items():
             if ident!=buyer_id and account.get("expires_at") is not None and account["expires_at"]<expiry:

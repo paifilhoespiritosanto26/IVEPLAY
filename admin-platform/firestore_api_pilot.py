@@ -369,7 +369,7 @@ def create_app(client):
         def read(tx):
             ident,actor=auth.session_actor(client,tx,session,t)
             w=auth.ref(client,"credit_wallets",ident).get(transaction=tx).to_dict() or {}
-            return dict(balance=w.get("balance",0),unlimited=has_intrinsic_unlimited_credits(actor["role"]) or (w.get("unlimited_until") or 0)>t,unlimited_until=w.get("unlimited_until"),activation_days=365)
+            return dict(balance=w.get("balance",0),unlimited=has_intrinsic_unlimited_credits(actor["role"],actor) or (w.get("unlimited_until") or 0)>t,unlimited_until=w.get("unlimited_until"),activation_days=365)
         return jsonify(read(client.transaction()))
     @app.get("/api/credits/returns/<ident>")
     @app.post("/api/credits/returns")

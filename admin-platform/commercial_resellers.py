@@ -104,7 +104,8 @@ def plan(ident,actor,credits,now):
     panel,root=roots()
     return key,dict(accounts=dict(id=key,role=actor["role"],status="active",parent_id=root,
         mode=actor["mode"],expires_at=actor.get("expires_at"),created_at=now,source="commercial_account_v1",
-        panel_root=panel,panel_id=ident,panel_created_at=actor["created_at"]),
+        panel_root=panel,panel_id=ident,panel_created_at=actor["created_at"],
+        **({"metered_panel":True} if actor.get("metered_panel") is True else {})),
         commercial_wallets=dict(seller_id=key,environment="production",currency="BRL",available_cents=0,reserved_cents=0,revision=0),
         credit_wallets=dict(account_id=key,balance=0,unlimited_until=until))
 

@@ -1,4 +1,4 @@
-"""Single-use monthly panel invitations. No MAC, stream or sandbox balance changes."""
+"""Single-use panel invitations. No MAC, stream or sandbox balance changes."""
 import logging
 import os
 import threading
@@ -18,7 +18,7 @@ from firestore_auth import ref, digest, AuthError
 from firestore_permissions import can_create_panel, has_intrinsic_unlimited_credits
 from firestore_panel_sale_registration import validate_buyer
 from founder_sale_inbox import panel_binding
-from resale_prices import MONTHLY, validate_offer
+from resale_prices import MONTHLY, validate_offer, credit_terms
 
 FLAG = "IVEPLAY_MP_PANEL_SALES"
 SALES = "mp_panel_sales"
@@ -52,32 +52,97 @@ def read(doc, tx=None):
     return doc.get(transaction=tx).to_dict() or {}
 
 
+def options(db,tx,ident,actor,now,unit=None):
+    role=actor["role"]
+    unit=credit_terms(role,1,unit)["unit_price_cents"]
+    wallet=read(ref(db,"credit_wallets",ident),tx)
+    intrinsic=has_intrinsic_unlimited_credits(role,actor)
+    until=wallet.get("unlimited_until") or 0
+    expires=actor.get("expires_at")
+    monthly=(not expires or expires>=now+30*DAY+3600) and (intrinsic or until>=now+30*DAY+3600)
+    balance=wallet.get("balance",0)
+    require(type(balance) is int and balance>=0)
+    maximum=1000000 if intrinsic or until>now else min(balance,1000000)
+    plans=[dict(role=r,monthly=MONTHLY[r] if monthly else None,credits=bool(maximum))
+           for r in ("master_revenda","ultra_master","chef_master")
+           if can_create_panel(role,r) and (monthly or maximum)]
+    require(plans)
+    return dict(plans=plans,unit=unit,max=maximum)
+
+
+def total(row):
+    if row["mode"]=="monthly":
+        return MONTHLY[row["role"]]
+    require(row["mode"]=="credits")
+    return credit_terms(row["seller_role"],row["quantity"],row["unit"])["total_price_cents"]
+
+
 def check_seller(db, tx, row, now, margin=0):
     ident = row["seller_id"]
     actor = auth.account_chain(db, tx, ident, now)[ident]
     require(can_create_panel(actor["role"], row["role"]))
-    require(row["mode"] == "monthly")
-    validate_offer(actor["role"], row["role"], "monthly", row["days"], row["price_cents"])
-    until = now + 30*DAY + margin
-    require(actor.get("expires_at") is None or actor["expires_at"] >= until)
-    if not has_intrinsic_unlimited_credits(actor["role"]):
-        wallet = read(ref(db,"credit_wallets",ident),tx)
-        require((wallet.get("unlimited_until") or 0) >= until)
+    require(actor["role"]==row.get("seller_role",actor["role"]))
+    require(total(row)==row["price_cents"])
+    if row["mode"]=="monthly":
+        validate_offer(actor["role"], row["role"], "monthly", row["days"], row["price_cents"])
+        until = now + 30*DAY + margin
+        require(actor.get("expires_at") is None or actor["expires_at"] >= until)
+        if not has_intrinsic_unlimited_credits(actor["role"],actor):
+            wallet = read(ref(db,"credit_wallets",ident),tx)
+            require((wallet.get("unlimited_until") or 0) >= until)
     owner = panel_binding(db,tx,ident,actor)
     require(owner and owner == row.get("owner",owner))
     return owner
 
 
-def invite(db, session, role, *, resume=False):
+def catalog(db,tx,row,now):
+    require(row["state"]=="open" and row["expires"]>now)
+    ident=row["seller_id"]
+    actor=auth.account_chain(db,tx,ident,now)[ident]
+    require(actor["role"]==row["seller_role"] and panel_binding(db,tx,ident,actor)==row["owner"])
+    return options(db,tx,ident,actor,now,row["unit"])
+
+
+def quote(db,tx,row,selection,now):
+    require(isinstance(selection,dict) and set(selection)=={"role","mode","quantity","total"})
+    role,mode,n=selection["role"],selection["mode"],selection["quantity"]
+    require(type(n) is int and type(selection["total"]) is int)
+    menu=catalog(db,tx,row,now)
+    plan=next((p for p in menu["plans"] if p["role"]==role),None)
+    require(plan and mode in ("monthly","credits"))
+    held=0
+    if mode=="monthly":
+        require(n==0 and plan["monthly"])
+        amount=plan["monthly"]
+    else:
+        require(plan["credits"] and 1<=n<=menu["max"])
+        amount=credit_terms(row["seller_role"],n,menu["unit"])["total_price_cents"]
+        wallet=read(ref(db,"credit_wallets",row["seller_id"]),tx)
+        actor=auth.account_chain(db,tx,row["seller_id"],now)[row["seller_id"]]
+        if not has_intrinsic_unlimited_credits(actor["role"],actor) and (wallet.get("unlimited_until") or 0)<=now:
+            held=n
+    require(selection["total"]==amount)
+    return dict(role=role,mode=mode,quantity=n,price_cents=amount,days=30 if mode=="monthly" else None,
+                reserved_credits=held)
+
+
+def invite(db, session, role, *, resume=False, unit=None):
     """The authenticated seller selects a role, never an amount or a payee."""
     from mp_wallet import vault
-    require(isinstance(role,str) and role in MONTHLY)
+    require(isinstance(role,str) and (role in MONTHLY or role=="choice"))
     @firestore.transactional
     def authorize(tx, merchant=None):
         now = int(time.time())
-        ident,_ = auth.session_actor(db,tx,session,now)
-        terms = dict(role=role,mode="monthly",price_cents=MONTHLY[role],days=30,seller_id=ident)
-        owner = check_seller(db,tx,terms,now,3600)
+        ident,actor = auth.session_actor(db,tx,session,now)
+        if role=="choice":
+            menu=options(db,tx,ident,actor,now,unit)
+            terms=dict(role=role,seller_id=ident,seller_role=actor["role"],unit=menu["unit"],choice=True)
+            owner=panel_binding(db,tx,ident,actor)
+            require(owner)
+        else:
+            require(unit is None)
+            terms = dict(role=role,mode="monthly",price_cents=MONTHLY[role],days=30,seller_id=ident)
+            owner = check_seller(db,tx,terms,now,3600)
         if not merchant:
             return owner
         require(owner == merchant[0])
@@ -90,13 +155,13 @@ def invite(db, session, role, *, resume=False):
                     and prior["owner"]==owner and prior["merchant"]==merchant[1]):
                 token = vault().decrypt(last["encrypted"].encode()).decode()
                 require(digest(token)==last["sale"])
-                return dict(invite=token,expires=prior["expires"],reused=True)
+                return dict(invite=token,expires=prior["expires"],reused=True,unit=prior.get("unit"))
         require(not resume)
         token = secrets.token_urlsafe(32)
         tx.create(ref(db,SALES,digest(token)),dict(terms,owner=owner,merchant=merchant[1],
                   expires=now+DAY,state="open"))
         tx.set(pointer,dict(sale=digest(token),encrypted=vault().encrypt(token.encode()).decode()))
-        return dict(invite=token,expires=now+DAY,reused=False)
+        return dict(invite=token,expires=now+DAY,reused=False,unit=terms.get("unit"))
     owner = authorize(db.transaction())
     uid,_ = merchant_api(owner)
     return authorize(db.transaction(),(owner,uid))
@@ -107,7 +172,7 @@ def check_offer(db,tx,row,now):
     check_seller(db,tx,row,now,3600)
 
 
-def reserve(db,doc,buyer,secret):
+def reserve(db,doc,buyer,secret,selection=None):
     require(isinstance(buyer,dict) and set(buyer)=={
         "full_name","email","whatsapp","username","password","confirm_password"})
     key = validate_buyer(**buyer)
@@ -118,25 +183,32 @@ def reserve(db,doc,buyer,secret):
     def apply(tx):
         row = read(doc,tx)
         now = int(time.time())
-        check_offer(db,tx,row,now)
+        terms=quote(db,tx,row,selection,now) if row.get("choice") else {}
+        check_offer(db,tx,{**row,**terms},now)
         uid = uuid.uuid4().hex
         indices = [ref(db,"usernames",key),ref(db,"account_emails",digest(email))]
         require(not any(i.get(transaction=tx).exists for i in indices))
+        if terms.get("reserved_credits"):
+            tx.update(ref(db,"credit_wallets",row["seller_id"]),
+                      {"balance":firestore.Increment(-terms["reserved_credits"])})
         for index in indices:
             tx.create(index,dict(account_id=uid,panel_reservation=doc.id))
         account = dict(contact,id=uid,username=buyer["username"],email=email,
                        email_verified=False,password_hash=password_hash)
-        tx.update(doc,dict(account=account,secret=digest(secret),state="creating",
+        tx.update(doc,dict(terms,account=account,secret=digest(secret),state="creating",
                            reference="panel-"+uuid.uuid4().hex,started=now,next_check=now+90))
     apply(db.transaction())
 
 
 def create_order(row,call):
-    amount = f'{MONTHLY[row["role"]]//100}.00'
+    cents=total(row)
+    require(cents==row["price_cents"])
+    amount=f"{cents//100}.{cents%100:02d}"
+    detail=" 30 dias" if row["mode"]=="monthly" else f' - {row["quantity"]} creditos' 
     reference = row["reference"]
     payload = dict(type="online",processing_mode="automatic",external_reference=reference,
         total_amount=amount,payer=dict(email=row["account"]["email"]),
-        items=[dict(title="IVEPLAY - Painel "+row["role"]+" 30 dias",quantity=1,unit_price=amount)],
+        items=[dict(title="IVEPLAY - Painel "+row["role"]+detail,quantity=1,unit_price=amount)],
         transactions=dict(payments=[dict(amount=amount,expiration_time="PT1H",
             payment_method=dict(id="pix",type="bank_transfer"))]))
     key = str(uuid.uuid5(uuid.NAMESPACE_URL,"iveplay:panel:"+reference))
@@ -173,6 +245,9 @@ def finish(db,doc,oid,state):
         require(all(read(idx,tx)==dict(account_id=uid,panel_reservation=doc.id) for idx in indices))
         clear = dict(account=firestore.DELETE_FIELD,next_check=firestore.DELETE_FIELD)
         if state["status"]=="closed":
+            if row.get("reserved_credits"):
+                tx.update(ref(db,"credit_wallets",row["seller_id"]),
+                          {"balance":firestore.Increment(row["reserved_credits"])})
             for idx in indices:
                 tx.delete(idx)
             tx.update(doc,dict(clear,state="closed"))
@@ -184,20 +259,27 @@ def finish(db,doc,oid,state):
         except (AuthError,ValueError):
             tx.update(doc,dict(next_check=firestore.DELETE_FIELD,state="review",payment=state["payment"]))
             return "review"
-        expiry = now+30*DAY
+        monthly=row["mode"]=="monthly"
+        n=row.get("quantity",0)
+        expiry = now+30*DAY if monthly else None
         seller = row["seller_id"]
         tx.create(ref(db,"mp_panel_payments",state["payment"]),dict(order=oid,sale=doc.id))
         for idx in indices:
             tx.set(idx,{"account_id":uid})
+        details=dict(monthly_price_cents=row["price_cents"]) if monthly else dict(metered_panel=True)
         tx.create(ref(db,"accounts",uid),dict(account,parent_id=seller,role=row["role"],
-                  status="active",mode="monthly",created_at=now,expires_at=expiry,
-                  monthly_price_cents=row["price_cents"]))
-        tx.create(ref(db,"credit_wallets",uid),dict(account_id=uid,balance=0,unlimited_until=expiry))
+                  status="active",mode=row["mode"],created_at=now,expires_at=expiry,**details))
+        tx.create(ref(db,"credit_wallets",uid),dict(account_id=uid,balance=n,unlimited_until=expiry))
+        if not monthly:
+            tx.create(ref(db,"credit_events",doc.id),dict(actor_id=seller,source_id=seller,
+                      destination_id=uid,quantity=n,source_debited=bool(row["reserved_credits"]),
+                      action="panel_pix",unit_price_cents=row["unit"],total_price_cents=row["price_cents"],
+                      installation_id=None,created_at=now))
         tx.create(ref(db,"audit_events",doc.id),dict(actor_id=seller,target_id=uid,
                   action="panel.mp.activated",created_at=now))
         notice = ref(db,"notification_inboxes",seller).collection("items").document("panel_"+uid)
         tx.create(notice,dict(title="Pagamento de painel confirmado",
-                  body="Painel mensal ativado por 30 dias.",category="sales",created_at=now,
+                  body="Painel mensal ativado por 30 dias." if monthly else f"Painel ativado com {n} créditos.",category="sales",created_at=now,
                   read=False,push_pending=False))
         tx.update(doc,dict(clear,state="active",payment=state["payment"],account_id=uid,activated_at=now))
         return "active"
@@ -208,7 +290,7 @@ def reconcile(db,doc,row,call):
     oid = row["oid"]
     mp.checkout_link(oid)
     data = call("/v1/orders/"+oid)
-    expected = MONTHLY[row["role"]]
+    expected = total(row)
     require(expected==row["price_cents"])
     require(mp_pix.validate_amount(data,row["merchant"],row["reference"],expected)==oid)
     state = mp.payment_state(data,expected,pix=True)
@@ -240,22 +322,33 @@ def checkout(db,payload):
     keys = {"invite","secret","action"}
     start = payload.get("action")=="start"
     require(start or payload.get("action")=="status")
-    require(set(payload)==(keys|{"buyer","confirm"} if start else keys))
+
     doc = ref(db,SALES,digest(token))
     row = read(doc)
     require(row)
+    if start:
+        keys.update({"buyer","confirm"})
+        if row.get("choice"):
+            keys.add("selection")
+        require(payload.get("confirm")==("PIX_PANEL_CHOICE" if row.get("choice") else "PIX_PANEL_30_DAYS"))
+    require(set(payload)==keys)
     if row["state"]=="open":
         if not start:
             require(row["expires"]>int(time.time()))
+            if row.get("choice"):
+                @firestore.transactional
+                def view(tx):
+                    return catalog(db,tx,read(doc,tx),int(time.time()))
+                return dict(status="open",**view(db.transaction()))
             return dict(status="open",role=row["role"],price_cents=row["price_cents"])
-        require(payload["confirm"]=="PIX_PANEL_30_DAYS" and row["expires"]>int(time.time()))
+        require(row["expires"]>int(time.time()))
         _,call = merchant_api(row["owner"],row["merchant"])
-        reserve(db,doc,payload["buyer"],secret)
+        reserve(db,doc,payload["buyer"],secret,payload.get("selection"))
         row = read(doc)
     else:
         require(secrets.compare_digest(row["secret"],digest(secret)))
         if row["state"] not in ("creating","pending"):
-            return dict(status=row["state"],role=row["role"])
+            return dict(status=row["state"],role=row["role"],mode=row["mode"],quantity=row.get("quantity",0),price_cents=row["price_cents"])
         _,call = merchant_api(row["owner"],row["merchant"])
     if row["state"]=="creating":
         # Never retry an uncertain POST with a new idempotency key.
@@ -263,7 +356,7 @@ def checkout(db,payload):
         oid = create_order(row,call)
         bind(db,doc,row,oid)
         row = read(doc)
-    return dict(reconcile(db,doc,row,call),role=row["role"])
+    return dict(reconcile(db,doc,row,call),role=row["role"],mode=row["mode"],quantity=row.get("quantity",0),price_cents=row["price_cents"])
 
 
 LOG = logging.getLogger(__name__)
@@ -349,9 +442,9 @@ def register(app,db):
         try:
             if data.get("action") in ("invite","recover-invite"):
                 header = request.headers.get("Authorization","")
-                require(header.startswith("Bearer ") and set(data)=={"action","role"})
+                require(header.startswith("Bearer ") and set(data) in ({"action","role"},{"action","role","unit"}))
                 require("panel_pix_monitor" in app.extensions and "iveplay_commercial_checkout" in app.extensions)
-                return jsonify(invite(db,header[7:],data["role"],resume=data["action"]=="recover-invite"))
+                return jsonify(invite(db,header[7:],data["role"],resume=data["action"]=="recover-invite",unit=data.get("unit")))
             if data.get("action")=="start":
                 require("panel_pix_monitor" in app.extensions and "iveplay_commercial_checkout" in app.extensions)
             return jsonify(checkout(db,data))

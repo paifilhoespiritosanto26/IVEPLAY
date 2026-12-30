@@ -1628,25 +1628,28 @@ function setupPanelPixSales(){
  $("panelPixSales")?.remove();
  const allowed=panelSaleRoles[role]||[];
  if(!allowed.length)return;
- const g=generation,box=element("div"),result=element("div"),plan=element("select");
- box.id="panelPixSales";plan.setAttribute("aria-label","Painel para venda por PIX");
+ const g=generation,box=element("div"),result=element("div"),plan=element("input");
+ box.id="panelPixSales";
+ const label=element("label","Preço por crédito (R$)");
+ plan.type="number";plan.step="0.01";plan.inputMode="decimal";
+ plan.readOnly=role==="super_admin";plan.min=plan.readOnly?"2.00":"2.50";plan.value=plan.min;
+ label.append(plan);
  result.setAttribute("role","status");
- for(const key of allowed){
-  const item=element("option",titles[key]+" • "+money(founderMonthlyPanelPrices[key]*100)+" • 30 dias");
-  item.value=key;plan.append(item);
- }
- plan.onchange=()=>result.replaceChildren();
+ plan.oninput=()=>result.replaceChildren();
  const make=async kind=>{
   if(g!==generation||!token||plan.disabled)return;
   plan.disabled=true;
   result.textContent="Conferindo o Mercado Pago do vendedor...";
   try{
-   const data=await api("/api/panel-pix","POST",{action:kind,role:plan.value});
+   const payload={action:kind,role:"choice"};
+   if(kind==="invite")payload.unit=unitCents(plan.value);
+   const data=await api("/api/panel-pix","POST",payload);
+   if(data.unit)plan.value=(data.unit/100).toFixed(2);
    if(g!==generation||!token)return;
    if(!/^[A-Za-z0-9_-]{43}$/.test(data.invite))throw Error();
    const url=new URL("/static/panel-sale.html",location.origin);url.hash="venda="+data.invite;
    const link=element("a","Abrir convite");link.href=url.href;link.target="_blank";link.rel="noopener noreferrer";
-   const message="IVEPLAY • "+titles[plan.value]+" por 30 dias. Cadastro e pagamento pelo Mercado Pago:";
+   const message="IVEPLAY • Escolha seu painel e a modalidade disponível. Confira o valor e pague por PIX pelo Mercado Pago.";
    const field=element("input");field.value=url.href;field.readOnly=true;field.setAttribute("aria-label","Link individual de venda");
    result.replaceChildren(element("p","Convite individual válido até "+new Date(data.expires*1000).toLocaleString("pt-BR")+". Envie apenas ao comprador indicado."),field,
      action("Copiar link de venda",async()=>{try{await copy(url.href);}catch{field.select();}}),
@@ -1655,8 +1658,8 @@ function setupPanelPixSales(){
    if(g===generation)result.textContent=kind==="recover-invite"?"Nenhum convite aberto recuperado. Confira o plano e a conexão com o Mercado Pago.":"Não foi possível criar o convite. Confira a conexão com o Mercado Pago e a validade do seu painel.";
   }finally{plan.disabled=false;}
  };
- box.append(element("h3","Vender painel por PIX"),element("p","Um convite por comprador. O PIX só é gerado quando o comprador confirma o valor."),plan,
-  action("Gerar link de venda",()=>make("invite")),action("Recuperar último convite aberto",()=>make("recover-invite")),result,element("h3","Cadastro manual"));
+ box.append(element("h3","Vender painel por PIX"),element("p","O comprador escolhe o painel e a modalidade. Gere um convite por pessoa."),label,
+  action("Gerar convite com escolha de painel",()=>make("invite")),action("Recuperar último convite aberto",()=>make("recover-invite")),result,element("h3","Cadastro manual"));
  $("panelForm").before(box);
 }
 function setupResaleTerms(){

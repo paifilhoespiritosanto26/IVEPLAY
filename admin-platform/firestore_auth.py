@@ -197,7 +197,7 @@ def create_panel(client, token, username, password, role, days, mode="monthly", 
             raise AuthError("Forbidden")
         effective_expiry=min(expiry,actor["expires_at"]) if expiry is not None and actor.get("expires_at") is not None else expiry
         from firestore_permissions import has_intrinsic_unlimited_credits
-        if mode=="monthly" and not has_intrinsic_unlimited_credits(actor["role"]):
+        if mode=="monthly" and not has_intrinsic_unlimited_credits(actor["role"],actor):
             wallet=ref(client,"credit_wallets",actor_id).get(transaction=tx).to_dict() or {}
             if (wallet.get("unlimited_until") or 0)<effective_expiry:
                 raise AuthError("Seller plan does not cover requested period")
@@ -215,7 +215,7 @@ def create_panel(client, token, username, password, role, days, mode="monthly", 
             balance=sw.get("balance",0)
             if type(balance) is not int or balance<0:
                 raise AuthError("Invalid balance")
-            unlimited=has_intrinsic_unlimited_credits(actor["role"]) or (actor["role"]=="ultra_master" and (sw.get("unlimited_until") or 0)>t)
+            unlimited=has_intrinsic_unlimited_credits(actor["role"],actor) or (actor["role"] in ("ultra_master","chef_master") and (sw.get("unlimited_until") or 0)>t)
             if not unlimited and balance<initial_credits:
                 raise AuthError("Insufficient credits")
             if not unlimited:

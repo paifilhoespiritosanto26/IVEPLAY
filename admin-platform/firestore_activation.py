@@ -50,7 +50,7 @@ def activate_annual(client, actor_id, installation_id, request_id, sale_cents=0,
                 or d.get("license_kind")=="founder_permanent"):
             raise ActivationError("Device unavailable")
         w=wallet.get(transaction=tx).to_dict() or {}
-        unlimited=has_intrinsic_unlimited_credits(role) or (w.get("unlimited_until") or 0)>t
+        unlimited=has_intrinsic_unlimited_credits(role,a) or (w.get("unlimited_until") or 0)>t
         actual_sale = MAC_LICENSE_PLANS[plan_months][1] if plan_months is not None else sale_cents
         actual_cost = (0 if unlimited else 250) if plan_months is not None else cost_cents
         old=event.get(transaction=tx).to_dict()

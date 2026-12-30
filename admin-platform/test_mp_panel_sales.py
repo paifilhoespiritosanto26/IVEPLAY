@@ -181,3 +181,94 @@ class PanelPixTests(unittest.TestCase):
             http.get("/")
             self.assertIn("iveplay_commercial_checkout",app.extensions)
             self.assertEqual(calls,["start"])
+
+    def choice(self,session=None,unit=None):
+        token=sales.invite(self.db,session or self.session,"choice",unit=unit)["invite"]
+        self.req=dict(action="status",invite=token,secret="b"*64)
+        return sales.checkout(self.db,self.req)
+
+    def choose(self,role,mode,n,total):
+        return sales.checkout(self.db,dict(self.req,action="start",confirm="PIX_PANEL_CHOICE",
+              buyer=self.buyer,selection=dict(role=role,mode=mode,quantity=n,total=total)))
+
+    def buyer_account(self):
+        uid=sales.read(auth.ref(self.db,"usernames",auth.username_key("comprador")))["account_id"]
+        return sales.read(auth.ref(self.db,"accounts",uid)),sales.read(auth.ref(self.db,"credit_wallets",uid))
+
+    def test_open_invitation_credit_delivery_once(self):
+        menu=self.choice()
+        self.assertEqual(menu["unit"],200)
+        self.assertEqual([x["monthly"] for x in menu["plans"]],[5000,10000,15000])
+        self.assertEqual(self.posts,0)
+        for n,total in [(True,200),(0,0),(-1,-200),(1.5,300),(1000001,200000200),(12,200)]:
+            with self.assertRaises(ValueError):
+                self.choose("chef_master","credits",n,total)
+        self.assertEqual(self.posts,0)
+        out=self.choose("chef_master","credits",12,2400)
+        self.assertEqual(out["status"],"pending")
+        self.assertEqual(self.order["total_amount"],"24.00")
+        self.assertEqual(self.order["transactions"]["payments"][0]["amount"],"24.00")
+        self.assertFalse(self.buyer_account()[0])
+        self.pay()
+        self.assertEqual(sales.notification(self.db,self.oid,"12345"),"active")
+        self.assertEqual(sales.checkout(self.db,self.req)["quantity"],12)
+        self.assertEqual(self.posts,1)
+        user,wallet=self.buyer_account()
+        self.assertEqual(user["role"],"chef_master")
+        self.assertIsNone(user["expires_at"])
+        self.assertEqual(wallet["balance"],12)
+        self.assertIsNone(wallet["unlimited_until"])
+        self.assertFalse(sales.has_intrinsic_unlimited_credits(user["role"],user))
+        token=auth.login(self.db,"comprador",self.password)["token"]
+        with self.assertRaises(auth.AuthError):
+            auth.create_panel(self.db,token,"customer",self.password,"master_revenda",None,
+                              mode="credits",initial_credits=13)
+        self.assertEqual(len(list(self.db.collection("credit_events").stream())),1)
+
+    def test_open_invitation_monthly(self):
+        self.choice()
+        with self.assertRaises(ValueError):
+            self.choose("master_revenda","monthly",1,5000)
+        self.choose("master_revenda","monthly",0,5000)
+        self.pay()
+        self.assertEqual(sales.checkout(self.db,self.req)["status"],"active")
+        user,wallet=self.buyer_account()
+        self.assertEqual(user["expires_at"]-user["created_at"],30*86400)
+        self.assertEqual(wallet["unlimited_until"],user["expires_at"])
+        self.assertEqual(wallet["balance"],0)
+
+    def reseller(self):
+        seller=auth.create_panel(self.db,self.session,"reseller",self.password,"ultra_master",None,
+                                  mode="credits",initial_credits=10)["id"]
+        token=auth.login(self.db,"reseller",self.password)["token"]
+        with self.assertRaises(ValueError):
+            sales.invite(self.db,token,"choice",unit=249)
+        menu=self.choice(token,unit=275)
+        self.assertEqual(menu["plans"],[dict(role="master_revenda",monthly=None,credits=True)])
+        self.assertEqual(menu["max"],10)
+        for role,mode,n,cents in [("ultra_master","credits",1,275),("master_revenda","credits",11,3025),
+                                   ("master_revenda","monthly",0,5000)]:
+            with self.assertRaises(ValueError):
+                self.choose(role,mode,n,cents)
+        self.assertEqual(self.posts,0)
+        self.choose("master_revenda","credits",3,825)
+        self.assertEqual(self.order["total_amount"],"8.25")
+        wallet=auth.ref(self.db,"credit_wallets",seller)
+        self.assertEqual(sales.read(wallet)["balance"],7)
+        return wallet
+
+    def test_limited_reseller_expiration_returns_reservation_once(self):
+        wallet=self.reseller()
+        self.order.update(status="expired",total_paid_amount="0.00")
+        self.order["transactions"]["payments"][0].update(status="expired")
+        for _ in range(2):
+            self.assertEqual(sales.checkout(self.db,self.req)["status"],"closed")
+            self.assertEqual(sales.read(wallet)["balance"],10)
+
+    def test_limited_reseller_credit_purchase(self):
+        wallet=self.reseller()
+        self.pay()
+        self.assertEqual(sales.notification(self.db,self.oid,"12345"),"active")
+        self.assertEqual(sales.checkout(self.db,self.req)["status"],"active")
+        self.assertEqual(sales.read(wallet)["balance"],7)
+        self.assertEqual(self.buyer_account()[1]["balance"],3)
