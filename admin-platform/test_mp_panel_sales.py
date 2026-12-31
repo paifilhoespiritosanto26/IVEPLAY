@@ -45,11 +45,77 @@ class PanelPixTests(unittest.TestCase):
             self.assertEqual(path,"/v1/orders/"+self.oid)
         return self.order
 
+    def proof(self):
+        import panel_enrollment as enroll
+        import time
+        scope=enroll.purchase(auth.digest(self.req["invite"]),self.req["secret"])
+        doc=enroll.ticket(self.db,scope,self.buyer["username"],self.buyer["email"])
+        doc.set(dict(verified=True,expires=int(time.time())+600))
+        return doc
+
+    def test_purchase_requires_verified_address_before_reserving_credits(self):
+        import panel_enrollment as enroll
+        from flask import Flask
+        self.choice()
+        self.proof().delete()
+        with self.assertRaises(auth.AuthError):
+            self.choose("master_revenda","credits",3,750)
+        self.assertEqual(self.posts,0)
+        app=Flask(__name__)
+        app.extensions["panel_pix_notice"]=True
+        enroll.register(app,self.db)
+        http=app.test_client()
+        def post(**data):
+            return http.post("/api/panel-enrollment",json=data,headers={"Origin":enroll.ORIGIN})
+        with patch.object(enroll.mail,"ready",return_value=True),patch.object(enroll.mail,"deliver") as send,patch.object(sales,"enabled",return_value=True):
+            out=post(**dict(self.req,action="purchase",email=self.buyer["email"],username=self.buyer["username"]))
+            self.assertEqual(out.status_code,200)
+            key=out.json["ticket"]
+            code=send.call_args.args[1]
+            self.assertEqual(post(action="confirm",ticket=key,code=code).status_code,200)
+            self.assertEqual(post(action="confirm",ticket=key,code=code).status_code,400)
+            with patch.dict(self.buyer,email="other@example.invalid"),self.assertRaises(auth.AuthError):
+                self.choose("master_revenda","credits",3,750)
+            self.assertEqual(self.posts,0)
+            self.choose("master_revenda","credits",3,750)
+            self.assertFalse(auth.ref(self.db,"panel_email_enrollments",key).get().exists)
+
+    def test_manual_confirmation_and_external_reset(self):
+        from firestore_api_pilot import create_app
+        import panel_enrollment as enroll
+        app=create_app(self.db)
+        enroll.register(app,self.db)
+        enroll.mail.register(app,self.db)
+        http=app.test_client()
+        def post(path,data,session=True):
+            headers={"Origin":enroll.ORIGIN}
+            if session:
+                headers["Authorization"]="Bearer "+self.session
+            return http.post("/api/"+path,json=data,headers=headers)
+        details=dict(username="direct",email="owner@example.invalid",role="chef_master")
+        data=dict(details,password=self.password,mode="credits",days=None,initial_credits=2)
+        with patch.object(enroll.mail,"ready",return_value=True),patch.object(enroll.mail,"deliver") as send:
+            self.assertEqual(post("panels",data).status_code,403)
+            self.assertEqual(post("panel-enrollment",dict(details,action="manual")).json,{"ok":True})
+            key=send.call_args.kwargs["manual_link"].split("#confirmar=")[1]
+            code=send.call_args.args[1]
+            self.assertEqual(post("panels",data).status_code,403)
+            self.assertEqual(post("panel-enrollment",dict(action="confirm",ticket=key,code=code),False).status_code,200)
+            self.assertEqual(post("panels",dict(data,username="other")).status_code,403)
+            result=post("panels",data)
+            self.assertEqual(result.status_code,201)
+            user=sales.read(auth.ref(self.db,"accounts",result.json["id"]))
+            self.assertTrue(user["email_verified"])
+            send.reset_mock()
+            self.assertEqual(post("founder/email-recovery",dict(purpose="reset",email=details["email"]),False).status_code,200)
+            self.assertEqual(send.call_args.args[2],"reset")
+
     def start(self,role="master_revenda",session=None,seller=None):
         token=sales.invite(self.db,session or self.session,role)["invite"]
         self.req=dict(action="status",invite=token,secret="a"*64)
         self.assertEqual(sales.checkout(self.db,self.req)["price_cents"],MONTHLY[role])
         self.start_req=dict(self.req,action="start",confirm="PIX_PANEL_30_DAYS",buyer=self.buyer)
+        self.proof()
         out=sales.checkout(self.db,self.start_req)
         self.assertEqual(out["status"],"pending")
         self.assertIn("pix_code",out)
@@ -80,7 +146,7 @@ class PanelPixTests(unittest.TestCase):
         buyer=next(r for r in rows if r["username"]=="comprador")
         self.assertEqual(buyer["parent_id"],self.root)
         self.assertEqual(buyer["role"],"chef_master")
-        self.assertFalse(buyer["email_verified"])
+        self.assertTrue(buyer["email_verified"])
         self.assertEqual(buyer["expires_at"]-buyer["created_at"],2592000)
         self.assertEqual(sales.read(auth.ref(self.db,"credit_wallets",buyer["id"]))["balance"],0)
         self.assertNotIn("account",sales.read(auth.ref(self.db,sales.SALES,auth.digest(self.req["invite"]))))
@@ -189,6 +255,7 @@ class PanelPixTests(unittest.TestCase):
     def choice(self,session=None,unit=None):
         token=sales.invite(self.db,session or self.session,"choice",unit=unit)["invite"]
         self.req=dict(action="status",invite=token,secret="b"*64)
+        self.proof()
         return sales.checkout(self.db,self.req)
 
     def choose(self,role,mode,n,total):

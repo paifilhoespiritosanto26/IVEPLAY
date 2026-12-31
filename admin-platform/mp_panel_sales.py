@@ -213,13 +213,16 @@ def reserve(db,doc,buyer,secret,selection=None):
         uid = uuid.uuid4().hex
         indices = [ref(db,"usernames",key),ref(db,"account_emails",digest(email))]
         require(not any(i.get(transaction=tx).exists for i in indices))
+        import panel_enrollment as enrollment
+        proof=enrollment.approval(db,tx,enrollment.purchase(doc.id,secret),buyer["username"],email,now)
+        tx.delete(proof)
         if terms.get("reserved_credits"):
             tx.update(ref(db,"credit_wallets",row["seller_id"]),
                       {"balance":firestore.Increment(-terms["reserved_credits"])})
         for index in indices:
             tx.create(index,dict(account_id=uid,panel_reservation=doc.id))
         account = dict(contact,id=uid,username=buyer["username"],email=email,
-                       email_verified=False,password_hash=password_hash)
+                       email_verified=True,password_hash=password_hash)
         tx.update(doc,dict(terms,account=account,secret=digest(secret),state="creating",
                            reference="panel-"+uuid.uuid4().hex,started=now,next_check=now+90))
     apply(db.transaction())

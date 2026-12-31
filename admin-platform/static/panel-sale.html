@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="referrer" content="no-referrer"><title>IVEPLAY — Ativação de painel</title><link rel="stylesheet" href="/static/panel-sale.css?v=buyer10"><script src="/static/panel-sale.js?v=buyer10" defer></script></head>
+<html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="referrer" content="no-referrer"><title>IVEPLAY — Ativação de painel</title><link rel="stylesheet" href="/static/panel-sale.css?v=buyer10"><script src="/static/panel-sale.js?v=buyer11" defer></script></head>
 <body><main>
 <header><img src="/static/logos/ativacao.png" alt="IVEPLAY"><h1>Ativação de painel</h1>
 <p>Escolha seu painel, faça o cadastro e acompanhe a ativação.</p></header>
@@ -20,5 +20,12 @@
 <label>Senha<input name="password" type="password" minlength="8" maxlength="512" required placeholder="Mínimo de 8 caracteres" autocomplete="new-password"></label>
 <label>Confirmar senha<input name="confirm_password" type="password" minlength="8" maxlength="512" required autocomplete="new-password"></label>
 </fieldset></form>
+<section id="emailCheck" hidden>
+<h2>Confirme seu e-mail</h2>
+<button type="button" id="sendEnrollment">Enviar código por e-mail</button>
+<label id="enrollmentLabel" hidden>Código de 6 dígitos<input id="enrollmentCode" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="6"></label>
+<button type="button" id="confirmEnrollment" hidden>Confirmar código</button>
+<p id="enrollmentStatus" role="status"></p>
+</section>
 <button id="simulatePurchase" type="button" hidden>Cadastrar e simular pagamento</button></div>
 <div class="checkout-payment payment-placeholder"><section><h2>Pagamento e ativação</h2><p>Após a confirmação do pagamento de teste, acompanhe a liberação do painel aqui.</p></section><section id="chargePreview" hidden aria-live="polite"><h2>Cobrança de demonstração</h2><p id="chargeAmount"></p><p id="chargeReference"></p><p id="chargeExpiry"></p><p id="chargeState">Aguardando pagamento simulado.</p><p>Nenhum QR PIX pagável foi gerado.</p></section></div></div><section id="receiptSection" hidden><h2>Comprovante de demonstração</h2><p>Sem valor bancário ou fiscal. Nenhum pagamento real.</p><pre id="receiptText"></pre><div class="receipt-actions"><button id="copyReceipt" type="button">Copiar comprovante</button><button id="shareReceipt" type="button">Compartilhar comprovante</button><button id="printReceipt" type="button">Imprimir comprovante</button></div><p id="receiptStatus" role="status"></p></section><button id="retryReceipt" type="button" hidden>Consultar comprovante novamente</button><section id="panelAccess" hidden><h2>Painel de demonstração liberado</h2><p>Acesso sujeito a autenticação. Nenhum painel real foi comprado.</p><a href="/admin">Abrir login do painel de teste</a></section><p id="status" role="status">Nenhuma cobrança real será gerada.</p><footer>IVEPLAY • Central de ativação de painéis</footer></main></body></html>

@@ -22,7 +22,13 @@ const vm=require("node:vm"),fs=require("node:fs"),assert=require("node:assert/st
  form.reportValidity=()=>Object.values(form.elements).every(x=>!x.error);
  form.reset=()=>{};
  const offer={role:'master_revenda',price_cents:750,mode:'credits',quantity:3};
- const fetch=async(path,o)=>{assert.equal(path,'/api/panel-pix');const d=JSON.parse(o.body);calls.push(d);return {ok:true,json:async()=>({...offer,plans:[{role:'master_revenda',monthly:5000,credits:true}],unit:250,max:100,status:['','open','pending','active'][calls.length],pix_code:'FAKE'})}};
+ const fetch=async(path,o)=>{
+ if(path==='/api/panel-enrollment'){
+  const body=JSON.parse(o.body);assert.equal(body.password,undefined);
+  if(body.action==='confirm')assert.equal(body.code,'000037');else assert.equal(body.email,'teste@example.invalid');
+  return {ok:true,json:async()=>({ticket:'a'.repeat(64)})};
+ }
+ assert.equal(path,'/api/panel-pix');const d=JSON.parse(o.body);calls.push(d);return {ok:true,json:async()=>({...offer,plans:[{role:'master_revenda',monthly:5000,credits:true}],unit:250,max:100,status:['','open','pending','active'][calls.length],pix_code:'FAKE'})}};
  const context={document,fetch,location:{pathname:'/static/panel-sale.html',search:'',hash:'#venda='+'a'.repeat(43)},crypto:require('crypto').webcrypto,AbortSignal,localStorage:{getItem:k=>storage.get(k),setItem:(k,v)=>storage.set(k,v)},window:{addEventListener(){}},setTimeout:f=>{next=f;},clearTimeout(){},confirm:()=>allow};
  await vm.runInNewContext(fs.readFileSync('static/panel-sale.js','utf8'),context);
  const button=root.children[0];assert.equal(button.hidden,false);
@@ -30,6 +36,10 @@ const vm=require("node:vm"),fs=require("node:fs"),assert=require("node:assert/st
 modes.children[1].onclick();const count=label.children[0];count.value="3";count.oninput();
 assert.ok(button.textContent.includes("7,50"));
 button.onclick();assert.equal(calls.length,1);
+ allow=true;button.onclick();assert.equal(calls.length,1);
+ await get('sendEnrollment').onclick();get('enrollmentCode').value='000037';
+ await get('confirmEnrollment').onclick();
+ allow=false;button.onclick();assert.equal(calls.length,1);
  allow=true;button.onclick();await new Promise(r=>setImmediate(r));
  assert.equal(calls[1].selection.total,750);assert.equal(calls[1].selection.quantity,3);assert.equal(calls[1].confirm,'PIX_PANEL_CHOICE');assert.equal(calls[1].action,'start');assert.equal(calls[1].buyer.username,'comprador');
  assert.equal(form.hidden,true);
@@ -48,7 +58,7 @@ button.onclick();assert.equal(calls.length,1);
 const vm=require("node:vm"),fs=require("node:fs"),assert=require("node:assert/strict");
 (async()=>{
  const nodes=new Map(),calls=[],storage=new Map();let allow=false,next;
- function node(){return {children:[],append(...x){this.children.push(...x)},replaceChildren(...x){this.children=x},setAttribute(){},querySelector(x){return x==='small'?{}:null}}}
+ function node(){return {children:[],focus(){},append(...x){this.children.push(...x)},replaceChildren(...x){this.children=x},setAttribute(){},querySelector(x){return x==='small'?{}:null}}}
  const root=node();
  function get(k){if(!nodes.has(k))nodes.set(k,{...node(),parentElement:root});return nodes.get(k)}
  const document={getElementById:get,createElement:node,querySelector:get};
@@ -57,11 +67,21 @@ const vm=require("node:vm"),fs=require("node:fs"),assert=require("node:assert/st
  form.reportValidity=()=>Object.values(form.elements).every(x=>!x.error);
  form.reset=()=>{};
  const offer={role:'master_revenda',price_cents:5000};
- const fetch=async(path,o)=>{assert.equal(path,'/api/panel-pix');const d=JSON.parse(o.body);calls.push(d);return {ok:true,json:async()=>({...offer,status:['','open','pending','active'][calls.length],pix_code:'FAKE'})}};
+ const fetch=async(path,o)=>{
+ if(path==='/api/panel-enrollment'){
+  const body=JSON.parse(o.body);assert.equal(body.password,undefined);
+  if(body.action==='confirm')assert.equal(body.code,'000037');else assert.equal(body.email,'teste@example.invalid');
+  return {ok:true,json:async()=>({ticket:'a'.repeat(64)})};
+ }
+ assert.equal(path,'/api/panel-pix');const d=JSON.parse(o.body);calls.push(d);return {ok:true,json:async()=>({...offer,status:['','open','pending','active'][calls.length],pix_code:'FAKE'})}};
  const context={document,fetch,location:{pathname:'/static/panel-sale.html',search:'',hash:'#venda='+'a'.repeat(43)},crypto:require('crypto').webcrypto,AbortSignal,localStorage:{getItem:k=>storage.get(k),setItem:(k,v)=>storage.set(k,v)},window:{addEventListener(){}},setTimeout:f=>{next=f;},clearTimeout(){},confirm:()=>allow};
  await vm.runInNewContext(fs.readFileSync('static/panel-sale.js','utf8'),context);
  const button=root.children[0];assert.equal(button.hidden,false);
  button.onclick();assert.equal(calls.length,1);
+ allow=true;button.onclick();assert.equal(calls.length,1);
+ await get('sendEnrollment').onclick();get('enrollmentCode').value='000037';
+ await get('confirmEnrollment').onclick();
+ allow=false;button.onclick();assert.equal(calls.length,1);
  allow=true;button.onclick();await new Promise(r=>setImmediate(r));
  assert.equal(calls[1].action,'start');assert.equal(calls[1].buyer.username,'comprador');
  assert.equal(form.hidden,true);

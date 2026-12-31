@@ -3,6 +3,43 @@
  const id=location.pathname.split("/").pop(), title=document.getElementById("offerTitle"), status=document.getElementById("status");
  const names={chef_master:"CHEF ULTRA MASTER",ultra_master:"ULTRA MASTER",master_revenda:"MASTER REVENDAS"};
  try{
+  const get=id=>document.getElementById(id);
+  const emailBox=get("emailCheck"),sendCode=get("sendEnrollment"),otp=get("enrollmentCode"),verifyCode=get("confirmEnrollment"),otpNote=get("enrollmentStatus");
+  const manual=/^#confirmar=[0-9a-f]{64}$/.test(location.hash||"");
+  let ticket="",identity="",approved="",validUntil=0;
+  const enrollment=async body=>{
+   const res=await fetch("/api/panel-enrollment",{method:"POST",credentials:"omit",cache:"no-store",headers:{"Content-Type":"application/json"},body:JSON.stringify(body),signal:AbortSignal.timeout(30000)});
+   if(!res.ok)throw Error(res.status===429?"Aguarde antes de reenviar.":res.status===409?"Usuário ou e-mail indisponível. Confira os dados.":body.action==="confirm"?"Código inválido ou vencido. Confira o código mais recente.":"Não foi possível enviar o código. Confira os dados e tente novamente.");
+   return res.json();
+  };
+  const showCode=key=>{
+   ticket=key;otp.value="";get("enrollmentLabel").hidden=false;verifyCode.hidden=false;
+   otpNote.textContent="Digite o código enviado por e-mail. Ele vale 10 minutos.";
+   otp.focus();
+  };
+  if(manual||/^#venda=/.test(location.hash)){
+   verifyCode.onclick=async()=>{
+    if(!/^[0-9]{6}$/.test(otp.value.trim())){otpNote.textContent="Digite os 6 números do código.";return;}
+    verifyCode.disabled=sendCode.disabled=true;
+    try{
+     await enrollment({action:"confirm",ticket,code:otp.value.trim()});
+     approved=identity;validUntil=Date.now()+1800000;
+     otp.value="";get("enrollmentLabel").hidden=verifyCode.hidden=true;
+     otpNote.textContent=manual?"E-mail confirmado. Avise o vendedor para concluir o cadastro em até 30 minutos.":"E-mail confirmado. Você já pode gerar o Pix em até 30 minutos.";
+    }catch(err){otpNote.textContent=err.message;}
+    finally{verifyCode.disabled=sendCode.disabled=false;}
+   };
+  }
+  if(manual){
+   document.querySelector("header h1").textContent="Cadastro de painel";
+   document.querySelector("header p").textContent="Confirme somente se você solicitou este cadastro.";
+   document.querySelector(".notice").textContent="Não compartilhe o código com ninguém.";
+   document.querySelector(".payment-placeholder").hidden=true;
+   title.textContent="E-mail de recuperação";status.textContent="";
+   emailBox.hidden=false;sendCode.hidden=true;
+   showCode(location.hash.slice("#confirmar=".length));
+   return;
+  }
   const sample=location.pathname==="/static/panel-sale.html"&&location.search==="?previa=1";
   const sale=location.pathname==="/static/panel-sale.html"&&!location.search&&/^#venda=[A-Za-z0-9_-]{43}$/.test(location.hash);
   if(!sale&&!sample&&!/^[A-Za-z0-9_-]{32}$/.test(id))throw Error();
@@ -141,6 +178,19 @@
    refresh.type="button";refresh.textContent="Consultar o mesmo pedido";refresh.hidden=true;
    area.parentElement.append(refresh);
    let busy=false,timer,amount,attempts=0,menu;
+   const identify=b=>JSON.stringify([b.email.toLowerCase(),b.username.toLowerCase()]);
+   sendCode.onclick=async()=>{
+    const buyer=readBuyer();
+    if(!buyer)return;
+    sendCode.disabled=verifyCode.disabled=true;
+    otpNote.textContent="Enviando...";
+    try{
+     const out=await enrollment({action:"purchase",invite,secret,email:buyer.email,username:buyer.username});
+     identity=identify(buyer);approved="";sendCode.textContent="Reenviar código";
+     showCode(out.ticket);
+    }catch(err){otpNote.textContent=err.message;}
+    finally{sendCode.disabled=verifyCode.disabled=false;}
+   };
    const update=async buyer=>{
     if(busy)return;
     clearTimeout(timer);busy=true;submit.disabled=true;refresh.disabled=true;
@@ -170,7 +220,7 @@
      if(out.status==="open"&&out.plans){
       refresh.hidden=true;refresh.textContent="Consultar o mesmo pedido";
       if(menu)menu.section.remove();
-      form.hidden=false;submit.hidden=false;
+      emailBox.hidden=false;form.hidden=false;submit.hidden=false;
       status.textContent="Confira o plano e seus dados antes de gerar o PIX.";
       menu=choose(out.plans,out.unit,out.max,submit,false,()=>{},out.limited);
       return;
@@ -185,11 +235,11 @@
       if(!Number.isSafeInteger(out.price_cents)||out.price_cents<=0)throw Error();
       amount=(out.price_cents/100).toLocaleString("pt-BR",{style:"currency",currency:"BRL"});
       document.getElementById("offerPrice").textContent=amount;
-      form.hidden=false;submit.hidden=false;submit.textContent="Gerar PIX de "+amount;
+      emailBox.hidden=false;form.hidden=false;submit.hidden=false;submit.textContent="Gerar PIX de "+amount;
       status.textContent="Confira o plano e os seus dados antes de gerar o PIX.";
       return;
      }
-     submit.hidden=true;finishForm();area.hidden=false;
+     emailBox.hidden=true;submit.hidden=true;finishForm();area.hidden=false;
      if(out.status==="pending"){
       status.textContent="Aguardando confirmação. Mantenha esta aba aberta e não pague duas vezes.";
       refresh.hidden=false;
@@ -225,6 +275,9 @@
     if(!buyer)return;
     const selection=menu?.selected();
     if(menu&&!selection)return;
+    if(approved!==identify(buyer)||Date.now()>=validUntil){
+     otpNote.textContent="Confirme o e-mail deste usuário antes de gerar o Pix.";sendCode.focus();return;
+    }
     const detail=selection?brl(selection.total)+" • "+names[selection.role]+" • "+(selection.mode==="credits"?selection.quantity+" créditos":"30 dias"):amount+" para 30 dias de painel";
     if(confirm("Gerar cobrança PIX real de "+detail+"?"))update(buyer);
    };

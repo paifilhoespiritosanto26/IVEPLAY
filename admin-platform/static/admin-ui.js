@@ -1866,6 +1866,20 @@ function syncDirectPanelMode(){
   "Sem mensalidade no plano por créditos. "+(role==="super_admin"?"R$ 2,00 por crédito.":"Revenda a partir de R$ 2,50 por crédito.");
 }
 $("directPanelMode").addEventListener("change",syncDirectPanelMode);
+$("sendPanelEnrollment").onclick=()=>run(async()=>{
+ const f=$("panelForm"),status=$("directPanelStatus"),g=generation;
+ for(const field of [f.elements.email,f.elements.username,f.elements.role]){
+  if(!checkAccountField(field)){field.focus();return;}
+ }
+ const email=f.elements.email.value.trim(),username=f.elements.username.value.trim(),role=f.elements.role.value;
+ status.textContent="Enviando confirmação...";
+ try{
+  await api("/api/panel-enrollment","POST",{action:"manual",email,username,role});
+  if(g===generation)status.textContent="Peça ao titular que abra o link do e-mail e digite o código em até 10 minutos. Não peça o código. Após a confirmação, crie o painel em até 30 minutos.";
+ }catch(e){
+  if(g===generation)status.textContent=e.httpStatus===429?"Aguarde antes de reenviar.":e.httpStatus===409?"Usuário ou e-mail indisponível. Confira os dados.":"Não foi possível enviar. Confira os dados e tente novamente.";
+ }
+});
 form("panelForm",async(d,f)=>{
  const status=$("directPanelStatus"),g=generation;
  const valid=[...f.querySelectorAll("input:not([type=checkbox]),select")].map(checkAccountField).every(Boolean);if(!valid){status.textContent="Corrija os campos indicados.";f.reportValidity();return;}
@@ -1879,7 +1893,7 @@ form("panelForm",async(d,f)=>{
   status.textContent="Painel criado diretamente, sem venda. Para cadastrar um novo comprador com pagamento, use a Central de vendas.";
   try{await refresh();}catch(_){if(g===generation)status.textContent="Painel criado. Atualize a lista de revendedores.";}
  }catch(e){
-  if(g===generation){const warning=creationWarnings[e.creationReason];if(warning){const field=f.elements[warning[0]];if(field&&!field.disabled){fieldWarning(field,warning[1]);field.focus();}status.textContent=warning[1];}else status.textContent=e.httpStatus===403?"Cadastro não autorizado. Confira sua sessão e permissões.":"Não foi possível criar o painel. Tente novamente.";}
+  if(g===generation){if(e.creationReason==="email_confirmation"){status.textContent="A confirmação do titular está pendente ou expirou. Confira o usuário, o tipo de painel e o e-mail.";return;}const warning=creationWarnings[e.creationReason];if(warning){const field=f.elements[warning[0]];if(field&&!field.disabled){fieldWarning(field,warning[1]);field.focus();}status.textContent=warning[1];}else status.textContent=e.httpStatus===403?"Cadastro não autorizado. Confira sua sessão e permissões.":"Não foi possível criar o painel. Tente novamente.";}
  }
 });
 let returnVersion=0,returnChoices=[];

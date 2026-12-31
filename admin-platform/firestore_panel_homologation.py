@@ -36,6 +36,7 @@ PANEL_RULES = {
     "/api/wallet/founder-pix": {"POST"},
     "/api/wallet/destination": {"GET","PUT"},
     "/api/login": {"POST"},
+    "/api/panel-enrollment": {"POST"},
     "/api/founder/email-recovery": {"POST"},
     "/api/founder/setup": {"POST"},
     "/api/logout": {"POST"},
@@ -143,6 +144,8 @@ def create_panel_homologation_app(client):
     register_codes(app, client)
     from founder_email_recovery import register as register_email_recovery
     register_email_recovery(app, client)
+    from panel_enrollment import register as register_enrollment
+    register_enrollment(app,client)
     from seller_destinations import register as register_destinations
     register_destinations(app, client)
     from founder_pix_once import register as register_founder_pix

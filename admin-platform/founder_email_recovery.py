@@ -84,13 +84,18 @@ def check_connection():
         report_error("connection",exc)
 
 
-def deliver(address, code, purpose):
+def deliver(address, code, purpose, *, manual_link=None, username=None):
     message = EmailMessage()
     message["From"] = os.environ["IVEPLAY_SMTP_FROM"]
     message["To"] = address
     action = "confirmar seu e-mail" if purpose == "verify" else "redefinir sua senha"
     message["Subject"] = "IVEPLAY • Código para " + action
     message.set_content(f"Use este código no painel IVEPLAY para {action}. Ele expira em 10 minutos.\n\n{code}\n\nNunca compartilhe o código. Se você não solicitou, ignore esta mensagem.")
+    if purpose=="enrollment":
+        message.replace_header("Subject","IVEPLAY • Confirmar cadastro do painel")
+        step=("Abra este link e digite o código no seu dispositivo.\n"+manual_link if manual_link
+              else "Digite o código na página de compra que você abriu, antes de gerar o Pix.")
+        message.set_content(f"Confirme o cadastro do usuário {username} apenas se você solicitou este painel.\n\n{step}\n\n{code}\n\nO código vale 10 minutos. Não compartilhe com o vendedor ou terceiros. Este endereço será usado para recuperar a senha.")
     if purpose=="first_access":
         message.replace_header("Subject","IVEPLAY • Recuperação de acesso à revenda")
         message.set_content(f"Na entrada do painel IVEPLAY, toque em Tenho um código de recuperação. Informe seu usuário, o código abaixo e uma senha nova de pelo menos 8 caracteres. Ao concluir, este e-mail será vinculado à sua conta para as próximas recuperações.\n\n{code}\n\nVálido por 15 minutos. Não compartilhe o código. Se não solicitou, ignore esta mensagem.")
