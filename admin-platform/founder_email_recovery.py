@@ -36,31 +36,42 @@ def ready():
 
 def smtp_session():
     host=os.environ["IVEPLAY_SMTP_HOST"].strip()
+    user=os.environ["IVEPLAY_SMTP_USER"].strip()
     password=os.environ["IVEPLAY_SMTP_PASSWORD"]
-    if host=="smtp.gmail.com":
-        password=password.replace(" ","").strip()
+    gmail=host=="smtp.gmail.com"
+    if gmail:
+        password="".join(password.split())
     context=ssl.create_default_context()
-    try:
-        smtp=smtplib.SMTP_SSL(host,465,timeout=5,context=context)
-        port=465
-    except OSError as exc:
-        report_error("connect_465",exc)
-        if host!="smtp.gmail.com" or isinstance(exc,ssl.SSLCertVerificationError):
-            raise
-        port=587
-        smtp=smtplib.SMTP(host,port,timeout=5)
+    for port in ((465,587) if gmail else (465,)):
+        smtp=None
+        stage="connect"
         try:
-            smtp.starttls(context=context)
-        except Exception:
-            smtp.close()
-            raise
-    try:
-        smtp.login(os.environ["IVEPLAY_SMTP_USER"].strip(),password)
-        mail_log.info("panel_mail purpose=login result=authenticated port=%s",port)
-        return smtp
-    except Exception:
-        smtp.close()
-        raise
+            if port==465:
+                smtp=smtplib.SMTP_SSL(host,465,timeout=5,context=context)
+            else:
+                smtp=smtplib.SMTP(host,587,timeout=5)
+                stage="starttls"
+                smtp.starttls(context=context)
+            stage="greeting"
+            smtp.ehlo_or_helo_if_needed()
+            stage="login"
+            if gmail and "PLAIN" in smtp.esmtp_features.get("auth","").upper().split():
+                # SMTP.login may retry a rejected password with other SASL
+                # mechanisms, obscuring the original Gmail response.
+                smtp.user=user
+                smtp.password=password
+                smtp.auth("PLAIN",smtp.auth_plain)
+            else:
+                smtp.login(user,password)
+            mail_log.info("panel_mail purpose=login result=authenticated port=%s",port)
+            return smtp
+        except Exception as exc:
+            if smtp is not None:
+                smtp.close()
+            report_error(f"{stage}_{port}",exc)
+            if (not gmail or port!=465 or isinstance(exc,(ssl.SSLCertVerificationError,smtplib.SMTPResponseException))
+                    or not isinstance(exc,(ConnectionError,TimeoutError,smtplib.SMTPServerDisconnected))):
+                raise
 
 
 def check_connection():
