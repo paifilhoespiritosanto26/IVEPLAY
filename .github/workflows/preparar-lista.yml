@@ -1,0 +1,101 @@
+name: Conferir e preparar os APKs com consulta automática do QR
+on:
+  push:
+    branches: [ops/preparar-qr-auto-20261231]
+    paths: ['.github/workflows/preparar-lista.yml']
+permissions:
+  actions: read
+  contents: write
+jobs:
+  pack:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: 52987659971
+          name: IVEPLAY-ORIGINAL-1.0.10
+          path: ${{ runner.temp }}/signed/0
+      - uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: 52987657786
+          name: IVEPLAY-PREMIUM-INFO-1.0.10
+          path: ${{ runner.temp }}/signed/1
+      - uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: 52987662447
+          name: iveplay-pro-1.0.12-signed-candidate
+          path: ${{ runner.temp }}/signed/2
+      - uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: 52987665151
+          name: IVEPLAY-ULTRA-HD-INFO-1.0.10
+          path: ${{ runner.temp }}/signed/3
+      - name: Verificar identidade, assinatura, versão e integridade
+        working-directory: admin-platform
+        run: |
+          python -m pip install -q -r requirements.txt
+          python - <<'PY'
+          from pathlib import Path
+          import hashlib,os,re,subprocess,zipfile
+          from app_downloads import FILES,RELEASES,verified_file,DOWNLOADER
+          tools = sorted((Path(os.environ["ANDROID_HOME"])/"build-tools").glob("*/apksigner"))[-1].parent
+          def cert(path):
+              text=subprocess.check_output([tools/"apksigner","verify","--print-certs",path], text=True)
+              signers=set(re.findall(r"(?mi)^(?:Signer #\d+|V[1234] Signer):? certificate SHA-256 digest: ([a-f0-9]{64})$",text))
+              assert {s.lower() for s in signers}=={"94c4321f87cf493380f67344629792aafeb296bce585ab32a021a09db05b4d8f"}, "unrecognized signing certificate"
+              return {s.lower() for s in signers}
+          def info(path):
+              text=subprocess.check_output([tools/"aapt","dump","badging",path],text=True)
+              match=re.search(r"package: name='([^']+)' versionCode='(\d+)' versionName='([^']+)'",text)
+              perms=set(re.findall(r"uses-permission(?:-sdk-23)?: name='([^']+)'",text))
+              return match.group(1),int(match.group(2)),match.group(3),"application-debuggable" in text,perms
+          expected=[
+              ("com.ive.play.originalpilot",11,"1.0.10","c3d306c12febe54416e7c00686f1fb531921401181d8219a25a4739ba1321f5d"),
+              ("com.ive.play.premium",11,"1.0.10","7576996e2a9bb58daacfaebacf9774fa89db9aa642f7a80413690b5ffaad234e"),
+              ("com.ive.play.pro",13,"1.0.12","b630855e0f2dda2b6048441e7abb131065464dde2a3e9171197ca2404f9c214c"),
+              ("com.ive.play.ultrahd",11,"1.0.10","cb2a9154dece23bd812fe7e7dbfb65ffa350f892a01a439eed37f4f1a972b4fe"),
+          ]
+          assert DOWNLOADER == {"original":"3940584","premium":"2621231","pro":"5676979","ultra_hd":"3520933"}
+          release=Path("app_downloads.py")
+          code=release.read_text()
+          for idx,(name,(n,_)) in enumerate(FILES.items()):
+              assert idx==n
+              key,title,original,digest=RELEASES[idx]
+              _,prior=verified_file(name)
+              [new]=(Path(os.environ['RUNNER_TEMP'])/'signed'/str(idx)).rglob('*.apk')
+              assert cert(prior)==cert(new)
+              package,oldcode,v,_dev,perms=info(prior)
+              newpackage,newcode,nextv,debug,newperms=info(new)
+              assert (newpackage,newcode,nextv)==expected[idx][:3]
+              assert package==newpackage and v==original and newcode==oldcode+1 and not debug
+              assert not newperms-perms
+              with zipfile.ZipFile(new) as z:
+                  assert z.testzip() is None
+                  dex=b''.join(z.read(f) for f in z.namelist() if f.endswith('.dex'))
+                  assert all(x in dex for x in (b'iveplay-painel-homologacao.onrender.com',b'Deixe esta tela aberta',b'reconnect',b'setResumeSaved',b'hasPendingOrder',b'login_data',b'X-Firebase-AppCheck'))
+              data=new.read_bytes()
+              sha=hashlib.sha256(data).hexdigest()
+              assert sha==expected[idx][3]
+              before=f'"{original}", "{digest}"'
+              assert code.count(before)==1
+              code=code.replace(before,f'"{nextv}", "{sha}"')
+              split=len(data) if idx==3 else len(data)//2
+              for part,payload in enumerate([data] if idx==3 else [data[:split],data[split:]]):
+                  Path(f'catalog_apks/pkg{idx}-{part:02d}').write_bytes(payload)
+              print("Verified release",name,nextv,sha)
+          release.write_text(code)
+          PY
+          python -m unittest -v test_app_downloads
+      - name: Salvar revisão sem alterar o catálogo ativo
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add -- admin-platform/catalog_apks admin-platform/app_downloads.py
+          git commit -m 'Preparar os quatro APKs assinados com consulta automática do QR'
+          git push origin HEAD:refs/heads/ops/preparar-qr-auto-20261231
