@@ -1,7 +1,7 @@
 name: pro MAC offline trial and saved playlist
 on:
   push:
-    branches: [test/pro-mac-retorno-20261229]
+    branches: [test/pro-qr-auto-20261231]
 permissions:
   contents: read
 jobs:
