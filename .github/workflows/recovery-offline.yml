@@ -1,7 +1,7 @@
 name: premium MAC offline trial and saved playlist
 on:
   push:
-    branches: [test/premium-mac-retorno-20261229]
+    branches: [test/premium-qr-auto-20261231]
 permissions:
   contents: read
 jobs:
