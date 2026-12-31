@@ -16,8 +16,21 @@ def get():
 def byname(rel):
     return {a["name"]:a for a in rel["assets"]}
 def rename(id, name, label):
-    result = json.loads(gh("api", "--method", "PATCH", f"repos/{repo}/releases/assets/{id}", "-f", f"name={name}", "-f", f"label={label}"))
-    assert result["id"] == id and result["name"] == name
+    import time
+    for retry in range(4):
+        try:
+            gh("api", "--silent", "--method", "PATCH", f"repos/{repo}/releases/assets/{id}", "-f", f"name={name}", "-f", "label="+(label or name))
+        except subprocess.CalledProcessError:
+            pass
+        for delay in [0.4,1,2]:
+            time.sleep(delay)
+            state={a["id"]:a["name"] for a in get()["assets"]}
+            if state.get(id)==name:
+                print("Confirmed",name,id,flush=True)
+                return
+            if name in state.values():
+                raise RuntimeError("Destination in use")
+    raise RuntimeError("Could not confirm name")
 def digest(a):
     return a["digest"].removeprefix("sha256:")
 def hash_file(path):

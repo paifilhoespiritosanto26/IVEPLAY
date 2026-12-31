@@ -32,7 +32,7 @@ jobs:
           grep -F 'href="https://github.com/paifilhoespiritosanto26/IVEPLAY/releases/download/iveplay-android/IVEPLAY-Ultra-HD.apk" download="IVEPLAY-Ultra-HD-1.0.10.apk"' instalar.html >/dev/null
           curl -fLsS --retry 3 --max-time 240 "https://iveplay-painel-homologacao.onrender.com/apps/IVEPLAY-Ultra-HD.apk" -o "IVEPLAY-Ultra-HD.apk"
           echo "cb2a9154dece23bd812fe7e7dbfb65ffa350f892a01a439eed37f4f1a972b4fe  IVEPLAY-Ultra-HD.apk" | sha256sum -c -
-      - name: Atualizar arquivos públicos com reversão em caso de falha
+      - name: Trocar os APKs verificando cada nome por ID com reversão
         run: python3 .github/scripts/publicar-lista.py
       - name: Conferir bytes dos links estáveis do GitHub
         run: |
