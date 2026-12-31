@@ -23,7 +23,9 @@ def report_error(purpose,exc):
             else "recipient" if isinstance(exc,smtplib.SMTPRecipientsRefused)
             else "timeout" if isinstance(exc,TimeoutError)
             else "connection" if isinstance(exc,OSError) else "other")
-    mail_log.warning("panel_mail purpose=%s result=failed reason=%s",purpose,reason)
+    mail_log.warning("panel_mail purpose=%s result=failed reason=%s type=%s errno=%s smtp=%s",
+                     purpose,reason,type(exc).__name__,getattr(exc,"errno",None),
+                     getattr(exc,"smtp_code",None))
 
 
 def ready():
@@ -33,10 +35,28 @@ def ready():
 
 
 def smtp_session():
-    smtp=smtplib.SMTP_SSL(os.environ["IVEPLAY_SMTP_HOST"],465,timeout=6,
-                          context=ssl.create_default_context())
+    host=os.environ["IVEPLAY_SMTP_HOST"].strip()
+    password=os.environ["IVEPLAY_SMTP_PASSWORD"]
+    if host=="smtp.gmail.com":
+        password=password.replace(" ","").strip()
+    context=ssl.create_default_context()
     try:
-        smtp.login(os.environ["IVEPLAY_SMTP_USER"],os.environ["IVEPLAY_SMTP_PASSWORD"])
+        smtp=smtplib.SMTP_SSL(host,465,timeout=5,context=context)
+        port=465
+    except OSError as exc:
+        report_error("connect_465",exc)
+        if host!="smtp.gmail.com" or isinstance(exc,ssl.SSLCertVerificationError):
+            raise
+        port=587
+        smtp=smtplib.SMTP(host,port,timeout=5)
+        try:
+            smtp.starttls(context=context)
+        except Exception:
+            smtp.close()
+            raise
+    try:
+        smtp.login(os.environ["IVEPLAY_SMTP_USER"].strip(),password)
+        mail_log.info("panel_mail purpose=login result=authenticated port=%s",port)
         return smtp
     except Exception:
         smtp.close()
