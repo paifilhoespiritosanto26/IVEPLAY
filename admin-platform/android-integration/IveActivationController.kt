@@ -41,6 +41,39 @@ class IveActivationController(
     fun onStreamFocus() = streamOrders.onFocus()
     fun resumeStream() = streamOrders.resume()
 
+    private var qrDialog: android.app.AlertDialog? = null
+    private var paidUntil = 0L
+
+    private fun showMacQr(link: String, started: Long) {
+        val expected = mac ?: return
+        val previousExpiry = paidUntil
+        qrDialog?.dismiss()
+        qrDialog = IveMacLinks.show(activity, link, started, { waitingForPortal = true }, { refresh() }) { done ->
+            if (closed || busy || mac != expected) {
+                done(null)
+            } else {
+                // Observe only. Never request a second ticket or authorize playback here.
+                worker.execute {
+                    val paid = try {
+                        val status = client.status()
+                        val now = status.getLong("server_time")
+                        status.getString("mac") == expected &&
+                            status.getBoolean("active") && !status.getBoolean("blocked") &&
+                            !status.optBoolean("recovery_pending", false) &&
+                            !status.optBoolean("homologation_only", false) &&
+                            status.getString("license_kind") == "paid" &&
+                            now > 0 && status.getLong("expires_at") > maxOf(now, previousExpiry)
+                    } catch (_: Exception) { null }
+                    activity.runOnUiThread {
+                        if (!closed && !activity.isFinishing && !activity.isDestroyed) {
+                            done(if (busy || mac != expected) null else paid)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     fun refresh() = submit(false)
 
     private fun requestCommercialPortal() {
@@ -54,7 +87,7 @@ class IveActivationController(
                 busy = false
                 if (closed || activity.isFinishing || activity.isDestroyed) return@runOnUiThread
                 if (link == null) IveMacLinks.unavailable(activity)
-                else IveMacLinks.show(activity, link, started, { waitingForPortal = true }, { refresh() })
+                else showMacQr(link, started)
             }
         }
     }
@@ -103,6 +136,7 @@ class IveActivationController(
             var deadline = 0L
             var allowed = false
             var resumeTime = 0L
+            var observedPaidUntil = 0L
             var trialAvailable = false
             var canPair = false
             var message = "Não foi possível verificar a ativação. Consulte novamente."
@@ -110,6 +144,7 @@ class IveActivationController(
                 val state = if (trial) client.startTrial() else client.status()
                 foundMac = state.getString("mac").takeIf { it.matches(Regex("02(?::[0-9A-F]{2}){5}")) }
                 val blocked = state.getBoolean("blocked")
+                if (state.optString("license_kind") == "paid") observedPaidUntil = state.optLong("expires_at", 0L)
                 canPair = foundMac != null && !blocked && !state.optBoolean("recovery_pending", false)
                 if (canPair && state.optString("license_kind") != "founder_permanent") foundAddress = IveMacLinks.PORTAL
                 deadline = IveLicensePolicy.deadline(foundMac, state.getBoolean("active"), blocked,
@@ -150,6 +185,7 @@ class IveActivationController(
                     message = "Validação expirada. Consulte a ativação novamente."
                 }
                 mac = foundMac ?: mac
+                paidUntil = observedPaidUntil
                 address = foundAddress
                 panel.render(mac, message, address, trialAvailable, false)
                 streamOrders.enable(allowed && foundMac != null)
@@ -164,6 +200,8 @@ class IveActivationController(
     }
 
     override fun close() {
+        qrDialog?.dismiss()
+        qrDialog = null
         streamOrders.close()
         closed = true
         worker.shutdownNow()
