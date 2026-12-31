@@ -296,6 +296,68 @@ class PanelPixTests(unittest.TestCase):
                               mode="credits",initial_credits=13)
         self.assertEqual(len(list(self.db.collection("credit_events").stream())),1)
 
+    def test_master_monthly_50_webhook_and_reset_before_first_login(self):
+        import panel_enrollment as enroll
+        from firestore_api_pilot import create_app
+        app=create_app(self.db)
+        enroll.register(app,self.db)
+        enroll.mail.register(app,self.db)
+        http=app.test_client()
+        headers={"Origin":enroll.ORIGIN}
+        def post(path,**body):
+            return http.post("/api/"+path,base_url=enroll.ORIGIN,headers=headers,json=body)
+
+        with patch.object(enroll.mail,"ready",return_value=True), \
+             patch.object(enroll.mail,"deliver") as send, \
+             patch.object(sales,"enabled",return_value=True):
+            sales.register(app,self.db)
+            app.extensions.update(panel_pix_monitor=True,iveplay_commercial_checkout=True)
+            token=sales.invite(self.db,self.session,"choice",unit=250)["invite"]
+            req=dict(invite=token,secret="c"*64)
+            email=self.buyer["email"]
+            name=self.buyer["username"]
+            start=dict(req,action="start",confirm="PIX_PANEL_CHOICE",buyer=self.buyer,
+                       selection=dict(role="master_revenda",mode="monthly",quantity=0,total=5000))
+            self.assertEqual(post("panel-pix",**start).status_code,409)
+            self.assertEqual(self.posts,0)
+            ticket=post("panel-enrollment",**req,action="purchase",email=email,username=name)
+            self.assertEqual(ticket.status_code,200)
+            address,code,purpose=send.call_args.args
+            self.assertEqual((address,purpose),(email,"enrollment"))
+            self.assertRegex(code,"^[0-9]{6}$")
+            self.assertEqual(post("panel-enrollment",action="confirm",
+                                  ticket=ticket.json["ticket"],code=code).status_code,200)
+            for _ in range(2):
+                self.assertEqual(post("panel-pix",**start).json["status"],"pending")
+            self.assertEqual(self.order["total_amount"],"50.00")
+            self.assertEqual(self.posts,1)
+            send.reset_mock()
+            def recover(**extra):
+                return post("founder/email-recovery",purpose="reset",email=email,**extra)
+            self.assertEqual(recover().status_code,200)
+            send.assert_not_called()
+            self.pay()
+            for _ in range(2):
+                self.assertEqual(sales.notification(self.db,self.oid,"12345"),"active")
+            self.assertEqual(len(list(self.db.collection("mp_panel_payments").stream())),1)
+            user,wallet=self.buyer_account()
+            self.assertEqual(user["role"],"master_revenda")
+            self.assertEqual(user["expires_at"]-user["created_at"],30*86400)
+            self.assertEqual(wallet["unlimited_until"],user["expires_at"])
+            self.assertTrue(user["email_verified"])
+            self.assertEqual(recover().status_code,200)
+            self.assertEqual(send.call_count,1)
+            address,code,purpose=send.call_args.args
+            self.assertEqual((address,purpose),(email,"reset"))
+            self.assertRegex(code,"^[0-9]{6}$")
+            new="Demo!888"
+            self.assertEqual(recover(code=code,password=new).status_code,200)
+            self.assertEqual(recover(code=code,password=new).status_code,400)
+            with self.assertRaises(auth.AuthError):
+                auth.login(self.db,name,self.password)
+            self.assertTrue(auth.login(self.db,name,new)["token"])
+            self.assertEqual(self.posts,1)
+
     def test_open_invitation_monthly(self):
         self.choice()
         with self.assertRaises(ValueError):
