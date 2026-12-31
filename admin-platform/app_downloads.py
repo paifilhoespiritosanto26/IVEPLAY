@@ -8,10 +8,10 @@ from flask import abort, send_file, render_template, make_response
 LEGACY = "https://iveplay-painel-homologacao.onrender.com/apps/"
 BASE = "https://github.com/paifilhoespiritosanto26/IVEPLAY/releases/download/iveplay-android/"
 RELEASES = (
-    ("original", "Original", "1.0.9", "4939158d52333082b53e40e9c5c79ced827601868583f599c117d98b54c0351b"),
-    ("premium", "Premium", "1.0.9", "eec413e3b3398b7be1cc8a94816b9d721dde4c30f0c91c8927c9af282967ee95"),
-    ("pro", "PRO", "1.0.11", "3d485a7553c375e2a1954fea62ae63038b47145cd2c7fc335ef7d259f769cabf"),
-    ("ultra_hd", "Ultra HD", "1.0.9", "c10a2f80151ec8fd7c3f349654fccb10c9c65380486855bb0c4313eed5f04b87"),
+    ("original", "Original", "1.0.10", "c3d306c12febe54416e7c00686f1fb531921401181d8219a25a4739ba1321f5d"),
+    ("premium", "Premium", "1.0.10", "7576996e2a9bb58daacfaebacf9774fa89db9aa642f7a80413690b5ffaad234e"),
+    ("pro", "PRO", "1.0.12", "b630855e0f2dda2b6048441e7abb131065464dde2a3e9171197ca2404f9c214c"),
+    ("ultra_hd", "Ultra HD", "1.0.10", "cb2a9154dece23bd812fe7e7dbfb65ffa350f892a01a439eed37f4f1a972b4fe"),
 )
 FILES = {"IVEPLAY-"+name.replace(" ","-")+".apk":(i,digest)
          for i,(_,name,_,digest) in enumerate(RELEASES)}
