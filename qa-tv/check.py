@@ -33,7 +33,7 @@ failed=[]
 if op=="install":
     assert "android.software.leanback" in adb("shell","pm","list","features")
     print("Android TV",adb("shell","getprop","ro.build.version.release"))
-for app in apps:
+for app in reversed(apps):
     name=app["name"]
     if op=="links":
         if not check(app["code"],base+name):
@@ -46,7 +46,7 @@ for app in apps:
         assert hashlib.sha256(path.read_bytes()).hexdigest()==app[key]
         if op=="install":
             package=app["pkg"]
-            assert "Success" in adb("install","-r",filename)
+            assert "Success" in adb("install","--no-streaming","-r",filename)
             dump=adb("shell","dumpsys","package",package)
             assert "versionName="+version in dump.split()
             uid=adb("shell","pm","list","packages","-U",package)

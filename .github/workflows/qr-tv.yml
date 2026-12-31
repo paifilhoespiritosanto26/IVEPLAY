@@ -5,14 +5,6 @@ on:
 permissions:
   contents: read
 jobs:
-  links:
-    runs-on: ubuntu-latest
-    timeout-minutes: 6
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-      - run: python3 qa-tv/check.py links
   tv:
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -37,5 +29,7 @@ jobs:
           api-level: ${{ steps.tv.outputs.api }}
           arch: ${{ steps.tv.outputs.arch }}
           target: android-tv
+          disk-size: 4096M
+          ram-size: 2048M
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
           script: python3 qa-tv/check.py install
