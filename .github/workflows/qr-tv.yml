@@ -1,0 +1,41 @@
+name: Conferir Downloader e atualização em Android TV
+on:
+  push:
+    branches: [test/qr-auto-downloader-tv-20261231]
+permissions:
+  contents: read
+jobs:
+  links:
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: python3 qa-tv/check.py links
+  tv:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Select available TV system image
+        id: tv
+        run: |
+          set -eu
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --list > /tmp/sdk-list
+          grep -oE 'system-images;android-(2[89]|3[0-5]);android-tv;x86(_64)?' /tmp/sdk-list | sort -ru > /tmp/tv
+          cat /tmp/tv
+          head -1 /tmp/tv | awk -F';' '{print "api="substr($2,9); print "arch="$4}' >> "$GITHUB_OUTPUT"
+      - run: python3 qa-tv/check.py download
+      - uses: reactivecircus/android-emulator-runner@v2.38.0
+        with:
+          api-level: ${{ steps.tv.outputs.api }}
+          arch: ${{ steps.tv.outputs.arch }}
+          target: android-tv
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
+          script: python3 qa-tv/check.py install
