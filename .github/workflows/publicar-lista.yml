@@ -1,0 +1,48 @@
+name: Publicar quatro APKs assinados mantendo os links existentes
+on:
+  push:
+    branches: [ops/publicar-qr-auto-20261231]
+    paths: ['.github/workflows/publicar-lista.yml']
+permissions:
+  contents: write
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Conferir catálogo publicado no Render, somente leitura
+        run: |
+          mkdir -p "${RUNNER_TEMP}/render-verify"
+          cd "${RUNNER_TEMP}/render-verify"
+          curl -fLsS --retry 3 --max-time 30 "https://iveplay-painel-homologacao.onrender.com/health/monitor" -o health.json
+          python3 -m json.tool health.json
+          curl -fLsS --retry 3 --max-time 30 "https://iveplay-painel-homologacao.onrender.com/instalar" -o instalar.html
+          grep -F 'href="https://github.com/paifilhoespiritosanto26/IVEPLAY/releases/download/iveplay-android/IVEPLAY-Original.apk" download="IVEPLAY-Original-1.0.10.apk"' instalar.html >/dev/null
+          curl -fLsS --retry 3 --max-time 240 "https://iveplay-painel-homologacao.onrender.com/apps/IVEPLAY-Original.apk" -o "IVEPLAY-Original.apk"
+          echo "c3d306c12febe54416e7c00686f1fb531921401181d8219a25a4739ba1321f5d  IVEPLAY-Original.apk" | sha256sum -c -
+          grep -F 'href="https://github.com/paifilhoespiritosanto26/IVEPLAY/releases/download/iveplay-android/IVEPLAY-Premium.apk" download="IVEPLAY-Premium-1.0.10.apk"' instalar.html >/dev/null
+          curl -fLsS --retry 3 --max-time 240 "https://iveplay-painel-homologacao.onrender.com/apps/IVEPLAY-Premium.apk" -o "IVEPLAY-Premium.apk"
+          echo "7576996e2a9bb58daacfaebacf9774fa89db9aa642f7a80413690b5ffaad234e  IVEPLAY-Premium.apk" | sha256sum -c -
+          grep -F 'href="https://github.com/paifilhoespiritosanto26/IVEPLAY/releases/download/iveplay-android/IVEPLAY-PRO.apk" download="IVEPLAY-PRO-1.0.12.apk"' instalar.html >/dev/null
+          curl -fLsS --retry 3 --max-time 240 "https://iveplay-painel-homologacao.onrender.com/apps/IVEPLAY-PRO.apk" -o "IVEPLAY-PRO.apk"
+          echo "b630855e0f2dda2b6048441e7abb131065464dde2a3e9171197ca2404f9c214c  IVEPLAY-PRO.apk" | sha256sum -c -
+          grep -F 'href="https://github.com/paifilhoespiritosanto26/IVEPLAY/releases/download/iveplay-android/IVEPLAY-Ultra-HD.apk" download="IVEPLAY-Ultra-HD-1.0.10.apk"' instalar.html >/dev/null
+          curl -fLsS --retry 3 --max-time 240 "https://iveplay-painel-homologacao.onrender.com/apps/IVEPLAY-Ultra-HD.apk" -o "IVEPLAY-Ultra-HD.apk"
+          echo "cb2a9154dece23bd812fe7e7dbfb65ffa350f892a01a439eed37f4f1a972b4fe  IVEPLAY-Ultra-HD.apk" | sha256sum -c -
+      - name: Atualizar arquivos públicos com reversão em caso de falha
+        run: python3 .github/scripts/publicar-lista.py
+      - name: Conferir bytes dos links estáveis do GitHub
+        run: |
+          mkdir -p "${RUNNER_TEMP}/public-verify"
+          cd "${RUNNER_TEMP}/public-verify"
+          curl -fLsS --retry 3 --max-time 240 "https://github.com/paifilhoespiritosanto26/IVEPLAY/releases/download/iveplay-android/IVEPLAY-Original.apk" -o "IVEPLAY-Original.apk"
+          echo "c3d306c12febe54416e7c00686f1fb531921401181d8219a25a4739ba1321f5d  IVEPLAY-Original.apk" | sha256sum -c -
+          curl -fLsS --retry 3 --max-time 240 "https://github.com/paifilhoespiritosanto26/IVEPLAY/releases/download/iveplay-android/IVEPLAY-Premium.apk" -o "IVEPLAY-Premium.apk"
+          echo "7576996e2a9bb58daacfaebacf9774fa89db9aa642f7a80413690b5ffaad234e  IVEPLAY-Premium.apk" | sha256sum -c -
+          curl -fLsS --retry 3 --max-time 240 "https://github.com/paifilhoespiritosanto26/IVEPLAY/releases/download/iveplay-android/IVEPLAY-PRO.apk" -o "IVEPLAY-PRO.apk"
+          echo "b630855e0f2dda2b6048441e7abb131065464dde2a3e9171197ca2404f9c214c  IVEPLAY-PRO.apk" | sha256sum -c -
+          curl -fLsS --retry 3 --max-time 240 "https://github.com/paifilhoespiritosanto26/IVEPLAY/releases/download/iveplay-android/IVEPLAY-Ultra-HD.apk" -o "IVEPLAY-Ultra-HD.apk"
+          echo "cb2a9154dece23bd812fe7e7dbfb65ffa350f892a01a439eed37f4f1a972b4fe  IVEPLAY-Ultra-HD.apk" | sha256sum -c -
