@@ -6,6 +6,12 @@ permissions:
   contents: read
 jobs:
   tv:
+    strategy:
+      fail-fast: false
+      matrix:
+        pair: [0, 1]
+    env:
+      TV_PAIR: ${{ matrix.pair }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
