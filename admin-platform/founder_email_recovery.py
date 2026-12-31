@@ -10,10 +10,47 @@ import ssl
 from email.message import EmailMessage
 
 
+mail_log=logging.getLogger("iveplay.panel_mail")
+mail_log.setLevel(logging.INFO)
+if not mail_log.handlers:
+    mail_log.addHandler(logging.StreamHandler())
+mail_log.propagate=False
+
+
+def report_error(purpose,exc):
+    # SMTP exceptions can contain addresses and server responses.
+    reason=("authentication" if isinstance(exc,smtplib.SMTPAuthenticationError)
+            else "recipient" if isinstance(exc,smtplib.SMTPRecipientsRefused)
+            else "timeout" if isinstance(exc,TimeoutError)
+            else "connection" if isinstance(exc,OSError) else "other")
+    mail_log.warning("panel_mail purpose=%s result=failed reason=%s",purpose,reason)
+
+
 def ready():
     return (os.getenv("IVEPLAY_RECOVERY_ENABLED") == "yes"
             and not os.getenv("FIRESTORE_EMULATOR_HOST")
             and all(os.getenv("IVEPLAY_SMTP_"+k) for k in ("HOST","USER","PASSWORD","FROM")))
+
+
+def smtp_session():
+    smtp=smtplib.SMTP_SSL(os.environ["IVEPLAY_SMTP_HOST"],465,timeout=6,
+                          context=ssl.create_default_context())
+    try:
+        smtp.login(os.environ["IVEPLAY_SMTP_USER"],os.environ["IVEPLAY_SMTP_PASSWORD"])
+        return smtp
+    except Exception:
+        smtp.close()
+        raise
+
+
+def check_connection():
+    try:
+        with smtp_session() as smtp:
+            if smtp.noop()[0]!=250:
+                raise ConnectionError()
+        mail_log.info("panel_mail purpose=connection result=authenticated")
+    except Exception as exc:
+        report_error("connection",exc)
 
 
 def deliver(address, code, purpose):
@@ -23,9 +60,10 @@ def deliver(address, code, purpose):
     action = "confirmar seu e-mail" if purpose == "verify" else "redefinir sua senha"
     message["Subject"] = "IVEPLAY • Código para " + action
     message.set_content(f"Use este código no painel IVEPLAY para {action}. Ele expira em 10 minutos.\n\n{code}\n\nNunca compartilhe o código. Se você não solicitou, ignore esta mensagem.")
-    with smtplib.SMTP_SSL(os.environ["IVEPLAY_SMTP_HOST"],465,timeout=6,
-                          context=ssl.create_default_context()) as smtp:
-        smtp.login(os.environ["IVEPLAY_SMTP_USER"],os.environ["IVEPLAY_SMTP_PASSWORD"])
+    if purpose=="first_access":
+        message.replace_header("Subject","IVEPLAY • Recuperação de acesso à revenda")
+        message.set_content(f"Na entrada do painel IVEPLAY, toque em Tenho um código de recuperação. Informe seu usuário, o código abaixo e uma senha nova de pelo menos 16 caracteres. Ao concluir, este e-mail será vinculado à sua conta para as próximas recuperações.\n\n{code}\n\nVálido por 15 minutos. Não compartilhe o código. Se não solicitou, ignore esta mensagem.")
+    with smtp_session() as smtp:
         smtp.send_message(message)
 
 
@@ -43,8 +81,12 @@ def register(app, db):
     from google.cloud import firestore
     from werkzeug.security import generate_password_hash, check_password_hash
 
-    mail_log=logging.getLogger("iveplay.panel_mail")
-    mail_log.setLevel(logging.INFO)
+
+    # Temporary operator opt-in. Authenticate without sending any message.
+    until=os.getenv("IVEPLAY_MAIL_CHECK_UNTIL","")
+    if re.fullmatch("[0-9]{10}",until) and 0<int(until)-time.time()<=1800 and ready():
+        import threading
+        threading.Thread(target=check_connection,daemon=True).start()
 
     @app.post("/api/founder/email-recovery")
     def recovery():
@@ -156,12 +198,7 @@ def register(app, db):
                 deliver(result,code,purpose)
                 mail_log.info("panel_mail purpose=%s result=accepted",purpose)
             except Exception as exc:
-                # SMTP exceptions can contain addresses and server responses.
-                reason=("authentication" if isinstance(exc,smtplib.SMTPAuthenticationError)
-                        else "recipient" if isinstance(exc,smtplib.SMTPRecipientsRefused)
-                        else "timeout" if isinstance(exc,TimeoutError)
-                        else "connection" if isinstance(exc,OSError) else "other")
-                mail_log.warning("panel_mail purpose=%s result=failed reason=%s",purpose,reason)
+                report_error(purpose,exc)
                 if purpose=="verify":
                     return jsonify(error="mail_unavailable"),503
         elif not submitted:

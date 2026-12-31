@@ -49,6 +49,48 @@ class ApiTests(unittest.TestCase):
         self.assertEqual(post("login",dict(credentials,remember=False)).status_code,200)
         self.assertEqual(post("session/resume",{}).status_code,403)
 
+    def test_first_email_from_direct_seller_binds_only_on_external_redemption(self):
+        from unittest.mock import patch
+        import panel_access_code as codes
+        import founder_email_recovery as mail
+        import firestore_auth as auth
+        uid,token=self.panel(self.chef,"legacy-manual","chef_master")
+        email="legacy@example.invalid"
+        doc=auth.ref(self.db,"accounts",uid)
+        doc.update(dict(contact_email=email))
+        app=create_app(self.db)
+        codes.register(app,self.db)
+        mail.register(app,self.db)
+        self.http=app.test_client()
+        path="/api/panels/"+uid+"/access-code"
+        data=dict(current_password="test-password-123456",confirm_email=email)
+        index=auth.ref(self.db,"account_emails",auth.digest(email))
+        with patch.object(mail,"ready",return_value=True),patch.object(mail,"deliver") as deliver:
+            self.assertEqual(self.call("POST",path,token,data).status_code,403)
+            self.assertEqual(self.call("POST",path,self.chef,dict(data,confirm_email="wrong@example.invalid")).status_code,403)
+            deliver.assert_not_called()
+            self.assertEqual(self.call("POST",path,self.chef,data).json,{"ok":True})
+            self.assertFalse(index.get().exists)
+            self.assertNotIn("email",doc.get().to_dict())
+            destination,code,purpose=deliver.call_args.args
+            self.assertEqual((destination,purpose),(email,"first_access"))
+            new="new-password-12345678"
+            form=dict(username="legacy-manual",code=code,password=new,confirm_password=new)
+            def redeem():
+                return self.call("POST","/api/session/recover-panel",None,form).status_code
+            doc.update({"contact_email":"another@example.invalid"})
+            self.assertEqual(redeem(),403)
+            doc.update({"contact_email":email})
+            self.assertEqual(redeem(),200)
+            self.assertEqual(redeem(),403)
+            self.assertTrue(doc.get().to_dict()["email_verified"])
+            self.assertEqual(index.get().to_dict(),{"account_id":uid})
+            self.assertEqual(self.call("GET","/api/me",token).status_code,403)
+            doc.update({"contact_email":"another@example.invalid"})
+            self.assertEqual(self.http.post("/api/founder/email-recovery",headers={"Origin":"https://iveplay-painel-homologacao.onrender.com"},json=dict(email=email,purpose="reset")).status_code,200)
+            self.assertEqual(deliver.call_args.args[0],email)
+            self.assertEqual(deliver.call_args.args[2],"reset")
+
     def test_external_first_reset_for_registered_resellers(self):
         import founder_email_recovery as recovery
         import firestore_auth as auth

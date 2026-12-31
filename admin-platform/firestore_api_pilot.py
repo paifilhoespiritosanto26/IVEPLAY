@@ -461,6 +461,8 @@ def create_app(client):
                 if actor["role"] in ("super_admin","chef_master","ultra_master"):
                     found[doc.id].update({k:row.get(k) for k in ("full_name","email","whatsapp","email_verified","mode")})
                     found[doc.id]["email"]=row.get("contact_email") or row.get("email")
+                    if parent==ident:
+                        found[doc.id]["has_recovery_email"]=bool(row.get("email"))
                 found[doc.id]["id"]=doc.id
                 queue.append(doc.id)
                 if len(seen)>5000:

@@ -155,11 +155,11 @@ function panelCustomerStatus(p){
  return "Ativo";
 }
 let panelCustomerActorId="";
-function panelRecovery(p=null){
+function panelRecovery(p=null,byMail=false){
  const g=generation,d=element("dialog"),f=element("form"),note=element("p","");
  d.className="panel-customer-detail";
  note.setAttribute("role","status");
- const close=element("button","Fechar"),send=element("button",p?"Gerar código":"Salvar nova senha");
+ const close=element("button","Fechar"),send=element("button",byMail?"Enviar código por e-mail":p?"Gerar código":"Salvar nova senha");
  close.type="button";close.onclick=()=>d.close();send.type="submit";
  function field(name,title,type,autocomplete,min=1){
   const label=element("label",title),input=element("input");
@@ -171,9 +171,13 @@ function panelRecovery(p=null){
  if(p){
   f.append(element("h2","Recuperar acesso"),element("p",p.username),
    element("p","Confirme a identidade do cliente antes de repassar o código. Um novo código substitui o anterior. A senha atual continua válida até a troca."));
+  if(byMail){
+   f.replaceChildren(element("h2","Primeira recuperação por e-mail"),element("p",p.username+" • "+p.email),element("p","Confirme a identidade do titular. Quem receber o código poderá trocar a senha e vincular este e-mail à conta. Um novo código substitui o anterior."));
+   field("confirm_email","Digite novamente o e-mail do titular","email","off");
+  }
   field("current_password","Sua senha de administrador","password","current-password");
  }else{
-  f.append(element("h2","Recuperar acesso à revenda"),element("p","Solicite o código ao responsável pelo seu painel. Ao trocar a senha, as sessões anteriores serão encerradas."));
+  f.append(element("h2","Recuperar acesso à revenda"),element("p","Use o código fornecido pelo seu vendedor ou enviado a pedido dele. Se o recebeu por e-mail, esse endereço ficará vinculado à recuperação. A troca encerra as sessões anteriores."));
   field("username","Usuário","text","username");
   field("code","Código de uso único","text","one-time-code");
   field("password","Nova senha (mínimo de 16 caracteres)","password","new-password",16);
@@ -186,6 +190,7 @@ function panelRecovery(p=null){
   event.preventDefault();
   if(send.disabled||g!==generation)return;
   const data=Object.fromEntries(new FormData(f));
+  if(byMail&&data.confirm_email.trim().toLowerCase()!==p.email.trim().toLowerCase()){note.textContent="O e-mail não confere com o contato da ficha.";return;}
   if(!p){
    data.username=data.username.trim();data.code=data.code.trim();
    if(data.password!==data.confirm_password){note.textContent="As senhas não conferem.";return;}
@@ -201,6 +206,10 @@ function panelRecovery(p=null){
     $("loginForm").elements.password.value="";
     f.replaceChildren(element("p","Senha atualizada. Entre com a nova senha."),close);return;
    }
+   if(byMail){
+    f.replaceChildren(element("h2","Envio aceito pelo servidor de e-mail"),element("p","O titular tem 15 minutos para abrir Tenho um código de recuperação na entrada, informar o usuário "+p.username+", o código e a nova senha. Confira também o spam."),close);
+    return;
+   }
    const code=element("input"),label=element("label","Código de uso único • 15 minutos");
    code.value=result.code;code.readOnly=true;code.onclick=()=>code.select();label.append(code);
    const url=new URL("/admin",location.origin);url.searchParams.set("panel",p.role);
@@ -211,7 +220,7 @@ function panelRecovery(p=null){
    f.replaceChildren(element("h2",result.username),label,note,copy,close);
    timer=setTimeout(()=>{f.replaceChildren(element("p","Código expirado."),close);},900000);
   }catch(err){
-   note.textContent=err.httpStatus===429?"Aguarde cinco minutos antes de tentar novamente.":p?"Não foi possível gerar o código. Confira sua senha e a situação do cliente.":"Confira o usuário, o código e a validade. Se necessário, solicite outro código.";
+   note.textContent=err.httpStatus===503?"O servidor de e-mail não aceitou o envio. Use Gerar código de recuperação para atendimento manual.":err.httpStatus===429?"Aguarde cinco minutos antes de tentar novamente.":byMail?"Confira sua senha e o endereço. O e-mail precisa estar livre e ser o mesmo da ficha.":p?"Não foi possível gerar o código. Confira sua senha e a situação do cliente.":"Confira o usuário, o código e a validade. Se necessário, solicite outro código.";
   }finally{send.disabled=false;}
  };
  d.showModal();
@@ -318,6 +327,10 @@ function showPanelCustomer(p){
  if(p.parent_id===panelCustomerActorId){const share=whatsappSaleLink(url.href,"Olá! Segue seu acesso ao painel "+(titles[p.role]||"IVEPLAY")+". Use seus dados cadastrados para entrar.",p.whatsapp);share.textContent=whatsappNumber(p.whatsapp)?"Abrir WhatsApp do cliente com o link de login":"Escolher contato para enviar o link de login";d.append(share);}
  if(p.parent_id===panelCustomerActorId){d.append(action("Editar informações",()=>{if(g===generation){d.close();editPanelCustomerContact(p);}}));}
  if(p.parent_id===panelCustomerActorId&&p.email_verified!==false&&(p.status==="active"||p.status==="blocked")){
+  if(p.status==="active"&&p.has_recovery_email===false){
+   d.append(element("p",p.email?"O e-mail de contato ainda não está vinculado à recuperação.":"Para enviar o primeiro código, cadastre o e-mail do titular em Editar informações."));
+   if(p.email)d.append(action("Enviar primeiro código por e-mail",()=>{if(g===generation)panelRecovery(p,true);}));
+  }
   if(p.status==="active")d.append(action("Gerar código de recuperação",()=>{if(g===generation)panelRecovery(p);}));
   d.append(action("Redefinir senha",()=>{if(g===generation)resetPanelCustomerPassword(p);}));
  }
