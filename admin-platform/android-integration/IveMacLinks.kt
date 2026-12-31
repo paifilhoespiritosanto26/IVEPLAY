@@ -64,21 +64,49 @@ internal object IveMacLinks {
             .setNegativeButton("Voltar", null).show()
     }
 
-    fun show(activity: Activity, link: String, started: Long, onOpen: () -> Unit, onCheck: () -> Unit) {
+    fun show(activity: Activity, link: String, started: Long, onOpen: () -> Unit, onCheck: () -> Unit,
+             poll: ((Boolean?) -> Unit) -> Unit): AlertDialog? {
         // Leave a margin for transit. The server redeems each ticket only once.
         val expires = started + 295_000L
-        if (!valid(link) || SystemClock.elapsedRealtime() >= expires) return unavailable(activity)
+        if (!valid(link) || SystemClock.elapsedRealtime() >= expires) { unavailable(activity); return null }
         val image = qr(activity, link, "Ativação por MAC")
         val dialog = AlertDialog.Builder(activity, android.R.style.Theme_Material_Dialog_Alert).setTitle("Ativar MAC")
-            .setMessage("Escaneie com o celular ou abra aqui. Uso único, válido por até 5 minutos. Depois da ativação, toque em Consultar.")
+            .setMessage("Escaneie ou abra aqui. Código de uso único por até 5 minutos. Deixe esta tela aberta para a ativação automática.")
             .setView(image)
             .setNegativeButton("Voltar", null)
             .setNeutralButton("Consultar") { _, _ -> onCheck() }
             .setPositiveButton("Abrir aqui", null).create()
         val expire = Runnable { if (dialog.isShowing) dialog.dismiss() }
-        dialog.setOnDismissListener { image.removeCallbacks(expire) }
+        val handler = android.os.Handler(android.os.Looper.getMainLooper())
+        fun live() = dialog.isShowing && !activity.isFinishing && !activity.isDestroyed &&
+            SystemClock.elapsedRealtime() < expires
+        val check = object : Runnable {
+            override fun run() {
+                if (!live()) return
+                if (!image.hasWindowFocus()) {
+                    handler.postDelayed(this, 5_000L)
+                    return
+                }
+                // One request at a time. A late reply cannot reopen a closed screen.
+                poll { paid ->
+                    if (live()) {
+                        if (paid == true && image.hasWindowFocus()) {
+                            dialog.dismiss()
+                            onCheck()
+                        } else {
+                            handler.postDelayed(this, if (paid == null) 30_000L else 12_000L)
+                        }
+                    }
+                }
+            }
+        }
+        dialog.setOnDismissListener {
+            handler.removeCallbacks(expire)
+            handler.removeCallbacks(check)
+        }
         dialog.show()
-        image.postDelayed(expire, expires - SystemClock.elapsedRealtime())
+        handler.postDelayed(expire, expires - SystemClock.elapsedRealtime())
+        handler.postDelayed(check, 8_000L)
         dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
             if (SystemClock.elapsedRealtime() >= expires) {
                 dialog.dismiss()
@@ -88,5 +116,6 @@ internal object IveMacLinks {
                 dialog.dismiss()
             } else Toast.makeText(activity, "Use o celular para escanear o QR.", Toast.LENGTH_LONG).show()
         }
+        return dialog
     }
 }

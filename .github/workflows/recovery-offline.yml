@@ -1,7 +1,7 @@
 name: originalpilot MAC offline trial and saved playlist
 on:
   push:
-    branches: [test/originalpilot-mac-retorno-20261229]
+    branches: [test/originalpilot-qr-auto-20261231]
 permissions:
   contents: read
 jobs:
