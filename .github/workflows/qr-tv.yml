@@ -26,7 +26,7 @@ jobs:
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
           "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --list > /tmp/sdk-list
-          grep -oE 'system-images;android-(2[89]|3[0-5]);android-tv;x86(_64)?' /tmp/sdk-list | sort -ru > /tmp/tv
+          grep -oE 'system-images;android-31;android-tv;x86(_64)?' /tmp/sdk-list | sort -ru > /tmp/tv
           cat /tmp/tv
           head -1 /tmp/tv | awk -F';' '{print "api="substr($2,9); print "arch="$4}' >> "$GITHUB_OUTPUT"
       - run: python3 qa-tv/check.py download
@@ -37,5 +37,5 @@ jobs:
           target: android-tv
           disk-size: 4096M
           ram-size: 2048M
-          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
+          emulator-options: -no-window -gpu off -no-snapshot -noaudio -no-boot-anim
           script: python3 qa-tv/check.py install
