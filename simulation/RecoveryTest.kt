@@ -19,7 +19,7 @@ class RecoveryTest {
     private fun field(o:Any, name:String):Any? = o.javaClass.getDeclaredField(name).apply { isAccessible=true }.get(o)
     private fun ui(f:()->Unit) = inst.runOnMainSync { f() }
     private fun waitFor(label:String, f:()->Boolean) {
-        val limit = SystemClock.elapsedRealtime()+15000
+        val limit = SystemClock.elapsedRealtime()+35000
         while(SystemClock.elapsedRealtime()<limit) {
             var done=false
             ui { done=f() }
@@ -86,10 +86,31 @@ class RecoveryTest {
 
         println("PASS trial expired after 72h, encrypted login unchanged")
         Fixture.now+=60
-        Fixture.paid=true
         val activated=expired
-        ui { (field(activated,"activationController") as IveActivationController).refresh() }
+        val ctrl=field(activated,"activationController") as IveActivationController
+        fun show(age: Long): android.app.AlertDialog {
+            ui {
+                ctrl.javaClass.declaredMethods.single { it.name=="showMacQr" }.apply {
+                    isAccessible=true
+                }.invoke(ctrl,IveMacLinks.PORTAL+"#"+"A".repeat(43),SystemClock.elapsedRealtime()-age)
+            }
+            return field(ctrl,"qrDialog") as android.app.AlertDialog
+        }
+        val before=Fixture.reads.get()
+        val cancelled=show(0L)
+        ui { cancelled.dismiss() }
+        val stale=show(294000L)
+        waitFor("QR did not expire") { !stale.isShowing }
+        SystemClock.sleep(7500)
+        assertEquals(before, Fixture.reads.get())
+        val dialog=show(0L)
+        waitFor("no automatic status read") { Fixture.reads.get()>before }
+        inst.waitForIdleSync()
+        SystemClock.sleep(500)
+        ui { assertTrue(dialog.isShowing) }
+        Fixture.paid=true
         expectHome(activated)
+        ui { assertFalse(dialog.isShowing) }
         assertEquals(1,Fixture.channels.get())
         assertEquals(encrypted,prefs.getString("login_data",null))
         assertEquals(Fixture.mac,key.getString("mac",null))

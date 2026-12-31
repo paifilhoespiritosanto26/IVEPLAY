@@ -1,7 +1,7 @@
 name: ultra MAC offline trial and saved playlist
 on:
   push:
-    branches: [test/ultra-mac-retorno-20261229]
+    branches: [test/ultra-qr-auto-20261231]
 permissions:
   contents: read
 jobs:
