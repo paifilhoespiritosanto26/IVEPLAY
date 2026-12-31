@@ -92,7 +92,7 @@ async function api(path,method="GET",data){
 }
 function previewTheme(){const hint=new URLSearchParams(location.search).get("panel");const previewRole=Object.hasOwn(titles,hint)?hint:"super_admin";$("roleTitle").textContent=titles[previewRole];document.title=titles[previewRole]+" • IVEPLAY";$("founderSetupLink").hidden=previewRole!=="super_admin";document.body.classList.toggle("master",hint==="master_revenda");document.body.classList.toggle("ultra",hint==="ultra_master");const logo=$("panelLogo");const file=({chef_master:"super-admin.png",ultra_master:"ultra-master.png",master_revenda:"master-revenda.png"})[hint]||"chef-fundador.png";logo.onload=()=>{if(!role)logo.hidden=false;};logo.onerror=()=>{logo.hidden=true;};logo.hidden=true;logo.src="/static/logos/"+file;}
 previewTheme();
-function reset(){recoveryInfo.textContent="";confirmFounder.onclick=null;confirmFounder.hidden=true;for(const d of document.querySelectorAll("dialog[data-recovery]"))d.close();$("panelPixSales")?.remove();window.iveAndroidExit?.();window.iveClearSellerCode?.();window.iveCloseRescue?.();window.iveCompact?.(null);$("apps").replaceChildren();$("appForm").reset();setPanelMenu(false);for(const d of document.querySelectorAll("dialog[data-payout],dialog[data-csv-report]"))d.close();linkedPanel=false;$("financeMetrics").replaceChildren();$("storeLink").replaceChildren();for(const id of ["activationChart","revenueChart","marginChart","clientChart","resellerChart"])$(id)?.remove();reloadFinance=null;financeVersion++;reloadMacs=null;clearNotificationInbox();$("mobileNotificationSettings")?.remove();closePanelHelp();window.clearPanelMessages?.();$("clients").replaceChildren();panelCustomerRows=[];panelCustomerActorId="";$("panels").replaceChildren();$("panelCustomerSearch").value="";for(const d of document.querySelectorAll("dialog.panel-customer-detail"))d.close();clearIptvOffer();clearPanelSale();clearWallet();operationalRows=[];if($("operationsForm"))$("operationsForm").reset();if($("revokeForm"))$("revokeForm").reset();$("panelLogo").hidden=true;$("panelLogo").removeAttribute("src");generation++;token="";role="";delete document.body.dataset.authenticatedRole;$("operationsSection").hidden=true;$("dashboard").hidden=true;$("login").hidden=false;$("roleTitle").textContent="ADMIN";previewTheme();$("roleSubtitle").textContent="Central administrativa";}
+function reset(){$("setupRecoveryEmail")?.remove();recoveryInfo.textContent="";confirmFounder.onclick=null;confirmFounder.hidden=true;for(const d of document.querySelectorAll("dialog[data-recovery]"))d.close();$("panelPixSales")?.remove();window.iveAndroidExit?.();window.iveClearSellerCode?.();window.iveCloseRescue?.();window.iveCompact?.(null);$("apps").replaceChildren();$("appForm").reset();setPanelMenu(false);for(const d of document.querySelectorAll("dialog[data-payout],dialog[data-csv-report]"))d.close();linkedPanel=false;$("financeMetrics").replaceChildren();$("storeLink").replaceChildren();for(const id of ["activationChart","revenueChart","marginChart","clientChart","resellerChart"])$(id)?.remove();reloadFinance=null;financeVersion++;reloadMacs=null;clearNotificationInbox();$("mobileNotificationSettings")?.remove();closePanelHelp();window.clearPanelMessages?.();$("clients").replaceChildren();panelCustomerRows=[];panelCustomerActorId="";$("panels").replaceChildren();$("panelCustomerSearch").value="";for(const d of document.querySelectorAll("dialog.panel-customer-detail"))d.close();clearIptvOffer();clearPanelSale();clearWallet();operationalRows=[];if($("operationsForm"))$("operationsForm").reset();if($("revokeForm"))$("revokeForm").reset();$("panelLogo").hidden=true;$("panelLogo").removeAttribute("src");generation++;token="";role="";delete document.body.dataset.authenticatedRole;$("operationsSection").hidden=true;$("dashboard").hidden=true;$("login").hidden=false;$("roleTitle").textContent="ADMIN";previewTheme();$("roleSubtitle").textContent="Central administrativa";}
 function element(tag,text,cls){const el=document.createElement(tag);if(text!==undefined)el.textContent=text;if(cls)el.className=cls;return el;}
 function action(label,fn){const b=element("button",label);b.type="button";b.addEventListener("click",()=>run(fn));return b;}
 async function run(fn){if(busy)return;busy=true;$("notice").textContent="";try{await fn();}catch(e){$("notice").textContent=e.message;}finally{busy=false;}}
@@ -164,6 +164,7 @@ function panelRecovery(p=null,byMail=false){
  function field(name,title,type,autocomplete,min=1){
   const label=element("label",title),input=element("input");
   input.name=name;input.type=type;input.autocomplete=autocomplete;
+  if(autocomplete==="one-time-code")input.inputMode="numeric";
   input.minLength=min;input.maxLength=512;input.required=true;
   input.autocapitalize="none";input.spellcheck=false;
   label.append(input);f.append(label);
@@ -179,7 +180,7 @@ function panelRecovery(p=null,byMail=false){
  }else{
   f.append(element("h2","Recuperar acesso à revenda"),element("p","Use o código fornecido pelo seu vendedor ou enviado a pedido dele. Se o recebeu por e-mail, esse endereço ficará vinculado à recuperação. A troca encerra as sessões anteriores."));
   field("username","Usuário","text","username");
-  field("code","Código de uso único","text","one-time-code");
+  field("code","Código de 6 dígitos","text","one-time-code");
   field("password","Nova senha (mínimo de 16 caracteres)","password","new-password",16);
   field("confirm_password","Repita a nova senha","password","new-password",16);
  }
@@ -1703,6 +1704,14 @@ loginPassword.closest("label").after(revealLogin);maskLogin();
 $("loginForm").addEventListener("reset",maskLogin);
 document.addEventListener("visibilitychange",()=>{if(document.hidden)maskLogin();});
 function updateRecoveryStatus(email,verified){
+ $("setupRecoveryEmail")?.remove();
+ if(role!=="super_admin"&&!verified){
+  const setup=element("div");
+  setup.id="setupRecoveryEmail";
+  setup.append(element("p",email?"Confirme seu e-mail para recuperar a senha pela tela de entrada.":"Ative a recuperação por e-mail para usar Esqueci minha senha sem depender do vendedor."),
+   action("Confirmar meu e-mail",()=>founderEmail("verify",email)));
+  $("metrics").before(setup);
+ }
  confirmFounder.hidden=false;
  confirmFounder.textContent=verified?"E-mail de recuperação confirmado":"Confirmar e-mail para recuperação";
  confirmFounder.disabled=verified===true;
@@ -1721,7 +1730,7 @@ function founderEmail(purpose,registered){
  if(address&&registered){address.value=registered;address.readOnly=true;}
  const send=element("button","Enviar código");send.type="submit";
  const close=element("button","Cancelar");close.type="button";close.onclick=()=>d.close();
- msg.setAttribute("role","status");msg.textContent=verify?"Confirme o e-mail de cadastro. Se sua revenda ainda não tiver um, informe seu próprio endereço.":"Revenda, informe o e-mail usado na compra. O código confirma o endereço e permite criar uma senha nova, sem fazer login.";
+ msg.setAttribute("role","status");msg.textContent=verify?"Confirme o e-mail de cadastro. Se sua revenda ainda não tiver um, informe seu próprio endereço.":"Use o e-mail da compra ou o que você confirmou no seu painel. Se a conta foi criada manualmente, o e-mail de contato sozinho não habilita a recuperação.";
  f.append(msg,send,close);d.append(f);document.body.append(d);d.addEventListener("close",()=>{f.reset();d.remove();},{once:true});d.showModal();
  let code,pass,again;
  f.onsubmit=async e=>{
@@ -1740,11 +1749,11 @@ function founderEmail(purpose,registered){
   try{
    await api("/api/founder/email-recovery","POST",body);
    if(!d.open)return;
-   if(code){if(verify)updateRecoveryStatus(address?.value.trim()||registered,true);f.reset();f.replaceChildren(element("p",verify?"E-mail confirmado.":"Senha atualizada. Entre com a nova senha."),close);close.textContent="Fechar";return;}
+   if(code){if(verify)updateRecoveryStatus(address?.value.trim()||registered,true);f.reset();f.replaceChildren(element("p",verify?"E-mail confirmado. Agora você pode usar Esqueci minha senha na entrada do painel.":"Senha atualizada. Entre com a nova senha."),close);close.textContent="Fechar";return;}
    first.readOnly=true;if(address)address.readOnly=true;if(verify){first.value="";first.required=false;}
-   code=input("Código recebido","text","one-time-code");code.maxLength=24;
+   code=input("Código de 6 dígitos","text","one-time-code");code.inputMode="numeric";code.maxLength=24;
    if(!verify){pass=input("Nova senha (mínimo 12 caracteres)","password","new-password");pass.minLength=12;again=input("Repita a nova senha","password","new-password");}
-   msg.textContent=verify?"Envio aceito para "+(address?.value.trim()||"o e-mail cadastrado")+". Confira a caixa de entrada e o spam. O código vale por 10 minutos.":"Se o endereço estiver vinculado a um painel ativo, procure a mensagem de iveplay.recuperacao@gmail.com na entrada e no spam. O código vale 10 minutos. Sem e-mail cadastrado? Peça um código ao vendedor e use Tenho um código de recuperação na entrada.";send.textContent=verify?"Confirmar e-mail":"Redefinir senha";f.append(msg,send,close);code.focus();
+   msg.textContent=verify?"Envio aceito para "+(address?.value.trim()||"o e-mail cadastrado")+". Confira a caixa de entrada e o spam. O código vale por 10 minutos.":"Se o endereço estiver vinculado a um painel ativo, procure a mensagem de iveplay.recuperacao@gmail.com na entrada e no spam. O código vale 10 minutos. Se ainda tem acesso, use Confirmar meu e-mail na página inicial do seu painel. Sem acesso e sem e-mail vinculado, peça o primeiro código ao vendedor.";send.textContent=verify?"Confirmar e-mail":"Redefinir senha";f.append(msg,send,close);code.focus();
   }catch(err){msg.textContent=err.httpStatus===503?"Envio de e-mail ainda indisponível.":err.httpStatus===429?"Aguarde antes de tentar novamente.":"Confira os dados e a validade do código.";}
   finally{send.disabled=false;}
  };

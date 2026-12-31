@@ -98,12 +98,35 @@ def deliver(address, code, purpose):
         smtp.send_message(message)
 
 
+def new_code():
+    return f"{secrets.randbelow(1_000_000):06d}"
+
+
+def code_proof(code):
+    from werkzeug.security import generate_password_hash
+    return generate_password_hash(code, method="pbkdf2:sha256:600000")
+
+
+def matches(ticket, code, digest, legacy_pattern):
+    if not isinstance(code,str) or ticket.get("errors",0)>=5:
+        return False
+    proof=ticket.get("proof","")
+    if proof.startswith("pbkdf2:"):
+        from werkzeug.security import check_password_hash
+        return bool(re.fullmatch("[0-9]{6}",code)) and check_password_hash(proof,code)
+    # Outstanding codes issued before the update expire within 15 minutes.
+    return bool(re.fullmatch(legacy_pattern,code)) and hmac.compare_digest(proof,digest(code))
+
+
+def record_error(tx, doc, ticket):
+    tx.update(doc,{"errors":ticket.get("errors",0)+1})
+
+
 def valid(ticket, account, purpose, code, now, digest):
     return (ticket.get("purpose")==purpose and ticket.get("expires",0)>now
             and ticket.get("epoch")==account.get("session_epoch",0)
             and ticket.get("address")==digest(account["email"])
-            and isinstance(code,str) and re.fullmatch("[a-f0-9]{24}",code) is not None
-            and hmac.compare_digest(ticket.get("proof",""),digest(code)))
+            and matches(ticket,code,digest,"[a-f0-9]{24}"))
 
 
 def register(app, db):
@@ -152,10 +175,13 @@ def register(app, db):
             return True
         if not reserve(db.transaction()):
             return jsonify(error="retry_later"),429
-        code=secrets.token_hex(12)
+        code=new_code()
+        reason="not_eligible"
 
         @firestore.transactional
         def action(tx):
+            nonlocal reason
+            reason="not_eligible"
             def read(col,key):
                 return auth.ref(db,col,key).get(transaction=tx).to_dict() or {}
             value=data.get("email","")
@@ -184,10 +210,12 @@ def register(app, db):
             if purpose=="reset":
                 ident=(entry or {}).get("account_id")
                 if not ident or entry!={"account_id":ident}:
+                    reason="no_binding"
                     return False
                 try:
                     user=auth.account_chain(db,tx,ident,now)[ident]
                 except auth.AuthError:
+                    reason="account_unavailable"
                     return False
                 # The unique buyer address is reserved during registration. A first
                 # reset can prove possession. Never use seller-editable contact_email.
@@ -206,11 +234,14 @@ def register(app, db):
             ticket=doc.get(transaction=tx).to_dict() or {}
             if not submitted:
                 if now-ticket.get("issued",0)<180:
+                    reason="cooldown"
                     return None
-                tx.set(doc,dict(purpose=purpose,issued=now,expires=now+600,proof=auth.digest(code),
+                tx.set(doc,dict(purpose=purpose,issued=now,expires=now+600,proof=code_proof(code),
                                  address=auth.digest(email),epoch=user.get("session_epoch",0)))
                 return email
             if not valid(ticket,dict(user,email=email),purpose,data["code"],now,auth.digest):
+                if ticket.get("expires",0)>now and ticket.get("errors",0)<5:
+                    record_error(tx,doc,ticket)
                 return False
             if purpose=="verify" and not user.get("email"):
                 tx.create(index,{"account_id":ident})
@@ -233,7 +264,7 @@ def register(app, db):
                 if purpose=="verify":
                     return jsonify(error="mail_unavailable"),503
         elif not submitted:
-            mail_log.info("panel_mail purpose=%s result=not_sent",purpose)
+            mail_log.info("panel_mail purpose=%s result=not_sent reason=%s",purpose,reason)
         if not submitted and purpose=="reset":
             return jsonify(ok=True)
         return (jsonify(ok=True) if result else (jsonify(error="invalid"),400))

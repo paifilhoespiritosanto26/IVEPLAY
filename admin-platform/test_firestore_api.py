@@ -73,6 +73,7 @@ class ApiTests(unittest.TestCase):
             self.assertFalse(index.get().exists)
             self.assertNotIn("email",doc.get().to_dict())
             destination,code,purpose=deliver.call_args.args
+            self.assertRegex(code,"^[0-9]{6}$")
             self.assertEqual((destination,purpose),(email,"first_access"))
             new="new-password-12345678"
             form=dict(username="legacy-manual",code=code,password=new,confirm_password=new)
@@ -90,6 +91,37 @@ class ApiTests(unittest.TestCase):
             self.assertEqual(self.http.post("/api/founder/email-recovery",headers={"Origin":"https://iveplay-painel-homologacao.onrender.com"},json=dict(email=email,purpose="reset")).status_code,200)
             self.assertEqual(deliver.call_args.args[0],email)
             self.assertEqual(deliver.call_args.args[2],"reset")
+
+    def test_manual_reseller_self_enrollment_and_public_reset(self):
+        import founder_email_recovery as mail
+        import firestore_auth as auth
+        from unittest.mock import patch
+        uid,token=self.panel(self.chef,"manual-self","chef_master")
+        email="owner@example.invalid"
+        auth.ref(self.db,"accounts",uid).update({"contact_email":email})
+        app=create_app(self.db)
+        mail.register(app,self.db)
+        http=app.test_client()
+        def post(purpose,**fields):
+            headers={"Origin":"https://iveplay-painel-homologacao.onrender.com"}
+            if purpose=="verify":
+                headers["Authorization"]="Bearer "+token
+            return http.post("/api/founder/email-recovery",headers=headers,
+                             json=dict(purpose=purpose,email=email,**fields))
+        with patch.object(mail,"ready",return_value=True),patch.object(mail,"deliver") as send:
+            with self.assertLogs("iveplay.panel_mail",level="INFO") as log:
+                self.assertEqual(post("reset").json,{"ok":True})
+            self.assertIn("reason=no_binding",log.output[0])
+            send.assert_not_called()
+            self.assertEqual(post("verify",password="test-password-123456").status_code,200)
+            self.assertEqual(post("verify",code=send.call_args.args[1]).status_code,200)
+            self.assertEqual(post("reset").status_code,200)
+            destination,code,purpose=send.call_args.args
+            self.assertEqual((destination,purpose),(email,"reset"))
+            self.assertRegex(code,"^[0-9]{6}$")
+            new="new-password-123456"
+            self.assertEqual(post("reset",code=code,password=new).status_code,200)
+            self.assertTrue(self.login("manual-self",new))
 
     def test_external_first_reset_for_registered_resellers(self):
         import founder_email_recovery as recovery
@@ -117,6 +149,7 @@ class ApiTests(unittest.TestCase):
                 self.assertEqual(reset(email.upper()).status_code,200)
                 self.assertEqual(send.call_args.args[0],email)
                 code=send.call_args.args[1]
+                self.assertRegex(code,"^[0-9]{6}$")
                 self.assertEqual(reset(email,code="invalid",password=new).status_code,400)
                 self.assertFalse(account.get().to_dict()["email_verified"])
                 self.assertEqual(reset(email,code=code,password=new).status_code,200)
@@ -162,6 +195,7 @@ class ApiTests(unittest.TestCase):
                 self.assertEqual(submit("reset",email).status_code,200)
                 self.assertEqual(send.call_args.args[2],"reset")
                 code=send.call_args.args[1]
+                self.assertRegex(code,"^[0-9]{6}$")
                 new="new-password-123456"
                 self.assertEqual(submit("reset",email,code=code,password=new).status_code,200)
                 self.assertEqual(self.call("GET","/api/me",tok).status_code,403)

@@ -31,6 +31,18 @@ class Recovery(unittest.TestCase):
     def redeem(self,code,now=101):
         return codes.consume(self.db,self.tx,"test",code,"example password only",now)
 
+    def test_numeric_code_and_lockout(self):
+        with patch.object(codes.recovery.secrets,"randbelow",return_value=37):
+            code=self.issue()
+        self.assertEqual(code,"000037")
+        for _ in range(5):
+            with self.assertRaises(auth.AuthError):
+                self.redeem("123456")
+            doc,changes=self.tx.update.call_args.args
+            self.rows[doc.key].update(changes)
+        with self.assertRaises(auth.AuthError):
+            self.redeem(code)
+
     def test_once(self):
         code = self.issue()
         self.assertNotIn(code,str(self.rows))
@@ -50,7 +62,7 @@ class Recovery(unittest.TestCase):
         self.child["session_epoch"] += 1
         with self.assertRaises(auth.AuthError):
             self.redeem(new)
-        self.tx.update.assert_not_called()
+        self.assertTrue(all("errors" in call.args[1] for call in self.tx.update.call_args_list))
 
     def test_permissions(self):
         with self.assertRaises(auth.AuthError):
@@ -59,3 +71,4 @@ class Recovery(unittest.TestCase):
             with patch.dict(self.child,{key:value}), self.assertRaises(auth.AuthError):
                 self.issue()
         self.tx.set.assert_not_called()
+

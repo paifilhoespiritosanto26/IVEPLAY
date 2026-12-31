@@ -1,6 +1,6 @@
 """Direct reseller support. Never store the raw recovery code or put it in a URL."""
 import re
-import secrets
+import founder_email_recovery as recovery
 import time
 import uuid
 from flask import jsonify, request
@@ -55,12 +55,16 @@ def issue(db, tx, session, target, password, now, address=None):
     if address is not None:
         first_address(db,tx,child,address)
         extra["approved_email"]=auth.digest(address)
-    code = secrets.token_urlsafe(18)
+    code = recovery.new_code()
     tx.set(auth.ref(db, "panel_access_codes", target),
-           dict(owner=actor, proof=auth.digest(code), expires_at=now+TTL,
+           dict(owner=actor, proof=recovery.code_proof(code), expires_at=now+TTL,
                 epoch=child.get("session_epoch", 0), owner_epoch=parent.get("session_epoch", 0),**extra))
     audit(db, tx, actor, "panel.code_issued", target, now)
     return dict(code=code, username=child["username"])
+
+
+class WrongCode(auth.AuthError):
+    pass
 
 
 def consume(db, tx, username, code, password, now):
@@ -69,7 +73,10 @@ def consume(db, tx, username, code, password, now):
     target = index["account_id"]
     doc = auth.ref(db, "panel_access_codes", target)
     row = doc.get(transaction=tx).to_dict()
-    require(row and row["expires_at"] > now and secrets.compare_digest(row["proof"], auth.digest(code)))
+    require(row and row["expires_at"] > now and row.get("errors",0)<5)
+    if not recovery.matches(row,code,auth.digest,"[A-Za-z0-9_-]{24}"):
+        recovery.record_error(tx,doc,row)
+        raise WrongCode("Access denied")
     chain = auth.account_chain(db, tx, target, now)
     owner = row["owner"]
     require(owner in chain)
@@ -127,7 +134,7 @@ def register(app, db):
         data = request.get_json(silent=True)
         require(isinstance(data, dict) and set(data) == {"username","code","password","confirm_password"})
         code, password = data["code"], data["password"]
-        require(isinstance(code,str) and re.fullmatch("[A-Za-z0-9_-]{24}", code)
+        require(isinstance(code,str) and re.fullmatch("[0-9]{6}|[A-Za-z0-9_-]{24}", code)
                 and password == data["confirm_password"] and password != code)
         auth.require_password(password, 16)
         key = auth.username_key(data["username"])
@@ -135,5 +142,11 @@ def register(app, db):
             return jsonify(error="limit"), 429
         @firestore.transactional
         def apply(tx):
-            return consume(db, tx, data["username"], code, password, int(time.time()))
-        return jsonify(apply(db.transaction()))
+            try:
+                return consume(db, tx, data["username"], code, password, int(time.time()))
+            except WrongCode:
+                # Commit the failed attempt before returning the generic denial.
+                return None
+        result=apply(db.transaction())
+        require(result)
+        return jsonify(result)
