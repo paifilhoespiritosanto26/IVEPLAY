@@ -13,12 +13,34 @@ def roots():
             os.getenv("IVEPLAY_INBOX_COMMERCIAL_FOUNDER_ID",""))
 
 
-def identity(ident,actor):
+def identity(ident,actor,*,private=None,tx=None):
+    """Resolve a private panel. Nested sellers require their actual, active chain."""
+    panel,_=roots()
+    parent=actor.get("parent_id")
+    if parent!=panel:
+        if (private is None or not isinstance(parent,str) or not re.fullmatch("[a-f0-9]{32}",parent)
+                or not isinstance(ident,str) or not re.fullmatch("[a-f0-9]{32}",ident)):
+            return None
+        from firestore_auth import account_chain, AuthError
+        from founder_sale_inbox import pinned
+        try:
+            chain=account_chain(private,tx,ident,int(time.time()))
+        except AuthError:
+            return None
+        if (not panel or panel not in chain or chain[panel].get("role")!="super_admin"
+                or not pinned(private,panel,tx) or chain[ident]!=actor
+                or any(row.get("id")!=key or row.get("source") is not None
+                       for key,row in chain.items() if key!=panel)):
+            return None
+    return _seller_key(ident,actor,parent)
+
+
+def _seller_key(ident,actor,parent):
     panel,root=roots()
     if (not panel or not root or ident in (panel,root) or not isinstance(ident,str)
             or not re.fullmatch("[a-f0-9]{32}",ident) or actor.get("id")!=ident
             or actor.get("source") is not None or actor.get("role") not in ROLES
-            or actor.get("status")!="active" or actor.get("parent_id")!=panel
+            or actor.get("status")!="active" or actor.get("parent_id")!=parent
             or type(actor.get("created_at")) is not int or actor["created_at"]<=0
             or actor.get("mode") not in ("monthly","credits")):
         return None
@@ -28,6 +50,11 @@ def identity(ident,actor):
     if actor["mode"]=="monthly" and not expiry:
         return None
     material=":".join(("panel-v1",panel,root,ident,actor["role"],actor["mode"],str(actor["created_at"])))
+    # Keep existing direct identifiers byte-for-byte unchanged.
+    if parent!=panel:
+        if not isinstance(parent,str) or not re.fullmatch("[a-f0-9]{32}",parent) or parent in (root,ident):
+            return None
+        material+=":parent:"+parent
     seller=hashlib.sha256(material.encode()).hexdigest()[:32]
     return seller if seller!=root else None
 
@@ -56,9 +83,10 @@ def owner_valid(db,seller):
 
 def linked_id(row):
     panel,_=roots()
-    return identity(row.get("panel_id"),dict(id=row.get("panel_id"),role=row.get("role"),
-        mode=row.get("mode"),parent_id=panel,created_at=row.get("panel_created_at"),
-        expires_at=row.get("expires_at"),status=row.get("status")))
+    parent=row.get("panel_parent_id",panel)
+    return _seller_key(row.get("panel_id"),dict(id=row.get("panel_id"),role=row.get("role"),
+        mode=row.get("mode"),parent_id=parent,created_at=row.get("panel_created_at"),
+        expires_at=row.get("expires_at"),status=row.get("status")),parent)
 
 
 def private_client():
@@ -86,12 +114,12 @@ def verify_before_reservation(seller):
     with closing(private_client()) as db:
         from firestore_auth import account_chain
         chain=account_chain(db,None,ident,int(time.time()))
-        if not pinned(db,panel) or panel not in chain or identity(ident,chain[ident])!=seller:
+        if not pinned(db,panel) or panel not in chain or identity(ident,chain[ident],private=db)!=seller:
             raise ValueError("Inactive panel")
 
 
-def plan(ident,actor,credits,now):
-    key=identity(ident,actor)
+def plan(ident,actor,credits,now,*,private=None,tx=None):
+    key=identity(ident,actor,private=private,tx=tx)
     if not key or credits.get("account_id")!=ident or type(credits.get("balance")) is not int or credits["balance"]<0:
         raise ValueError("Invalid panel")
     until=credits.get("unlimited_until")
@@ -105,6 +133,7 @@ def plan(ident,actor,credits,now):
     return key,dict(accounts=dict(id=key,role=actor["role"],status="active",parent_id=root,
         mode=actor["mode"],expires_at=actor.get("expires_at"),created_at=now,source="commercial_account_v1",
         panel_root=panel,panel_id=ident,panel_created_at=actor["created_at"],
+        **({"panel_parent_id":actor["parent_id"]} if actor["parent_id"]!=panel else {}),
         **({"metered_panel":True} if actor.get("metered_panel") is True else {})),
         commercial_wallets=dict(seller_id=key,environment="production",currency="BRL",available_cents=0,reserved_cents=0,revision=0),
         credit_wallets=dict(account_id=key,balance=0,unlimited_until=until))

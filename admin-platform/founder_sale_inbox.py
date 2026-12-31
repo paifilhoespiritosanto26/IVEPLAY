@@ -34,7 +34,7 @@ def panel_binding(db, tx, ident, actor):
     if seller and pinned(db, ident, tx):
         return seller
     from commercial_resellers import identity,roots
-    candidate=identity(ident,actor)
+    candidate=identity(ident,actor,private=db,tx=tx)
     if candidate and os.getenv("IVEPLAY_FOUNDER_SALE_INBOX")=="yes" and pinned(db,roots()[0],tx):
         return candidate
     return None

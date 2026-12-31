@@ -182,7 +182,7 @@ def mp_enabled():
 
 
 def prepare_missing(private,db,owner,session,commit):
-    """Only the signed-in direct seller may initialize an empty commercial identity."""
+    """Only the signed-in seller with a verified hierarchy may initialize an empty commercial identity."""
     from commercial_resellers import plan
     from founder_sale_inbox import pinned
     from mac_commercial_preflight import verify_commercial_configuration
@@ -195,7 +195,7 @@ def prepare_missing(private,db,owner,session,commit):
         require(actor.get("email_verified") is not False
                 and panel_binding(private,tx,ident,actor)==owner)
         credits=auth.ref(private,"credit_wallets",ident).get(transaction=tx).to_dict() or {}
-        key,records=plan(ident,actor,credits,now)
+        key,records=plan(ident,actor,credits,now,private=private,tx=tx)
         require(key==owner)
         return records
     records=run(private,source)

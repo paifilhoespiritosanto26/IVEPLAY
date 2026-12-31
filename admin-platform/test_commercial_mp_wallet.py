@@ -114,6 +114,10 @@ class SellerRegistration(unittest.TestCase):
         class Store(DB):
             def close(self):
                 pass
+            def set(self,doc,row,merge=False):
+                if merge:
+                    row=dict(self.data.get(doc.path,{}),**row)
+                self.data[doc.path]=row
             def create(self,doc,row):
                 if doc.path in self.data:
                     raise AssertionError("overwrite")
@@ -172,3 +176,65 @@ class SellerRegistration(unittest.TestCase):
         with patch.dict(self.actor,status="blocked"):
             self.assertEqual(self.http.post(w.BASE,headers=self.headers,json={"action":"connect"}).status_code,403)
         self.assertNotIn("/accounts/"+self.key,self.db.data)
+
+    def test_each_level_connects_its_own_account_and_rejects_cross_payments(self):
+        from commercial_resellers import identity,owner_valid
+        from founder_sale_inbox import panel_binding
+        from types import SimpleNamespace
+        self.enterContext(patch.dict(os.environ,dict(
+            MP_CLIENT_ID="123456",MP_CLIENT_SECRET="dummy-client-secret",
+            MP_WALLET_KEY=Fernet.generate_key().decode(),MP_PRODUCTION_SELLER_ID="555",
+            MP_PRODUCTION_ACCESS_TOKEN="APP_USR-fake",MP_PRODUCTION_WEBHOOK_SECRET="fake-webhook-only",
+            IVEPLAY_MP_FOUNDER_CHECKOUT="yes",IVEPLAY_MP_RESELLER_CHECKOUT="yes")))
+        self.private.data["/accounts/panel"]=dict(id="panel",role="super_admin",status="active")
+        parent="panel"
+        links=[]
+        for i,role in enumerate(("chef_master","ultra_master","master_revenda"),1):
+            ident=str(i)*32
+            actor=dict(self.actor,id=ident,role=role,parent_id=parent,email_verified=True)
+            self.private.data["/accounts/"+ident]=actor
+            self.private.data["/credit_wallets/"+ident]=dict(account_id=ident,balance=5,unlimited_until=actor["expires_at"])
+            uid=str(9000+i)
+            fake="APP_USR-fake-"+uid
+            with patch.object(w.auth,"session_actor",return_value=(ident,actor)):
+                owner=panel_binding(self.private,None,ident,actor)
+                self.assertTrue(owner)
+                if i>1:
+                    self.assertIsNone(identity(ident,actor))
+                self.assertTrue(self.http.get(w.BASE,headers=self.headers).json["needs_registration"])
+                start=self.http.post(w.BASE,headers=self.headers,json={"action":"connect"})
+                self.assertEqual(start.status_code,200)
+                state=parse_qs(urlsplit(start.json["url"]).query)["state"][0]
+                proof=start.headers["Set-Cookie"].split(";",1)[0].split("=",1)[1]
+                with patch.object(w,"exchange",return_value=(uid,fake,3600)):
+                    w.callback(self.db,proof,state,"dummy-code",int(time.time()))
+                result=self.http.post(w.BASE,headers=self.headers,json={"action":"confirm"})
+                self.assertEqual(result.status_code,200)
+                view=self.http.get(w.BASE,headers=self.headers).json
+                self.assertTrue(view["connected"] and view["sales"])
+                self.assertEqual(view["suffix"],uid)
+                self.assertNotIn(fake,str(view))
+                self.assertTrue(owner_valid(self.db,owner))
+                self.assertEqual(self.private.data["/credit_wallets/"+ident]["balance"],5)
+                links.append((owner,uid,fake))
+            parent=ident
+        self.assertEqual(len({owner for owner,_,_ in links}),3)
+        repo=SimpleNamespace(client=self.db)
+        for owner,uid,fake in links:
+            merchants.check_owner(repo,None,owner,uid)
+            self.assertEqual(merchants.merchant(owner,os.environ,self.db),uid)
+            call=merchants.authorized_api(owner,uid,mp.api,self.db)
+            self.assertEqual(call.keywords["delegated"],fake)
+            for other in ["555"]+[item[1] for item in links if item[1]!=uid]:
+                with self.assertRaises(mp.Unavailable):
+                    merchants.authorized_api(owner,other,mp.api,self.db)
+                with self.assertRaises(mp.Unavailable):
+                    merchants.check_owner(repo,None,owner,other)
+        with patch.dict(self.private.data["/accounts/"+"2"*32],status="blocked"):
+            self.assertIsNone(panel_binding(self.private,None,ident,actor))
+        with patch.dict(self.private.data["/accounts/"+"1"*32],expires_at=1):
+            self.assertIsNone(panel_binding(self.private,None,ident,actor))
+        with patch.dict(self.private.data["/system/super_admin"],account_id="wrong"):
+            self.assertIsNone(panel_binding(self.private,None,ident,actor))
+        with patch.dict(self.db.data["/accounts/"+owner],panel_parent_id="9"*32):
+            self.assertFalse(owner_valid(self.db,owner))
