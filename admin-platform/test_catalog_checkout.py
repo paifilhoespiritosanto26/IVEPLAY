@@ -184,6 +184,69 @@ class CatalogCheckout(unittest.TestCase):
         self.assertEqual(self.post("device-status").status_code,409)
         self.assertEqual(self.post("ticket").status_code,409)
 
+    def check_three_days(self, product, pilot=False):
+        # Only the device clock moves. The simulated payment happens at present time.
+        end=int(time.time())-3
+        start=end-72*3600
+        body=dict(app=product,device_key=self.key,device_hint="a"*64)
+        headers={"X-Firebase-AppCheck":"verified"}
+        if pilot:
+            headers["X-IVEPLAY-Pilot"]="originalpilot"
+        def register(key):
+            result=self.http.post("/api/device/register",json=dict(body,device_key=key),headers=headers)
+            self.assertEqual(result.status_code,201)
+            return result.json
+        with patch.object(devices,"time") as clock:
+            clock.time.return_value=start
+            initial=register(self.key)
+            self.ident,self.mac=initial["id"],initial["mac"]
+            first=self.status()
+            self.assertEqual((first["app"],first["mac"],first["license_kind"]),(product,self.mac,"trial"))
+            self.assertTrue(first["active"] and first["trial_used"])
+            self.assertEqual(first["expires_at"]-first["server_time"],259200)
+            clock.time.return_value=end-1
+            self.assertEqual(register(self.key)["id"],self.ident)
+            last=self.status()
+            self.assertTrue(last["active"])
+            self.assertEqual(last["expires_at"],end)
+            clock.time.return_value=end
+            expired=self.status()
+            self.assertFalse(expired["active"] or expired["trial_available"])
+            self.assertTrue(expired["trial_used"])
+            self.assertEqual(expired["mac"],self.mac)
+        self.assertFalse(self.status()["active"])
+        repeat=register("d"*64)
+        self.assertNotEqual(repeat["id"],self.ident)
+        check=self.http.get("/api/device/"+repeat["id"],headers={"Authorization":"Bearer "+"d"*64})
+        self.assertEqual(check.status_code,200)
+        self.assertFalse(check.json["active"] or check.json["trial_available"])
+        self.assertFalse(self.pix.calls)
+        session=self.post("redeem",ticket=self.ticket()).json["checkout_token"]
+        self.assertEqual(self.post("mp-checkout",session,months=3,email="test@example.org").json["pix_code"],self.pix.code)
+        self.assertFalse(self.status()["active"])
+        self.pix.order.update(status="processed",status_detail="accredited",total_paid_amount="5.00")
+        self.pix.payment.update(status="processed",status_detail="accredited",paid_amount="5.00")
+        self.assertEqual(self.post("mp-status",session).json["status"],"fulfilled")
+        paid=self.status()
+        self.assertTrue(paid["active"])
+        self.assertEqual((paid["app"],paid["mac"],paid["license_kind"]),(product,self.mac,"paid"))
+        self.assertEqual(auth.ref(self.a,"installations",self.ident).get().to_dict()["expires_at"],end)
+
+    def test_original_three_days_and_paid_activation(self):
+        self.check_three_days("original")
+
+    def test_original_pilot_three_days_and_paid_activation(self):
+        self.check_three_days("original",pilot=True)
+
+    def test_pro_three_days_and_paid_activation(self):
+        self.check_three_days("pro")
+
+    def test_premium_three_days_and_paid_activation(self):
+        self.check_three_days("premium")
+
+    def test_ultra_hd_three_days_and_paid_activation(self):
+        self.check_three_days("ultra_hd")
+
     def test_first_install_keeps_its_trial_and_can_open_checkout(self):
         body=dict(app="premium",device_key=self.key,device_hint="f"*64)
         result=self.http.post("/api/device/register",json=body,headers={"X-Firebase-AppCheck":"verified"})
