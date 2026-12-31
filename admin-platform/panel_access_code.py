@@ -136,7 +136,7 @@ def register(app, db):
         code, password = data["code"], data["password"]
         require(isinstance(code,str) and re.fullmatch("[0-9]{6}|[A-Za-z0-9_-]{24}", code)
                 and password == data["confirm_password"] and password != code)
-        auth.require_password(password, 16)
+        auth.require_password(password)
         key = auth.username_key(data["username"])
         if not reserve_login_attempt(db, "recover:"+key, request.remote_addr)[0]:
             return jsonify(error="limit"), 429

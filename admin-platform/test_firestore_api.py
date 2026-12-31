@@ -75,7 +75,7 @@ class ApiTests(unittest.TestCase):
             destination,code,purpose=deliver.call_args.args
             self.assertRegex(code,"^[0-9]{6}$")
             self.assertEqual((destination,purpose),(email,"first_access"))
-            new="new-password-12345678"
+            new="Test!888"
             form=dict(username="legacy-manual",code=code,password=new,confirm_password=new)
             def redeem():
                 return self.call("POST","/api/session/recover-panel",None,form).status_code
@@ -196,7 +196,8 @@ class ApiTests(unittest.TestCase):
                 self.assertEqual(send.call_args.args[2],"reset")
                 code=send.call_args.args[1]
                 self.assertRegex(code,"^[0-9]{6}$")
-                new="new-password-123456"
+                new="Test!888"
+                self.assertEqual(submit("reset",email,code=code,password=new[:-1]).status_code,403)
                 self.assertEqual(submit("reset",email,code=code,password=new).status_code,200)
                 self.assertEqual(self.call("GET","/api/me",tok).status_code,403)
                 row=auth.ref(self.db,"accounts",uid).get().to_dict()
@@ -694,11 +695,24 @@ class ApiTests(unittest.TestCase):
         fresh=self.login("seller","test-password-123456")
         self.assertEqual(self.call("GET","/api/me",fresh).status_code,200)
 
+    def test_panel_password_boundary(self):
+        from firestore_panel_sale_registration import validate_buyer
+        from firestore_auth import AuthError
+        data=dict(username="boundary",role="chef_master",mode="credits",days=None)
+        fields=("Test User","test@example.invalid","27999999999","boundary")
+        password="Test!888"
+        with self.assertRaises(AuthError):
+            validate_buyer(*fields,password[:-1],password[:-1])
+        validate_buyer(*fields,password,password)
+        self.assertEqual(self.call("POST","/api/panels",self.chef,dict(data,password=password[:-1])).status_code,403)
+        self.assertEqual(self.call("POST","/api/panels",self.chef,dict(data,password=password)).status_code,201)
+        self.assertTrue(self.login("boundary",password))
+
     def test_change_password_session_rotation(self):
         _,mt=self.panel(self.chef,"seller","master_revenda")
         second=self.login("seller","test-password-123456")
         path="/api/session/change-password"
-        new="test-replacement-password-123"
+        new="Test!888"
         data={"current_password":"test-password-123456","new_password":new,"confirm_password":new}
         self.assertEqual(self.call("POST",path,mt,{**data,"confirm_password":"mismatch"}).status_code,400)
         self.assertEqual(self.call("POST",path,mt,data).status_code,200)

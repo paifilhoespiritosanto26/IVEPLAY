@@ -53,7 +53,7 @@
    if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(data.email))f.email.setCustomValidity("Informe um e-mail válido.");
    if(!/^\+?[0-9 ()-]{10,25}$/.test(data.whatsapp)||!/^\d{10,15}$/.test(data.whatsapp.replace(/\D/g,"")))f.whatsapp.setCustomValidity("Informe o telefone com DDD, de 10 a 15 dígitos.");
    if(!/^[A-Za-z0-9_.@-]{1,80}$/.test(data.username))f.username.setCustomValidity("Use letras sem acento, números, ponto, @, hífen ou sublinhado.");
-   if(!data.password.trim()||data.password.length<6)f.password.setCustomValidity("Use pelo menos 6 caracteres.");
+   if(!data.password.trim()||data.password.length<8)f.password.setCustomValidity("Use pelo menos 8 caracteres.");
    if(data.password!==data.confirm_password)f.confirm_password.setCustomValidity("As senhas não conferem.");
    return form.reportValidity()?data:null;
   };

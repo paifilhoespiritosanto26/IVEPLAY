@@ -22,7 +22,9 @@ def username_key(username):
         raise AuthError("Invalid username")
     return digest(username.lower())
 
-def require_password(password, minimum=12):
+PANEL_PASSWORD_MIN = 8
+
+def require_password(password, minimum=PANEL_PASSWORD_MIN):
     if not isinstance(password,str) or not minimum <= len(password) <= 512:
         raise AuthError("Invalid password")
 
@@ -71,7 +73,7 @@ def account_chain(client, tx, account_id, t):
 
 def bootstrap(client, username, password, *, require_new=False, email=None):
     key=username_key(username)
-    require_password(password,8 if require_new else 16)
+    require_password(password,PANEL_PASSWORD_MIN if require_new else 16)
     if email is not None:
         if not require_new or not isinstance(email,str) or len(email)>254 or not re.fullmatch(r"[^\s@]+@[^\s@]+\.[^\s@]+",email):
             raise AuthError("Invalid founder email")
@@ -183,7 +185,7 @@ def create_panel(client, token, username, password, role, days, mode="monthly", 
         raise AuthError("Invalid initial credits")
     contact=normalize_panel_contact(full_name,email,whatsapp)
     key=username_key(username)
-    require_password(password,6)
+    require_password(password)
     if role not in ("chef_master","ultra_master","master_revenda") or mode not in ("monthly","credits") or (mode=="monthly" and (type(days) is not int or not 1<=days<=3650)) or (mode=="credits" and days is not None):
         raise AuthError("Invalid panel parameters")
     ident=uuid.uuid4().hex
@@ -289,7 +291,7 @@ def reset_child_panel_password(client, token, target_id, current_password, new_p
     if not isinstance(target_id,str) or not re.fullmatch(r"[0-9a-f]{32}",target_id):
         raise AuthError("Invalid panel")
     require_password(current_password,1)
-    require_password(new_password,16)
+    require_password(new_password)
     t=int(time.time())
     hashed=generate_password_hash(new_password)
     @firestore.transactional

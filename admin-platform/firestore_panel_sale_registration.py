@@ -16,7 +16,7 @@ def validate_buyer(full_name, email, whatsapp, username, password, confirm_passw
     if not isinstance(whatsapp,str) or (not re.fullmatch(r"\+?[0-9 ()-]{10,25}",whatsapp.strip()) or not 10<=len(re.sub(r"\D","",whatsapp))<=15):
         raise ValueError("Invalid WhatsApp")
     key=username_key(username)
-    require_password(password,6)
+    require_password(password)
     if not password.strip() or password!=confirm_password:
         raise ValueError("Passwords do not match")
     return key

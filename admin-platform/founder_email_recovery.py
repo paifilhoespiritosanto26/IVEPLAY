@@ -93,7 +93,7 @@ def deliver(address, code, purpose):
     message.set_content(f"Use este código no painel IVEPLAY para {action}. Ele expira em 10 minutos.\n\n{code}\n\nNunca compartilhe o código. Se você não solicitou, ignore esta mensagem.")
     if purpose=="first_access":
         message.replace_header("Subject","IVEPLAY • Recuperação de acesso à revenda")
-        message.set_content(f"Na entrada do painel IVEPLAY, toque em Tenho um código de recuperação. Informe seu usuário, o código abaixo e uma senha nova de pelo menos 16 caracteres. Ao concluir, este e-mail será vinculado à sua conta para as próximas recuperações.\n\n{code}\n\nVálido por 15 minutos. Não compartilhe o código. Se não solicitou, ignore esta mensagem.")
+        message.set_content(f"Na entrada do painel IVEPLAY, toque em Tenho um código de recuperação. Informe seu usuário, o código abaixo e uma senha nova de pelo menos 8 caracteres. Ao concluir, este e-mail será vinculado à sua conta para as próximas recuperações.\n\n{code}\n\nVálido por 15 minutos. Não compartilhe o código. Se não solicitou, ignore esta mensagem.")
     with smtp_session() as smtp:
         smtp.send_message(message)
 

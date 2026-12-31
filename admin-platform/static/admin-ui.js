@@ -98,7 +98,7 @@ function action(label,fn){const b=element("button",label);b.type="button";b.addE
 async function run(fn){if(busy)return;busy=true;$("notice").textContent="";try{await fn();}catch(e){$("notice").textContent=e.message;}finally{busy=false;}}
 const creationWarnings={
  username_format:["username","Use letras sem acentos, números, ponto, hífen, @ ou underline, sem espaços."],
- password_format:["password","A senha precisa ter de 6 a 512 caracteres."],
+ password_format:["password","A senha precisa ter de 8 a 512 caracteres."],
  username_unavailable:["username","Este usuário não está disponível. Escolha outro."],
  insufficient_credits:["initial_credits","Saldo insuficiente de créditos. Informe uma quantidade menor."],
  credits_format:["initial_credits","Informe um número inteiro de 0 a 1.000.000."],
@@ -124,7 +124,7 @@ function checkAccountField(field){
  const value=field.value,create=field.form.id==="panelForm";let warning="";
  if(field.required&&!value.trim())warning="Preencha este campo obrigatório.";
  else if(field.name==="username"&&value&&!/^[A-Za-z0-9_.@-]{1,80}$/.test(value.trim()))warning=creationWarnings.username_format[1];
- else if(create&&field.name==="password"&&(value.length<6||value.length>512))warning=creationWarnings.password_format[1];
+ else if(create&&field.name==="password"&&(value.length<8||value.length>512))warning=creationWarnings.password_format[1];
  else if(field.name==="email"&&value.trim()&&(field.validity.typeMismatch||!/^\S+@[^\s@]+\.[^\s@]+$/.test(value.trim())))warning=creationWarnings.email_format[1];
  else if(field.name==="whatsapp"&&value.trim()&&(!/^[+0-9 ()-]+$/.test(value.trim())||!/^\d{10,15}$/.test(value.replace(/\D/g,""))))warning=creationWarnings.phone_format[1];
  else if(field.name==="initial_credits"&&(field.validity.badInput||!Number.isInteger(Number(value))||Number(value)<0||Number(value)>1000000))warning=creationWarnings.credits_format[1];
@@ -181,8 +181,8 @@ function panelRecovery(p=null,byMail=false){
   f.append(element("h2","Recuperar acesso à revenda"),element("p","Use o código fornecido pelo seu vendedor ou enviado a pedido dele. Se o recebeu por e-mail, esse endereço ficará vinculado à recuperação. A troca encerra as sessões anteriores."));
   field("username","Usuário","text","username");
   field("code","Código de 6 dígitos","text","one-time-code");
-  field("password","Nova senha (mínimo de 16 caracteres)","password","new-password",16);
-  field("confirm_password","Repita a nova senha","password","new-password",16);
+  field("password","Nova senha (mínimo de 8 caracteres)","password","new-password",8);
+  field("confirm_password","Repita a nova senha","password","new-password",8);
  }
  f.append(note,send,close);d.append(f);document.body.append(d);
  let timer;
@@ -230,7 +230,7 @@ function resetPanelCustomerPassword(p){
  const g=generation,d=element("dialog"),f=element("form"),status=element("p","");
  d.classList.add("panel-customer-detail");
  f.append(element("h2","Redefinir senha"),element("p","Revendedor: "+p.username),element("p","As sessões anteriores serão encerradas."));
- for(const [name,label,min] of [["current_password","Sua senha de administrador",1],["new_password","Nova senha do revendedor (mínimo 16 caracteres)",16],["confirm_password","Confirmar nova senha",16]]){
+ for(const [name,label,min] of [["current_password","Sua senha de administrador",1],["new_password","Nova senha do revendedor (mínimo 8 caracteres)",8],["confirm_password","Confirmar nova senha",8]]){
   const l=element("label",label),i=element("input");i.type="password";i.name=name;i.required=true;i.minLength=min;i.maxLength=512;i.autocomplete=name==="current_password"?"current-password":"new-password";l.append(i);f.append(l);
  }
  const save=element("button","Redefinir senha"),cancel=element("button","Cancelar");
@@ -1645,11 +1645,11 @@ async function showLoginHistory(){
 $("revokeForm").parentElement.append(action("Histórico de acessos",showLoginHistory));
 function showChangePassword(){
  const g=generation,dialog=element("dialog"),frm=element("form"),fields={};
- frm.append(element("h2","Alterar senha"),element("p","A nova senha deve ter pelo menos 8 caracteres para o fundador (16 para revendedores). Todos os acessos serão encerrados após a alteração."));
+ frm.append(element("h2","Alterar senha"),element("p","A nova senha deve ter pelo menos 8 caracteres. Todos os acessos serão encerrados após a alteração."));
  for(const [key,label,autocomplete] of [["current_password","Senha atual","current-password"],["new_password","Nova senha","new-password"],["confirm_password","Confirme a nova senha","new-password"]]){
   const wrapper=element("label",label),input=element("input");
   input.type="password";input.required=true;input.autocomplete=autocomplete;input.maxLength=512;
-  if(key!=="current_password")input.minLength=role==="super_admin"?8:16;
+  if(key!=="current_password")input.minLength=8;
   wrapper.append(input);frm.append(wrapper);fields[key]=input;
  }
  const status=element("p",""),save=element("button","Alterar senha"),cancel=element("button","Cancelar");
@@ -1752,7 +1752,7 @@ function founderEmail(purpose,registered){
    if(code){if(verify)updateRecoveryStatus(address?.value.trim()||registered,true);f.reset();f.replaceChildren(element("p",verify?"E-mail confirmado. Agora você pode usar Esqueci minha senha na entrada do painel.":"Senha atualizada. Entre com a nova senha."),close);close.textContent="Fechar";return;}
    first.readOnly=true;if(address)address.readOnly=true;if(verify){first.value="";first.required=false;}
    code=input("Código de 6 dígitos","text","one-time-code");code.inputMode="numeric";code.maxLength=24;
-   if(!verify){pass=input("Nova senha (mínimo 12 caracteres)","password","new-password");pass.minLength=12;again=input("Repita a nova senha","password","new-password");}
+   if(!verify){pass=input("Nova senha (mínimo 8 caracteres)","password","new-password");pass.minLength=8;again=input("Repita a nova senha","password","new-password");again.minLength=8;}
    msg.textContent=verify?"Envio aceito para "+(address?.value.trim()||"o e-mail cadastrado")+". Confira a caixa de entrada e o spam. O código vale por 10 minutos.":"Se o endereço estiver vinculado a um painel ativo, procure a mensagem de iveplay.recuperacao@gmail.com na entrada e no spam. O código vale 10 minutos. Se ainda tem acesso, use Confirmar meu e-mail na página inicial do seu painel. Sem acesso e sem e-mail vinculado, peça o primeiro código ao vendedor.";send.textContent=verify?"Confirmar e-mail":"Redefinir senha";f.append(msg,send,close);code.focus();
   }catch(err){msg.textContent=err.httpStatus===503?"Envio de e-mail ainda indisponível.":err.httpStatus===429?"Aguarde antes de tentar novamente.":"Confira os dados e a validade do código.";}
   finally{send.disabled=false;}
