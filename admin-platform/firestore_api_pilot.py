@@ -469,7 +469,9 @@ def create_app(client):
         return found
     @app.get("/api/me")
     def profile():
-        return scoped_read(lambda tx,ident,actor:{"id":ident,**{k:actor.get(k) for k in ("username","full_name","email","whatsapp","email_verified","role","status","mode","expires_at")}})
+        return scoped_read(lambda tx,ident,actor:{"id":ident,
+            "list_settings_available":app.config.get("LIST_SETTINGS_AVAILABLE",True),
+            **{k:actor.get(k) for k in ("username","full_name","email","whatsapp","email_verified","role","status","mode","expires_at")}})
     @app.get("/api/panels")
     def panels_list():
         return scoped_read(lambda tx,ident,actor:list(descendants(tx,ident,actor).values()))

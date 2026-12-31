@@ -123,6 +123,9 @@ def create_panel_homologation_app(client):
         raise RuntimeError("Real homologation requires real isolated database")
     verify_private_database(client,panel_only=True)
     app = create_app(client)
+    app.config["LIST_SETTINGS_AVAILABLE"] = all(
+        "GET" in PANEL_RULES.get(path, set())
+        for path in ("/api/iptv/offer", "/api/iptv/supplier-draft"))
     app.config["REQUIRE_RENEWAL_EXPIRY"] = True
     from app_downloads import register as register_downloads
     register_downloads(app)

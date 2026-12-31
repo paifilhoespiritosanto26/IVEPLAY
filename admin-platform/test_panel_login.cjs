@@ -32,3 +32,13 @@ vm.runInNewContext(part("let loginStarted=","async function enterPanel(")+part("
  const pending=ctx.resumeRememberedPanel();ctx.manualLogin();await pending;assert.equal(entered.length,1);
  console.log("Panel login, role check and phone link OK")
 })().catch(err=>{console.error(err);process.exitCode=1});
+{
+ const controls={},settings={
+  $:key=>controls[key]??={},loadIptvOffer:()=>"offer",loadIptvSupplier:()=>"supplier"
+ };
+ vm.runInNewContext(part("function listSettingsRequests(","async function optionalListSettings("),settings);
+ assert.equal(settings.listSettingsRequests({list_settings_available:false}).length,0);
+ assert.equal(controls.iptvOfferForm.hidden,true);
+ assert.equal(controls.iptvSupplierForm.hidden,true);
+ assert.deepEqual([...settings.listSettingsRequests({list_settings_available:true})],["offer","supplier"]);
+}

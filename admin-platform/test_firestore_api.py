@@ -49,6 +49,50 @@ class ApiTests(unittest.TestCase):
         self.assertEqual(post("login",dict(credentials,remember=False)).status_code,200)
         self.assertEqual(post("session/resume",{}).status_code,403)
 
+    def test_remembered_session_four_levels_and_parent_block(self):
+        import firestore_auth as auth
+        origin="https://iveplay-painel-homologacao.onrender.com"
+        def post(client,path,data,token=None,source=origin):
+            headers={"Origin":source}
+            if token:
+                headers["Authorization"]="Bearer "+token
+            return client.post("/api/"+path,base_url=origin,headers=headers,json=data)
+        chef_id,chef=self.panel(self.chef,"chain-chief","chef_master")
+        _,ultra=self.panel(chef,"chain-ultra","ultra_master")
+        self.panel(ultra,"chain-master","master_revenda")
+        roles={"chef":"super_admin","chain-chief":"chef_master",
+               "chain-ultra":"ultra_master","chain-master":"master_revenda"}
+        self.http.application.config["LIST_SETTINGS_AVAILABLE"]=False
+        clients={}
+        for name,role in roles.items():
+            with self.subTest(role=role):
+                client=self.http.application.test_client()
+                credentials=dict(username=name,password="test-password-123456",remember=True)
+                login=post(client,"login",credentials)
+                self.assertEqual(login.json["expires_in"],30*86400)
+                token=login.json["token"]
+                profile=self.call("GET","/api/me",token).json
+                self.assertFalse(profile["list_settings_available"])
+                self.assertEqual(profile["role"],role)
+                self.assertNotIn("password_hash",profile)
+                for target in roles.values():
+                    res=post(client,"session/resume",dict(panel=target))
+                    self.assertEqual(res.status_code,200 if target==role else 403)
+                self.assertEqual(post(client,"session/resume",{},source="https://other.invalid").status_code,403)
+                self.assertEqual(post(client,"logout",{},token).status_code,204)
+                self.assertEqual(post(client,"session/resume",{}).status_code,403)
+                self.assertEqual(self.call("GET","/api/me",token).status_code,403)
+                login=post(client,"login",credentials)
+                doc=auth.ref(self.db,"sessions",auth.digest(login.json["token"]))
+                doc.update({"expires_at":1})
+                self.assertEqual(post(client,"session/resume",{}).status_code,403)
+                self.assertEqual(post(client,"login",credentials).status_code,200)
+                clients[role]=client
+        self.assertEqual(self.call("PATCH","/api/panels/"+chef_id,self.chef,{"status":"blocked"}).status_code,200)
+        for role,client in clients.items():
+            self.assertEqual(post(client,"session/resume",dict(panel=role)).status_code,
+                             200 if role=="super_admin" else 403)
+
     def test_first_email_from_direct_seller_binds_only_on_external_redemption(self):
         from unittest.mock import patch
         import panel_access_code as codes

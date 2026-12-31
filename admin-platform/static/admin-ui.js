@@ -1598,7 +1598,7 @@ async function refresh(){
  const portalAddress=(role==="super_admin"||linkedPanel)?founderPortal:config.portal_url;
  $("portal").replaceChildren();if(typeof portalAddress==="string"&&portalAddress.startsWith("https://")){const link=element("a",portalAddress);link.href=portalAddress;link.rel="noopener noreferrer";link.target="_blank";$("portal").append(link,action("Copiar",()=>copy(portalAddress)));if(portalAddress===founderPortal)$("portal").append(element("small"," Inicie a ativação no aplicativo para identificar o MAC."));}else $("portal").textContent="Endereço ainda não configurado.";
  clearPanelSale();
- const secondary=await Promise.allSettled([catalog(),loadStore(),loadOperations(),loadIptvOffer(),loadIptvSupplier(),(role==="super_admin"||linkedPanel)?void startFinance(finance,clients,panels,g).catch(()=>{if(g===generation)$("walletStatus").textContent="Consulta interrompida. Atualize o painel.";}):loadWallet()]);
+ const secondary=await Promise.allSettled([catalog(),loadStore(),loadOperations(),...listSettingsRequests(me),(role==="super_admin"||linkedPanel)?void startFinance(finance,clients,panels,g).catch(()=>{if(g===generation)$("walletStatus").textContent="Consulta interrompida. Atualize o painel.";}):loadWallet()]);
  if(g===generation)window.iveRefreshMenu?.();
  if(g===generation&&secondary.some(result=>result.status==="rejected"))$("notice").textContent="Algumas áreas estão temporariamente indisponíveis. A visão geral permanece disponível.";
 }
@@ -2197,6 +2197,14 @@ function clearIptvOffer(){
  $("iptvOfferStatus").textContent="";
  $("iptvSupplierForm").reset();
  $("iptvSupplierStatus").textContent="";
+}
+function listSettingsRequests(me){
+ if(me.list_settings_available!==false)return [loadIptvOffer(),loadIptvSupplier()];
+ $("iptvOfferForm").hidden=true;
+ $("iptvSupplierForm").hidden=true;
+ $("iptvSupplierFields").hidden=true;
+ $("iptvOfferStatus").textContent="Configuração de listas indisponível neste painel.";
+ return [];
 }
 async function optionalListSettings(path,formId,statusId){
  const g=generation;
