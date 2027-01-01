@@ -1732,7 +1732,20 @@ function founderEmail(purpose,registered){
  const close=element("button","Cancelar");close.type="button";close.onclick=()=>d.close();
  msg.setAttribute("role","status");msg.textContent=verify?"Confirme o e-mail de cadastro. Se sua revenda ainda não tiver um, informe seu próprio endereço.":"Use o e-mail da compra ou o que você confirmou no seu painel. Se a conta foi criada manualmente, o e-mail de contato sozinho não habilita a recuperação.";
  f.append(msg,send,close);d.append(f);document.body.append(d);d.addEventListener("close",()=>{f.reset();d.remove();},{once:true});d.showModal();
- let code,pass,again;
+ let code,pass,again,resend,timer;
+ const resetHelp="Se o e-mail estiver vinculado a um painel ativo, confira a entrada e o spam. Use o último código recebido em até 10 minutos. Sem e-mail vinculado, peça o primeiro código ao vendedor.";
+ function waitForResend(){
+  const until=Date.now()+180000;
+  const tick=()=>{
+   if(!d.open)return;
+   const seconds=Math.max(0,Math.ceil((until-Date.now())/1000));
+   resend.disabled=seconds>0;
+   resend.textContent=seconds?"Reenviar em "+Math.floor(seconds/60)+":"+String(seconds%60).padStart(2,"0"):"Reenviar código";
+   if(seconds)timer=setTimeout(tick,1000);
+  };
+  tick();
+ }
+ d.addEventListener("close",()=>clearTimeout(timer),{once:true});
  f.onsubmit=async e=>{
   e.preventDefault();if(send.disabled)return;
   const body={purpose};
@@ -1749,11 +1762,28 @@ function founderEmail(purpose,registered){
   try{
    await api("/api/founder/email-recovery","POST",body);
    if(!d.open)return;
-   if(code){if(verify)updateRecoveryStatus(address?.value.trim()||registered,true);f.reset();f.replaceChildren(element("p",verify?"E-mail confirmado. Agora você pode usar Esqueci minha senha na entrada do painel.":"Senha atualizada. Entre com a nova senha."),close);close.textContent="Fechar";return;}
+   if(code){clearTimeout(timer);if(verify)updateRecoveryStatus(address?.value.trim()||registered,true);f.reset();f.replaceChildren(element("p",verify?"E-mail confirmado. Agora você pode usar Esqueci minha senha na entrada do painel.":"Senha atualizada. Entre com a nova senha."),close);close.textContent="Fechar";return;}
    first.readOnly=true;if(address)address.readOnly=true;if(verify){first.value="";first.required=false;}
    code=input("Código de 6 dígitos","text","one-time-code");code.inputMode="numeric";code.maxLength=24;
    if(!verify){pass=input("Nova senha (mínimo 8 caracteres)","password","new-password");pass.minLength=8;again=input("Repita a nova senha","password","new-password");again.minLength=8;}
-   msg.textContent=verify?"Envio aceito para "+(address?.value.trim()||"o e-mail cadastrado")+". Confira a caixa de entrada e o spam. O código vale por 10 minutos.":"Se o endereço estiver vinculado a um painel ativo, procure a mensagem de iveplay.recuperacao@gmail.com na entrada e no spam. O código vale 10 minutos. Se ainda tem acesso, use Confirmar meu e-mail na página inicial do seu painel. Sem acesso e sem e-mail vinculado, peça o primeiro código ao vendedor.";send.textContent=verify?"Confirmar e-mail":"Redefinir senha";f.append(msg,send,close);code.focus();
+   msg.textContent=verify?"Envio aceito para "+(address?.value.trim()||"o e-mail cadastrado")+". Confira a caixa de entrada e o spam. O código vale por 10 minutos.":resetHelp;
+   if(!verify){
+    resend=element("button","Reenviar código");resend.type="button";
+    resend.onclick=async()=>{
+     if(send.disabled||resend.disabled||!d.open)return;
+     resend.disabled=send.disabled=true;
+     try{
+      await api("/api/founder/email-recovery","POST",{purpose:"reset",email:first.value.trim()});
+      if(!d.open)return;
+      code.value="";msg.textContent=resetHelp;waitForResend();code.focus();
+     }catch(err){
+      msg.textContent=err.httpStatus===429?"Aguarde antes de tentar novamente.":"Não foi possível solicitar outro código. Tente novamente.";
+      resend.disabled=false;
+     }finally{send.disabled=false;}
+    };
+    f.append(resend);waitForResend();
+   }
+   send.textContent=verify?"Confirmar e-mail":"Redefinir senha";f.append(msg,send,close);code.focus();
   }catch(err){msg.textContent=err.httpStatus===503?"Envio de e-mail ainda indisponível.":err.httpStatus===429?"Aguarde antes de tentar novamente.":"Confira os dados e a validade do código.";}
   finally{send.disabled=false;}
  };
