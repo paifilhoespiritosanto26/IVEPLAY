@@ -6,7 +6,16 @@
   const get=id=>document.getElementById(id);
   const emailBox=get("emailCheck"),sendCode=get("sendEnrollment"),otp=get("enrollmentCode"),verifyCode=get("confirmEnrollment"),otpNote=get("enrollmentStatus");
   const manual=/^#confirmar=[0-9a-f]{64}$/.test(location.hash||"");
-  let ticket="",identity="",approved="",validUntil=0;
+  let ticket="",identity="",approved="",validUntil=0,revision=0;
+  function clearProof(message){
+   revision++;
+   ticket=identity=approved="";
+   validUntil=0;
+   otp.value="";
+   get("enrollmentLabel").hidden=verifyCode.hidden=true;
+   otpNote.textContent=message;
+   sendCode.textContent="Enviar código por e-mail";
+  }
   const enrollment=async body=>{
    const res=await fetch("/api/panel-enrollment",{method:"POST",credentials:"omit",cache:"no-store",headers:{"Content-Type":"application/json"},body:JSON.stringify(body),signal:AbortSignal.timeout(30000)});
    if(!res.ok)throw Error(res.status===429?"Aguarde antes de reenviar.":res.status===409?"Usuário ou e-mail indisponível. Confira os dados.":body.action==="confirm"?"Código inválido ou vencido. Confira o código mais recente.":"Não foi possível enviar o código. Confira os dados e tente novamente.");
@@ -20,13 +29,16 @@
   if(manual||/^#venda=/.test(location.hash)){
    verifyCode.onclick=async()=>{
     if(!/^[0-9]{6}$/.test(otp.value.trim())){otpNote.textContent="Digite os 6 números do código.";return;}
+    if(!ticket||verifyCode.disabled)return;
+    const started=revision;
     verifyCode.disabled=sendCode.disabled=true;
     try{
      await enrollment({action:"confirm",ticket,code:otp.value.trim()});
+     if(started!==revision)return;
      approved=identity;validUntil=Date.now()+1800000;
      otp.value="";get("enrollmentLabel").hidden=verifyCode.hidden=true;
      otpNote.textContent=manual?"E-mail confirmado. Avise o vendedor para concluir o cadastro em até 30 minutos.":"E-mail confirmado. Você já pode gerar o Pix em até 30 minutos.";
-    }catch(err){otpNote.textContent=err.message;}
+    }catch(err){if(started===revision)otpNote.textContent=err.message;}
     finally{verifyCode.disabled=sendCode.disabled=false;}
    };
   }
@@ -179,16 +191,30 @@
    area.parentElement.append(refresh);
    let busy=false,timer,amount,attempts=0,menu;
    const identify=b=>JSON.stringify([b.email.toLowerCase(),b.username.toLowerCase()]);
+   const currentIdentity=()=>identify({
+    email:form.elements.email.value.trim(),username:form.elements.username.value.trim()
+   });
+   const changed=()=>{
+    if(identity&&currentIdentity()!==identity)
+     clearProof("O usuário ou e-mail mudou. Solicite outro código para confirmar os novos dados.");
+   };
+   form.elements.email.oninput=form.elements.username.oninput=changed;
    sendCode.onclick=async()=>{
+    if(sendCode.disabled)return;
+    changed();
     const buyer=readBuyer();
     if(!buyer)return;
+    identity=identify(buyer);
+    const started=revision;
     sendCode.disabled=verifyCode.disabled=true;
     otpNote.textContent="Enviando...";
     try{
      const out=await enrollment({action:"purchase",invite,secret,email:buyer.email,username:buyer.username});
-     identity=identify(buyer);approved="";sendCode.textContent="Reenviar código";
+     changed();
+     if(started!==revision)return;
+     approved="";sendCode.textContent="Reenviar código";
      showCode(out.ticket);
-    }catch(err){otpNote.textContent=err.message;}
+    }catch(err){if(started===revision)otpNote.textContent=err.message;}
     finally{sendCode.disabled=verifyCode.disabled=false;}
    };
    const update=async buyer=>{
@@ -275,6 +301,8 @@
     if(!buyer)return;
     const selection=menu?.selected();
     if(menu&&!selection)return;
+    changed();
+    if(approved&&Date.now()>=validUntil){clearProof("Confirmação vencida. Solicite outro código.");sendCode.focus();return;}
     if(approved!==identify(buyer)||Date.now()>=validUntil){
      otpNote.textContent="Confirme o e-mail deste usuário antes de gerar o Pix.";sendCode.focus();return;
     }
